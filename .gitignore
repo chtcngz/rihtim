@@ -1,0 +1,3 @@
+# Your settings and keys, and the state ./dev keeps (services run on the host, IDE env files).
+.env
+.dev/

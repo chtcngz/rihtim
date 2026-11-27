@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# The local stack's one entry point. Every service runs in Docker unless you say you run it
+# yourself (./dev local <service>); the gateway then sends its requests to your process.
+# Written for the bash macOS ships (3.2): no associative arrays, no set -u.
+set -eo pipefail
+cd "$(dirname "$0")"
+
+STATE_DIR=.dev
+LOCAL_FILE="$STATE_DIR/local-services"
+mkdir -p "$STATE_DIR"
+touch "$LOCAL_FILE"
+
+if [ ! -f .env ]; then
+  cp .env.example .env
+  echo "Created .env from .env.example: replace its SAMPLE values when you have the real ones."
+fi
+set -a
+# shellcheck disable=SC1091
+. ./.env
+set +a
+
+# Per developer, shared by the containers (compose.yaml) and your IDE run (./dev env): your own
+# group on the device brokers and your own folder in the shared object store.
+# The same defaults as compose.yaml's, from the same user name.
+DEVELOPER="${USER:-$(id -un 2>/dev/null || echo dev)}"
+export TRAIN_DEVICE_KAFKA_GROUP="${TRAIN_DEVICE_KAFKA_GROUP:-train-service-inbound-local-$DEVELOPER}"
+export TRAIN_WATERFALL_STORAGE_FOLDER="${TRAIN_WATERFALL_STORAGE_FOLDER:-waterfall-local-$DEVELOPER}"
+
+compose() {
+  docker compose "$@"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: ./dev <command> [service...]
+
+  up                 start the stack; a service you run yourself stays stopped here
+  local <service>    you run <service> yourself (IDE, debugger): its container stops and the
+                     gateway sends its requests to your process; prints the environment it needs
+  docker <service>   back to Docker: its container starts again
+  env <service>      the environment variables for running <service> on your machine
+  status             what runs where
+  logs [service...]  follow the containers' logs
+  build [service...] rebuild train-service / device-service from the device-management checkout
+  down               stop the stack, keeping its data
+  reset              stop the stack and delete its data (after a schema change: fresh install)
+
+Services: train (train-service), device (device-service), user (user-service),
+          report (report-service), ui
+EOF
+}
+
+# Accepts the short names too.
+service_name() {
+  case "$1" in
+    train|train-service) echo train-service ;;
+    device|device-service) echo device-service ;;
+    user|user-service) echo user-service ;;
+    report|report-service) echo report-service ;;
+    ui) echo ui ;;
+    *) echo "Unknown service: $1 (train, device, user, report, ui)" >&2; exit 1 ;;
+  esac
+}
+
+local_port() {
+  case "$1" in
+    train-service) echo "${TRAIN_SERVICE_LOCAL_PORT:-8082}" ;;
+    device-service) echo "${DEVICE_SERVICE_LOCAL_PORT:-8081}" ;;
+    user-service) echo "${USER_SERVICE_LOCAL_PORT:-8083}" ;;
+    report-service) echo "${REPORT_SERVICE_LOCAL_PORT:-8084}" ;;
+    ui) echo "${UI_LOCAL_PORT:-5173}" ;;
+  esac
+}
+
+gateway_prefix() {
+  case "$1" in
+    train-service) echo /train ;;
+    device-service) echo /device ;;
+    user-service) echo /user ;;
+    report-service) echo /report ;;
+    ui) echo / ;;
+  esac
+}
+
+is_local() {
+  grep -qx "$1" "$LOCAL_FILE"
+}
+
+# Whether something listens on localhost:<port>.
+listening() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+# The host-side environment of a service run on your machine. Infrastructure addresses are the
+# services' own defaults (localhost) unless a port was moved in .env, so they are stated anyway.
+service_env() {
+  local pg="jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/devicemanagement"
+  local kafka="localhost:${KAFKA_PORT:-9092}"
+  local nats="nats://localhost:${NATS_PORT:-4222}"
+  case "$1" in
+    train-service)
+      local storage="${TRAIN_WATERFALL_STORAGE_ENDPOINT}"
+      # The container reaches a local-minio as minio:9000; your machine as localhost:9000.
+      [ "$storage" = "http://minio:9000" ] && storage="http://localhost:9000"
+      cat <<EOF
+DB_URL=$pg
+KAFKA_BOOTSTRAP_SERVERS=$kafka
+NATS_URL=$nats
+SPRING_DATA_REDIS_PORT=${REDIS_PORT:-6379}
+TRAIN_DEVICE_KAFKA_GROUP=$TRAIN_DEVICE_KAFKA_GROUP
+TRAIN_WATERFALL_STORAGE_ENDPOINT=$storage
+TRAIN_WATERFALL_STORAGE_ACCESS_KEY=${TRAIN_WATERFALL_STORAGE_ACCESS_KEY}
+TRAIN_WATERFALL_STORAGE_SECRET_KEY=${TRAIN_WATERFALL_STORAGE_SECRET_KEY}
+TRAIN_WATERFALL_STORAGE_BUCKET=${TRAIN_WATERFALL_STORAGE_BUCKET:-device}
+TRAIN_WATERFALL_STORAGE_FOLDER=$TRAIN_WATERFALL_STORAGE_FOLDER
+EOF
+      ;;
+    device-service)
+      cat <<EOF
+POSTGRES_URL=$pg
+KAFKA_BOOTSTRAP_SERVERS=$kafka
+NATS_URL=$nats
+REDIS_PORT=${REDIS_PORT:-6379}
+EOF
+      ;;
+    user-service|report-service)
+      # SAMPLE: replace with what the service reads.
+      cat <<EOF
+SPRING_DATASOURCE_URL=$pg
+SPRING_DATASOURCE_USERNAME=postgres
+SPRING_DATASOURCE_PASSWORD=postgres
+SPRING_KAFKA_BOOTSTRAP_SERVERS=$kafka
+SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=${KEYCLOAK_ISSUER_URI}
+EOF
+      ;;
+    ui)
+      echo "# The UI's dev server needs nothing from here: serve it on port $(local_port ui) and open http://localhost:${GATEWAY_PORT:-80}"
+      ;;
+  esac
+}
+
+cmd_env() {
+  local service file
+  service="$(service_name "$1")"
+  file="$STATE_DIR/$service.env"
+  service_env "$service" > "$file"
+  echo "Environment for $service on your machine (also in $file, which IntelliJ can load):"
+  echo
+  cat "$file"
+  echo
+  echo "Run it on port $(local_port "$service"); the gateway sends http://localhost:${GATEWAY_PORT:-80}$(gateway_prefix "$service") to it."
+}
+
+cmd_up() {
+  local wanted=() service
+  for service in $(compose config --services); do
+    is_local "$service" || wanted+=("$service")
+  done
+  compose up -d "${wanted[@]}"
+  if [ -s "$LOCAL_FILE" ]; then
+    # Stopped, not started: a service you run yourself must not run here too.
+    # shellcheck disable=SC2046
+    compose stop $(cat "$LOCAL_FILE") > /dev/null 2>&1 || true
+    echo "Run on your machine, not here: $(tr '\n' ' ' < "$LOCAL_FILE")"
+  fi
+  echo "Gateway: http://localhost:${GATEWAY_PORT:-80}"
+}
+
+cmd_local() {
+  local service
+  service="$(service_name "$1")"
+  is_local "$service" || echo "$service" >> "$LOCAL_FILE"
+  compose stop "$service" > /dev/null 2>&1 || true
+  echo "$service: stopped in Docker; start it from your IDE."
+  echo
+  cmd_env "$service"
+}
+
+cmd_docker() {
+  local service rest
+  service="$(service_name "$1")"
+  rest="$(grep -vx "$service" "$LOCAL_FILE" || true)"
+  printf '%s' "$rest" > "$LOCAL_FILE"
+  [ -n "$rest" ] && echo >> "$LOCAL_FILE"
+  compose up -d "$service"
+  echo "$service: back in Docker. Stop your own process, or the gateway keeps sending to it."
+}
+
+cmd_status() {
+  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+  if [ -s "$LOCAL_FILE" ]; then
+    echo
+    echo "Run on your machine:"
+    local service port
+    while read -r service; do
+      [ -z "$service" ] && continue
+      port="$(local_port "$service")"
+      if listening "$port"; then
+        echo "  $service  up on port $port"
+      else
+        echo "  $service  NOT running on port $port: its requests fail until you start it, or ./dev docker $service"
+      fi
+    done < "$LOCAL_FILE"
+  fi
+}
+
+cmd_build() {
+  if [ "$#" -eq 0 ]; then
+    compose build train-service device-service
+  else
+    local services=() s
+    for s in "$@"; do services+=("$(service_name "$s")"); done
+    compose build "${services[@]}"
+  fi
+}
+
+cmd_reset() {
+  if [ "$1" != "-y" ]; then
+    printf "Deletes the stack's database and every other volume. Continue? [y/N] "
+    read -r answer
+    [ "$answer" = "y" ] || [ "$answer" = "Y" ] || exit 1
+  fi
+  compose --profile '*' down -v
+}
+
+case "$1" in
+  up) cmd_up ;;
+  local) [ -n "$2" ] || { usage; exit 1; }; cmd_local "$2" ;;
+  docker) [ -n "$2" ] || { usage; exit 1; }; cmd_docker "$2" ;;
+  env) [ -n "$2" ] || { usage; exit 1; }; cmd_env "$2" ;;
+  status) cmd_status ;;
+  logs) shift; services=(); for s in "$@"; do services+=("$(service_name "$s")"); done; compose logs -f "${services[@]}" ;;
+  build) shift; cmd_build "$@" ;;
+  down) compose --profile '*' down ;;
+  reset) cmd_reset "$2" ;;
+  ""|-h|--help|help) usage ;;
+  *) echo "Unknown command: $1" >&2; usage; exit 1 ;;
+esac

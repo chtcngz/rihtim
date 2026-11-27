@@ -1,0 +1,64 @@
+# The gateway of the local stack: one address (http://localhost) for the UI and everything else.
+#
+# Every service is tried on the developer's machine first and in Docker second: a service started
+# from the IDE answers as soon as it is up, and once it stops the requests go back to its
+# container. Nobody edits this file to switch. ./dev local <service> stops the container, so the
+# two never take the same work. The ports on the left are the ones each service listens on when
+# run on the host; override with the variables in .env if a service runs elsewhere.
+#
+# The path prefix names the service and is stripped before the request is passed on, so the
+# services keep their own paths: /train/api/devices reaches train-service as /api/devices.
+{
+	auto_https off
+	admin off
+}
+
+(local_first) {
+	# The first upstream that is not marked down: the host's process, else the container.
+	lb_policy first
+	# A refused connection is tried on the next upstream within the same request...
+	lb_try_duration 3s
+	lb_try_interval 250ms
+	# ...and keeps that upstream skipped for a while, so a stopped process costs one refused dial
+	# per window, not one per request. A process started meanwhile is used once the window ends.
+	fail_duration 5s
+}
+
+:80 {
+	handle_path /train/* {
+		reverse_proxy host.docker.internal:{$TRAIN_SERVICE_LOCAL_PORT:8082} train-service:8082 {
+			import local_first
+			header_up X-Forwarded-Prefix /train
+		}
+	}
+
+	handle_path /device/* {
+		reverse_proxy host.docker.internal:{$DEVICE_SERVICE_LOCAL_PORT:8081} device-service:8081 {
+			import local_first
+			header_up X-Forwarded-Prefix /device
+		}
+	}
+
+	# SAMPLE: replace the ports with user-service's.
+	handle_path /user/* {
+		reverse_proxy host.docker.internal:{$USER_SERVICE_LOCAL_PORT:8083} user-service:8083 {
+			import local_first
+			header_up X-Forwarded-Prefix /user
+		}
+	}
+
+	# SAMPLE: replace the ports with report-service's.
+	handle_path /report/* {
+		reverse_proxy host.docker.internal:{$REPORT_SERVICE_LOCAL_PORT:8084} report-service:8084 {
+			import local_first
+			header_up X-Forwarded-Prefix /report
+		}
+	}
+
+	# SAMPLE: the UI, from its dev server on the host (hot reload included) or its container.
+	handle {
+		reverse_proxy host.docker.internal:{$UI_LOCAL_PORT:5173} ui:80 {
+			import local_first
+		}
+	}
+}
