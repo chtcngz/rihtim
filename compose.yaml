@@ -19,10 +19,12 @@ x-spring-service: &spring-service
     kafka:
       condition: service_healthy
 
-# train-service and device-service have no published image yet: built from the device-management
-# checkout next to this repository (DEVICE_MANAGEMENT_DIR). ./dev build rebuilds them.
+# train-service and device-service have no published image yet: built from device-management. ./dev
+# builds each from the ref in .env (DEVICE_MANAGEMENT_REF, or TRAIN_SERVICE_REF / DEVICE_SERVICE_REF):
+# it fetches the ref's latest commit into the checkout next to this repository and exports that
+# commit, clean, under .dev/src/<service> (*_SRC). Without ./dev, or with the ref ".", the checkout's
+# working tree is built as it is. The image is labelled with the ref and the commit (./dev status).
 x-device-management-build: &device-management-build
-  context: ${DEVICE_MANAGEMENT_DIR:-../device-management}
   dockerfile_inline: |
     FROM maven:3.9-eclipse-temurin-21 AS build
     ARG MODULE
@@ -32,6 +34,9 @@ x-device-management-build: &device-management-build
         mvn -B -ntp -q -pl "$$MODULE" -am package -Dmaven.test.skip=true \
      && cp "$$MODULE"/target/"$$MODULE"-*.jar /app.jar
     FROM eclipse-temurin:21-jre
+    ARG REF
+    ARG REVISION
+    LABEL dev.ref="$$REF" dev.revision="$$REVISION"
     COPY --from=build /app.jar /app/app.jar
     ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
 
@@ -97,6 +102,10 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # train-service's device ownership asks for a 3 s session timeout and does not start against
+      # a broker whose minimum is above it; Kafka's own minimum is 6 s (device-management:
+      # docs/cihaz-sahipligi.md §6.1).
+      KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS: 3000
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
       interval: 5s
@@ -129,6 +138,28 @@ services:
     volumes:
       - miniodata:/data
 
+  # Stops a service's container while the service runs on the developer's machine and starts it
+  # again once it no longer does (switch.sh). The UI is not switched: its container does no work of
+  # its own, and the gateway already prefers the dev server.
+  switch:
+    <<: *on-host
+    image: docker:27-cli
+    restart: unless-stopped
+    entrypoint: ["sh", "/switch.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./switch.sh:/switch.sh:ro
+      - ./.dev:/state:ro
+    environment:
+      # <service>=<the port it listens on when run on the host>, as the gateway tries it.
+      SWITCH_SERVICES: >-
+        train-service=${TRAIN_SERVICE_LOCAL_PORT:-8082}
+        device-service=${DEVICE_SERVICE_LOCAL_PORT:-8081}
+        user-service=${USER_SERVICE_LOCAL_PORT:-8083}
+        report-service=${REPORT_SERVICE_LOCAL_PORT:-8084}
+      # Seconds the host port stays closed before the container starts again: an IDE restart fits.
+      SWITCH_GRACE: ${SWITCH_GRACE:-20}
+
   # --- this repository's services ----------------------------------------------------------------
 
   # Owns the core and dm schemas, which train-service reads; train-service waits by restarting.
@@ -137,8 +168,11 @@ services:
     image: dm-dev/device-service:local
     build:
       <<: *device-management-build
+      context: ${DEVICE_SERVICE_SRC:-${DEVICE_MANAGEMENT_DIR:-../device-management}}
       args:
         MODULE: device-service
+        REF: ${DEVICE_SERVICE_BUILT_REF:-working tree}
+        REVISION: ${DEVICE_SERVICE_REVISION:-unknown}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/devicemanagement
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
@@ -150,8 +184,11 @@ services:
     image: dm-dev/train-service:local
     build:
       <<: *device-management-build
+      context: ${TRAIN_SERVICE_SRC:-${DEVICE_MANAGEMENT_DIR:-../device-management}}
       args:
         MODULE: train-service
+        REF: ${TRAIN_SERVICE_BUILT_REF:-working tree}
+        REVISION: ${TRAIN_SERVICE_REVISION:-unknown}
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/devicemanagement
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092

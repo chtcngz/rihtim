@@ -1,13 +1,14 @@
 # device-management-dev-env
 
 Lokal geliştirme ortamı. Bütün servisler Docker'da, tek bir adresin (`http://localhost`) arkasında
-koşar. Üzerinde çalıştığın servisi IDE'den başlatırsın; UI'dan ve diğer servislerden gelen istekler
-kendiliğinden ona gider. Ne proxy ayarına ne UI'ın adresine dokunulur.
+koşar. Üzerinde çalıştığın servisi IDE'den başlatırsın: istekler kendiliğinden ona gider ve
+Docker'daki kopyası durur. Kapatınca Docker'daki kopyası kendiliğinden geri gelir. Ne proxy ayarına
+ne UI'ın adresine dokunulur; bir servisi yerele almak için komut çalıştırmak gerekmez.
 
 ```bash
-./dev up             # her şey Docker'da
-./dev local train    # Docker'daki train-service durur; train'i IDE'den başlat
-./dev docker train   # iş bitince train tekrar Docker'da
+./dev up             # her şey Docker'da, main'in son commit'inden
+./dev env train      # IDE'ye verilecek env'ler; sonra train'i IDE'den başlat, gerisi kendiliğinden
+./dev update         # Docker'daki train/device'ı branch'in son commit'ine güncelle
 ```
 
 ## Gereksinimler
@@ -16,7 +17,8 @@ kendiliğinden ona gider. Ne proxy ayarına ne UI'ın adresine dokunulur.
   (`docker compose version`).
 - bash: macOS'un kendi bash'i yeter; Windows'ta Git Bash ya da WSL.
 - `device-management` reposu bu reponun yanında (`../device-management`). Başka yerdeyse `.env`'de
-  `DEVICE_MANAGEMENT_DIR`.
+  `DEVICE_MANAGEMENT_DIR`. İmajlar bu checkout üzerinden, onun `origin`'inden ve senin git
+  kimliğinle çekilir.
 - Dev ortamına erişim (Keycloak ve MinIO oradan kullanılır, aşağıda).
 
 ## İlk kurulum
@@ -30,8 +32,8 @@ cd device-management-dev-env
 
 İlk `./dev up`:
 - `.env`'i `.env.example`'dan oluşturur. İçindeki `SAMPLE` değerleri gerçekleriyle değiştir.
-- train-service ve device-service imajlarını `device-management` kodundan derler. Bu ilk seferde
-  birkaç dakika sürer.
+- train-service ve device-service imajlarını `main`'in son commit'inden derler (aşağıda). Bu ilk
+  seferde birkaç dakika sürer.
 
 Açıldıktan sonra her şey `http://localhost`'tan erişilir. Gateway önekleri siler; servisler kendi
 path'lerini görür:
@@ -46,60 +48,103 @@ path'lerini görür:
 
 UI API'yi bu öneklerle, göreli path'le (`/train/...`) çağırmalı.
 
+## Docker'daki servisler hangi koddan: branch
+
+train-service ve device-service'in imajları `device-management`'ın bir branch'inden (ya da tag,
+commit) derlenir. `.env`:
+
+```bash
+DEVICE_MANAGEMENT_REF=main        # ikisi de buradan
+TRAIN_SERVICE_REF=                # yalnız train başka bir branch'ten (boş: yukarıdaki)
+DEVICE_SERVICE_REF=
+```
+
+- `./dev update` branch'in **son commit'ini** çeker, imajları yeniden derler ve container'ları
+  yeniler. Kod değişmediyse derleme önbellekten gelir.
+- Bir seferlik başka bir branch: `./dev update train --ref feature/x`. `.env`'e dokunmaz; bir
+  sonraki `./dev update` yine `.env`'dekine döner.
+- `.` ref'i checkout'un **çalışma kopyasını** olduğu gibi derler (commit'lenmemiş değişiklikler
+  dahil): `TRAIN_SERVICE_REF=.`
+- `./dev up` var olan imajları kullanır, yalnız olmayanı derler. Güncellemek `./dev update`'in işi.
+- Hangi imajın hangi commit'ten derlendiği: `./dev status`.
+
+Çekme işi `device-management` checkout'unda `git fetch` ile yapılır; commit `.dev/src/<servis>`
+altına temiz olarak çıkarılır. Checkout'taki branch'in ve dosyaların değişmez.
+
 ## Bir servisi lokalde geliştirmek
 
 Örnek olarak train-service:
 
-```bash
-./dev local train
-```
-
-1. Docker'daki train-service durur.
-2. Makinende çalıştırmak için gereken env'ler ekrana ve `.dev/train-service.env` dosyasına yazılır.
-3. IDE'de train-service'in run configuration'ına bu dosyayı ver. IntelliJ'de: Run/Debug
+1. `./dev env train`: makinende çalıştırmak için gereken env'ler ekrana ve
+   `.dev/train-service.env` dosyasına yazılır.
+2. IDE'de train-service'in run configuration'ına bu dosyayı ver. IntelliJ'de: Run/Debug
    Configurations → Environment variables → dosyadan yükle (ya da EnvFile eklentisi). Port: 8082.
-4. Run ya da Debug. UI'dan gelen istekler artık senin process'ine gelir; breakpoint'ler çalışır.
+3. Run ya da Debug. Port açıldığı anda:
+   - Gateway UI'dan ve diğer servislerden gelen istekleri senin process'ine gönderir; breakpoint'ler
+     çalışır.
+   - Docker'daki train-service ~2 sn içinde durur.
+4. İşin bitince IDE'de durdur. Port 20 sn kapalı kalınca Docker'daki train-service yeniden başlar;
+   açılışıyla birlikte ~30 sn sonra istekler ona gider. Arada gateway 502 döner.
 
-Bitince:
+train-service ve device-service'i aynı anda IDE'den çalıştırabilirsin; her biri ayrı ayrı
+yönlendirilir. Hangi servisin nerede koştuğu: `./dev status`.
 
-```bash
-./dev docker train
-```
+**Breakpoint'te beklerken** process portunu açık tutar: istekler ona gider ve bekler; Docker'daki
+kopya başlamaz.
 
-IDE'deki process'i de durdur; açık kalırsa gateway isteklere onu kullanmaya devam eder.
-
-Hangi servisin nerede koştuğu: `./dev status`.
+**Açılışı debug ediyorsan** (port henüz açılmadan durduğun yer), Docker'daki kopya o arada koşmaya
+devam eder. Öncesinde `./dev local train` de: container durur ve sen `./dev docker train` diyene kadar
+kapalı kalır.
 
 ### Nasıl çalışıyor
 
-Gateway (Caddy) her servisi önce senin makinende (`host.docker.internal:<port>`), orada yoksa
-Docker'da arar:
-- Process'in açıksa istekler ona gider.
-- Kapanınca istekler kesintisiz Docker'dakine döner; makinedeki port reddedince aynı istek
-  container'a denenir.
-- İkisi birden açıksa öncelik makinendekindedir.
+İki parça:
 
-`./dev local` Docker'daki kopyayı yine de durdurur: ikisi birden açık kalırsa servisin Kafka'daki
-işini paylaşırlar ve debug ettiğin olay Docker'dakine düşebilir.
+- **Gateway (Caddy)** her servisi önce senin makinende (`host.docker.internal:<port>`), orada yoksa
+  Docker'da arar. Makinedeki port bağlantıyı reddedince aynı istek container'a denenir. İkisi birden
+  açıksa öncelik makinendekindedir.
+- **Switch** (`switch.sh`, `switch` container'ı) her 2 sn'de servislerin makinendeki portlarına
+  bakar. Port açıksa servisin container'ını durdurur; port `SWITCH_GRACE` (20 sn) boyunca kapalı
+  kalınca container'ı yeniden başlatır. Bekleme, IDE'de yeniden başlatmanın arasında container'ın
+  açılıp kapanmasını önler. Ne yaptığını ve nedenini loglar: `./dev logs switch`.
+
+Docker'daki kopyanın durması gerekiyor, çünkü gateway yalnız HTTP isteklerini yönlendirir. İkisi
+birden açık kalırsa servisin Kafka'daki işini paylaşırlar: cihaz sahipliği, consumer group'lar ve
+outbox relay'leri. Debug ettiğin olay Docker'dakine düşebilir.
+
+Switch, container'ları durdurup başlatabilmek için Docker socket'ini kullanır. Yalnız bu yığının
+(`dm-dev` projesi) container'larına dokunur.
+
+## UI'ı lokalde geliştirmek
+
+UI'ın dev server'ını `UI_LOCAL_PORT` (varsayılan 5173) portunda başlat ve `http://localhost`'u aç.
+Gateway `/`'u önce dev server'a, o yoksa UI container'ına gönderir. API çağrıları aynı adresten
+(`/train/...`, `/device/...`) gittiği için CORS ya da proxy ayarı gerekmez. Hot reload çalışır.
+
+- **Linux'ta** dev server'ın yalnız `localhost`'ta değil, bütün arayüzlerde dinlemesi gerekir
+  (Vite'ta `--host`); yoksa gateway container'dan ona ulaşamaz.
+- **Hot reload bağlanmıyorsa** (Vite): `server.hmr.clientPort: 80` (ya da `GATEWAY_PORT`).
+- UI switch'te yok: container'ı kendi başına iş yapmaz; dev server açıkken gateway zaten onu tercih
+  eder.
+- UI container'ının hangi imajla koşacağı `.env`'de: `UI_TAG` (CI'ın branch başına ürettiği tag
+  neyse).
 
 ## Komutlar
 
 | Komut | Ne yapar |
 |---|---|
-| `./dev up` | Yığını başlatır; lokalde çalıştırdığın servisleri Docker'da başlatmaz |
-| `./dev local <servis>` | Servisi kendin çalıştırırsın: container durur, gereken env'ler yazılır |
-| `./dev docker <servis>` | Servis Docker'a döner |
-| `./dev env <servis>` | Servisi makinende çalıştırmak için env'leri yeniden yazar |
-| `./dev status` | Ne nerede koşuyor; lokal servisin portu açık mı |
-| `./dev logs [servis...]` | Container loglarını izler |
-| `./dev build [servis...]` | train-service ve device-service imajlarını yeniden derler |
+| `./dev up` | Yığını başlatır; imajı olmayan servisi derler. Makinende koşan servisi Docker'da başlatmaz |
+| `./dev update [servis...] [--ref <ref>]` | Branch'in son commit'ini çeker, train/device'ı yeniden derler ve yeniler |
+| `./dev build [servis...] [--ref <ref>]` | Aynısı, container'ları yenilemeden |
+| `./dev env <servis>` | Servisi makinende çalıştırmak için env'leri yazar |
+| `./dev local <servis>` | Container'ı, senin process'in açık olmasa da kapalı tutar (açılış debug'ı) |
+| `./dev docker <servis>` | `local`'i geri alır |
+| `./dev status` | Ne nerede koşuyor, imajlar hangi commit'ten, son geçişler |
+| `./dev logs [servis...]` | Container loglarını izler; `switch` neyi neden durdurdu/başlattı |
 | `./dev down` | Yığını durdurur, veri kalır |
 | `./dev reset` | Yığını durdurur ve veritabanını siler |
 
 Servis adları kısaltılabilir: `train`, `device`, `user`, `report`, `ui`.
-
-`device-management`'taki kod değişince Docker'daki kopyayı güncellemek için `./dev build` ve ardından
-`./dev up`.
 
 ## Yapılandırma (`.env`)
 
@@ -111,8 +156,12 @@ Servis adları kısaltılabilir: `train`, `device`, `user`, `report`, `ui`.
 - `TRAIN_WATERFALL_STORAGE_*`: dev ortamının MinIO'su ve anahtarları.
 - `TRAIN_DEVICE_KAFKA_GROUP`, `TRAIN_WATERFALL_STORAGE_FOLDER`: boş bırak, kullanıcı adından üretilir
   (aşağıda).
+- `DEVICE_MANAGEMENT_REF`, `TRAIN_SERVICE_REF`, `DEVICE_SERVICE_REF`: Docker'daki train/device'ın
+  derlendiği branch (yukarıda).
 - Portlar: makinende 80, 5432, 9092 gibi bir port doluysa buradan değiştir; `./dev env` yeni
   adresleri yazar.
+- `*_LOCAL_PORT`: servisin makinende dinlediği port. Gateway ve switch ikisi de buna bakar.
+- `SWITCH_GRACE`: makinendeki port kaç saniye kapalı kalınca Docker'daki kopya başlar (20).
 
 `.env` git'e girmez; anahtarlar orada kalır.
 
@@ -149,7 +198,8 @@ train-service cihaza API'den kaydedildiğinde bağlanır (`POST /train/api/devic
 ## Şema değişince
 
 Projede incremental migration yok (fresh-install kuralı): şema değişince veritabanı sıfırdan
-kurulur.
+kurulur. Şeması farklı bir branch'e `./dev update` ile geçince de böyledir: servis Liquibase
+checksum'ı uyuşmadığı için açılmaz.
 
 ```bash
 ./dev reset
@@ -168,7 +218,12 @@ UI, user-service ve report-service örnek olarak tanımlı. Gerçek değerleri �
 
 ## Sorun giderme
 
-- **502:** servis ne Docker'da ne makinende koşuyor. Kontrol için `./dev status`.
+- **502:** servis ne Docker'da ne makinende koşuyor. Kontrol için `./dev status`. Yerel process'i
+  yeni kapattıysan Docker'daki kopya `SWITCH_GRACE` + açılış süresi kadar sonra gelir.
+- **Container kendiliğinden durdu ya da başladı:** switch'in işi; nedeni `./dev logs switch`'te.
+  Makinende o portta başka bir şey dinliyorsa switch onu servis sanar: portu `.env`'de değiştir.
+- **`./dev update` "cannot fetch" diyor:** ref adı yanlış ya da `device-management` checkout'unda
+  `git fetch` yetkin yok. `./dev up` var olan imajla açılmaya devam eder.
 - **Gateway makinendeki process'e ulaşamıyor (Linux):** servis `0.0.0.0`'da dinlemeli (Spring
   Boot'un varsayılanı). Güvenlik duvarı (ör. ufw) Docker ağından makineye gelen bağlantıyı
   engellemiyor olmalı.
