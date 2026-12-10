@@ -99,19 +99,36 @@ async function task(fn, ...args) {
 
 // --- rendering: sidebar ----------------------------------------------------------------------------
 
+// A service of compose profiles that are all off is not in the stack (as with docker compose): not
+// listed until one of them is on. One turned on by hand stays.
+function profileHidden(s) {
+  return !!s && !s.enabled && (s.profiles || []).length > 0
+    && !s.profiles.some((p) => state.profiles.some((x) => x.name === p && x.on));
+}
+
+// The service to show when the selected one is gone or left the list.
+function firstVisible() {
+  const shown = state.services.filter((s) => !profileHidden(s));
+  const s = shown.find((x) => !x.generated && x.switch) || shown[0] || state.services[0];
+  return s ? s.name : null;
+}
+
 function renderSidebar() {
   const ws = state.workspace;
   $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
   $("#workspace").textContent = ws && ws.root ? `${ws.project || ""} · ${ws.root}` : "Import or open a workspace…";
   const groups = [];
   for (const s of state.services) {
+    if (profileHidden(s)) continue;
     let g = groups.find((x) => x.name === s.group);
     if (!g) groups.push((g = { name: s.group, items: [] }));
     g.items.push(s);
   }
+  const hidden = state.services.filter(profileHidden).length;
   const profiles = state.profiles.length ? `<div class="group-title">Profiles</div>
     <div class="profiles">${state.profiles.map((p) => `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
-      title="${p.on ? "On: click to take" : "Off: click to start"} ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`).join("")}</div>` : "";
+      title="${p.on ? "On: click to turn it off, stopping and hiding" : "Off: click to turn it on, starting"} ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`).join("")}</div>
+    ${hidden ? `<div class="profiles-note">${hidden} more in profiles that are off</div>` : ""}` : "";
   $("#services").innerHTML = profiles + groups.map((g) => `
     <div class="group-title">${esc(g.name)}</div>
     ${g.items.map((s) => {
@@ -161,7 +178,7 @@ function leaveWelcome() {
   const ws = state.workspace;
   if (state.view !== "welcome" || !ws || ws.error || !state.services.length) return false;
   state.view = "service";
-  if (!svc(state.selected)) state.selected = (state.services.find((s) => !s.generated && s.switch) || state.services[0]).name;
+  if (!svc(state.selected)) state.selected = firstVisible();
   return true;
 }
 
@@ -1679,11 +1696,17 @@ async function loadProfiles() {
 }
 
 async function onStatus(services) {
-  const before = JSON.stringify(state.services);
+  const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
-  if (leaveWelcome()) { await loadProfiles(); return render(); }
-  if (JSON.stringify(state.services) === before) return;
+  // Profiles are asked each time: turning one on or off may change no service's status (a service in
+  // two profiles stays), and the chips must follow all the same.
   await loadProfiles();
+  if (leaveWelcome()) return render();
+  if (JSON.stringify(state.services) === before && JSON.stringify(state.profiles) === profilesBefore) return;
+  if (state.view === "service" && profileHidden(svc(state.selected))) {
+    state.selected = firstVisible();
+    return render();
+  }
   renderSidebar();
   if (state.view === "service") refreshService();
 }
@@ -1819,7 +1842,9 @@ document.addEventListener("click", async (ev) => {
   if (d.wsOpen) return openWorkspace(d.wsOpen);
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
-    return task("SetProfile", d.profile, !(p && p.on));
+    const on = !(p && p.on);
+    if (p) { p.on = on; renderSidebar(); } // at once; the next status corrects it if the task fails
+    return task("SetProfile", d.profile, on);
   }
   if (d.home) {
     try { state.home = await api().ChooseWorkspacesHome(d.home === "reset"); } catch (e) { return toast("Could not change it", String(e), "error"); }

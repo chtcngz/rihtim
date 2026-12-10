@@ -751,7 +751,7 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 	if len(members) == 0 {
 		return fmt.Errorf("no service has the profile %s", name)
 	}
-	if st, err = s.Store.Update(func(st *state.State) {
+	change := func(st *state.State) {
 		var kept []string
 		for _, p := range st.Profiles {
 			if p != name {
@@ -765,12 +765,18 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 		for _, m := range members {
 			delete(st.Enabled, m.Name)
 		}
-	}); err != nil {
-		return err
 	}
+	// What leaves the stack is removed first, while the compose file still has it (as Enable does).
+	next := st
+	next.Enabled = map[string]bool{}
+	for k, v := range st.Enabled {
+		next.Enabled[k] = v
+	}
+	next.Profiles = append([]string(nil), st.Profiles...)
+	change(&next)
 	var gone, up []string
 	for _, m := range members {
-		now := generate.Enabled(m, st)
+		now := generate.Enabled(m, next)
 		if before[m.Name] && !now {
 			gone = append(gone, m.Name)
 		}
@@ -782,6 +788,9 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 		if err := s.compose(ctx, c, st, out, append([]string{"rm", "-s", "-f"}, gone...)...); err != nil {
 			return err
 		}
+	}
+	if st, err = s.Store.Update(change); err != nil {
+		return err
 	}
 	if on && len(up) > 0 {
 		return s.Up(ctx, out, up...)

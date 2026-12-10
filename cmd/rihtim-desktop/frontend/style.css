@@ -350,3 +350,4 @@ table.trace tr.note td.mk { color: var(--amber); }
 .cert { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel-2); display: grid; gap: 3px; }
 .cert.warn { border-color: rgba(245, 184, 75, .5); }
 .cert.bad { border-color: rgba(240, 98, 109, .5); }
+.profiles-note { padding: 0 10px 6px; font-size: 11px; color: var(--muted); }
