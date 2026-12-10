@@ -74,6 +74,13 @@ Bir kez çalışıp 0 ile çıkan servisler (`jasper-init` gibi) **Completed** g
 
 CLI karşılıkları: `rihtim files <servis>`, `rihtim yaml <servis> [--compose]`, `rihtim traefik`.
 
+## Bir klasörü açmak
+
+**Open a folder…** ile seçilen klasörde (ya da üstünde) `rihtim.yaml` varsa workspace açılır. Yoksa
+ama klasörde compose dosyası varsa, o klasörün kendisi workspace yapılır: import ekranı "This folder
+itself" seçili ve proje adı alanı odakta gelir. Proje adı compose projesidir, container'lar bu adla
+adlanır; aynı projeyi iki kez çalıştırmak için başka bir ad verilir.
+
 ## Workspace değiştirmek
 
 Açık workspace çalışırken başka birine geçince Rıhtım önce sorar: geçiş eskisini durdurmaz, Docker'da
