@@ -12,7 +12,7 @@ const TERM_THEME = {
 };
 
 const termPrefs = (() => {
-  const d = { font: 13, shell: "auto", user: "", copyOnSelect: true };
+  const d = { font: 13, shell: "auto", user: "", copyOnSelect: true, colors: true };
   try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.term") || "{}")); } catch (e) { return d; }
 })();
 function saveTermPrefs() { try { localStorage.setItem("rihtim.term", JSON.stringify(termPrefs)); } catch (e) { /* a nicety */ } }
@@ -110,7 +110,7 @@ async function connect(s) {
   await new Promise((r) => requestAnimationFrame(r));
   fitActive();
   try {
-    s.id = await api().TerminalOpen(s.container, { shell: s.shell, user: s.user, cols: s.term.cols, rows: s.term.rows });
+    s.id = await api().TerminalOpen(s.container, { shell: s.shell, user: s.user, plain: !termPrefs.colors, cols: s.term.cols, rows: s.term.rows });
     s.status = "open";
     if (T.active === s.key) s.term.focus();
   } catch (e) {
@@ -241,6 +241,7 @@ function paintTermChrome() {
     <span class="small dim mono" style="min-width:22px;text-align:center">${termPrefs.font}</span>
     <button class="icon-btn" data-term-font="1" title="Larger (Ctrl +)">A+</button>
     <button class="icon-btn" data-term-clear title="Clear the screen and scrollback">⌫</button>
+    <label class="check small" title="A colored prompt: user, directory and the command. Applies to new shells."><input type="checkbox" id="term-colors" ${termPrefs.colors ? "checked" : ""}> colors</label>
     <label class="check small" title="Selected text is copied at once"><input type="checkbox" id="term-cos" ${termPrefs.copyOnSelect ? "checked" : ""}> copy on select</label>`;
 }
 
@@ -324,6 +325,7 @@ document.addEventListener("click", (ev) => {
 document.addEventListener("change", (ev) => {
   const id = ev.target.id;
   const s = activeSession();
+  if (id === "term-colors") { termPrefs.colors = ev.target.checked; saveTermPrefs(); return toast("Applies to new shells", "Reconnect to see it here"); }
   if (id === "term-cos") { termPrefs.copyOnSelect = ev.target.checked; return saveTermPrefs(); }
   if (!s) return;
   if (id === "term-shell") { s.shell = termPrefs.shell = ev.target.value; saveTermPrefs(); }

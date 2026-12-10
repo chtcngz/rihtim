@@ -44,7 +44,26 @@ type Config struct {
 	File string `yaml:"-"`
 	// The variables rihtim.yaml was expanded with (process environment over .env over built-ins).
 	Vars map[string]string `yaml:"-"`
+
+	// Where the workspace's own things are (.rihtim: state, generated files): Root, or a variant's
+	// folder. For a variant Root is the base's (its paths are read there), Base is too, and
+	// VariantFile is the variant's rihtim.yaml; BaseProject is the base's project.
+	Home        string `yaml:"-"`
+	Base        string `yaml:"-"`
+	BaseProject string `yaml:"-"`
+	VariantFile string `yaml:"-"`
 }
+
+// HomeDir is where the workspace's own things are: Home, or Root when no one said.
+func (c *Config) HomeDir() string {
+	if c.Home != "" {
+		return c.Home
+	}
+	return c.Root
+}
+
+// IsVariant tells whether the workspace is a variant of another.
+func (c *Config) IsVariant() bool { return c.Base != "" }
 
 // Gateway kinds.
 const (
@@ -110,6 +129,8 @@ type Service struct {
 	baseEnv Pairs
 	Image   string `yaml:"image"`
 	Build   *Build `yaml:"build"`
+	// A variant's image replaces the base's: BaseImage is the base's.
+	BaseImage string `yaml:"-"`
 	// The port the service listens on in its container, where the gateway reaches it.
 	Port int `yaml:"port"`
 	// The port it listens on when run on the developer's machine; the gateway tries it first.
@@ -322,7 +343,9 @@ func FileIn(dir string) string {
 }
 
 // Load reads root/rihtim.yaml with root/.env and the process environment.
-func Load(root string) (*Config, error) {
+func Load(root string) (*Config, error) { return load(root, 0) }
+
+func load(root string, depth int) (*Config, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -334,6 +357,11 @@ func Load(root string) (*Config, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
+	}
+	if v, ok, err := ReadVariant(data); err != nil {
+		return nil, err
+	} else if ok {
+		return loadVariant(root, v, depth)
 	}
 	dotenv, err := ReadDotenv(filepath.Join(root, EnvFile))
 	if err != nil {
@@ -379,6 +407,7 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
 	c.Root = root
+	c.Home = root
 	c.Vars = vars
 	if c.File = FileIn(root); c.File == "" {
 		c.File = filepath.Join(root, FileName)

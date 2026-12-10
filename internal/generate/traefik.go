@@ -132,7 +132,7 @@ func TraefikStatic(plan TraefikPlan) (string, error) {
 }
 
 func traefikService(c *config.Config, plan TraefikPlan, staticHash string) map[string]any {
-	files := FilesOf(c.Root)
+	files := FilesOf(c.HomeDir())
 	svc := map[string]any{}
 	for k, v := range c.Gateway.Compose {
 		svc[k] = deepCopy(v)

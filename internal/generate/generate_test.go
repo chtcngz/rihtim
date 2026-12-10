@@ -143,7 +143,7 @@ func TestWriteAndComposeAcceptsIt(t *testing.T) {
 	if _, err := Write(c, state.State{}); err != nil {
 		t.Fatal(err)
 	}
-	files := FilesOf(c.Root)
+	files := FilesOf(c.HomeDir())
 	script, err := os.ReadFile(files.Switch)
 	if err != nil || strings.Contains(string(script), "\r") || !strings.HasPrefix(string(script), "#!/bin/sh") {
 		t.Errorf("switch.sh must be written with LF: %v", err)

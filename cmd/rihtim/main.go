@@ -164,7 +164,7 @@ func run(args []string) error {
 			fmt.Println("warning:", w)
 		}
 		if err == nil {
-			fmt.Println("Written to", generate.FilesOf(c.Root).Dir)
+			fmt.Println("Written to", generate.FilesOf(c.HomeDir()).Dir)
 		}
 		return err
 	case "up":

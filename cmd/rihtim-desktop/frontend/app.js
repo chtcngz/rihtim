@@ -27,7 +27,11 @@ const state = {
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
-  tab: "logs",            // logs | env | build | files | yaml | traefik
+  // The open tab (logs | terminal | env | build | files | yaml | traefik) is each service's own:
+  // Logs at first, then the one left open there.
+  tabs: {},
+  get tab() { return this.tabs[this.selected] || "logs"; },
+  set tab(v) { this.tabs[this.selected] = v; },
   tasks: [],              // newest first
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
@@ -116,7 +120,7 @@ function firstVisible() {
 function renderSidebar() {
   const ws = state.workspace;
   $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
-  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""} · ${ws.root}` : "Import or open a workspace…";
+  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (variant of ${ws.baseProject})` : ""} · ${ws.root}` : "Import or open a workspace…";
   const groups = [];
   for (const s of state.services) {
     if (profileHidden(s)) continue;
@@ -1499,7 +1503,8 @@ async function renderWorkspaces(main) {
       <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
       <span class="spacer"></span>
       <button class="btn primary" data-action="import">＋ Import a project…</button>
-      <button class="btn" data-action="choose-workspace">Open a folder…</button></div><div style="height:14px"></div></div>
+      <button class="btn" data-action="choose-workspace">Open a folder…</button>
+      ${state.workspace && state.workspace.root && !state.workspace.error ? `<button class="btn" data-action="new-variant" title="A workspace made from ${esc(state.workspace.baseProject || state.workspace.project)}: other profiles, other image versions, its own data">＋ New variant…</button>` : ""}</div><div style="height:14px"></div></div>
     <div class="scroll" style="border-top:1px solid var(--border)">
       ${state.home ? `<div class="ws-home">
         <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
@@ -1513,7 +1518,7 @@ async function renderWorkspaces(main) {
       </div>` : ""}
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
-          <div class="n">${esc(w.name)} ${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
+          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">variant of ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
           <div class="acts">
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
             <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
@@ -1555,7 +1560,7 @@ async function pickImportSource(kind) {
   return inspectImport(path);
 }
 
-async function inspectImport(path) {
+async function inspectImport(path, mode = "copy") {
   const imp = state.imp;
   imp.error = "";
   imp.plan = null;
@@ -1576,7 +1581,7 @@ async function inspectImport(path) {
     o.name = d.name;
     o.files = d.candidates.map((c) => c.path);
     o.on = d.candidates.filter((c) => c.main).map((c) => c.path);
-    imp.mode = "copy";
+    imp.mode = mode;
   }
   render();
   if (!src.zip) replan();
@@ -1633,12 +1638,13 @@ function renderImport(main) {
           <td><input type="checkbox" data-imp-on="${esc(c.path)}" ${o.on.includes(c.path) ? "checked" : ""} ${o.files.includes(c.path) ? "" : "disabled"}></td></tr>`).join("")}
       </table>
       <h2>Workspace</h2>
-      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false"></div>
+      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
+      <div class="field"><span></span><span class="small dim">The compose project: its containers are named after it (${esc(o.name || d.name)}-postgres-1…). Give another to run the same project twice.</span></div>
       <div class="field" style="align-items:start"><span>Where</span><div>
-        <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <b>A new workspace</b>: the project is copied into it, the original is not touched</label>
+        <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <span><b>A new workspace</b>: the project is copied into it, the original is not touched</span></label>
         ${imp.mode === "copy" ? `<div class="row" style="margin-left:22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>Choose…</button></div>
           <div class="small dim" style="margin:4px 0 8px 22px">${homeLine(src.home)}</div>` : ""}
-        <label class="radio"><input type="radio" name="imp-mode" value="inplace" ${imp.mode === "inplace" ? "checked" : ""}> In the project folder itself: rihtim.yaml next to the compose file; every edit in Rıhtım changes the project's own files</label>
+        <label class="radio"><input type="radio" name="imp-mode" value="inplace" ${imp.mode === "inplace" ? "checked" : ""}> <span><b>This folder itself</b>: rihtim.yaml next to the compose file; every edit in Rıhtım changes the project's own files</span></label>
       </div></div>
       <div id="imp-preview"></div>
       <div class="row" style="margin-top:16px">
@@ -1702,12 +1708,23 @@ async function applyImport() {
   }
 }
 
+// Switching workspaces: when the one open now still runs, or running containers hold ports the next
+// one publishes, the user is told and chooses: stop them and switch, switch and leave them, or stay.
 async function openWorkspace(root) {
+  let chk = null;
+  try { chk = await api().CheckSwitch(root); } catch (e) { return toast("Not a workspace", String(e), "error"); }
+  if (chk.same) { state.view = "welcome"; return render(); }
+  let choice = { stopCurrent: false, stop: [] };
+  if (chk.currentRunning > 0 || (chk.clashes || []).length) {
+    choice = await askSwitch(chk);
+    if (!choice) return;
+  }
   try {
-    state.workspace = await api().OpenWorkspace(root);
+    state.workspace = await api().SwitchWorkspace(chk.target, choice.stopCurrent, choice.stop);
   } catch (e) {
     return toast("Could not open it", String(e), "error");
   }
+  if (choice.stopCurrent || choice.stop.length) toast(`Stopping ${choice.stopCurrent ? chk.currentProject : "the containers"}`, "Their containers are kept: they start again as they were", "");
   state.config = null;
   state.services = [];
   state.selected = null;
@@ -1716,6 +1733,54 @@ async function openWorkspace(root) {
   state.view = "welcome";
   await refreshWorkspace();
   render();
+}
+
+// The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
+function askSwitch(chk) {
+  return new Promise((resolve) => {
+    const el = document.createElement("div");
+    el.id = "sw-modal";
+    el.className = "modal-back";
+    const clashes = chk.clashes || [];
+    // Containers of other projects holding the ports; the current one's go with it when it stops.
+    const others = [...new Map(clashes.filter((c) => c.project !== chk.currentProject).map((c) => [c.containerId, c])).values()];
+    const running = chk.currentRunning > 0;
+    const target = esc(chk.targetProject || chk.target);
+    const current = esc(chk.currentProject);
+    el.innerHTML = `<div class="modal sw-modal">
+      <h2>Switch to ${target}?</h2>
+      ${running ? `<div class="sw-block">
+        <div class="sw-title"><span class="dot docker"></span><b>${current}</b> is running <span class="dim">· ${chk.currentRunning} of ${chk.currentTotal} containers up</span></div>
+        <p>Switching does not stop it: it keeps running in Docker, with its ports, memory and CPU, while Rıhtım shows ${target}. Stop it if you will not use it now; its containers are kept and start again as they were.</p>
+      </div>` : ""}
+      ${clashes.length ? `<div class="sw-block warn">
+        <div class="sw-title"><span class="hi-icon">!</span><b>Port clash</b> <span class="dim">· ${clashes.length} port${clashes.length > 1 ? "s" : ""}</span></div>
+        <p>${target} publishes ports that running containers hold. Its services that need them will not start until they are free.</p>
+        <table class="grid sw-ports"><tr><th>Port</th><th>${target} needs it for</th><th>Held by</th></tr>
+          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td><span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}</td></tr>`).join("")}
+        </table>
+        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> Also stop the ${others.length === 1 ? `container` : `${others.length} containers`} of other projects holding them</label>` : ""}
+      </div>` : ""}
+      ${chk.error ? `<p class="dim small">Could not read everything: ${esc(chk.error)}</p>` : ""}
+      <div class="row sw-actions"><button class="btn" data-sw="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-sw="leave">Switch, leave ${running ? "it" : "them"} running</button>
+        <button class="btn primary" data-sw="stop">${running ? `Stop ${current} and switch` : "Stop them and switch"}</button></div>
+    </div>`;
+    document.body.appendChild(el);
+    const done = (v) => { el.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); done(null); } };
+    document.addEventListener("keydown", onKey, true);
+    el.addEventListener("click", (ev) => {
+      if (ev.target === el) return done(null);
+      const b = ev.target.closest("[data-sw]");
+      if (!b) return;
+      if (b.dataset.sw === "cancel") return done(null);
+      if (b.dataset.sw === "leave") return done({ stopCurrent: false, stop: [] });
+      const alsoOthers = !others.length || ($("#sw-others") && $("#sw-others").checked);
+      done({ stopCurrent: running, stop: alsoOthers ? others.map((c) => c.containerId) : [] });
+    });
+    el.querySelector('[data-sw="stop"]').focus();
+  });
 }
 
 // --- events from Go ------------------------------------------------------------------------------------
@@ -1914,7 +1979,8 @@ document.addEventListener("click", async (ev) => {
   }
 
   switch (d.action) {
-    case "up": return task("Up");
+    case "up": return startAll();
+    case "new-variant": return openVariantModal();
     case "down": return task("Down");
     case "update-all": return task("UpdateAll");
     case "choose-workspace": return chooseWorkspace();
@@ -2109,16 +2175,32 @@ document.addEventListener("scroll", (ev) => {
 
 // --- startup -------------------------------------------------------------------------------------------
 
+// Open a folder: a workspace (rihtim.yaml in it or above it) opens; a project folder with compose files
+// becomes a workspace in place, in that same folder, with a project name to give.
 async function chooseWorkspace() {
-  try {
-    state.workspace = await api().ChooseWorkspace();
-  } catch (e) {
-    toast("Not a workspace", String(e), "error");
+  let dir = "";
+  try { dir = await api().ChooseFolder("A workspace, or a project folder with docker-compose.yml"); } catch (e) { return toast("Could not choose", String(e), "error"); }
+  if (!dir) return;
+  let chk = null;
+  try { chk = await api().CheckSwitch(dir); } catch (e) { /* no rihtim.yaml here or above */ }
+  const norm = (p) => (p || "").replace(/[\\/]+$/, "").toLowerCase();
+  if (chk && norm(chk.target) === norm(dir)) return openWorkspace(dir);
+  if (chk) {
+    // rihtim.yaml is in a parent: this folder opens that workspace, unless it is a project of its own.
+    let own = null;
+    try { own = await api().InspectImport(dir); } catch (e) { /* not a project */ }
+    if (!own || !own.detection || !(own.detection.candidates || []).length) return openWorkspace(dir);
   }
-  state.config = null;
-  state.view = state.workspace && !state.workspace.error ? "service" : "welcome";
-  state.services = [];
-  render();
+  newImport();
+  state.view = "import";
+  await inspectImport(dir, "inplace");
+  if (!state.imp.source) {
+    state.view = state.workspace && state.workspace.root ? "service" : "welcome";
+    render();
+    return toast("Not a workspace", "No rihtim.yaml, and no docker-compose.yml to make one from, in " + dir, "error");
+  }
+  const name = $("#imp-name");
+  if (name) { name.focus(); name.select(); }
 }
 
 async function refreshWorkspace() {

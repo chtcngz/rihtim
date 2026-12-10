@@ -536,3 +536,28 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .hl-input { display: inline-flex; align-items: center; gap: 5px; }
 .hl-input input { width: 70px; text-align: right; }
 .hl-row > span:nth-child(2) { width: 215px; }
+
+/* switching workspaces */
+.modal.sw-modal { width: 620px; }
+.sw-block { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.sw-block p { margin: 6px 0 0; line-height: 1.45; color: #b3b9c6; }
+.sw-block.warn .hi-icon { background: rgba(245, 184, 75, .16); color: var(--amber); }
+.sw-block.warn { border-color: rgba(245, 184, 75, .3); border-left: 3px solid rgba(245, 184, 75, .75); background: rgba(245, 184, 75, .05); }
+.sw-title { display: flex; align-items: center; gap: 8px; }
+.sw-ports { margin-top: 8px; }
+.sw-block .check { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+.sw-actions { margin-top: 14px; gap: 8px; }
+
+/* variants */
+.modal.vr-modal { width: 680px; max-height: 86vh; display: flex; flex-direction: column; }
+.modal-back:has(.vr-modal) { padding-top: 6vh; }
+.vr-intro { margin: 0 0 12px; line-height: 1.45; }
+.vr-modal .field { margin: 6px 0; }
+.vr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip.on { border-color: rgba(62, 207, 142, .45); color: var(--green); background: rgba(62, 207, 142, .08); }
+.vr-h { margin: 14px 0 6px; font-size: 13px; }
+.vr-images { overflow: auto; min-height: 80px; border: 1px solid var(--border); border-radius: 8px; }
+.vr-images table { margin: 0; }
+.vr-images input { width: 100%; min-width: 220px; }
+.vr-images tr.off td { opacity: .45; }
+.vr-ports { margin-top: 10px; }

@@ -85,7 +85,7 @@ func Enabled(s *config.Service, st state.State) bool {
 var DockerSocket = "/var/run/docker.sock"
 
 func Write(c *config.Config, st state.State) ([]string, error) {
-	files := FilesOf(c.Root)
+	files := FilesOf(c.HomeDir())
 	script := strings.ReplaceAll(switchScript, "\r\n", "\n")
 	written := map[string]string{
 		files.Switch: script,
@@ -151,7 +151,7 @@ func hash(s string) string {
 // Compose renders the compose file. Every value is final: a $ is written as $$, so compose expands
 // nothing.
 func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (string, []string, error) {
-	files := FilesOf(c.Root)
+	files := FilesOf(c.HomeDir())
 	var warnings []string
 	enabled := map[string]bool{}
 	for _, s := range c.Services {
@@ -197,7 +197,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 	switchVolumes := []any{
 		DockerSocket + ":/var/run/docker.sock",
 		bind(filepath.Dir(files.Switch), "/switch"),
-		bind(filepath.Join(c.Root, state.Dir, state.SwitchDir), "/state"),
+		bind(filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir), "/state"),
 	}
 	volumes := map[string]any{}
 	for k, v := range c.Volumes {
@@ -290,7 +290,7 @@ func buildOf(c *config.Config, s *config.Service) map[string]any {
 		repoDir := c.Abs(c.Repos[b.Repo].Dir)
 		contextDir = filepath.Join(repoDir, filepath.FromSlash(b.Context))
 		ref, revision = "working tree", "unknown"
-		if info, ok := source.ReadInfo(c.Root, s.Name); ok {
+		if info, ok := source.ReadInfo(c.HomeDir(), s.Name); ok {
 			contextDir, ref, revision = info.Context, info.Ref, info.Revision
 		}
 	}

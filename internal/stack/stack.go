@@ -128,7 +128,7 @@ func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, arg
 	for _, w := range warnings {
 		fmt.Fprintln(out, "warning:", w)
 	}
-	files := generate.FilesOf(c.Root)
+	files := generate.FilesOf(c.HomeDir())
 	return append([]string{"compose", "-p", c.Project, "--project-directory", c.Root,
 		"--env-file", files.EnvFile, "-f", files.Compose}, args...), nil
 }
@@ -465,7 +465,7 @@ func (s *Stack) Build(ctx context.Context, out io.Writer, ref string, names ...s
 			r = RefOf(svc, st)
 		}
 		_, err := source.Prepare(ctx, source.Request{
-			Root:    c.Root,
+			Root:    c.HomeDir(),
 			Service: svc.Name,
 			RepoDir: c.Abs(c.Repos[svc.Build.Repo].Dir),
 			Ref:     r,

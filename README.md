@@ -74,6 +74,40 @@ Bir kez çalışıp 0 ile çıkan servisler (`jasper-init` gibi) **Completed** g
 
 CLI karşılıkları: `rihtim files <servis>`, `rihtim yaml <servis> [--compose]`, `rihtim traefik`.
 
+## Bir klasörü açmak
+
+**Open a folder…** ile seçilen klasörde (ya da üstünde) `rihtim.yaml` varsa workspace açılır. Yoksa
+ama klasörde compose dosyası varsa, o klasörün kendisi workspace yapılır: import ekranı "This folder
+itself" seçili ve proje adı alanı odakta gelir. Proje adı compose projesidir, container'lar bu adla
+adlanır; aynı projeyi iki kez çalıştırmak için başka bir ad verilir.
+
+## Varyantlar
+
+Bir workspace'ten (base) türetilen workspace: **Workspaces → ＋ New variant…**. Servisler, dosyalar ve
+gateway base'inkilerdir, her seferinde base'den okunur (base'deki değişiklik varyantta da olur).
+Varyantın kendi compose projesi (kendi container'ları ve volume'leri, yani kendi verisi), kendi
+profilleri ve environment'ı (`.rihtim/state.json`) ve isteğe bağlı farklı image sürümleri vardır.
+Klasöründe sadece küçük bir `rihtim.yaml` durur:
+
+```yaml
+base: C:\work\shop
+project: shop-pg17
+images:
+  postgres: postgis/postgis:17-3.5
+```
+
+Base ile varyantları aynı portları yayınlar, aynı anda çalışamazlar. **Start all** başlamadan önce
+portları tutan çalışan container'ları (hangi projeden olursa olsun) gösterir; **Stop those and start**
+onları durdurup başlatır, **Start anyway** portu boş olanları başlatır.
+
+## Workspace değiştirmek
+
+Açık workspace çalışırken başka birine geçince Rıhtım önce sorar: geçiş eskisini durdurmaz, Docker'da
+çalışmaya (portlarını, belleğini tutmaya) devam eder. Yeni workspace'in yayınlayacağı portları tutan
+çalışan container'lar varsa (hangi projeden olursa olsun) port çakışması olarak listelenir. Seçenekler:
+**Stop … and switch** (eskisini `compose stop` ile durdurur, container'lar silinmez; istenirse çakışan
+diğer container'ları da), **Switch, leave it running** ya da **Cancel**.
+
 ## Docker ekranı
 
 Sol alttaki **Docker**, workspace'ten bağımsız olarak tüm Docker engine'ini gösterir; Docker Desktop'a

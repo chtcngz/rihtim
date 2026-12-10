@@ -134,13 +134,49 @@ func (e *engine) do(req *http.Request, into any) error {
 }
 
 // Shells, in the order "auto" tries them.
-var shells = map[string]string{
+var plainShells = map[string]string{
 	"auto": `if command -v bash >/dev/null 2>&1; then exec bash -l; elif command -v ash >/dev/null 2>&1; then exec ash -l; else exec sh; fi`,
 	"bash": "exec bash -l",
 	"zsh":  "exec zsh -l",
 	"ash":  "exec ash -l",
 	"sh":   "exec sh",
 }
+
+// With a colored prompt ash and sh start as interactive shells, not login ones: a login shell's
+// /etc/profile sets its own PS1 (Alpine's does). bash keeps its profile: PROMPT_COMMAND puts the
+// prompt back before each line.
+var shells = map[string]string{
+	"auto": `if command -v bash >/dev/null 2>&1; then exec bash -l; elif command -v ash >/dev/null 2>&1; then exec ash; else exec sh; fi`,
+	"bash": "exec bash -l",
+	"zsh":  "exec zsh -l",
+	"ash":  "exec ash",
+	"sh":   "exec sh",
+}
+
+// promptPrelude sets a quiet colored prompt: user@host in green, the directory in blue, the sign
+// dim, and what is typed a little brighter (bash 4.4+, which resets it before the output with PS0).
+// busybox gets its prompt escapes; dash, which has none, the same colors spelt out.
+const promptPrelude = `e=$(printf '\033')
+u=$(id -un 2>/dev/null || whoami 2>/dev/null || echo "${USER:-?}")
+h=$(hostname 2>/dev/null || echo "$HOSTNAME")
+if [ "$(id -u 2>/dev/null)" = 0 ]; then p='#'; else p='$'; fi
+if command -v bash >/dev/null 2>&1; then
+  RIHTIM_PS1='\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\[\e[90m\]\$\[\e[0m\] '
+  RIHTIM_PS0=''
+  if bash -c '[ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 44 ]' 2>/dev/null; then
+    RIHTIM_PS1="$RIHTIM_PS1"'\[\e[1;97m\]'
+    RIHTIM_PS0='\e[0m'
+  fi
+  export RIHTIM_PS1 RIHTIM_PS0
+  export PROMPT_COMMAND='PS1=$RIHTIM_PS1; PS0=$RIHTIM_PS0'
+fi
+if sh --help 2>&1 | grep -q BusyBox; then
+  PS1="\[$e[32m\]\u@\h\[$e[0m\]:\[$e[34m\]\w\[$e[0m\]\[$e[90m\]$p\[$e[0m\] "
+else
+  PS1="$e[32m$u@$h$e[0m:$e[34m\$PWD$e[0m$e[90m$p$e[0m "
+fi
+export PS1
+`
 
 // Session is a shell running in a container over a TTY.
 type Session struct {
@@ -160,6 +196,8 @@ type ExecOptions struct {
 	Dir     string `json:"dir"`
 	Cols    int    `json:"cols"`
 	Rows    int    `json:"rows"`
+	// Plain leaves the prompt as the image sets it, with no colors of Rıhtım's.
+	Plain bool `json:"plain"`
 }
 
 func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error) {
@@ -169,9 +207,16 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 	}
 	script := o.Command
 	if script == "" {
-		script = shells[o.Shell]
+		set := shells
+		if o.Plain {
+			set = plainShells
+		}
+		script = set[o.Shell]
 		if script == "" {
-			script = shells["auto"]
+			script = set["auto"]
+		}
+		if !o.Plain {
+			script = promptPrelude + script
 		}
 	}
 	create := map[string]any{
