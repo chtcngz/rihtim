@@ -100,8 +100,10 @@ Bir servise tıklayınca:
 - **Üst kısım:** nerede koştuğu, container durumu, imajın hangi branch ve commit'ten derlendiği,
   CPU/bellek. Düğmeler: Start/Stop, Restart, Update, **Keep on my machine** (açılış debug'ı için,
   aşağıda), Turn off.
-- **Logs:** canlı log; filtre (Ctrl+F), yalnız hata/uyarı, takip, satır kaydırma, dosyaya kaydetme.
-  Container yeniden başlayınca kendiliğinden yeniden bağlanır.
+- **Logs:** canlı log, seviyeye göre renkli (IntelliJ'deki gibi); filtre (Ctrl+F), yalnız
+  hata/uyarı, takip, satır kaydırma, dosyaya kaydetme. Son 1000 satırla açılır, yukarı
+  kaydırdıkça eskileri gelir (en çok 20.000 satır). Container yeniden başlayınca kendiliğinden
+  yeniden bağlanır.
 - **Environment:**
   - *In Docker:* container'ın env'leri. Değiştirip **Apply** dersen container yeniden yaratılır.
     Değişiklik `devenv.yaml`'a değil senin durumuna (`.dev/state.json`) yazılır; **reset** ile geri

@@ -5,7 +5,9 @@
 const api = () => window.go.main.App;
 const on = (name, fn) => window.runtime.EventsOn(name, fn);
 
+// Lines kept of a followed log, and of one the developer reads back or searches in.
 const MAX_LOG_LINES = 5000;
+const MAX_OLDER_LINES = 20000;
 const WHERE = {
   docker: "Docker",
   host: "Your machine",
@@ -27,7 +29,8 @@ const state = {
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
   unseenTasks: 0,
-  logs: { id: null, service: null, lines: [], filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
+  // older: more | loading | start (of the log) | limit | failed | cleared; stream counts the logs opened
+  logs: { id: null, service: null, stream: 0, settled: false, lines: [], rest: "", older: "more", filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
   branches: {},           // service -> [branches]
   branchMenu: { service: null, filter: "", active: -1, loading: false }, // service: whose menu is open
   env: { service: null, docker: [], edits: {}, host: null },
@@ -269,36 +272,121 @@ function logNote(s) {
 async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
-  Object.assign(l, { id: null, service: name, lines: [], ended: false });
+  const stream = l.stream + 1;
+  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], rest: "", older: "more", ended: false });
   paintLog();
   try {
     l.id = await api().StartLogs(name, 1000);
+    // The first lines come in batches: until they are there, the view is not short of older ones.
+    setTimeout(() => {
+      if (l.stream !== stream) return;
+      l.settled = true;
+      fillLog();
+    }, 500);
   } catch (e) {
-    l.lines.push(`(${e})`);
+    addLines([`(${e})`]);
     paintLog();
   }
 }
 
-function lineClass(line) {
-  if (/\b(ERROR|FATAL|SEVERE|Exception|panic:)\b/.test(line)) return "error";
-  if (/\bWARN(ING)?\b/.test(line)) return "warn";
-  return "";
+// The heads of the log lines the stack's images write, each as parts that cover the whole line. The
+// level part decides the line's color; the others are colored as IntelliJ's console does.
+const LOG_TIME = String.raw`\d{4}[-/]\d\d[-/]\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z| UTC|[+-]\d\d:?\d\d)?`;
+const LOG_FORMATS = [
+  // Spring Boot: 2026-12-10T16:56:30.926Z  INFO 1 --- [app] [thread] logger : message
+  [String.raw`(${LOG_TIME})( +)([A-Z]+)( \d+)( --- )((?:\[[^\]]*\] ?)+)(\S+)( *: ?)(.*)`,
+    ["time", "", "level", "pid", "dim", "thread", "logger", "dim", "msg"]],
+  // Kafka: [2026-12-10 16:56:12,345] INFO message (logger)
+  [String.raw`(\[${LOG_TIME}\])( )([A-Z]+)( )(.*?)( \([\w.$-]+\))?`, ["time", "", "level", "", "msg", "logger"]],
+  // PostgreSQL: 2026-12-10 16:56:10.367 UTC [49] LOG:  message; its first start prints dots before it
+  [String.raw`(.*?)(${LOG_TIME})( \[\d+\] )([A-Z]+\d?)(:\s+)(.*)`, ["msg", "time", "pid", "level", "dim", "msg"]],
+  // NATS: [1] 2026/12/10 16:56:09.139834 [INF] message; nginx the same without the pid
+  [String.raw`(\[\d+\] )?(${LOG_TIME})( \[)(TRC|DBG|INF|WRN|ERR|FTL|debug|info|notice|warn|error|crit|alert|emerg)(\] ?)(.*)`, ["pid", "time", "dim", "level", "dim", "msg"]],
+  // Redis: 1:M 10 Dec 2026 16:56:09.330 * message
+  [String.raw`(\d+:[A-Z] )(\d+ \w{3} \d{4} [\d:.]+)( )([.*#-])( )(.*)`, ["pid", "time", "", "level", "", "msg"]],
+  // Caddy: {"level":"info","ts":1796921769.4,"msg":"message",...}
+  [String.raw`(\{"level":")(\w+)(",.*?"msg":")((?:[^"\\]|\\.)*)(".*)`, ["dim", "level", "dim", "msg", "dim"]],
+  // Anything else that starts with a time: its level if it names one, none otherwise.
+  [String.raw`(\[?${LOG_TIME}\]?)(.{0,80}?\b)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL)(\b.*)`, ["time", "", "level", "msg"]],
+  [String.raw`(${LOG_TIME})( .*)`, ["time", "msg"]],
+  // initdb: warning: message; a tool's own output, so the lines after it are not its rest
+  [String.raw`([\w./-]+: )(warning|error|fatal)(: .*)`, ["", "level", "msg"], "alone"],
+].map(([re, parts, alone]) => ({ re: new RegExp(`^${re}$`, "s"), parts, alone }));
+
+const LOG_LEVELS = Object.fromEntries(Object.entries({
+  trace: "TRACE TRC",
+  debug: "DEBUG DBG DEBUG1 DEBUG2 DEBUG3 DEBUG4 DEBUG5 . -",
+  info: "INFO INF LOG NOTICE *",
+  warn: "WARN WARNING WRN #",
+  error: "ERROR ERR SEVERE CRIT CRITICAL ALERT EMERG FATAL FTL PANIC",
+}).flatMap(([level, names]) => names.split(" ").map((name) => [name, level])));
+
+const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b)/;
+
+// A line as it is shown: its level and its parts ([class, text]). before is the level the lines above
+// leave it (their next): a line without a head of its own (a stack trace, the rest of a message)
+// belongs to them.
+function parseLine(text, before) {
+  for (const { re, parts, alone } of LOG_FORMATS) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const at = parts.indexOf("level");
+    // PostgreSQL's DETAIL, HINT and STATEMENT lines are no levels: they explain the line above.
+    const level = at < 0 ? "" : LOG_LEVELS[m[at + 1].toUpperCase()] || before;
+    return { text, level, next: alone ? "" : level, parts: parts.map((cls, i) => [cls, m[i + 1] || ""]) };
+  }
+  // An exception nobody logged (printStackTrace) is an error whatever was above it.
+  const level = before !== "warn" && EXCEPTION.test(text) ? "error" : before;
+  const frame = /^(\s+at .*\()([^()]*)(\).*)$/.exec(text);
+  return { text, level, next: level, parts: frame ? [["frame", frame[1]], ["source", frame[2]], ["frame", frame[3]]] : [["msg", text]] };
+}
+
+// Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.
+function parseLines(raws, before) {
+  return raws.map((raw) => {
+    // compose clears the line (ESC[K) even with --no-color.
+    const clean = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "");
+    const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)(?: |$)/.exec(clean);
+    const line = parseLine(stamp ? clean.slice(stamp[0].length) : clean, before);
+    line.at = stamp ? stamp[1] : "";
+    before = line.next;
+    return line;
+  });
+}
+
+function addLines(raws) {
+  const l = state.logs;
+  const added = parseLines(raws, l.lines.length ? l.lines[l.lines.length - 1].next : "");
+  l.lines.push(...added);
+  return added;
 }
 
 function lineVisible(line) {
   const l = state.logs;
-  if (l.errorsOnly && !lineClass(line)) return false;
-  return !l.filter || line.toLowerCase().includes(l.filter.toLowerCase());
+  if (l.errorsOnly && line.level !== "error" && line.level !== "warn") return false;
+  return !l.filter || line.text.toLowerCase().includes(l.filter.toLowerCase());
 }
 
 function lineHTML(line) {
-  const l = state.logs;
-  let html = esc(line);
-  if (l.filter) {
-    const f = esc(l.filter).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    html = html.replace(new RegExp(f, "gi"), (m) => `<mark>${m}</mark>`);
-  }
-  return `<div class="line ${lineClass(line)}">${html || " "}</div>`;
+  const filter = state.logs.filter;
+  const hits = filter
+    ? [...line.text.matchAll(new RegExp(filter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"))].map((m) => [m.index, m.index + m[0].length])
+    : [];
+  let start = 0;
+  const html = line.parts.map(([cls, text]) => {
+    // A match can run over several parts: each marks its share of it.
+    let out = "", at = 0;
+    for (const [from, to] of hits) {
+      const a = Math.max(from - start, at), b = Math.min(to - start, text.length);
+      if (a >= b) continue;
+      out += `${esc(text.slice(at, a))}<mark>${esc(text.slice(a, b))}</mark>`;
+      at = b;
+    }
+    out += esc(text.slice(at));
+    start += text.length;
+    return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
+  }).join("");
+  return `<div class="line ${line.level}">${html || " "}</div>`;
 }
 
 function paintLog() {
@@ -306,31 +394,113 @@ function paintLog() {
   if (!el) return;
   const l = state.logs;
   const visible = l.lines.filter(lineVisible);
-  el.innerHTML = visible.length
+  el.innerHTML = `<div class="marker" id="log-older"></div>` + (visible.length
     ? visible.map(lineHTML).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
-    : `<div class="empty">${l.lines.length ? "No line matches." : l.ended ? "No log: the container is not running." : "Waiting for the log…"}</div>`;
+    : `<div class="empty">${l.lines.length ? "No line matches." : l.ended ? "No log: the container is not running." : "Waiting for the log…"}</div>`);
+  paintOlder();
   if (l.follow) el.scrollTop = el.scrollHeight;
+  fillLog();
 }
 
 function appendLog(text) {
   const l = state.logs;
-  // compose clears the line (ESC[K) even with --no-color.
-  const lines = text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "").split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  l.lines.push(...lines);
-  let trimmed = false;
-  if (l.lines.length > MAX_LOG_LINES) {
-    l.lines.splice(0, l.lines.length - MAX_LOG_LINES);
-    trimmed = true;
-  }
+  // The text comes in batches that can end inside a line: its start waits for the rest.
+  const raws = (l.rest + text).split("\n");
+  l.rest = raws.pop();
+  const lines = addLines(raws);
   const el = $("#log");
+  if (el && el.querySelector(".empty")) paintLog();
+  else if (el) el.insertAdjacentHTML("beforeend", lines.filter(lineVisible).map(lineHTML).join(""));
+  const max = l.follow && !l.filter && !l.errorsOnly ? MAX_LOG_LINES : MAX_OLDER_LINES;
+  // In bulk: dropping lines one by one would lay the log out again for each.
+  if (l.lines.length > max + 1000) {
+    dropOldest(l.lines.length - max);
+    if (l.older !== "cleared") l.older = max === MAX_LOG_LINES ? "more" : "limit";
+    paintOlder();
+  }
+  if (el && l.follow) el.scrollTop = el.scrollHeight;
+}
+
+// Drops the first lines; the ones in view stay where they are.
+function dropOldest(count) {
+  const gone = state.logs.lines.splice(0, count).filter(lineVisible).length;
+  const el = $("#log");
+  if (!el || !gone) return;
+  const rows = el.querySelectorAll(".line"), height = el.scrollHeight;
+  for (let i = 0; i < gone; i++) rows[i].remove();
+  el.scrollTop -= height - el.scrollHeight;
+}
+
+// --- older log lines: they come as the log is scrolled up
+
+function paintOlder() {
+  const el = $("#log-older"), l = state.logs;
   if (!el) return;
-  if (trimmed || el.querySelector(".empty")) return paintLog();
-  const html = lines.filter(lineVisible).map(lineHTML).join("");
-  if (html) el.insertAdjacentHTML("beforeend", html);
-  // Keep the DOM bounded as well.
-  while (el.childElementCount > MAX_LOG_LINES) el.firstElementChild.remove();
-  if (l.follow) el.scrollTop = el.scrollHeight;
+  el.innerHTML = !l.lines.length ? "" : {
+    more: `<button class="link" data-log="older">Load older lines</button>`,
+    loading: "Loading older lines…",
+    failed: `Could not load older lines. <button class="link" data-log="older">Try again</button>`,
+    start: "— the log starts here —",
+    limit: `— the last ${MAX_OLDER_LINES} lines; devenv logs has the older ones —`,
+    cleared: "",
+  }[l.older];
+}
+
+// Loads older lines while the top of the log is in view: it was scrolled to, or the lines (the ones
+// that match, in a search) do not fill the view.
+function fillLog() {
+  const el = $("#log");
+  if (el && el.scrollTop < 300 && state.logs.older === "more") loadOlder();
+}
+
+async function loadOlder() {
+  const l = state.logs, stream = l.stream;
+  const oldest = () => (l.lines.find((line) => line.at) || {}).at;
+  const before = oldest();
+  if (!l.settled || !before || l.older === "loading") return;
+  l.older = "loading";
+  paintOlder();
+  let page;
+  try {
+    // A search can need many pages to fill the view, and reading one reads all that is after it.
+    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.errorsOnly ? 5000 : 1000);
+  } catch (e) {
+    if (l.stream !== stream || l.older !== "loading") return;
+    l.older = "failed";
+    paintOlder();
+    return toast("Could not load older lines", String(e), "error");
+  }
+  // Not the lines before the oldest one anymore: another log, or this one cleared or cut meanwhile.
+  if (l.stream !== stream || l.older !== "loading" || oldest() !== before) return;
+  prependLog(page.lines || []);
+  l.older = page.start ? "start" : l.lines.length >= MAX_OLDER_LINES ? "limit" : "more";
+  paintOlder();
+  fillLog();
+}
+
+function prependLog(raws) {
+  const l = state.logs, el = $("#log");
+  const added = parseLines(raws, "");
+  let before = added.length ? added[added.length - 1].next : "";
+  // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
+  const changed = [];
+  for (const line of l.lines) {
+    const now = { ...parseLine(line.text, before), at: line.at };
+    if (now.level === line.level && now.next === line.next) break;
+    changed.push(now);
+    before = now.next;
+  }
+  const gone = l.lines.splice(0, changed.length).filter(lineVisible).length;
+  added.push(...changed);
+  l.lines = added.concat(l.lines);
+  const shown = added.filter(lineVisible);
+  if (!el || (!shown.length && !gone)) return;
+  if (el.querySelector(".empty")) return paintLog();
+  const top = el.scrollTop, height = el.scrollHeight;
+  const rows = el.querySelectorAll(".line");
+  for (let i = 0; i < gone; i++) rows[i].remove();
+  $("#log-older").insertAdjacentHTML("afterend", shown.map(lineHTML).join(""));
+  el.scrollTop = l.follow ? el.scrollHeight : top + el.scrollHeight - height;
 }
 
 // --- environment ------------------------------------------------------------------------------------
@@ -705,8 +875,9 @@ document.addEventListener("click", async (ev) => {
       return;
   }
 
-  if (d.log === "clear") { state.logs.lines = []; return paintLog(); }
-  if (d.log === "save") return call("SaveText", `${name}.log`, state.logs.lines.join("\n") + "\n");
+  if (d.log === "clear") { Object.assign(state.logs, { lines: [], older: "cleared" }); return paintLog(); }
+  if (d.log === "older") return loadOlder();
+  if (d.log === "save") return call("SaveText", `${name}.log`, state.logs.lines.map((line) => line.text).join("\n") + "\n");
 
   if (d.copy) {
     await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
@@ -814,6 +985,7 @@ document.addEventListener("scroll", (ev) => {
     const box = $("#log-follow");
     if (box) box.checked = atEnd;
   }
+  fillLog();
 }, true);
 
 // --- startup -------------------------------------------------------------------------------------------
@@ -849,6 +1021,7 @@ async function boot() {
   on("logs:output", ({ id, text }) => { if (id === state.logs.id) appendLog(text); });
   on("logs:end", ({ id }) => {
     if (id !== state.logs.id) return;
+    if (state.logs.rest) appendLog("\n");
     state.logs.ended = true;
     state.logs.id = null;
     paintLog();

@@ -577,8 +577,9 @@ func parseConfig(root, devenv, env string) (*config.Config, error) {
 
 // --- logs ----------------------------------------------------------------------------------------
 
-// StartLogs streams a service's log as logs:output events until StopLogs; logs:end tells that the
-// stream ended by itself (the container stopped).
+// StartLogs streams a service's log as logs:output events until StopLogs, each line after Docker's
+// timestamp (OlderLogs goes by it); logs:end tells that the stream ended by itself (the container
+// stopped).
 func (a *App) StartLogs(name string, tail int) (string, error) {
 	s, err := a.current()
 	if err != nil {
@@ -592,7 +593,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 	a.mu.Unlock()
 	go func() {
 		out := newEventWriter(a.ctx, "logs:output", id, 0)
-		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, NoPrefix: true}, name)
+		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, Timestamps: true, NoPrefix: true}, name)
 		out.Close()
 		ended := ctx.Err() == nil
 		a.mu.Lock()
@@ -608,6 +609,25 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 		}
 	}()
 	return id, nil
+}
+
+type LogPage struct {
+	Lines []string `json:"lines"`
+	// The log starts with them.
+	Start bool `json:"start"`
+}
+
+// OlderLogs are up to count lines of a service's log from right before the one stamped before;
+// newer is how many the caller has from that one on.
+func (a *App) OlderLogs(name, before string, newer, count int) (LogPage, error) {
+	s, err := a.current()
+	if err != nil {
+		return LogPage{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	defer cancel()
+	lines, start, err := s.OlderLogs(ctx, name, before, newer, count)
+	return LogPage{Lines: lines, Start: start}, err
 }
 
 func (a *App) StopLogs(id string) {

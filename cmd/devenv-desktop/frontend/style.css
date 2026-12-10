@@ -120,15 +120,32 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: 12px; }
 .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--border); }
 .toolbar input[type=search] { width: 280px; }
 .toolbar .spacer { flex: 1; }
-.log { flex: 1; overflow: auto; padding: 8px 0 16px; font: 12px/1.6 var(--mono); background: var(--bg); }
-.log .line { padding: 0 24px; white-space: pre; }
-.log.wrap .line { white-space: pre-wrap; word-break: break-all; }
-.log .line:hover { background: #141824; }
-.log .line.error { color: #ff8f98; }
-.log .line.warn { color: #f3c676; }
+/* Its scroll position is kept by app.js as lines come and go above. */
+.log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: 12px/1.6 var(--mono); background: var(--bg); }
+.log .line { width: max-content; min-width: 100%; padding: 0 24px 0 21px; border-left: 3px solid transparent; white-space: pre; }
+.log.wrap .line { width: auto; white-space: pre-wrap; word-break: break-all; }
+.log .line.error { border-left-color: var(--red); background: rgba(240, 98, 109, .09); }
+.log .line.warn { border-left-color: var(--amber); background: rgba(245, 184, 75, .06); }
+.log .line:hover { background: #1a2030; }
+.log .l-time, .log .l-thread { color: var(--muted); }
+.log .l-dim { color: var(--faint); }
+.log .l-pid { color: #c792ea; }
+.log .l-logger { color: #56c8d8; }
+.log .l-level { font-weight: 600; color: var(--green); }
+.log .trace .l-level { color: var(--gray); }
+.log .debug .l-level { color: var(--blue); }
+.log .warn .l-level { color: var(--amber); }
+.log .error .l-level { color: var(--red); }
+.log .warn .l-msg { color: #f3c676; }
+.log .error .l-msg { color: #ff8f98; }
+.log .debug .l-msg, .log .trace .l-msg { color: var(--muted); }
+.log .l-frame { color: var(--muted); }
+.log .error .l-frame { color: #c98086; }
+.log .l-source { color: var(--accent); }
 .log mark { background: rgba(106, 166, 255, .35); color: inherit; border-radius: 2px; }
 .log .empty { padding: 24px; color: var(--faint); font-family: var(--sans); }
-.log .marker { padding: 4px 24px; color: var(--faint); font-family: var(--sans); font-size: 12px; }
+.log .marker { padding: 4px 24px; color: var(--muted); font-family: var(--sans); font-size: 12px; }
+.log .marker:empty { display: none; }
 
 /* --- tables ---------------------------------------------------------------------------------- */
 table.env { width: 100%; border-collapse: collapse; font-size: 12.5px; }
