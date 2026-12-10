@@ -29,6 +29,7 @@ const state = {
   unseenTasks: 0,
   logs: { id: null, service: null, lines: [], filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
   branches: {},           // service -> [branches]
+  branchMenu: { service: null, filter: "", active: -1, loading: false }, // service: whose menu is open
   env: { service: null, docker: [], edits: {}, host: null },
   config: null,           // {devenv, env, example}
   configTab: "devenv",
@@ -127,9 +128,24 @@ function render() {
   if (state.view === "service") return renderService(main);
 }
 
+// Leaves the welcome screen for the services once the workspace is known to load and has some; tells
+// whether it did. The two become known in either order: the first status event can come while
+// Workspace() is still asking Docker.
+function leaveWelcome() {
+  const ws = state.workspace;
+  if (state.view !== "welcome" || !ws || ws.error || !state.services.length) return false;
+  state.view = "service";
+  if (!svc(state.selected)) state.selected = (state.services.find((s) => !s.generated && s.switch) || state.services[0]).name;
+  return true;
+}
+
 function renderWelcome(main) {
   const ws = state.workspace || {};
-  const problem = ws.error && ws.root ? `<div class="note error">${esc(ws.error)}</div>` : "";
+  if (!ws.error) {
+    main.innerHTML = `<div class="welcome"><h1>${ws.dockerError ? "Waiting for Docker" : "Loading the services…"}</h1></div>`;
+    return;
+  }
+  const problem = ws.root ? `<div class="note error">${esc(ws.error)}</div>` : "";
   main.innerHTML = `<div class="welcome">
     <h1>${ws.root ? "The workspace does not load" : "Choose the workspace"}</h1>
     <p>The workspace is the dev-env folder: the one with <b>devenv.yaml</b>. devenv remembers it.</p>
@@ -207,7 +223,10 @@ function refreshService() {
   const tmp = document.createElement("div");
   tmp.innerHTML = serviceHeader(s);
   head.replaceWith(tmp.firstElementChild);
-  if (state.tab === "build") renderBuildOutput();
+  if (state.tab === "build") {
+    refreshBuild(s);
+    renderBuildOutput();
+  }
   const note = $("#log-note");
   if (note && note.innerHTML !== logNote(s)) note.innerHTML = logNote(s);
 }
@@ -368,6 +387,28 @@ function lastTaskOf(name) {
   return state.tasks.find((t) => t.service === name && /^(Update|Build|Start|Turn on)/.test(t.title));
 }
 
+function buildCards(s) {
+  return `<div class="card"><div class="small" style="color:var(--muted)">Image built from</div>
+        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : "not built yet"}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">${s.image.exists ? "built " + esc(ago(s.image.created)) : ""}</div></div>
+      <div class="card"><div class="small" style="color:var(--muted)">Builds from</div>
+        <div class="big">${esc(s.desiredRef)}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">repository ${esc(s.repo)}; its latest commit on every update</div></div>`;
+}
+
+// Brings an open Build tab up to the service's status: its image and ref change under it.
+function refreshBuild(s) {
+  const cards = $("#build-cards");
+  if (!cards) return;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = buildCards(s);
+  if (cards.innerHTML !== tmp.innerHTML) cards.innerHTML = tmp.innerHTML;
+  // The box follows the ref, unless something else was put in it.
+  const box = $("#ref-input");
+  if (box.value === cards.dataset.ref) box.value = s.desiredRef;
+  cards.dataset.ref = s.desiredRef;
+}
+
 function renderBuild(body, s) {
   const t = lastTaskOf(s.name);
   if (!s.built) {
@@ -377,21 +418,18 @@ function renderBuild(body, s) {
       <h2>Last update</h2><pre class="output" id="build-output"></pre></div>`;
     return renderBuildOutput();
   }
-  const branches = state.branches[s.name] || [];
+  // Drawn again while open (a task started or ended): what is in the box stays.
+  const box = body.querySelector("#ref-input");
+  const ref = box ? box.value : s.desiredRef;
   body.innerHTML = `<div class="scroll">
-    <div class="grid2">
-      <div class="card"><div class="small" style="color:var(--muted)">Image built from</div>
-        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : "not built yet"}</div>
-        <div class="small" style="color:var(--faint);margin-top:4px">${s.image.exists ? "built " + esc(ago(s.image.created)) : ""}</div></div>
-      <div class="card"><div class="small" style="color:var(--muted)">Builds from</div>
-        <div class="big">${esc(s.desiredRef)}</div>
-        <div class="small" style="color:var(--faint);margin-top:4px">repository ${esc(s.repo)}; its latest commit on every update</div></div>
-    </div>
+    <div class="grid2" id="build-cards" data-ref="${esc(s.desiredRef)}">${buildCards(s)}</div>
     <h2>Build from another ref <span class="hint">A branch, tag or commit of origin; "." for your checkout's working tree, uncommitted changes included.</span></h2>
     <div class="row">
-      <input type="text" class="ref-input" id="ref-input" list="branch-list" value="${esc(s.desiredRef)}" spellcheck="false" placeholder="main">
-      <datalist id="branch-list">${branches.map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
-      <button class="btn" data-branches>${branches.length ? `${branches.length} branches loaded` : "Load branches"}</button>
+      <div class="combo">
+        <input type="text" class="ref-input" id="ref-input" value="${esc(ref)}" spellcheck="false" autocomplete="off" placeholder="main">
+        <div class="menu hidden" id="branch-menu"></div>
+      </div>
+      <button class="btn" data-branches title="origin's branches, as they are now"></button>
       <button class="btn primary" data-build-update ${busy(s.name) ? "disabled" : ""}>Update from it</button>
       <button class="btn" data-ref-save title="Keep it as the ref; the next update builds it">Save only</button>
       <button class="link small" data-ref-reset>back to devenv.yaml's</button>
@@ -399,7 +437,66 @@ function renderBuild(body, s) {
     <h2>${t ? esc(t.title) : "Build output"} <span class="hint">${t ? (t.running ? "running…" : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
     <pre class="output" id="build-output"></pre>
   </div>`;
+  paintBranches();
   renderBuildOutput();
+}
+
+// The branch menu under the ref box. Not a <datalist>: that one offers only what matches the box's
+// text, which is the current ref to begin with, so it hid every other branch.
+function matchingBranches() {
+  const filter = state.branchMenu.filter.trim().toLowerCase();
+  return (state.branches[state.selected] || []).filter((b) => b.toLowerCase().includes(filter));
+}
+
+function paintBranches() {
+  const menu = $("#branch-menu"), button = $("[data-branches]");
+  if (!menu || !button) return;
+  const m = state.branchMenu;
+  const all = state.branches[state.selected];
+  button.textContent = m.loading ? "Loading…" : all ? `${all.length} branches ▾` : "Load branches";
+  button.disabled = m.loading;
+  const open = m.service === state.selected;
+  menu.classList.toggle("hidden", !open);
+  if (!open) return;
+  const shown = matchingBranches();
+  menu.innerHTML = shown.map((b, i) => `<button class="item ${i === m.active ? "active" : ""}" data-branch="${esc(b)}" tabindex="-1">${esc(b)}</button>`).join("")
+    || `<div class="none">${all ? "No branch matches; a tag or a commit works too." : "Loading the branches…"}</div>`;
+  const active = menu.querySelector(".active");
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+// Opens the menu with the branches that match filter: all of them unless the developer types.
+function openBranches(filter = "") {
+  Object.assign(state.branchMenu, { service: state.selected, filter, active: -1 });
+  paintBranches();
+}
+
+function closeBranches() {
+  if (state.branchMenu.service === null) return;
+  state.branchMenu.service = null;
+  paintBranches();
+}
+
+function pickBranch(branch) {
+  $("#ref-input").value = branch;
+  closeBranches();
+}
+
+// Opens the menu at once with the branches already known, and brings origin's current ones.
+async function loadBranches(name) {
+  state.branchMenu.loading = true;
+  openBranches();
+  // What is typed next replaces the current ref and filters the menu.
+  $("#ref-input").focus();
+  $("#ref-input").select();
+  try {
+    state.branches[name] = (await api().Branches(name)) || [];
+  } catch (e) {
+    toast("Could not list the branches", String(e), "error");
+    if (!state.branches[name]) state.branchMenu.service = null;
+  }
+  state.branchMenu.loading = false;
+  paintBranches();
 }
 
 function renderBuildOutput() {
@@ -510,12 +607,8 @@ async function configAction(kind) {
 function onStatus(services) {
   const before = JSON.stringify(state.services);
   state.services = services || [];
+  if (leaveWelcome()) return render();
   if (JSON.stringify(state.services) === before) return;
-  if (state.view === "welcome" && state.services.length && state.workspace && !state.workspace.error) {
-    state.view = "service";
-    state.selected = state.selected || (state.services.find((s) => !s.generated && s.switch) || state.services[0]).name;
-    return render();
-  }
   renderSidebar();
   if (state.view === "service") refreshService();
 }
@@ -553,7 +646,12 @@ function rerenderForTasks() {
 
 // --- user input ----------------------------------------------------------------------------------------
 
+document.addEventListener("mousedown", (ev) => {
+  if (!ev.target.closest(".combo, [data-branches]")) closeBranches();
+});
+
 document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "ref-input" && state.branches[state.selected]) return openBranches();
   const el = ev.target.closest("button, [data-open], #workspace");
   if (!el) return;
   const d = el.dataset;
@@ -633,22 +731,16 @@ document.addEventListener("click", async (ev) => {
   }
   if ("envDiscard" in d) { state.env.edits = {}; state.env.service = null; return renderTab(); }
 
-  if ("branches" in d) {
-    el.disabled = true;
-    el.textContent = "Loading…";
-    try {
-      state.branches[name] = await api().Branches(name);
-    } catch (e) {
-      toast("Could not list the branches", String(e), "error");
-    }
-    return renderTab();
-  }
+  if ("branches" in d) return state.branchMenu.service === name ? closeBranches() : loadBranches(name);
+  if (d.branch) return pickBranch(d.branch);
   if ("buildUpdate" in d) return task("Update", name, $("#ref-input").value.trim());
   if ("refSave" in d) {
     await call("SetRef", name, $("#ref-input").value.trim());
     return toast("Saved", `${s.label} builds from ${$("#ref-input").value.trim() || "devenv.yaml's ref"} on the next update.`);
   }
   if ("refReset" in d) {
+    // Whatever is in the box goes; it follows the ref from here on (refreshBuild).
+    $("#ref-input").value = $("#build-cards").dataset.ref;
     await call("SetRef", name, "");
     return toast("Back to devenv.yaml's ref", "It applies on the next update.");
   }
@@ -660,6 +752,7 @@ document.addEventListener("input", (ev) => {
     state.logs.filter = t.value;
     return paintLog();
   }
+  if (t.id === "ref-input" && state.branches[state.selected]) return openBranches(t.value);
   if (t.dataset.env !== undefined) {
     const v = state.env.docker.find((x) => x.key === t.dataset.env);
     if (v && t.value === v.value) delete state.env.edits[v.key];
@@ -691,6 +784,16 @@ document.addEventListener("keydown", (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
   if (mod && ev.key === "f" && $("#log-filter")) { ev.preventDefault(); $("#log-filter").focus(); }
   if (mod && ev.key === "s" && state.view === "config") { ev.preventDefault(); configAction("save"); }
+  if (ev.target.id === "ref-input" && state.branchMenu.service === state.selected) {
+    const m = state.branchMenu, shown = matchingBranches();
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      m.active = Math.max(0, Math.min(shown.length - 1, m.active + (ev.key === "ArrowDown" ? 1 : -1)));
+      paintBranches();
+    }
+    if (ev.key === "Enter" && shown[m.active]) pickBranch(shown[m.active]);
+    if (ev.key === "Escape" || ev.key === "Tab") closeBranches();
+  }
   // Tab indents in the editor instead of leaving it.
   if (ev.key === "Tab" && ev.target.id === "config-text" && !ev.target.readOnly) {
     ev.preventDefault();
@@ -768,6 +871,7 @@ async function boot() {
   if (state.workspace.error) {
     state.view = state.workspace.root ? "welcome" : "welcome";
   }
+  leaveWelcome();
   render();
   try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
   setInterval(async () => {
