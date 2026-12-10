@@ -57,6 +57,7 @@ Kaynaktan derlemek istersen (Go 1.26):
 go build -o bin/devenv ./cmd/devenv           # ./dev ve dev.cmd bunu kullanır
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/devenv-desktop.exe ./cmd/devenv-desktop   # Windows
 go build -tags desktop,production,webkit2_41 -o bin/devenv-desktop ./cmd/devenv-desktop                       # Linux
+CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -o bin/devenv-desktop ./cmd/devenv-desktop   # macOS
 ```
 
 Windows'ta exe'nin ikonu ve manifest'i (yüksek DPI ekranda keskin görüntü) derlemeden önce üretilir:

@@ -38,6 +38,8 @@ jobs:
           - os: macos-latest
             name: macos-arm64
             tags: desktop,production
+            # Wails' file dialogs; its own CLI adds it.
+            cgo_ldflags: -framework UniformTypeIdentifiers
           - os: ubuntu-latest
             name: linux-amd64
             tags: desktop,production,webkit2_41
@@ -59,6 +61,8 @@ jobs:
         run: go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc
       - name: Build
         shell: bash
+        env:
+          CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
         run: |
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/devenv${{ matrix.ext }}" ./cmd/devenv
