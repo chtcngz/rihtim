@@ -68,7 +68,7 @@ func (s *Stack) YAML(name string) (ServiceYAML, error) {
 	}
 	// Written afresh, so it is what the next start uses.
 	if _, err := generate.Write(c, st); err == nil {
-		if data, err := os.ReadFile(generate.FilesOf(c.Root).Compose); err == nil {
+		if data, err := os.ReadFile(generate.FilesOf(c.HomeDir()).Compose); err == nil {
 			service := name
 			if p := path; p[0] == "services" {
 				service = p[1]

@@ -144,8 +144,11 @@ type WorkspaceInfo struct {
 	Developer    string `json:"developer"`
 	Version      string `json:"version"`
 	// Why the workspace cannot be used: no workspace, or rihtim.yaml does not load.
-	Error         string `json:"error"`
-	DockerError   string `json:"dockerError"`
+	Error       string `json:"error"`
+	DockerError string `json:"dockerError"`
+	// A variant's base: its folder and project.
+	Base          string `json:"base"`
+	BaseProject   string `json:"baseProject"`
 	Notifications bool   `json:"notifications"`
 }
 
@@ -163,6 +166,7 @@ func (a *App) Workspace() WorkspaceInfo {
 		return info
 	}
 	info.Project = c.Project
+	info.Base, info.BaseProject = c.Base, c.BaseProject
 	info.GatewayURL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
 	info.GatewayKind = c.Gateway.Kind
 	if c.Gateway.DashboardPort > 0 {
@@ -671,6 +675,11 @@ func parseConfig(root, rihtim, env string) (*config.Config, error) {
 	dotenv, err := config.ParseDotenv(strings.NewReader(env))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", config.EnvFile, err)
+	}
+	if _, isVariant, err := config.ReadVariant([]byte(rihtim)); err != nil {
+		return nil, err
+	} else if isVariant {
+		return config.ParseVariant(root, []byte(rihtim))
 	}
 	return config.Parse([]byte(rihtim), root, config.Vars(dotenv, os.Environ()))
 }

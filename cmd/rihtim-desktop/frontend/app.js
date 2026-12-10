@@ -120,7 +120,7 @@ function firstVisible() {
 function renderSidebar() {
   const ws = state.workspace;
   $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
-  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""} · ${ws.root}` : "Import or open a workspace…";
+  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (variant of ${ws.baseProject})` : ""} · ${ws.root}` : "Import or open a workspace…";
   const groups = [];
   for (const s of state.services) {
     if (profileHidden(s)) continue;
@@ -1503,7 +1503,8 @@ async function renderWorkspaces(main) {
       <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
       <span class="spacer"></span>
       <button class="btn primary" data-action="import">＋ Import a project…</button>
-      <button class="btn" data-action="choose-workspace">Open a folder…</button></div><div style="height:14px"></div></div>
+      <button class="btn" data-action="choose-workspace">Open a folder…</button>
+      ${state.workspace && state.workspace.root && !state.workspace.error ? `<button class="btn" data-action="new-variant" title="A workspace made from ${esc(state.workspace.baseProject || state.workspace.project)}: other profiles, other image versions, its own data">＋ New variant…</button>` : ""}</div><div style="height:14px"></div></div>
     <div class="scroll" style="border-top:1px solid var(--border)">
       ${state.home ? `<div class="ws-home">
         <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
@@ -1517,7 +1518,7 @@ async function renderWorkspaces(main) {
       </div>` : ""}
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
-          <div class="n">${esc(w.name)} ${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
+          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">variant of ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
           <div class="acts">
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
             <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
@@ -1978,7 +1979,8 @@ document.addEventListener("click", async (ev) => {
   }
 
   switch (d.action) {
-    case "up": return task("Up");
+    case "up": return startAll();
+    case "new-variant": return openVariantModal();
     case "down": return task("Down");
     case "update-all": return task("UpdateAll");
     case "choose-workspace": return chooseWorkspace();

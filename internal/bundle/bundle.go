@@ -253,7 +253,7 @@ func ExportCompose(c *config.Config, st state.State, dest string) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	files := generate.FilesOf(c.Root)
+	files := generate.FilesOf(c.HomeDir())
 	data, err := os.ReadFile(files.Compose)
 	if err != nil {
 		return nil, err

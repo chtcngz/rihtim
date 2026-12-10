@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -63,36 +62,23 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 	if err != nil {
 		chk.Error = err.Error()
 	}
-	containers, err := docker.Containers(ctx)
-	if err != nil {
-		if chk.Error == "" {
-			chk.Error = err.Error()
-		}
-		return chk, nil
-	}
-	seen := map[string]bool{}
-	for _, ct := range containers {
-		running := ct.State == "running" || ct.State == "restarting"
-		if chk.CurrentProject != "" && ct.Project == chk.CurrentProject {
-			chk.CurrentTotal++
-			if running {
-				chk.CurrentRunning++
+	if chk.CurrentProject != "" {
+		if containers, err := docker.Containers(ctx); err == nil {
+			for _, ct := range containers {
+				if ct.Project == chk.CurrentProject {
+					chk.CurrentTotal++
+					if ct.State == "running" || ct.State == "restarting" {
+						chk.CurrentRunning++
+					}
+				}
 			}
 		}
-		if !running || (project != "" && ct.Project == project) {
-			continue
-		}
-		for _, p := range ct.Ports {
-			svc, taken := ports[p.Public]
-			key := fmt.Sprint(p.Public, ct.ID)
-			if !taken || seen[key] {
-				continue
-			}
-			seen[key] = true
-			chk.Clashes = append(chk.Clashes, PortClash{Port: p.Public, Service: svc, Container: ct.Name, ContainerID: ct.ID, Project: ct.Project})
-		}
 	}
-	sort.Slice(chk.Clashes, func(i, j int) bool { return chk.Clashes[i].Port < chk.Clashes[j].Port })
+	clashes, err := portClashes(ctx, project, ports)
+	if err != nil && chk.Error == "" {
+		chk.Error = err.Error()
+	}
+	chk.Clashes = clashes
 	return chk, nil
 }
 

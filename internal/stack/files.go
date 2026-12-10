@@ -134,7 +134,7 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 		out.Mounts = append(out.Mounts, mountOf(c, src, dst, "", ro))
 	}
 	if name == Gateway {
-		files := generate.FilesOf(c.Root)
+		files := generate.FilesOf(c.HomeDir())
 		gen := files.Traefik
 		if c.Gateway.Kind == config.Caddy {
 			gen = files.Caddyfile

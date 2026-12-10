@@ -23,6 +23,8 @@ type Entry struct {
 	Opened time.Time `json:"opened,omitempty"`
 	// Not there any more (moved, deleted): listed until removed.
 	Missing bool `json:"missing,omitempty"`
+	// A variant's base project.
+	Base string `json:"base,omitempty"`
 }
 
 var mu sync.Mutex
@@ -173,9 +175,14 @@ func Add(name, root string, opened bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	root, _ = filepath.Abs(root)
+	base := ""
+	c, err := config.Load(root)
+	if err == nil {
+		base = c.BaseProject
+	}
 	if name == "" {
 		name = filepath.Base(root)
-		if c, err := config.Load(root); err == nil {
+		if err == nil {
 			name = c.Project
 		}
 	}
@@ -184,13 +191,14 @@ func Add(name, root string, opened bool) error {
 	for i := range list {
 		if same(list[i].Root, root) {
 			list[i].Name = name
+			list[i].Base = base
 			if opened {
 				list[i].Opened = now
 			}
 			return save(list)
 		}
 	}
-	e := Entry{Name: name, Root: root, Added: now}
+	e := Entry{Name: name, Root: root, Added: now, Base: base}
 	if opened {
 		e.Opened = now
 	}
