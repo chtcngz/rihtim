@@ -1,5 +1,5 @@
-# Tests on every push; binaries for Windows, macOS and Linux as artifacts of every run, and as a
-# release's assets for a v* tag (git tag v0.1.0 && git push origin v0.1.0).
+# Tests and builds on every push. Binaries for Windows, macOS and Linux: a release's assets for a
+# v* tag (git tag v0.1.0 && git push origin v0.1.0), artifacts of a run started by hand.
 name: build
 
 on:
@@ -63,10 +63,14 @@ jobs:
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/devenv${{ matrix.ext }}" ./cmd/devenv
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/devenv-desktop${{ matrix.ext }}" ./cmd/devenv-desktop
+      # Kept for a release, or a run started by hand (Actions → build → Run workflow); every push
+      # only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           name: devenv-${{ matrix.name }}
           path: dist/
+          retention-days: 14
 
   release:
     if: github.ref_type == 'tag'

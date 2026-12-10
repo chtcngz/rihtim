@@ -44,8 +44,8 @@ git clone https://github.com/chtcngz/device-management-dev-env.git
 ```
 
 Binary'ler: reponun **Releases** sayfasında platform başına bir zip var (`devenv-windows-amd64.zip`
-vb.); içinde `devenv` ve `devenv-desktop`. Bir tag'e bağlı olmayan son derleme her CI koşusunun
-artifact'larında. Zip'i `device-management-dev-env` klasörüne açarsan iki araç da workspace'i
+vb.); içinde `devenv` ve `devenv-desktop`. Bir `v*` tag'i push'lanınca CI üretir. Tag'siz bir
+derleme için: Actions → build → Run workflow; binary'ler koşunun artifact'larında. Zip'i `device-management-dev-env` klasörüne açarsan iki araç da workspace'i
 kendiliğinden bulur. Başka yere açarsan:
 
 - masaüstü uygulaması ilk açılışta klasörü sorar ve hatırlar;
