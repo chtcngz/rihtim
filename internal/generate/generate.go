@@ -78,6 +78,12 @@ func Enabled(s *config.Service, st state.State) bool {
 
 // Write generates every file and returns warnings worth showing (a dependency on a service that is
 // off, say).
+// DockerSocket is the engine's socket on the host, mounted into the switch and Traefik as
+// /var/run/docker.sock. Docker Desktop maps /var/run/docker.sock to its engine on every system; a
+// Linux engine elsewhere (rootless: /run/user/<uid>/docker.sock) is set by stack.Open from the
+// docker context.
+var DockerSocket = "/var/run/docker.sock"
+
 func Write(c *config.Config, st state.State) ([]string, error) {
 	files := FilesOf(c.Root)
 	script := strings.ReplaceAll(switchScript, "\r\n", "\n")
@@ -189,8 +195,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 		"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
 	}
 	switchVolumes := []any{
-		// Docker Desktop maps this path to its engine on Windows and macOS as well.
-		"/var/run/docker.sock:/var/run/docker.sock",
+		DockerSocket + ":/var/run/docker.sock",
 		bind(filepath.Dir(files.Switch), "/switch"),
 		bind(filepath.Join(c.Root, state.Dir, state.SwitchDir), "/state"),
 	}

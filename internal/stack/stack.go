@@ -15,9 +15,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/source"
@@ -43,6 +45,9 @@ type Stack struct {
 	Store *state.Store
 }
 
+// The engine's socket is asked once: it is the same for every workspace.
+var socketOnce sync.Once
+
 // Open is a workspace: a directory with rihtim.yaml. A missing .env is copied from .env.example.
 func Open(root string) (*Stack, error) {
 	root, err := filepath.Abs(root)
@@ -60,6 +65,13 @@ func Open(root string) (*Stack, error) {
 			}
 		}
 	}
+	socketOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if sock := docker.Socket(ctx); sock != "" {
+			generate.DockerSocket = sock
+		}
+	})
 	s := &Stack{Root: root, Store: state.NewStore(root)}
 	if err := s.Store.WriteSwitchFiles(); err != nil {
 		return nil, err

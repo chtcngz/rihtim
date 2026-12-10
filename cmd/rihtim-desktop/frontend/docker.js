@@ -246,7 +246,7 @@ function computerHTML() {
       const lvl = driveLevel(d);
       const images = (h.docker || []).filter((x) => x.mount === d.mount);
       return `<div class="drive ${lvl}">
-        <div class="row" style="flex-wrap:nowrap"><b class="mono">${esc(d.mount)}</b><span class="dim small">${esc(d.fs)}${d.system ? " · system" : ""}</span>
+        <div class="row" style="flex-wrap:nowrap"><b class="mono">${esc(d.mount)}</b><span class="dim small">${esc(d.fs)}${d.system ? " · system" : ""}${d.dockerData ? ` · Docker's data: <span class="mono">${esc(d.dockerRoot)}</span>` : ""}</span>
           <span class="spacer" style="flex:1"></span><span class="small"><b>${bytes(d.free)}</b> <span class="dim">free of ${bytes(d.total)}</span></span></div>
         <div class="drive-bar"><span style="width:${d.usage.toFixed(1)}%"></span>${(() => {
           // Docker's images, drawn inside the used part, at its end.

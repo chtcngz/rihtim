@@ -1,5 +1,5 @@
 // Disk warnings on every screen: a drive of this computer running out of space (the system drive,
-// and the one Docker's disk image is on), and Docker holding much it could free. Quiet when all is
+// the one Docker Desktop's disk image is on, and the one a Linux engine keeps its data on), and Docker holding much it could free. Quiet when all is
 // well; a calm note above the Docker menu when not, which opens the screen to act on it.
 "use strict";
 
@@ -19,14 +19,14 @@ function healthWarnings() {
   const out = [];
   const dockerMounts = (h.docker || []).map((x) => x.mount);
   for (const d of h.disks || []) {
-    if (!d.system && !dockerMounts.includes(d.mount)) continue;
+    if (!d.system && !d.dockerData && !dockerMounts.includes(d.mount)) continue;
     const lvl = driveLevel(d);
     if (!lvl) continue;
     const img = (h.docker || []).filter((x) => x.mount === d.mount).reduce((a, x) => a + x.size, 0);
     out.push({
       level: lvl, go: "computer",
       title: `${d.mount} is ${Math.round(d.usage)}% full`,
-      body: `${bytes(d.free)} free of ${bytes(d.total)}${img ? ` · Docker's disk image ${bytes(img)}` : ""}`,
+      body: `${bytes(d.free)} free of ${bytes(d.total)}${img ? ` · Docker's disk image ${bytes(img)}` : ""}${d.dockerData ? ` · Docker's data (${d.dockerRoot})` : ""}`,
     });
   }
   const usage = h.dockerUsage || [];

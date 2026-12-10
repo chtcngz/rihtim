@@ -39,6 +39,10 @@ type Disk struct {
 	Free   uint64  `json:"free"`
 	Usage  float64 `json:"usage"`
 	System bool    `json:"system"`
+	// DockerData: the engine keeps its images, containers and volumes on this drive (a Linux
+	// engine's data root, such as /var/lib/docker); DockerRoot is that directory.
+	DockerData bool   `json:"dockerData"`
+	DockerRoot string `json:"dockerRoot"`
 }
 
 type Process struct {
@@ -283,10 +287,27 @@ func DockerImages(disks []Disk) []DockerImage {
 	return out
 }
 
+// MarkDockerData marks the drive holding the engine's data root, when that is a directory of this
+// computer (a Linux engine on it; Docker Desktop keeps it in its own disk image instead).
+func MarkDockerData(disks []Disk, root string) {
+	if root == "" {
+		return
+	}
+	m := mountOf(root, disks)
+	for i := range disks {
+		if disks[i].Mount == m {
+			disks[i].DockerData, disks[i].DockerRoot = true, root
+		}
+	}
+}
+
 func mountOf(path string, disks []Disk) string {
 	best := ""
 	for _, d := range disks {
-		if strings.HasPrefix(strings.ToLower(path), strings.ToLower(d.Mount)) && len(d.Mount) > len(best) {
+		m := strings.ToLower(d.Mount)
+		p := strings.ToLower(path)
+		within := p == m || strings.HasPrefix(p, strings.TrimSuffix(m, "/")+"/") || strings.HasPrefix(p, strings.TrimSuffix(m, `\`)+`\`) || m == "/"
+		if within && len(d.Mount) > len(best) {
 			best = d.Mount
 		}
 	}

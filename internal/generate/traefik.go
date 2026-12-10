@@ -159,7 +159,7 @@ func traefikService(c *config.Config, plan TraefikPlan, staticHash string) map[s
 	volumes := []any{
 		bind(filepath.Dir(files.Traefik), traefikStaticDir),
 		map[string]any{"type": "volume", "source": RoutesVolume, "target": traefikRoutesDir, "read_only": true},
-		"/var/run/docker.sock:/var/run/docker.sock:ro",
+		DockerSocket + ":/var/run/docker.sock:ro",
 	}
 	if list, ok := svc["volumes"].([]any); ok {
 		for _, v := range list {

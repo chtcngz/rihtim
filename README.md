@@ -85,6 +85,9 @@ gerek bırakmaz:
 - **This computer:** bilgisayarın kendisi: CPU (çekirdek çekirdek), bellek ve swap, ağ hızı, açık
   kalma süresi, sürücülerin doluluğu (Docker Desktop'ın disk imajının ne kadar yer tuttuğu dahil) ve
   en çok bellek kullanan süreçler.
+- **Linux:** Docker Desktop gerekmez; Docker Engine yeter. Switch ve Traefik, engine'in socket'ini
+  `docker context`'ten bulur (rootless kurulum dahil). Engine'in veri dizininin (ör. `/var/lib/docker`)
+  durduğu bölüm de disk uyarılarında izlenir. IDE'de çalışan servisler `0.0.0.0`'da dinlemeli.
 - **Disk uyarıları:** sistem sürücüsü ya da Docker imajının durduğu sürücü dolmak üzereyken (%15 ya da
   20 GB'ın altında boş alan) veya Docker 10 GB'tan fazla yer açabilecekken kenar çubuğunda, her
   ekranda sakin bir not çıkar; tıklayınca ilgili ekran açılır.

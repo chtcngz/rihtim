@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,27 @@ func host(ctx context.Context) (string, error) {
 		return h, nil
 	}
 	return defaultHost, nil
+}
+
+// Host is the engine's address the docker CLI uses (DOCKER_HOST, else the current context's).
+func Host(ctx context.Context) (string, error) { return host(ctx) }
+
+// Socket is the engine's unix socket on this computer when containers can mount it as it is: a
+// Linux engine, rootless ones included. Empty for Docker Desktop (it maps /var/run/docker.sock to
+// its engine itself, and its own sockets cannot be mounted) and for remote engines.
+func Socket(ctx context.Context) string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	h, err := host(ctx)
+	if err != nil {
+		return ""
+	}
+	u, err := url.Parse(h)
+	if err != nil || u.Scheme != "unix" || u.Path == "" || strings.Contains(u.Path, "/.docker/") {
+		return ""
+	}
+	return u.Path
 }
 
 func dial(ctx context.Context, h string) (net.Conn, error) {
