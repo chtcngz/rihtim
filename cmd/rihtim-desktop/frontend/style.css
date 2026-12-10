@@ -536,3 +536,14 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .hl-input { display: inline-flex; align-items: center; gap: 5px; }
 .hl-input input { width: 70px; text-align: right; }
 .hl-row > span:nth-child(2) { width: 215px; }
+
+/* switching workspaces */
+.modal.sw-modal { width: 620px; }
+.sw-block { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.sw-block p { margin: 6px 0 0; line-height: 1.45; color: #b3b9c6; }
+.sw-block.warn .hi-icon { background: rgba(245, 184, 75, .16); color: var(--amber); }
+.sw-block.warn { border-color: rgba(245, 184, 75, .3); border-left: 3px solid rgba(245, 184, 75, .75); background: rgba(245, 184, 75, .05); }
+.sw-title { display: flex; align-items: center; gap: 8px; }
+.sw-ports { margin-top: 8px; }
+.sw-block .check { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+.sw-actions { margin-top: 14px; gap: 8px; }

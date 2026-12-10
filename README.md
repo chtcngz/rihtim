@@ -74,6 +74,14 @@ Bir kez çalışıp 0 ile çıkan servisler (`jasper-init` gibi) **Completed** g
 
 CLI karşılıkları: `rihtim files <servis>`, `rihtim yaml <servis> [--compose]`, `rihtim traefik`.
 
+## Workspace değiştirmek
+
+Açık workspace çalışırken başka birine geçince Rıhtım önce sorar: geçiş eskisini durdurmaz, Docker'da
+çalışmaya (portlarını, belleğini tutmaya) devam eder. Yeni workspace'in yayınlayacağı portları tutan
+çalışan container'lar varsa (hangi projeden olursa olsun) port çakışması olarak listelenir. Seçenekler:
+**Stop … and switch** (eskisini `compose stop` ile durdurur, container'lar silinmez; istenirse çakışan
+diğer container'ları da), **Switch, leave it running** ya da **Cancel**.
+
 ## Docker ekranı
 
 Sol alttaki **Docker**, workspace'ten bağımsız olarak tüm Docker engine'ini gösterir; Docker Desktop'a

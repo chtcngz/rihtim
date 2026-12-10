@@ -1706,12 +1706,23 @@ async function applyImport() {
   }
 }
 
+// Switching workspaces: when the one open now still runs, or running containers hold ports the next
+// one publishes, the user is told and chooses: stop them and switch, switch and leave them, or stay.
 async function openWorkspace(root) {
+  let chk = null;
+  try { chk = await api().CheckSwitch(root); } catch (e) { return toast("Not a workspace", String(e), "error"); }
+  if (chk.same) { state.view = "welcome"; return render(); }
+  let choice = { stopCurrent: false, stop: [] };
+  if (chk.currentRunning > 0 || (chk.clashes || []).length) {
+    choice = await askSwitch(chk);
+    if (!choice) return;
+  }
   try {
-    state.workspace = await api().OpenWorkspace(root);
+    state.workspace = await api().SwitchWorkspace(chk.target, choice.stopCurrent, choice.stop);
   } catch (e) {
     return toast("Could not open it", String(e), "error");
   }
+  if (choice.stopCurrent || choice.stop.length) toast(`Stopping ${choice.stopCurrent ? chk.currentProject : "the containers"}`, "Their containers are kept: they start again as they were", "");
   state.config = null;
   state.services = [];
   state.selected = null;
@@ -1720,6 +1731,54 @@ async function openWorkspace(root) {
   state.view = "welcome";
   await refreshWorkspace();
   render();
+}
+
+// The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
+function askSwitch(chk) {
+  return new Promise((resolve) => {
+    const el = document.createElement("div");
+    el.id = "sw-modal";
+    el.className = "modal-back";
+    const clashes = chk.clashes || [];
+    // Containers of other projects holding the ports; the current one's go with it when it stops.
+    const others = [...new Map(clashes.filter((c) => c.project !== chk.currentProject).map((c) => [c.containerId, c])).values()];
+    const running = chk.currentRunning > 0;
+    const target = esc(chk.targetProject || chk.target);
+    const current = esc(chk.currentProject);
+    el.innerHTML = `<div class="modal sw-modal">
+      <h2>Switch to ${target}?</h2>
+      ${running ? `<div class="sw-block">
+        <div class="sw-title"><span class="dot docker"></span><b>${current}</b> is running <span class="dim">· ${chk.currentRunning} of ${chk.currentTotal} containers up</span></div>
+        <p>Switching does not stop it: it keeps running in Docker, with its ports, memory and CPU, while Rıhtım shows ${target}. Stop it if you will not use it now; its containers are kept and start again as they were.</p>
+      </div>` : ""}
+      ${clashes.length ? `<div class="sw-block warn">
+        <div class="sw-title"><span class="hi-icon">!</span><b>Port clash</b> <span class="dim">· ${clashes.length} port${clashes.length > 1 ? "s" : ""}</span></div>
+        <p>${target} publishes ports that running containers hold. Its services that need them will not start until they are free.</p>
+        <table class="grid sw-ports"><tr><th>Port</th><th>${target} needs it for</th><th>Held by</th></tr>
+          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td><span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}</td></tr>`).join("")}
+        </table>
+        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> Also stop the ${others.length === 1 ? `container` : `${others.length} containers`} of other projects holding them</label>` : ""}
+      </div>` : ""}
+      ${chk.error ? `<p class="dim small">Could not read everything: ${esc(chk.error)}</p>` : ""}
+      <div class="row sw-actions"><button class="btn" data-sw="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-sw="leave">Switch, leave ${running ? "it" : "them"} running</button>
+        <button class="btn primary" data-sw="stop">${running ? `Stop ${current} and switch` : "Stop them and switch"}</button></div>
+    </div>`;
+    document.body.appendChild(el);
+    const done = (v) => { el.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); done(null); } };
+    document.addEventListener("keydown", onKey, true);
+    el.addEventListener("click", (ev) => {
+      if (ev.target === el) return done(null);
+      const b = ev.target.closest("[data-sw]");
+      if (!b) return;
+      if (b.dataset.sw === "cancel") return done(null);
+      if (b.dataset.sw === "leave") return done({ stopCurrent: false, stop: [] });
+      const alsoOthers = !others.length || ($("#sw-others") && $("#sw-others").checked);
+      done({ stopCurrent: running, stop: alsoOthers ? others.map((c) => c.containerId) : [] });
+    });
+    el.querySelector('[data-sw="stop"]').focus();
+  });
 }
 
 // --- events from Go ------------------------------------------------------------------------------------
@@ -2114,6 +2173,13 @@ document.addEventListener("scroll", (ev) => {
 // --- startup -------------------------------------------------------------------------------------------
 
 async function chooseWorkspace() {
+  if (state.workspace && state.workspace.root) {
+    // A workspace is open: the switch asks first when it should.
+    let dir = "";
+    try { dir = await api().ChooseFolder("A workspace: the folder with rihtim.yaml"); } catch (e) { return toast("Could not choose", String(e), "error"); }
+    if (dir) await openWorkspace(dir);
+    return;
+  }
   try {
     state.workspace = await api().ChooseWorkspace();
   } catch (e) {
