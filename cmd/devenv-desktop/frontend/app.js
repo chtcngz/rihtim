@@ -1,0 +1,787 @@
+// devenv desktop: plain JavaScript over the Go side (window.go.main.App) and its events
+// (window.runtime). No framework, no build step: the folder is embedded as it is.
+"use strict";
+
+const api = () => window.go.main.App;
+const on = (name, fn) => window.runtime.EventsOn(name, fn);
+
+const MAX_LOG_LINES = 5000;
+const WHERE = {
+  docker: "Docker",
+  host: "Your machine",
+  pinned: "Pinned, not running",
+  stopped: "Stopped",
+  down: "Down",
+  missing: "Not started",
+  off: "Off",
+};
+
+const state = {
+  workspace: null,
+  services: [],
+  stats: {},
+  view: "welcome",        // service | activity | config | welcome
+  selected: null,         // service name
+  tab: "logs",            // logs | env | build
+  tasks: [],              // newest first
+  taskOutput: {},         // id -> text (live)
+  selectedTask: null,
+  unseenTasks: 0,
+  logs: { id: null, service: null, lines: [], filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
+  branches: {},           // service -> [branches]
+  env: { service: null, docker: [], edits: {}, host: null },
+  config: null,           // {devenv, env, example}
+  configTab: "devenv",
+  configDraft: null,
+};
+
+// --- helpers -------------------------------------------------------------------------------------
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const svc = (name) => state.services.find((s) => s.name === name);
+const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
+
+function ago(iso) {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+function displayWhere(s) {
+  if (s.where === "docker" && s.container && s.container.health === "starting") return "starting";
+  if (s.where === "docker" && s.container && s.container.state === "restarting") return "starting";
+  return s.where;
+}
+
+function toast(title, body = "", kind = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), kind === "error" ? 9000 : 5000);
+}
+
+async function call(fn, ...args) {
+  try {
+    return await api()[fn](...args);
+  } catch (e) {
+    toast("Could not do that", String(e), "error");
+    throw e;
+  }
+}
+
+// Starts an operation; its progress shows in Activity and the service's Build tab.
+async function task(fn, ...args) {
+  try {
+    await api()[fn](...args);
+  } catch (e) {
+    toast("Could not start", String(e), "error");
+  }
+}
+
+// --- rendering: sidebar ----------------------------------------------------------------------------
+
+function renderSidebar() {
+  const ws = state.workspace;
+  $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
+  $("#workspace").textContent = ws && ws.root ? ws.root : "Choose a workspace…";
+  const groups = [];
+  for (const s of state.services) {
+    let g = groups.find((x) => x.name === s.group);
+    if (!g) groups.push((g = { name: s.group, items: [] }));
+    g.items.push(s);
+  }
+  $("#services").innerHTML = groups.map((g) => `
+    <div class="group-title">${esc(g.name)}</div>
+    ${g.items.map((s) => {
+      const st = state.stats[s.name];
+      const w = displayWhere(s);
+      const meta = busy(s.name) ? `<span class="spin">●●●</span>`
+        : w === "host" ? `:${s.localPort}`
+        : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
+      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
+        <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
+      </button>`;
+    }).join("")}`).join("");
+  const running = state.tasks.filter((t) => t.running).length;
+  const badge = $("#activity-badge");
+  badge.textContent = running ? `${running} running` : state.unseenTasks;
+  badge.classList.toggle("hidden", !running && !state.unseenTasks);
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
+  document.querySelectorAll("[data-action=up],[data-action=down],[data-action=update-all]").forEach((b) => (b.disabled = !ws || !!ws.error || busy("*")));
+}
+
+// --- rendering: main -----------------------------------------------------------------------------
+
+function render() {
+  renderSidebar();
+  const main = $("#main");
+  if (state.view === "welcome") return renderWelcome(main);
+  if (state.view === "activity") return renderActivity(main);
+  if (state.view === "config") return renderConfig(main);
+  if (state.view === "service") return renderService(main);
+}
+
+function renderWelcome(main) {
+  const ws = state.workspace || {};
+  const problem = ws.error && ws.root ? `<div class="note error">${esc(ws.error)}</div>` : "";
+  main.innerHTML = `<div class="welcome">
+    <h1>${ws.root ? "The workspace does not load" : "Choose the workspace"}</h1>
+    <p>The workspace is the dev-env folder: the one with <b>devenv.yaml</b>. devenv remembers it.</p>
+    ${problem}
+    <div class="row" style="justify-content:center;margin-top:18px">
+      <button class="btn primary" data-action="choose-workspace">Choose folder…</button>
+      ${ws.root ? `<button class="btn" data-view="config">Open the configuration</button>` : ""}
+    </div></div>`;
+}
+
+function serviceHeader(s) {
+  const w = displayWhere(s);
+  const img = s.built
+    ? (s.image.exists ? `Image <b>${esc(s.image.ref)}</b> @ <b class="selectable">${esc(s.image.revision)}</b>, built ${esc(ago(s.image.created))}` : `<b>Not built yet</b>`)
+    : s.generated ? "" : `Image <b class="selectable">${esc(s.imageName)}</b>`;
+  const stale = s.built && s.image.exists && s.desiredRef && s.image.ref !== s.desiredRef
+    ? `<span style="color:var(--amber)">Builds from <b>${esc(s.desiredRef)}</b> on the next update</span>` : "";
+  const st = state.stats[s.name];
+  const container = s.container ? `Container <b>${esc(s.container.status)}</b>` : `No container`;
+  const isBusy = busy(s.name);
+  const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
+  const a = [];
+  if (!s.generated) {
+    if (!s.enabled) {
+      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>Turn on</button>`);
+    } else {
+      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>■ Stop</button>`);
+      else a.push(`<button class="btn primary" data-op="start" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""}>▶ Start</button>`);
+      a.push(`<button class="btn" data-op="restart" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""}>↻ Restart</button>`);
+      a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
+      if (s.switch) {
+        a.push(`<span class="sep"></span>`);
+        a.push(`<button class="btn ${s.pinned ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="Keep the container stopped even while your process is not up: for debugging its startup">${s.pinned ? "✓ Kept on my machine" : "Keep on my machine"}</button>`);
+      }
+      a.push(`<span class="sep"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="Take it out of the stack: its container is removed">Turn off</button>`);
+    }
+  }
+  return `<div class="head">
+    <div class="title-row">
+      <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}
+      <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span>
+      <span class="spacer"></span>
+      ${s.url ? `<button class="link" data-open="${esc(s.url)}">${esc(s.url)} ↗</button>` : ""}
+    </div>
+    <div class="facts">
+      ${s.where === "host" ? `<span>Your process on port <b>${s.localPort}</b>${s.switch ? "; its container is stopped" : ""}</span>` : ""}
+      ${s.generated ? "" : `<span>${container}</span>`}
+      ${img ? `<span>${img}</span>` : ""}
+      ${stale}
+      ${st ? `<span>CPU <b>${esc(st.cpu)}</b> · Memory <b>${esc(st.memory)}</b></span>` : ""}
+      ${s.envOverrides ? `<span style="color:var(--amber)">${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed</span>` : ""}
+    </div>
+    <div class="actions">${a.join("")}</div>
+  </div>`;
+}
+
+function renderService(main) {
+  const s = svc(state.selected);
+  if (!s) { state.view = "welcome"; return render(); }
+  const tabs = [["logs", "Logs"]];
+  if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"]);
+  if (!tabs.some((t) => t[0] === state.tab)) state.tab = "logs";
+  main.innerHTML = `${serviceHeader(s)}
+    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="body" id="tab-body"></div>`;
+  renderTab();
+}
+
+// Re-renders the header only: the tab below keeps its input and scroll.
+function refreshService() {
+  const s = svc(state.selected);
+  if (!s || state.view !== "service") return;
+  const head = $("#main .head");
+  if (!head) return render();
+  const tmp = document.createElement("div");
+  tmp.innerHTML = serviceHeader(s);
+  head.replaceWith(tmp.firstElementChild);
+  if (state.tab === "build") renderBuildOutput();
+  const note = $("#log-note");
+  if (note && note.innerHTML !== logNote(s)) note.innerHTML = logNote(s);
+}
+
+function renderTab() {
+  const body = $("#tab-body");
+  if (!body) return;
+  const s = svc(state.selected);
+  if (state.tab === "logs") renderLogs(body, s);
+  else if (state.tab === "env") renderEnv(body, s);
+  else if (state.tab === "build") renderBuild(body, s);
+}
+
+// --- logs ------------------------------------------------------------------------------------------
+
+function renderLogs(body, s) {
+  const l = state.logs;
+  body.innerHTML = `
+    <div class="toolbar">
+      <input type="search" id="log-filter" placeholder="Filter (Ctrl+F)" value="${esc(l.filter)}">
+      <label class="check"><input type="checkbox" id="log-errors" ${l.errorsOnly ? "checked" : ""}> Errors and warnings</label>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="log-follow" ${l.follow ? "checked" : ""}> Follow</label>
+      <label class="check"><input type="checkbox" id="log-wrap" ${l.wrap ? "checked" : ""}> Wrap</label>
+      <button class="btn" data-log="clear">Clear</button>
+      <button class="btn" data-log="save">Save…</button>
+    </div>
+    <div id="log-note">${logNote(s)}</div>
+    <div class="log ${l.wrap ? "wrap" : ""}" id="log"></div>`;
+  if (l.service !== s.name) startLogs(s.name);
+  else paintLog();
+}
+
+function logNote(s) {
+  return s.where === "host" && s.switch
+    ? `<div class="note info" style="margin:12px 24px 0">${esc(s.label)} runs on your machine: its output is in your IDE. Below is its container's last log.</div>`
+    : "";
+}
+
+async function startLogs(name) {
+  const l = state.logs;
+  if (l.id) api().StopLogs(l.id);
+  Object.assign(l, { id: null, service: name, lines: [], ended: false });
+  paintLog();
+  try {
+    l.id = await api().StartLogs(name, 1000);
+  } catch (e) {
+    l.lines.push(`(${e})`);
+    paintLog();
+  }
+}
+
+function lineClass(line) {
+  if (/\b(ERROR|FATAL|SEVERE|Exception|panic:)\b/.test(line)) return "error";
+  if (/\bWARN(ING)?\b/.test(line)) return "warn";
+  return "";
+}
+
+function lineVisible(line) {
+  const l = state.logs;
+  if (l.errorsOnly && !lineClass(line)) return false;
+  return !l.filter || line.toLowerCase().includes(l.filter.toLowerCase());
+}
+
+function lineHTML(line) {
+  const l = state.logs;
+  let html = esc(line);
+  if (l.filter) {
+    const f = esc(l.filter).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    html = html.replace(new RegExp(f, "gi"), (m) => `<mark>${m}</mark>`);
+  }
+  return `<div class="line ${lineClass(line)}">${html || " "}</div>`;
+}
+
+function paintLog() {
+  const el = $("#log");
+  if (!el) return;
+  const l = state.logs;
+  const visible = l.lines.filter(lineVisible);
+  el.innerHTML = visible.length
+    ? visible.map(lineHTML).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+    : `<div class="empty">${l.lines.length ? "No line matches." : l.ended ? "No log: the container is not running." : "Waiting for the log…"}</div>`;
+  if (l.follow) el.scrollTop = el.scrollHeight;
+}
+
+function appendLog(text) {
+  const l = state.logs;
+  // compose clears the line (ESC[K) even with --no-color.
+  const lines = text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "").split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  l.lines.push(...lines);
+  let trimmed = false;
+  if (l.lines.length > MAX_LOG_LINES) {
+    l.lines.splice(0, l.lines.length - MAX_LOG_LINES);
+    trimmed = true;
+  }
+  const el = $("#log");
+  if (!el) return;
+  if (trimmed || el.querySelector(".empty")) return paintLog();
+  const html = lines.filter(lineVisible).map(lineHTML).join("");
+  if (html) el.insertAdjacentHTML("beforeend", html);
+  // Keep the DOM bounded as well.
+  while (el.childElementCount > MAX_LOG_LINES) el.firstElementChild.remove();
+  if (l.follow) el.scrollTop = el.scrollHeight;
+}
+
+// --- environment ------------------------------------------------------------------------------------
+
+async function loadEnv(name) {
+  const [docker, host] = await Promise.all([api().DockerEnv(name), api().HostEnv(name)]);
+  state.env = { service: name, docker: docker || [], edits: {}, host };
+}
+
+async function renderEnv(body, s) {
+  if (state.env.service !== s.name) {
+    body.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    try { await loadEnv(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
+    if (state.selected !== s.name || state.tab !== "env") return;
+  }
+  const e = state.env;
+  const dirty = Object.keys(e.edits).length > 0;
+  const host = e.host || { vars: [] };
+  body.innerHTML = `<div class="scroll">
+    <h2>In Docker <span class="hint">The container's environment. A change recreates the container; devenv.yaml stays as it is.</span></h2>
+    <table class="env">${e.docker.map((v) => {
+      const edited = v.key in e.edits;
+      const value = edited ? e.edits[v.key] : v.value;
+      return `<tr class="${v.overridden ? "overridden" : ""}">
+        <td class="key">${esc(v.key)}</td>
+        <td class="val"><input type="text" data-env="${esc(v.key)}" value="${esc(value ?? "")}" class="${edited ? "changed" : ""}" spellcheck="false"></td>
+        <td class="state">${v.overridden ? `changed <button class="link small" data-env-reset="${esc(v.key)}" title="Back to devenv.yaml's: ${esc(v.base)}">reset</button>` : v.inBase ? "devenv.yaml" : ""}</td>
+      </tr>`;
+    }).join("")}
+      <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:12px" spellcheck="false"></td>
+      <td class="val"><input type="text" id="env-new-value" placeholder="value" spellcheck="false"></td>
+      <td class="state"><button class="btn small" data-env-add>Add</button></td></tr>
+    </table>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" data-env-apply ${dirty && !busy(s.name) ? "" : "disabled"}>Apply${s.where === "docker" ? " and recreate" : ""}</button>
+      <button class="btn" data-env-discard ${dirty ? "" : "disabled"}>Discard</button>
+    </div>
+
+    <h2>On your machine <span class="hint">Run ${esc(s.label)} from your IDE with these${host.localPort ? `, on port ${host.localPort}` : ""}; the gateway${host.route ? ` sends ${esc(host.route)} to it` : " prefers it"} and the switch stops its container.</span></h2>
+    ${host.vars && host.vars.length ? `
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn" data-copy="dotenv">Copy as .env</button>
+        <button class="btn" data-copy="intellij" title="Paste into IntelliJ's run configuration: Environment variables">Copy for IntelliJ</button>
+        <button class="btn" data-save-env>Save as…</button>
+        <span class="small" style="color:var(--faint)">Also in <span class="selectable">${esc(host.file)}</span> (EnvFile, VS Code)</span>
+      </div>
+      <pre class="block">${esc(host.dotenv)}</pre>` : `<div class="note">devenv.yaml gives ${esc(s.name)} no host_env.</div>`}
+  </div>`;
+}
+
+// --- build -----------------------------------------------------------------------------------------
+
+function lastTaskOf(name) {
+  return state.tasks.find((t) => t.service === name && /^(Update|Build|Start|Turn on)/.test(t.title));
+}
+
+function renderBuild(body, s) {
+  const t = lastTaskOf(s.name);
+  if (!s.built) {
+    body.innerHTML = `<div class="scroll">
+      <div class="card"><div class="small" style="color:var(--muted)">Pulled image</div><div class="big selectable">${esc(s.imageName)}</div>
+      <div class="small" style="color:var(--faint);margin-top:6px">Its tag is in devenv.yaml or .env (Configuration). Update pulls it again and restarts the service.</div></div>
+      <h2>Last update</h2><pre class="output" id="build-output"></pre></div>`;
+    return renderBuildOutput();
+  }
+  const branches = state.branches[s.name] || [];
+  body.innerHTML = `<div class="scroll">
+    <div class="grid2">
+      <div class="card"><div class="small" style="color:var(--muted)">Image built from</div>
+        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : "not built yet"}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">${s.image.exists ? "built " + esc(ago(s.image.created)) : ""}</div></div>
+      <div class="card"><div class="small" style="color:var(--muted)">Builds from</div>
+        <div class="big">${esc(s.desiredRef)}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">repository ${esc(s.repo)}; its latest commit on every update</div></div>
+    </div>
+    <h2>Build from another ref <span class="hint">A branch, tag or commit of origin; "." for your checkout's working tree, uncommitted changes included.</span></h2>
+    <div class="row">
+      <input type="text" class="ref-input" id="ref-input" list="branch-list" value="${esc(s.desiredRef)}" spellcheck="false" placeholder="main">
+      <datalist id="branch-list">${branches.map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
+      <button class="btn" data-branches>${branches.length ? `${branches.length} branches loaded` : "Load branches"}</button>
+      <button class="btn primary" data-build-update ${busy(s.name) ? "disabled" : ""}>Update from it</button>
+      <button class="btn" data-ref-save title="Keep it as the ref; the next update builds it">Save only</button>
+      <button class="link small" data-ref-reset>back to devenv.yaml's</button>
+    </div>
+    <h2>${t ? esc(t.title) : "Build output"} <span class="hint">${t ? (t.running ? "running…" : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
+    <pre class="output" id="build-output"></pre>
+  </div>`;
+  renderBuildOutput();
+}
+
+function renderBuildOutput() {
+  const el = $("#build-output");
+  if (!el) return;
+  const t = lastTaskOf(state.selected);
+  const text = t ? (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : "") : "Nothing built in this session yet.";
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = text;
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// --- activity --------------------------------------------------------------------------------------
+
+function renderActivity(main) {
+  state.unseenTasks = 0;
+  renderSidebar();
+  if (!state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
+  const t = state.tasks.find((x) => x.id === state.selectedTask);
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">What this window did, the latest first</span></div><div style="height:14px"></div></div>
+    <div class="split" style="border-top:1px solid var(--border)">
+      <div class="task-list">${state.tasks.length ? state.tasks.map((x) => `
+        <button class="task ${x.id === state.selectedTask ? "selected" : ""}" data-task="${x.id}">
+          <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.title)}</div>
+          <div class="when">${esc(ago(x.started))}${x.error ? " · " + esc(x.error.split("\n")[0]) : ""}</div>
+        </button>`).join("") : `<div class="note" style="margin:8px">Nothing yet.</div>`}</div>
+      <div class="task-output">${t ? `
+        <div class="row"><b>${esc(t.title)}</b><span class="spacer" style="flex:1"></span>
+        ${t.running ? `<button class="btn danger" data-cancel="${t.id}">Cancel</button>` : ""}</div>
+        <pre class="output" id="task-output"></pre>` : ""}</div>
+    </div>`;
+  if (t) paintTaskOutput(t);
+}
+
+function paintTaskOutput(t) {
+  const el = $("#task-output");
+  if (!el || !t) return;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : "\n✓ done\n");
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// --- configuration -----------------------------------------------------------------------------------
+
+async function renderConfig(main) {
+  if (!state.config) {
+    main.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    try {
+      state.config = await api().ReadConfig();
+      state.configDraft = { devenv: state.config.devenv, env: state.config.env };
+    } catch (e) {
+      main.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`;
+      return;
+    }
+  }
+  const d = state.configDraft;
+  const dirty = d.devenv !== state.config.devenv || d.env !== state.config.env;
+  const ws = state.workspace || {};
+  main.innerHTML = `<div class="head">
+      <div class="title-row"><h1>Configuration</h1><span class="full-name selectable">${esc(state.config.root)}</span><span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="notif" ${ws.notifications ? "checked" : ""}> Notifications</label>
+        <button class="btn" data-action="choose-workspace">Change workspace…</button>
+        <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">Delete data…</button></div>
+      <div class="facts"><span>Services, builds, routes and environments: <b>devenv.yaml</b> (committed, shared)</span><span>Your values and keys: <b>.env</b> (yours, not committed)</span>${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${state.configTab === "devenv" ? "active" : ""}" data-config-tab="devenv">devenv.yaml</button>
+      <button class="tab ${state.configTab === "env" ? "active" : ""}" data-config-tab="env">.env</button>
+      <button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example">.env.example</button>
+    </div>
+    <div class="editor">
+      <div id="config-msg"></div>
+      <textarea id="config-text" spellcheck="false" ${state.configTab === "example" ? "readonly" : ""}>${esc(state.configTab === "example" ? state.config.example : d[state.configTab])}</textarea>
+      <div class="row">
+        <button class="btn primary" data-config="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
+        <button class="btn" data-config="check">Check</button>
+        <button class="btn" data-config="revert" ${dirty ? "" : "disabled"}>Revert</button>
+        <span class="small" style="color:var(--faint)">Saved changes apply on the next start, update or restart; running containers are not touched.</span>
+      </div>
+    </div>`;
+}
+
+async function configAction(kind) {
+  const d = state.configDraft;
+  const msg = $("#config-msg");
+  try {
+    if (kind === "check") {
+      await api().CheckConfig(d.devenv, d.env);
+      msg.innerHTML = `<div class="note info">devenv.yaml and .env are valid.</div>`;
+    } else if (kind === "save") {
+      await api().SaveConfig(d.devenv, d.env);
+      state.config.devenv = d.devenv;
+      state.config.env = d.env;
+      await refreshWorkspace();
+      render();
+      toast("Configuration saved", "It applies on the next start, update or restart.");
+    } else if (kind === "revert") {
+      state.configDraft = { devenv: state.config.devenv, env: state.config.env };
+      render();
+    }
+  } catch (e) {
+    msg.innerHTML = `<div class="note error">${esc(e)}</div>`;
+  }
+}
+
+// --- events from Go ------------------------------------------------------------------------------------
+
+function onStatus(services) {
+  const before = JSON.stringify(state.services);
+  state.services = services || [];
+  if (JSON.stringify(state.services) === before) return;
+  if (state.view === "welcome" && state.services.length && state.workspace && !state.workspace.error) {
+    state.view = "service";
+    state.selected = state.selected || (state.services.find((s) => !s.generated && s.switch) || state.services[0]).name;
+    return render();
+  }
+  renderSidebar();
+  if (state.view === "service") refreshService();
+}
+
+function onTaskStart(t) {
+  state.tasks.unshift(t);
+  state.taskOutput[t.id] = "";
+  if (state.view !== "activity") state.unseenTasks++;
+  rerenderForTasks();
+}
+
+function onTaskOutput({ id, text }) {
+  state.taskOutput[id] = (state.taskOutput[id] || "") + text;
+  if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
+  if (state.view === "service" && state.tab === "build") renderBuildOutput();
+}
+
+function onTaskDone(t) {
+  const i = state.tasks.findIndex((x) => x.id === t.id);
+  if (i >= 0) state.tasks[i] = t;
+  if (t.error && t.error !== "cancelled") toast(`${t.title} failed`, t.error.split("\n")[0], "error");
+  if (t.service === state.env.service || t.service === "*") state.env.service = null;
+  rerenderForTasks();
+}
+
+function rerenderForTasks() {
+  renderSidebar();
+  if (state.view === "activity") renderActivity($("#main"));
+  else if (state.view === "service") {
+    refreshService();
+    if (state.tab === "build") renderTab();
+    if (state.tab === "env" && !state.env.service) renderTab();
+  }
+}
+
+// --- user input ----------------------------------------------------------------------------------------
+
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("button, [data-open], #workspace");
+  if (!el) return;
+  const d = el.dataset;
+  const name = state.selected;
+
+  if (el.id === "workspace") return chooseWorkspace();
+  if (el.id === "gateway-link" && state.workspace) return api().OpenURL(state.workspace.gatewayUrl);
+  if (d.open) return api().OpenURL(d.open);
+  if (d.select) {
+    state.view = "service";
+    if (state.selected !== d.select) {
+      state.selected = d.select;
+      state.env.service = null;
+    }
+    return render();
+  }
+  if (d.view) {
+    state.view = d.view;
+    if (d.view === "config") state.config = null;
+    return render();
+  }
+  if (d.tab) { state.tab = d.tab; return render(); }
+  if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
+  if (d.cancel) return api().CancelTask(d.cancel);
+  if (d.configTab) {
+    state.configTab = d.configTab;
+    return render();
+  }
+  if (d.config) return configAction(d.config);
+
+  switch (d.action) {
+    case "up": return task("Up");
+    case "down": return task("Down");
+    case "update-all": return task("UpdateAll");
+    case "choose-workspace": return chooseWorkspace();
+    case "reset":
+      if (await api().Confirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
+      return;
+  }
+
+  const s = svc(name);
+  switch (d.op) {
+    case "start": return task("Start", name);
+    case "stop": return task("Stop", name);
+    case "restart": return task("Restart", name);
+    case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
+    case "pin": return task("Pin", name, !s.pinned);
+    case "enable": return task("Enable", name, true);
+    case "disable":
+      if (await api().Confirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.")) return task("Enable", name, false);
+      return;
+  }
+
+  if (d.log === "clear") { state.logs.lines = []; return paintLog(); }
+  if (d.log === "save") return call("SaveText", `${name}.log`, state.logs.lines.join("\n") + "\n");
+
+  if (d.copy) {
+    await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
+    return toast("Copied", d.copy === "intellij" ? "Paste it into the run configuration's Environment variables." : "As KEY=value lines.");
+  }
+  if ("saveEnv" in d) return call("SaveText", `${name}.env`, state.env.host.dotenv + "\n");
+  if ("envReset" in d) {
+    state.env.service = null;
+    return task("SetEnv", name, { [d.envReset]: null });
+  }
+  if ("envAdd" in d) {
+    const k = $("#env-new-key").value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return toast("Not a variable name", k || "(empty)", "error");
+    state.env.edits[k] = $("#env-new-value").value;
+    state.env.docker.push({ key: k, value: "", base: "", inBase: false, overridden: false });
+    return renderTab();
+  }
+  if ("envApply" in d) {
+    const edits = state.env.edits;
+    state.env.service = null;
+    return task("SetEnv", name, edits);
+  }
+  if ("envDiscard" in d) { state.env.edits = {}; state.env.service = null; return renderTab(); }
+
+  if ("branches" in d) {
+    el.disabled = true;
+    el.textContent = "Loading…";
+    try {
+      state.branches[name] = await api().Branches(name);
+    } catch (e) {
+      toast("Could not list the branches", String(e), "error");
+    }
+    return renderTab();
+  }
+  if ("buildUpdate" in d) return task("Update", name, $("#ref-input").value.trim());
+  if ("refSave" in d) {
+    await call("SetRef", name, $("#ref-input").value.trim());
+    return toast("Saved", `${s.label} builds from ${$("#ref-input").value.trim() || "devenv.yaml's ref"} on the next update.`);
+  }
+  if ("refReset" in d) {
+    await call("SetRef", name, "");
+    return toast("Back to devenv.yaml's ref", "It applies on the next update.");
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t.id === "log-filter") {
+    state.logs.filter = t.value;
+    return paintLog();
+  }
+  if (t.dataset.env !== undefined) {
+    const v = state.env.docker.find((x) => x.key === t.dataset.env);
+    if (v && t.value === v.value) delete state.env.edits[v.key];
+    else state.env.edits[t.dataset.env] = t.value;
+    t.classList.toggle("changed", t.dataset.env in state.env.edits);
+    const dirty = Object.keys(state.env.edits).length > 0;
+    $("[data-env-apply]").disabled = !dirty;
+    $("[data-env-discard]").disabled = !dirty;
+    return;
+  }
+  if (t.id === "config-text" && state.configTab !== "example") {
+    state.configDraft[state.configTab] = t.value;
+    const dirty = state.configDraft.devenv !== state.config.devenv || state.configDraft.env !== state.config.env;
+    $("[data-config=save]").disabled = !dirty;
+    $("[data-config=revert]").disabled = !dirty;
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  const t = ev.target;
+  const l = state.logs;
+  if (t.id === "log-follow") { l.follow = t.checked; if (l.follow) paintLog(); }
+  if (t.id === "log-wrap") { l.wrap = t.checked; $("#log").classList.toggle("wrap", l.wrap); }
+  if (t.id === "log-errors") { l.errorsOnly = t.checked; paintLog(); }
+  if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
+});
+
+document.addEventListener("keydown", (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.key === "f" && $("#log-filter")) { ev.preventDefault(); $("#log-filter").focus(); }
+  if (mod && ev.key === "s" && state.view === "config") { ev.preventDefault(); configAction("save"); }
+  // Tab indents in the editor instead of leaving it.
+  if (ev.key === "Tab" && ev.target.id === "config-text" && !ev.target.readOnly) {
+    ev.preventDefault();
+    const t = ev.target;
+    const s = t.selectionStart;
+    t.setRangeText("  ", s, t.selectionEnd, "end");
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+});
+
+// A scrolled-up log stops following; scrolled to the end, it follows again.
+document.addEventListener("scroll", (ev) => {
+  if (ev.target.id !== "log") return;
+  const el = ev.target;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  if (atEnd !== state.logs.follow) {
+    state.logs.follow = atEnd;
+    const box = $("#log-follow");
+    if (box) box.checked = atEnd;
+  }
+}, true);
+
+// --- startup -------------------------------------------------------------------------------------------
+
+async function chooseWorkspace() {
+  try {
+    state.workspace = await api().ChooseWorkspace();
+  } catch (e) {
+    toast("Not a workspace", String(e), "error");
+  }
+  state.config = null;
+  state.view = state.workspace && !state.workspace.error ? "service" : "welcome";
+  state.services = [];
+  render();
+}
+
+async function refreshWorkspace() {
+  state.workspace = await api().Workspace();
+  const banner = $("#banner");
+  banner.textContent = state.workspace.dockerError || "";
+  banner.classList.toggle("hidden", !state.workspace.dockerError);
+}
+
+async function boot() {
+  on("status", onStatus);
+  on("status:error", (e) => {
+    $("#banner").textContent = e;
+    $("#banner").classList.remove("hidden");
+  });
+  on("task:start", onTaskStart);
+  on("task:output", onTaskOutput);
+  on("task:done", onTaskDone);
+  on("logs:output", ({ id, text }) => { if (id === state.logs.id) appendLog(text); });
+  on("logs:end", ({ id }) => {
+    if (id !== state.logs.id) return;
+    state.logs.ended = true;
+    state.logs.id = null;
+    paintLog();
+    // Reconnects once the container runs again.
+    const name = state.logs.service;
+    const retry = setInterval(() => {
+      const s = svc(name);
+      if (state.logs.service !== name) return clearInterval(retry);
+      if (s && s.container && s.container.state === "running") {
+        clearInterval(retry);
+        state.logs.service = null;
+        if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+      }
+    }, 2000);
+  });
+  on("notice", ({ title, body }) => toast(title, body));
+
+  await refreshWorkspace();
+  state.tasks = (await api().Tasks()) || [];
+  if (state.workspace.error) {
+    state.view = state.workspace.root ? "welcome" : "welcome";
+  }
+  render();
+  try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
+  setInterval(async () => {
+    if (!state.workspace || state.workspace.error) return;
+    try {
+      state.stats = (await api().Stats()) || {};
+      renderSidebar();
+      if (state.view === "service") refreshService();
+    } catch (e) { /* stats are a nicety */ }
+  }, 5000);
+  setInterval(async () => {
+    if (!state.workspace || !state.workspace.dockerError) return;
+    await refreshWorkspace();
+  }, 5000);
+}
+
+window.addEventListener("DOMContentLoaded", boot);

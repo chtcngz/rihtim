@@ -1,0 +1,264 @@
+package stack
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/chtcngz/device-management-dev-env/internal/config"
+	"github.com/chtcngz/device-management-dev-env/internal/generate"
+	"github.com/chtcngz/device-management-dev-env/internal/run"
+)
+
+// Where a service answers now.
+const (
+	WhereDocker  = "docker"  // its container runs
+	WhereHost    = "host"    // the developer's process listens on its local port
+	WherePinned  = "pinned"  // pinned to the developer's machine, but nothing listens yet
+	WhereStopped = "stopped" // stopped by the developer
+	WhereDown    = "down"    // its container exists and does not run (exited, crashed, starting over)
+	WhereMissing = "missing" // no container: the stack is down, or it was never started
+	WhereOff     = "off"     // not in the stack
+)
+
+type Container struct {
+	ID     string `json:"id"`
+	State  string `json:"state"`  // running, exited, restarting, created, paused...
+	Status string `json:"status"` // docker's words: "Up 3 minutes (healthy)"
+	Health string `json:"health"` // healthy, unhealthy, starting or ""
+	// Of an exited container.
+	ExitCode int    `json:"exitCode"`
+	Image    string `json:"image"`
+}
+
+type Image struct {
+	Ref      string `json:"ref"`
+	Revision string `json:"revision"`
+	Created  string `json:"created"`
+	Exists   bool   `json:"exists"`
+}
+
+type ServiceStatus struct {
+	Name        string `json:"name"`
+	Short       string `json:"short"`
+	Label       string `json:"label"`
+	Group       string `json:"group"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
+	Where       string `json:"where"`
+	Switch      bool   `json:"switch"`
+	Pinned      bool   `json:"pinned"`
+	Stopped     bool   `json:"stopped"`
+	LocalPort   int    `json:"localPort"`
+	Listening   bool   `json:"listening"`
+	Route       string `json:"route"`
+	URL         string `json:"url"`
+	// Built from a repository: what it is to be built from, and what its image was built from.
+	Built      bool       `json:"built"`
+	Repo       string     `json:"repo"`
+	DesiredRef string     `json:"desiredRef"`
+	ImageName  string     `json:"imageName"`
+	Image      Image      `json:"image"`
+	Container  *Container `json:"container"`
+	// Container variables the developer changed.
+	EnvOverrides int  `json:"envOverrides"`
+	Generated    bool `json:"generated"` // the gateway or the switch
+}
+
+// Status tells, per service, where it answers and what runs.
+func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
+	c, st, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	containers, err := containers(ctx, c.Project)
+	if err != nil {
+		return nil, err
+	}
+	var out []ServiceStatus
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i, svc := range c.Services {
+		out = append(out, ServiceStatus{
+			Name:         svc.Name,
+			Short:        svc.Short,
+			Label:        svc.Label(),
+			Group:        svc.Group,
+			Description:  svc.Description,
+			Enabled:      generate.Enabled(svc, st),
+			Switch:       svc.Switch,
+			Pinned:       st.IsPinned(svc.Name),
+			Stopped:      st.IsStopped(svc.Name),
+			LocalPort:    svc.LocalPort,
+			Route:        svc.Route,
+			Built:        svc.Build != nil,
+			DesiredRef:   RefOf(svc, st),
+			ImageName:    generate.ImageOf(c, svc),
+			Container:    containers[svc.Name],
+			EnvOverrides: len(st.Env[svc.Name]),
+		})
+		if svc.Route != "" {
+			out[i].URL = fmt.Sprintf("http://localhost:%d%s", c.Gateway.Port, strings.TrimSuffix(svc.Route, "/")+"/")
+		}
+		if svc.Build != nil {
+			out[i].Repo = svc.Build.Repo
+		}
+		// Port checks and image lookups each take a moment: side by side.
+		wg.Add(1)
+		go func(i int, svc *config.Service) {
+			defer wg.Done()
+			listening := Listening(svc.LocalPort)
+			var image Image
+			if svc.Build != nil {
+				image = imageInfo(ctx, generate.ImageOf(c, svc))
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			out[i].Listening = listening
+			out[i].Image = image
+		}(i, svc)
+	}
+	wg.Wait()
+	for i := range out {
+		out[i].Where = where(out[i])
+	}
+	for _, name := range []string{Gateway, Switch} {
+		ss := ServiceStatus{Name: name, Label: name, Group: "devenv", Enabled: true, Generated: true, Container: containers[name]}
+		if name == Gateway {
+			ss.URL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
+		}
+		ss.Where = where(ss)
+		out = append(out, ss)
+	}
+	return out, nil
+}
+
+func where(s ServiceStatus) string {
+	running := s.Container != nil && (s.Container.State == "running" || s.Container.State == "restarting")
+	switch {
+	// The gateway tries the developer's machine first.
+	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !running):
+		return WhereHost
+	case !s.Enabled:
+		return WhereOff
+	case s.Pinned:
+		return WherePinned
+	case running:
+		return WhereDocker
+	case s.Stopped:
+		return WhereStopped
+	case s.Container == nil:
+		return WhereMissing
+	default:
+		return WhereDown
+	}
+}
+
+var exitCodeRe = regexp.MustCompile(`Exited \((-?\d+)\)`)
+
+// containers are the project's containers by service.
+func containers(ctx context.Context, project string) (map[string]*Container, error) {
+	out, err := run.Output(ctx, "", "docker", "ps", "-a",
+		"--filter", "label=com.docker.compose.project="+project,
+		"--format", `{{.ID}}	{{.Label "com.docker.compose.service"}}	{{.State}}	{{.Status}}	{{.Image}}`)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]*Container{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 5 {
+			continue
+		}
+		c := &Container{ID: f[0], State: f[2], Status: f[3], Image: f[4]}
+		switch {
+		case strings.Contains(c.Status, "(healthy)"):
+			c.Health = "healthy"
+		case strings.Contains(c.Status, "(unhealthy)"):
+			c.Health = "unhealthy"
+		case strings.Contains(c.Status, "(health: starting)"):
+			c.Health = "starting"
+		}
+		if m := exitCodeRe.FindStringSubmatch(c.Status); m != nil {
+			c.ExitCode, _ = strconv.Atoi(m[1])
+		}
+		// One container per service; a leftover second one (scaled, renamed) is not ours to show.
+		if _, seen := result[f[1]]; !seen {
+			result[f[1]] = c
+		}
+	}
+	return result, nil
+}
+
+func imageExists(ctx context.Context, image string) bool {
+	_, err := run.Output(ctx, "", "docker", "image", "inspect", "--format", "{{.Id}}", image)
+	return err == nil
+}
+
+func imageInfo(ctx context.Context, image string) Image {
+	out, err := run.Output(ctx, "", "docker", "image", "inspect", "--format",
+		`{{index .Config.Labels "`+generate.LabelRef+`"}}	{{index .Config.Labels "`+generate.LabelRevision+`"}}	{{.Created}}`, image)
+	if err != nil {
+		return Image{}
+	}
+	f := strings.Split(strings.TrimSpace(out), "\t")
+	for len(f) < 3 {
+		f = append(f, "")
+	}
+	return Image{Ref: f[0], Revision: f[1], Created: f[2], Exists: true}
+}
+
+type Stats struct {
+	CPU    string `json:"cpu"`
+	Memory string `json:"memory"`
+}
+
+// Stats are the running containers' CPU and memory, by service. docker stats takes a second or two.
+func (s *Stack) Stats(ctx context.Context) (map[string]Stats, error) {
+	c, _, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	cs, err := containers(ctx, c.Project)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]string{}
+	args := []string{"stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"}
+	for name, ct := range cs {
+		if ct.State == "running" {
+			byID[ct.ID] = name
+			args = append(args, ct.ID)
+		}
+	}
+	result := map[string]Stats{}
+	if len(byID) == 0 {
+		return result, nil
+	}
+	out, err := run.Output(ctx, "", "docker", args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 3 {
+			continue
+		}
+		for id, name := range byID {
+			if strings.HasPrefix(id, f[0]) || strings.HasPrefix(f[0], id) {
+				mem, _, _ := strings.Cut(f[2], " / ")
+				result[name] = Stats{CPU: f[1], Memory: mem}
+			}
+		}
+	}
+	return result, nil
+}
+
+// Running tells whether a service's container runs.
+func (s *Stack) running(ctx context.Context, project, service string) bool {
+	cs, err := containers(ctx, project)
+	return err == nil && cs[service] != nil && cs[service].State == "running"
+}

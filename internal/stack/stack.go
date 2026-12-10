@@ -1,0 +1,681 @@
+// Package stack is what the CLI and the desktop app do to the local stack: start, stop, build,
+// switch services between Docker and the developer's machine, and tell where each one runs. Both
+// drive Docker through its own CLI (docker, docker compose), so they work wherever Docker Desktop
+// or a Docker engine does.
+package stack
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chtcngz/device-management-dev-env/internal/config"
+	"github.com/chtcngz/device-management-dev-env/internal/generate"
+	"github.com/chtcngz/device-management-dev-env/internal/run"
+	"github.com/chtcngz/device-management-dev-env/internal/source"
+	"github.com/chtcngz/device-management-dev-env/internal/state"
+)
+
+// The generated services, listed with the others for logs.
+const (
+	Gateway = "gateway"
+	Switch  = "switch"
+)
+
+type Stack struct {
+	Root  string
+	Store *state.Store
+}
+
+// Open is a workspace: a directory with devenv.yaml. A missing .env is copied from .env.example.
+func Open(root string) (*Stack, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(root, config.FileName)); err != nil {
+		return nil, fmt.Errorf("no %s in %s", config.FileName, root)
+	}
+	env := filepath.Join(root, config.EnvFile)
+	if _, err := os.Stat(env); errors.Is(err, os.ErrNotExist) {
+		if example, err := os.ReadFile(filepath.Join(root, config.EnvExample)); err == nil {
+			if err := os.WriteFile(env, example, 0o600); err != nil {
+				return nil, err
+			}
+		}
+	}
+	s := &Stack{Root: root, Store: state.NewStore(root)}
+	if err := s.Store.WriteSwitchFiles(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Find walks up from dir to the first directory with devenv.yaml.
+func Find(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, config.FileName)); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("no %s here or in a parent directory", config.FileName)
+		}
+		dir = parent
+	}
+}
+
+func (s *Stack) Load() (*config.Config, state.State, error) {
+	c, err := config.Load(s.Root)
+	if err != nil {
+		return nil, state.State{}, err
+	}
+	st, err := s.Store.Load()
+	return c, st, err
+}
+
+// service resolves a name or short name.
+func service(c *config.Config, name string) (*config.Service, error) {
+	if svc := c.Service(name); svc != nil {
+		return svc, nil
+	}
+	names := make([]string, 0, len(c.Services))
+	for _, svc := range c.Services {
+		names = append(names, svc.Label())
+	}
+	return nil, fmt.Errorf("unknown service %q (%s)", name, strings.Join(names, ", "))
+}
+
+// composeArgs prefixes args with the generated project, written afresh from devenv.yaml and the
+// state; warnings go to out.
+func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, args ...string) ([]string, error) {
+	warnings, err := generate.Write(c, st)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(out, "warning:", w)
+	}
+	files := generate.FilesOf(c.Root)
+	return append([]string{"compose", "-p", c.Project, "--project-directory", c.Root,
+		"--env-file", files.EnvFile, "-f", files.Compose}, args...), nil
+}
+
+func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	full, err := s.composeArgs(c, st, out, args...)
+	if err != nil {
+		return err
+	}
+	cmd := run.Command(ctx, "docker", full...)
+	cmd.Dir = s.Root
+	cmd.Stdout, cmd.Stderr = out, out
+	// Builds print line by line, readable in a log view.
+	cmd.Env = append(os.Environ(), "BUILDKIT_PROGRESS=plain")
+	if err := cmd.Run(); err != nil {
+		return run.Error("docker compose", args, err, "")
+	}
+	return nil
+}
+
+// CheckDocker tells whether Docker answers, in words a developer can act on.
+func CheckDocker(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := run.Output(ctx, "", "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
+		return fmt.Errorf("Docker does not answer: start Docker Desktop (or the Docker engine) and try again (%v)", err)
+	}
+	if _, err := run.Output(ctx, "", "docker", "compose", "version"); err != nil {
+		return fmt.Errorf("docker compose is missing: it comes with Docker Desktop (%v)", err)
+	}
+	return nil
+}
+
+// Listening tells whether something on this machine listens on port: the service runs here.
+func Listening(port int) bool {
+	if port == 0 {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+// IsLocal: the service runs on the developer's machine, or is to (pinned); the switch keeps its
+// container stopped.
+func IsLocal(svc *config.Service, st state.State) bool {
+	return svc.Switch && (st.IsPinned(svc.Name) || Listening(svc.LocalPort))
+}
+
+// --- starting and stopping ---------------------------------------------------------------------
+
+// Up starts the given services, all that are on when none is given, with the gateway and the
+// switch. Images a service lacks are built first. A service on the developer's machine is only
+// created, so the switch has a container to start once theirs stops. Starting a service the
+// developer stopped makes the switch look after it again.
+func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	var targets []*config.Service
+	if len(names) == 0 {
+		for _, svc := range c.Services {
+			if generate.Enabled(svc, st) {
+				targets = append(targets, svc)
+			}
+		}
+	} else {
+		for _, name := range names {
+			svc, err := service(c, name)
+			if err != nil {
+				return err
+			}
+			if !generate.Enabled(svc, st) {
+				return fmt.Errorf("%s is off: devenv enable %s", svc.Name, svc.Label())
+			}
+			targets = append(targets, svc)
+		}
+	}
+
+	var missing []string
+	for _, svc := range targets {
+		if svc.Build != nil && !imageExists(ctx, generate.ImageOf(c, svc)) {
+			missing = append(missing, svc.Name)
+		}
+	}
+	if len(missing) > 0 {
+		if err := s.Build(ctx, out, "", missing...); err != nil {
+			return err
+		}
+	}
+
+	st, err = s.Store.Update(func(st *state.State) {
+		for _, svc := range targets {
+			st.Stopped = state.Set(st.Stopped, svc.Name, false)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	here := []string{Gateway, Switch}
+	var there []string
+	for _, svc := range targets {
+		if IsLocal(svc, st) {
+			there = append(there, svc.Name)
+		} else {
+			here = append(here, svc.Name)
+		}
+	}
+	args := append([]string{"up", "-d"}, here...)
+	if len(names) == 0 {
+		// Containers of services turned off since.
+		args = append(args, "--remove-orphans")
+	}
+	if err := s.compose(ctx, c, st, out, args...); err != nil {
+		return err
+	}
+	if len(there) > 0 {
+		if err := s.compose(ctx, c, st, io.Discard, append([]string{"create"}, there...)...); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "On your machine, not started here: %s\n", strings.Join(there, ", "))
+	}
+	fmt.Fprintf(out, "Gateway: http://localhost:%d\n", c.Gateway.Port)
+	return nil
+}
+
+// Stop stops a service's container and keeps it stopped: the switch leaves it alone until it is
+// started again.
+func (s *Stack) Stop(ctx context.Context, out io.Writer, name string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if st, err = s.Store.Update(func(st *state.State) { st.Stopped = state.Set(st.Stopped, svc.Name, true) }); err != nil {
+		return err
+	}
+	return s.compose(ctx, c, st, out, "stop", svc.Name)
+}
+
+// Start starts a service's container, unless it runs on the developer's machine.
+func (s *Stack) Start(ctx context.Context, out io.Writer, name string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if IsLocal(svc, st) {
+		if _, err := s.Store.Update(func(st *state.State) { st.Stopped = state.Set(st.Stopped, svc.Name, false) }); err != nil {
+			return err
+		}
+		return fmt.Errorf("%s runs on your machine (port %d, or pinned): its container starts once yours stops", svc.Name, svc.LocalPort)
+	}
+	return s.Up(ctx, out, svc.Name)
+}
+
+func (s *Stack) Restart(ctx context.Context, out io.Writer, name string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if IsLocal(svc, st) {
+		return fmt.Errorf("%s runs on your machine: restart it there", svc.Name)
+	}
+	if !s.running(ctx, c.Project, svc.Name) {
+		return s.Up(ctx, out, svc.Name)
+	}
+	return s.compose(ctx, c, st, out, "restart", svc.Name)
+}
+
+// Pin keeps a service's container stopped while the developer runs it, even before its port opens
+// (debugging its startup).
+func (s *Stack) Pin(ctx context.Context, out io.Writer, name string) error {
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if !svc.Switch {
+		return fmt.Errorf("%s is not switched: run it on port %d, the gateway prefers it", svc.Name, svc.LocalPort)
+	}
+	st, err := s.Store.Update(func(st *state.State) { st.Pinned = state.Set(st.Pinned, svc.Name, true) })
+	if err != nil {
+		return err
+	}
+	if err := s.compose(ctx, c, st, io.Discard, "stop", svc.Name); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s: pinned to your machine; its container stays stopped until you unpin it.\n", svc.Name)
+	return nil
+}
+
+// Unpin hands the service back to the switch: its container starts whenever the developer's does
+// not run.
+func (s *Stack) Unpin(ctx context.Context, out io.Writer, name string) error {
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.Update(func(st *state.State) { st.Pinned = state.Set(st.Pinned, svc.Name, false) }); err != nil {
+		return err
+	}
+	if Listening(svc.LocalPort) {
+		fmt.Fprintf(out, "%s: unpinned; its container starts once your process on port %d stops.\n", svc.Name, svc.LocalPort)
+		return nil
+	}
+	if err := s.Up(ctx, out, svc.Name); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s: back in Docker.\n", svc.Name)
+	return nil
+}
+
+// Enable turns a service on (and starts it) or off (and removes its container).
+func (s *Stack) Enable(ctx context.Context, out io.Writer, name string, on bool) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if !on && generate.Enabled(svc, st) {
+		if err := s.compose(ctx, c, st, out, "rm", "-s", "-f", svc.Name); err != nil {
+			return err
+		}
+	}
+	if st, err = s.Store.Update(func(st *state.State) {
+		if st.Enabled == nil {
+			st.Enabled = map[string]bool{}
+		}
+		if on == svc.IsEnabled() {
+			delete(st.Enabled, svc.Name)
+		} else {
+			st.Enabled[svc.Name] = on
+		}
+	}); err != nil {
+		return err
+	}
+	if on {
+		return s.Up(ctx, out, svc.Name)
+	}
+	// The gateway's routes changed.
+	return s.compose(ctx, c, st, out, "up", "-d", Gateway, Switch)
+}
+
+func (s *Stack) Down(ctx context.Context, out io.Writer) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	return s.compose(ctx, c, st, out, "down", "--remove-orphans")
+}
+
+// Reset removes the stack with its volumes: the database is installed afresh on the next up.
+func (s *Stack) Reset(ctx context.Context, out io.Writer) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	return s.compose(ctx, c, st, out, "down", "-v", "--remove-orphans")
+}
+
+// --- building and updating ---------------------------------------------------------------------
+
+// RefOf is what a built service is built from: the developer's choice, else devenv.yaml's.
+func RefOf(svc *config.Service, st state.State) string {
+	if ref := st.Refs[svc.Name]; ref != "" {
+		return ref
+	}
+	if svc.Build != nil {
+		return svc.Build.Ref
+	}
+	return ""
+}
+
+// Build builds the given services (every built one when none is given) from ref, or each one's own
+// ref when ref is empty.
+func (s *Stack) Build(ctx context.Context, out io.Writer, ref string, names ...string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	targets, err := builtServices(c, names)
+	if err != nil {
+		return err
+	}
+	var built []string
+	for _, svc := range targets {
+		r := ref
+		if r == "" {
+			r = RefOf(svc, st)
+		}
+		_, err := source.Prepare(ctx, source.Request{
+			Root:    c.Root,
+			Service: svc.Name,
+			RepoDir: c.Abs(c.Repos[svc.Build.Repo].Dir),
+			Ref:     r,
+			Context: svc.Build.Context,
+		}, out)
+		if err != nil {
+			return err
+		}
+		built = append(built, svc.Name)
+	}
+	return s.compose(ctx, c, st, out, append([]string{"build"}, built...)...)
+}
+
+func builtServices(c *config.Config, names []string) ([]*config.Service, error) {
+	var out []*config.Service
+	if len(names) == 0 {
+		for _, svc := range c.Services {
+			if svc.Build != nil {
+				out = append(out, svc)
+			}
+		}
+		return out, nil
+	}
+	for _, name := range names {
+		svc, err := service(c, name)
+		if err != nil {
+			return nil, err
+		}
+		if svc.Build == nil {
+			return nil, fmt.Errorf("%s is pulled as an image (%s), not built", svc.Name, svc.Image)
+		}
+		out = append(out, svc)
+	}
+	return out, nil
+}
+
+// Update brings services to the latest: built ones are rebuilt from their ref's latest commit,
+// pulled ones pulled again; then they are restarted (created only, if on the developer's machine).
+func (s *Stack) Update(ctx context.Context, out io.Writer, ref string, names ...string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	var built, pulled []string
+	if len(names) == 0 {
+		for _, svc := range c.Services {
+			if svc.Build != nil {
+				built = append(built, svc.Name)
+			}
+		}
+	}
+	for _, name := range names {
+		svc, err := service(c, name)
+		if err != nil {
+			return err
+		}
+		if svc.Build != nil {
+			built = append(built, svc.Name)
+		} else if ref != "" {
+			return fmt.Errorf("%s is pulled as an image: its tag is in devenv.yaml or .env, not a ref", svc.Name)
+		} else {
+			pulled = append(pulled, svc.Name)
+		}
+	}
+	if len(built) > 0 {
+		if err := s.Build(ctx, out, ref, built...); err != nil {
+			return err
+		}
+	}
+	if len(pulled) > 0 {
+		if err := s.compose(ctx, c, st, out, append([]string{"pull"}, pulled...)...); err != nil {
+			return err
+		}
+	}
+	var on []string
+	for _, name := range append(built, pulled...) {
+		if svc := c.Service(name); generate.Enabled(svc, st) {
+			on = append(on, name)
+		}
+	}
+	if len(on) == 0 {
+		return nil
+	}
+	return s.Up(ctx, out, on...)
+}
+
+// SetRef makes a built service be built from ref from now on; "" goes back to devenv.yaml's.
+func (s *Stack) SetRef(name, ref string) error {
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if svc.Build == nil {
+		return fmt.Errorf("%s is pulled as an image, not built", svc.Name)
+	}
+	_, err = s.Store.Update(func(st *state.State) {
+		if st.Refs == nil {
+			st.Refs = map[string]string{}
+		}
+		if ref == svc.Build.Ref {
+			ref = ""
+		}
+		st.Refs[svc.Name] = ref
+	})
+	return err
+}
+
+// Branches are the branches of a built service's repository, as its origin has them now.
+func (s *Stack) Branches(ctx context.Context, name string) ([]string, error) {
+	c, _, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return nil, err
+	}
+	if svc.Build == nil {
+		return nil, fmt.Errorf("%s is pulled as an image, not built", svc.Name)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	branches, err := source.Branches(ctx, c.Abs(c.Repos[svc.Build.Repo].Dir))
+	sort.Strings(branches)
+	return branches, err
+}
+
+// --- environment ---------------------------------------------------------------------------------
+
+// SetEnv overrides a container variable of a service (value nil: back to devenv.yaml's) and
+// recreates the container with it, unless the service runs on the developer's machine.
+func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values map[string]*string) error {
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	st, err := s.Store.Update(func(st *state.State) {
+		if st.Env == nil {
+			st.Env = map[string]map[string]string{}
+		}
+		env := st.Env[svc.Name]
+		if env == nil {
+			env = map[string]string{}
+		}
+		for k, v := range values {
+			if base, ok := svc.Env.Get(k); v == nil || (ok && base == *v) {
+				delete(env, k)
+			} else {
+				env[k] = *v
+			}
+		}
+		st.Env[svc.Name] = env
+	})
+	if err != nil {
+		return err
+	}
+	if !generate.Enabled(svc, st) || IsLocal(svc, st) || st.IsStopped(svc.Name) {
+		_, err := generate.Write(c, st)
+		return err
+	}
+	return s.compose(ctx, c, st, out, "up", "-d", svc.Name)
+}
+
+// HostEnv is a service's environment for running it on the developer's machine.
+func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
+	c, _, err := s.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return svc, svc.HostEnv, nil
+}
+
+// WriteHostEnvFile writes the host environment as a .env file, which IntelliJ (EnvFile) and VS Code
+// load, and returns its path.
+func (s *Stack) WriteHostEnvFile(name string) (string, error) {
+	svc, env, err := s.HostEnv(name)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(s.Store.Dir(), "env", svc.Name+".env")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, []byte(FormatEnv(env, "\n")+"\n"), 0o600)
+}
+
+// FormatEnv joins KEY=value pairs: "\n" for a .env file, ";" for IntelliJ's environment field.
+func FormatEnv(env config.Pairs, sep string) string {
+	lines := make([]string, len(env))
+	for i, p := range env {
+		lines[i] = p.Key + "=" + p.Value
+	}
+	return strings.Join(lines, sep)
+}
+
+// --- logs ----------------------------------------------------------------------------------------
+
+type LogOptions struct {
+	Follow     bool
+	Tail       int
+	Timestamps bool
+	// Without the "service |" prefix: for one service's view.
+	NoPrefix bool
+}
+
+// Logs writes the containers' logs to out until ctx ends (Follow) or they are written.
+func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names ...string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	args := []string{"logs", "--no-color"}
+	if opts.Follow {
+		args = append(args, "--follow")
+	}
+	if opts.Tail > 0 {
+		args = append(args, "--tail", strconv.Itoa(opts.Tail))
+	}
+	if opts.Timestamps {
+		args = append(args, "--timestamps")
+	}
+	if opts.NoPrefix {
+		args = append(args, "--no-log-prefix")
+	}
+	for _, name := range names {
+		if name == Gateway || name == Switch {
+			args = append(args, name)
+			continue
+		}
+		svc, err := service(c, name)
+		if err != nil {
+			return err
+		}
+		args = append(args, svc.Name)
+	}
+	err = s.compose(ctx, c, st, out, args...)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}

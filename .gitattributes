@@ -1,0 +1,9 @@
+# Read by Linux containers and shells whatever system checked them out: a Windows checkout with
+# core.autocrlf must not give them CRLF.
+*.sh text eol=lf
+*.go text eol=lf
+*.yaml text eol=lf
+.env.example text eol=lf
+# Windows' own.
+*.cmd text eol=crlf
+*.png binary

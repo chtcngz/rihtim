@@ -1,0 +1,409 @@
+// Package generate turns devenv.yaml and the developer's state into what Docker runs: a compose
+// file, the gateway's Caddyfile and the switch's script, under .dev/generated. They are written
+// again before every compose call, so a change to devenv.yaml or .env needs no extra step.
+package generate
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/chtcngz/device-management-dev-env/internal/config"
+	"github.com/chtcngz/device-management-dev-env/internal/source"
+	"github.com/chtcngz/device-management-dev-env/internal/state"
+)
+
+//go:embed switch.sh
+var switchScript string
+
+const (
+	// Resolves to the developer's machine from a container: Docker Desktop (Windows, macOS) knows
+	// the name, on Linux this entry is what makes it resolve.
+	hostGateway = "host.docker.internal:host-gateway"
+	hostName    = "host.docker.internal"
+	// Labels a built image with what it was built from.
+	LabelRef      = "dev.ref"
+	LabelRevision = "dev.revision"
+)
+
+// Files are the generated files' paths.
+type Files struct {
+	Dir       string
+	Compose   string
+	EnvFile   string
+	Caddyfile string
+	Switch    string
+}
+
+func FilesOf(root string) Files {
+	dir := filepath.Join(root, state.Dir, "generated")
+	return Files{
+		Dir:       dir,
+		Compose:   filepath.Join(dir, "compose.yaml"),
+		EnvFile:   filepath.Join(dir, "compose.env"),
+		Caddyfile: filepath.Join(dir, "gateway", "Caddyfile"),
+		Switch:    filepath.Join(dir, "switch", "switch.sh"),
+	}
+}
+
+// ImageOf is the image a built service is tagged with.
+func ImageOf(c *config.Config, s *config.Service) string {
+	if s.Build != nil {
+		return c.Project + "/" + s.Name + ":local"
+	}
+	return s.Image
+}
+
+// Enabled tells whether a service is in the stack: devenv.yaml's word unless the developer changed it.
+func Enabled(s *config.Service, st state.State) bool {
+	if on, set := st.Enabled[s.Name]; set {
+		return on
+	}
+	return s.IsEnabled()
+}
+
+// Write generates every file and returns warnings worth showing (a dependency on a service that is
+// off, say).
+func Write(c *config.Config, st state.State) ([]string, error) {
+	files := FilesOf(c.Root)
+	caddyfile := Caddyfile(c, st)
+	script := strings.ReplaceAll(switchScript, "\r\n", "\n")
+	compose, warnings, err := Compose(c, st, hash(caddyfile), hash(script))
+	if err != nil {
+		return nil, err
+	}
+	for path, content := range map[string]string{
+		files.Compose:   compose,
+		files.Caddyfile: caddyfile,
+		files.Switch:    script,
+		// Empty on purpose: compose reads .env from the project directory otherwise, and devenv has
+		// already expanded every variable.
+		files.EnvFile: "",
+	} {
+		if err := writeIfChanged(path, content); err != nil {
+			return nil, err
+		}
+	}
+	return warnings, nil
+}
+
+func writeIfChanged(path, content string) error {
+	if old, err := os.ReadFile(path); err == nil && string(old) == content {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func hash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+// Compose renders the compose file. Every value is final: a $ is written as $$, so compose expands
+// nothing.
+func Compose(c *config.Config, st state.State, caddyHash, switchHash string) (string, []string, error) {
+	files := FilesOf(c.Root)
+	var warnings []string
+	enabled := map[string]bool{}
+	for _, s := range c.Services {
+		enabled[s.Name] = Enabled(s, st)
+	}
+
+	services := map[string]any{}
+	var switched []string
+	for _, s := range c.Services {
+		if !enabled[s.Name] {
+			continue
+		}
+		svc := map[string]any{}
+		for k, v := range s.Compose {
+			svc[k] = deepCopy(v)
+		}
+		svc["image"] = ImageOf(c, s)
+		if s.Build != nil {
+			svc["build"] = buildOf(c, s)
+		}
+		if env := s.Env.With(st.Env[s.Name]); len(env) > 0 {
+			m := map[string]string{}
+			for _, p := range env {
+				m[p.Key] = p.Value
+			}
+			svc["environment"] = m
+		}
+		svc["extra_hosts"] = withHostGateway(svc["extra_hosts"])
+		if dropped := dropDisabledDependencies(svc, enabled); len(dropped) > 0 {
+			warnings = append(warnings, fmt.Sprintf("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+		}
+		services[s.Name] = svc
+		if s.Switch {
+			switched = append(switched, fmt.Sprintf("%s=%d", s.Name, s.LocalPort))
+		}
+	}
+
+	services["gateway"] = map[string]any{
+		"image":       c.Gateway.Image,
+		"restart":     "unless-stopped",
+		"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
+		"extra_hosts": []string{hostGateway},
+		"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
+		// Caddy reads its config once: a new one recreates the container.
+		"labels": map[string]string{"dev.config": caddyHash},
+	}
+	services["switch"] = map[string]any{
+		"image":       c.Switch.Image,
+		"restart":     "unless-stopped",
+		"entrypoint":  []string{"sh", "/switch/switch.sh"},
+		"extra_hosts": []string{hostGateway},
+		"volumes": []any{
+			// Docker Desktop maps this path to its engine on Windows and macOS as well.
+			"/var/run/docker.sock:/var/run/docker.sock",
+			bind(filepath.Dir(files.Switch), "/switch"),
+			bind(filepath.Join(c.Root, state.Dir, state.SwitchDir), "/state"),
+		},
+		"environment": map[string]string{
+			"SWITCH_SERVICES":     strings.Join(switched, " "),
+			"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
+			"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
+		},
+		"labels": map[string]string{"dev.config": switchHash},
+	}
+
+	doc := map[string]any{"name": c.Project, "services": services}
+	if len(c.Volumes) > 0 {
+		doc["volumes"] = c.Volumes
+	}
+	var buf bytes.Buffer
+	buf.WriteString("# Generated by devenv from devenv.yaml and .dev/state.json: edit those, not this.\n")
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(escapeDollars(doc)); err != nil {
+		return "", nil, err
+	}
+	return buf.String(), warnings, enc.Close()
+}
+
+func buildOf(c *config.Config, s *config.Service) map[string]any {
+	b := s.Build
+	repoDir := c.Abs(c.Repos[b.Repo].Dir)
+	contextDir := filepath.Join(repoDir, filepath.FromSlash(b.Context))
+	ref, revision := "working tree", "unknown"
+	if info, ok := source.ReadInfo(c.Root, s.Name); ok {
+		contextDir, ref, revision = info.Context, info.Ref, info.Revision
+	}
+	build := map[string]any{
+		"context": contextDir,
+		"labels":  map[string]string{LabelRef: ref, LabelRevision: revision},
+	}
+	if b.Builder != "" {
+		builder := c.Builders[b.Builder]
+		build["dockerfile_inline"] = builder.Dockerfile
+		if len(builder.Contexts) > 0 {
+			contexts := map[string]string{}
+			for name, path := range builder.Contexts {
+				contexts[name] = c.Abs(path)
+			}
+			build["additional_contexts"] = contexts
+		}
+	} else {
+		build["dockerfile"] = b.Dockerfile
+	}
+	if len(b.Args) > 0 {
+		build["args"] = b.Args
+	}
+	return build
+}
+
+// bind is a bind mount in compose's long syntax: a Windows path's drive letter would split the
+// short one.
+func bind(source, target string) map[string]any {
+	return map[string]any{"type": "bind", "source": source, "target": target, "read_only": true}
+}
+
+func withHostGateway(existing any) []any {
+	out := []any{hostGateway}
+	if list, ok := existing.([]any); ok {
+		for _, item := range list {
+			if item != hostGateway {
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+func dropDisabledDependencies(svc map[string]any, enabled map[string]bool) []string {
+	var dropped []string
+	switch deps := svc["depends_on"].(type) {
+	case map[string]any:
+		for name := range deps {
+			if !enabled[name] {
+				delete(deps, name)
+				dropped = append(dropped, name)
+			}
+		}
+		if len(deps) == 0 {
+			delete(svc, "depends_on")
+		}
+	case []any:
+		kept := []any{}
+		for _, d := range deps {
+			if name, ok := d.(string); ok && !enabled[name] {
+				dropped = append(dropped, name)
+				continue
+			}
+			kept = append(kept, d)
+		}
+		svc["depends_on"] = kept
+		if len(kept) == 0 {
+			delete(svc, "depends_on")
+		}
+	}
+	sort.Strings(dropped)
+	return dropped
+}
+
+// deepCopy keeps the config's own maps out of the edits made to a service here.
+func deepCopy(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, x := range t {
+			out[k] = deepCopy(x)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			out[i] = deepCopy(x)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func escapeDollars(v any) any {
+	switch t := v.(type) {
+	case string:
+		return strings.ReplaceAll(t, "$", "$$")
+	case map[string]any:
+		out := map[string]any{}
+		for k, x := range t {
+			out[k] = escapeDollars(x)
+		}
+		return out
+	case map[string]string:
+		out := map[string]string{}
+		for k, x := range t {
+			out[k] = strings.ReplaceAll(x, "$", "$$")
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			out[i] = escapeDollars(x)
+		}
+		return out
+	case []string:
+		out := make([]string, len(t))
+		for i, x := range t {
+			out[i] = strings.ReplaceAll(x, "$", "$$")
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// Caddyfile renders the gateway's config. Every route tries the developer's machine first and the
+// container second: a service started from the IDE answers as soon as it is up, and once it stops
+// the requests go back to its container. A service that is off still routes to the developer's
+// machine: its dev server is all there is (the UI before it has an image, say).
+func Caddyfile(c *config.Config, st state.State) string {
+	type route struct {
+		path      string
+		upstreams []string
+	}
+	var routes []route
+	taken := map[string]bool{}
+	add := func(s *config.Service, on bool) {
+		if s.Route == "" || taken[s.Route] {
+			return
+		}
+		var upstreams []string
+		if s.LocalPort != 0 {
+			upstreams = append(upstreams, fmt.Sprintf("%s:%d", hostName, s.LocalPort))
+		}
+		if on {
+			upstreams = append(upstreams, fmt.Sprintf("%s:%d", s.Name, s.Port))
+		}
+		if len(upstreams) == 0 {
+			return
+		}
+		taken[s.Route] = true
+		routes = append(routes, route{s.Route, upstreams})
+	}
+	for _, s := range c.Services {
+		if Enabled(s, st) {
+			add(s, true)
+		}
+	}
+	for _, s := range c.Services {
+		if !Enabled(s, st) {
+			add(s, false)
+		}
+	}
+	// The longest prefix first; the catch-all last.
+	sort.SliceStable(routes, func(i, j int) bool { return len(routes[i].path) > len(routes[j].path) })
+
+	var b strings.Builder
+	b.WriteString(`# Generated by devenv from devenv.yaml: edit that, not this.
+#
+# The path prefix names the service and is stripped before the request is passed on, so the
+# services keep their own paths: /train/api/devices reaches train-service as /api/devices.
+{
+	auto_https off
+	admin off
+}
+
+(local_first) {
+	# The first upstream that is not marked down: the developer's process, else the container.
+	lb_policy first
+	# A refused connection is tried on the next upstream within the same request...
+	lb_try_duration 3s
+	lb_try_interval 250ms
+	# ...and keeps that upstream skipped for a while, so a stopped process costs one refused dial
+	# per window, not one per request. A process started meanwhile is used once the window ends.
+	fail_duration 5s
+}
+
+:80 {
+`)
+	for _, r := range routes {
+		if r.path == "/" {
+			fmt.Fprintf(&b, "\thandle {\n\t\treverse_proxy %s {\n\t\t\timport local_first\n\t\t}\n\t}\n", strings.Join(r.upstreams, " "))
+			continue
+		}
+		fmt.Fprintf(&b, "\thandle_path %s/* {\n\t\treverse_proxy %s {\n\t\t\timport local_first\n\t\t\theader_up X-Forwarded-Prefix %s\n\t\t}\n\t}\n", r.path, strings.Join(r.upstreams, " "), r.path)
+	}
+	if !taken["/"] {
+		b.WriteString("\thandle {\n\t\trespond \"devenv gateway: no service has the route / (devenv.yaml)\" 404\n\t}\n")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}

@@ -1,3 +1,6 @@
-# Your settings and keys, and the state ./dev keeps (services run on the host, IDE env files).
+# Your settings and keys, and what devenv keeps and generates (state, exports, compose file).
 .env
 .dev/
+# Binaries built here (go build -o bin/...).
+bin/
+*.syso

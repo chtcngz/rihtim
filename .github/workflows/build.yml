@@ -1,0 +1,90 @@
+# Tests on every push; binaries for Windows, macOS and Linux as artifacts of every run, and as a
+# release's assets for a v* tag (git tag v0.1.0 && git push origin v0.1.0).
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./internal/... ./cmd/devenv
+      # Docker is on the runner: the generated compose file is checked by docker compose itself.
+      - run: go test ./internal/...
+
+  binaries:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-amd64
+            tags: desktop,production
+            ldflags: -H windowsgui
+            ext: .exe
+          - os: macos-latest
+            name: macos-arm64
+            tags: desktop,production
+          - os: ubuntu-latest
+            name: linux-amd64
+            tags: desktop,production,webkit2_41
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Linux libraries of the desktop app
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      # The executable's icon, version and manifest (DPI awareness, common controls).
+      - name: Windows resources
+        if: runner.os == 'Windows'
+        working-directory: cmd/devenv-desktop
+        run: go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/devenv${{ matrix.ext }}" ./cmd/devenv
+          go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/devenv-desktop${{ matrix.ext }}" ./cmd/devenv-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devenv-${{ matrix.name }}
+          path: dist/
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Zip per platform
+        run: |
+          mkdir -p release
+          for dir in artifacts/*; do
+            (cd "$dir" && zip -q "../../release/$(basename "$dir").zip" *)
+          done
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" release/*.zip --repo "${{ github.repository }}" --generate-notes
