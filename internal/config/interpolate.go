@@ -8,7 +8,7 @@ import (
 // Lookup returns a variable's value and whether it is set at all.
 type Lookup func(name string) (string, bool)
 
-// Interpolate expands variables the way docker compose does, so that devenv.yaml reads like the
+// Interpolate expands variables the way docker compose does, so that rihtim.yaml reads like the
 // compose file it replaces: $VAR, ${VAR}, ${VAR:-default} (unset or empty), ${VAR-default} (unset),
 // ${VAR:?message} / ${VAR?message} (required) and $$ for a literal $. Defaults may nest:
 // ${A:-${B:-x}}.

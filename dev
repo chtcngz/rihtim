@@ -1,8 +1,8 @@
 #!/bin/sh
-# ./dev <command>: devenv from this checkout, for those who build it themselves (README.md). With a
-# released binary on the PATH, devenv <command> is the same.
+# ./dev <command>: rihtim from this checkout, for those who build it themselves (README.md). With a
+# released binary on the PATH, rihtim <command> is the same.
 cd "$(dirname "$0")" || exit 1
-if [ -x bin/devenv ]; then
-  exec bin/devenv "$@"
+if [ -x bin/rihtim ]; then
+  exec bin/rihtim "$@"
 fi
-exec go run ./cmd/devenv "$@"
+exec go run ./cmd/rihtim "$@"

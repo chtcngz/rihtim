@@ -9,13 +9,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
-	"github.com/chtcngz/device-management-dev-env/internal/state"
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 func repositoryConfig(t *testing.T) *config.Config {
 	t.Helper()
-	root, _ := filepath.Abs("../..")
+	root, _ := filepath.Abs("../../examples/microservices")
 	data, err := os.ReadFile(filepath.Join(root, config.FileName))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func render(t *testing.T, c *config.Config, st state.State) (composeDoc, []strin
 func TestComposeOfTheRepositoryConfig(t *testing.T) {
 	c := repositoryConfig(t)
 	doc, warnings := render(t, c, state.State{})
-	if doc.Name != "dm-dev" {
+	if doc.Name != "shop-dev" {
 		t.Errorf("name %q", doc.Name)
 	}
 	for _, off := range []string{"ui", "user-service", "report-service", "minio"} {
@@ -56,24 +56,24 @@ func TestComposeOfTheRepositoryConfig(t *testing.T) {
 			t.Errorf("%s is off and must not be in the compose file", off)
 		}
 	}
-	train := doc.Services["train-service"]
-	if train["image"] != "dm-dev/train-service:local" {
-		t.Errorf("train image %v", train["image"])
+	order := doc.Services["order-service"]
+	if order["image"] != "shop-dev/order-service:local" {
+		t.Errorf("order image %v", order["image"])
 	}
-	build := train["build"].(map[string]any)
+	build := order["build"].(map[string]any)
 	if !strings.Contains(build["dockerfile_inline"].(string), `-pl "$$MODULE"`) {
 		t.Errorf("the Dockerfile's $ must reach compose as $$: %v", build["dockerfile_inline"])
 	}
-	env := train["environment"].(map[string]any)
-	if env["TRAIN_DEVICE_KAFKA_GROUP"] != "train-service-inbound-local-ayse" {
-		t.Errorf("group %v", env["TRAIN_DEVICE_KAFKA_GROUP"])
+	env := order["environment"].(map[string]any)
+	if env["ORDER_KAFKA_GROUP"] != "order-service-local-ayse" {
+		t.Errorf("group %v", env["ORDER_KAFKA_GROUP"])
 	}
-	hosts := train["extra_hosts"].([]any)
+	hosts := order["extra_hosts"].([]any)
 	if len(hosts) != 1 || hosts[0] != hostGateway {
 		t.Errorf("extra_hosts %v", hosts)
 	}
 	sw := doc.Services["switch"]["environment"].(map[string]any)
-	if sw["SWITCH_SERVICES"] != "device-service=8081 train-service=8082" {
+	if sw["SWITCH_SERVICES"] != "catalog-service=8081 order-service=8082" {
 		t.Errorf("switched services: %v", sw["SWITCH_SERVICES"])
 	}
 	if len(warnings) != 0 {
@@ -116,8 +116,8 @@ func TestCaddyfile(t *testing.T) {
 	c := repositoryConfig(t)
 	caddy := Caddyfile(c, state.State{})
 	for _, want := range []string{
-		"handle_path /train/* {\n\t\treverse_proxy host.docker.internal:8082 train-service:8082 {",
-		"header_up X-Forwarded-Prefix /device",
+		"handle_path /order/* {\n\t\treverse_proxy host.docker.internal:8082 order-service:8082 {",
+		"header_up X-Forwarded-Prefix /catalog",
 		// Off, yet its dev server on the developer's machine is routed.
 		"handle {\n\t\treverse_proxy host.docker.internal:5173 {",
 		"handle_path /user/* {\n\t\treverse_proxy host.docker.internal:8083 {",
@@ -126,7 +126,7 @@ func TestCaddyfile(t *testing.T) {
 			t.Errorf("Caddyfile lacks %q:\n%s", want, caddy)
 		}
 	}
-	if strings.Index(caddy, "handle {") < strings.Index(caddy, "handle_path /train/*") {
+	if strings.Index(caddy, "handle {") < strings.Index(caddy, "handle_path /order/*") {
 		t.Error("the catch-all comes last")
 	}
 	if c2 := Caddyfile(c, state.State{Enabled: map[string]bool{"ui": true}}); !strings.Contains(c2, "host.docker.internal:5173 ui:80") {

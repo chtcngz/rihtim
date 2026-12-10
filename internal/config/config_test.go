@@ -86,7 +86,7 @@ func TestDeveloperIsSanitized(t *testing.T) {
 }
 
 func TestRepositoryConfigLoads(t *testing.T) {
-	root, _ := filepath.Abs("../..")
+	root, _ := filepath.Abs("../../examples/microservices")
 	data, err := os.ReadFile(filepath.Join(root, FileName))
 	if err != nil {
 		t.Fatal(err)
@@ -98,14 +98,14 @@ func TestRepositoryConfigLoads(t *testing.T) {
 	if c.Gateway.Port != 8080 {
 		t.Errorf("gateway port from the environment: got %d", c.Gateway.Port)
 	}
-	train := c.Service("train")
-	if train == nil || train.Name != "train-service" {
-		t.Fatal("train-service by its short name")
+	order := c.Service("order")
+	if order == nil || order.Name != "order-service" {
+		t.Fatal("order-service by its short name")
 	}
-	if train.Build.Ref != "main" {
-		t.Errorf("an empty service ref falls back to the repo's: %q", train.Build.Ref)
+	if order.Build.Ref != "main" {
+		t.Errorf("an empty service ref falls back to the repo's: %q", order.Build.Ref)
 	}
-	if g, _ := train.Env.Get("TRAIN_DEVICE_KAFKA_GROUP"); g != "train-service-inbound-local-ayse" {
+	if g, _ := order.Env.Get("ORDER_KAFKA_GROUP"); g != "order-service-local-ayse" {
 		t.Errorf("group: %q", g)
 	}
 	if v, _ := c.Service("kafka").Env.Get("KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS"); v != "3000" {
@@ -192,5 +192,45 @@ func TestPairsWith(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "A=1,B=x,C=3,D=4" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestEnvFilesUnderEnv(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "envs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "envs", "a.env"), []byte("A=1\nB=${HOST:-h}\nC=file\n"), 0o644)
+	data := []byte(`project: p
+services:
+  s:
+    image: x
+    env_files: [./envs/a.env]
+    env:
+      C: yaml
+      D: d
+`)
+	c, err := Parse(data, root, Vars(nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Service("s")
+	want := []string{"A=1", "B=h", "C=yaml", "D=d"}
+	if len(s.Env) != len(want) {
+		t.Fatalf("env: %v", s.Env)
+	}
+	for i, p := range s.Env {
+		if p.Key+"="+p.Value != want[i] {
+			t.Errorf("env[%d] = %s=%s, want %s", i, p.Key, p.Value, want[i])
+		}
+	}
+	if s.EnvSources["A"] != "./envs/a.env" || s.EnvSources["C"] != "rihtim.yaml" {
+		t.Errorf("sources: %v", s.EnvSources)
+	}
+	if c.Gateway.Kind != Traefik {
+		t.Errorf("default gateway: %s", c.Gateway.Kind)
+	}
+	if _, err := Parse([]byte("project: p\nservices:\n  s:\n    image: x\n    env_files: [missing.env]\n"), root, Vars(nil, nil)); err == nil {
+		t.Error("a missing env file must fail")
 	}
 }

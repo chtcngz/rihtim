@@ -61,10 +61,10 @@ func TestPrepareFetchesTheLatestCommitAndExportsItWithLF(t *testing.T) {
 	if info.Commit != commit || info.Revision != commit[:12] || info.Ref != "main" {
 		t.Errorf("info %+v, want commit %s", info, commit)
 	}
-	if want := filepath.Join(root, ".dev", "src", "svc", "module"); info.Context != want {
+	if want := filepath.Join(root, ".rihtim", "src", "svc", "module"); info.Context != want {
 		t.Errorf("context %s, want %s", info.Context, want)
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".dev", "src", "svc", "run.sh"))
+	data, err := os.ReadFile(filepath.Join(root, ".rihtim", "src", "svc", "run.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

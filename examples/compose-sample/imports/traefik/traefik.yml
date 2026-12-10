@@ -1,0 +1,19 @@
+# The sample's Traefik: static configuration.
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+  kafka:
+    address: ":8098"
+providers:
+  docker:
+    exposedByDefault: false
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+api:
+  dashboard: true
+  insecure: true
+log:
+  level: INFO

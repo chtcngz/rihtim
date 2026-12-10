@@ -1,30 +1,34 @@
-// Package config reads devenv.yaml: the one place that says which services the local stack runs,
-// how each is built or pulled, where the gateway routes it and how it runs on the developer's
-// machine. Everything else (compose file, gateway config, IDE environment) is generated from it.
+// Package config reads rihtim.yaml: the one place that says which services a workspace runs, how
+// each is built or pulled, where the gateway routes it and how it runs on the developer's machine.
+// Everything else (compose file, gateway config, IDE environment) is generated from it. A workspace
+// made before the rename has devenv.yaml instead, read the same way.
 package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	FileName     = "devenv.yaml"
+	FileName     = "rihtim.yaml"
+	LegacyName   = "devenv.yaml"
 	EnvFile      = ".env"
 	EnvExample   = ".env.example"
 	DeveloperVar = "DEVELOPER"
 )
 
 type Config struct {
-	// The directory devenv.yaml is in; relative paths are relative to it.
+	// The directory rihtim.yaml is in; relative paths are relative to it.
 	Root     string             `yaml:"-"`
 	Project  string             `yaml:"project"`
 	Gateway  Gateway            `yaml:"gateway"`
@@ -34,13 +38,36 @@ type Config struct {
 	Services Services           `yaml:"services"`
 	// Named volumes, as compose's top-level volumes.
 	Volumes map[string]any `yaml:"volumes"`
-	// The variables devenv.yaml was expanded with (process environment over .env over built-ins).
+	// Networks, as compose's top-level networks; the gateway and the switch join every one of them.
+	Networks map[string]any `yaml:"networks"`
+	// The file it was read from (rihtim.yaml, or devenv.yaml in an older workspace).
+	File string `yaml:"-"`
+	// The variables rihtim.yaml was expanded with (process environment over .env over built-ins).
 	Vars map[string]string `yaml:"-"`
 }
 
+// Gateway kinds.
+const (
+	Traefik   = "traefik"
+	Caddy     = "caddy"
+	NoGateway = "none"
+)
+
 type Gateway struct {
+	// traefik (the default), caddy, or none: no gateway, the services' own ports only.
+	Kind  string `yaml:"kind"`
 	Port  int    `yaml:"port"`
 	Image string `yaml:"image"`
+	// traefik: its dashboard on this port of localhost; 0 keeps it off.
+	DashboardPort int `yaml:"dashboard_port"`
+	// traefik: static configuration merged under what rihtim needs (entryPoints, certificates,
+	// log...), as traefik.yml takes it.
+	Static map[string]any `yaml:"static"`
+	// traefik: the project's own static configuration file (a path of the workspace), read
+	// first; static goes over it.
+	StaticFile string `yaml:"static_file"`
+	// Anything else of the gateway's compose service: ports, volumes, labels, environment.
+	Compose map[string]any `yaml:"compose"`
 }
 
 type Switch struct {
@@ -63,7 +90,7 @@ type Repo struct {
 type Builder struct {
 	Dockerfile string `yaml:"dockerfile"`
 	// More build contexts by name, for COPY --from=<name>: a company's CA certificates, say, for a
-	// build behind a TLS-inspecting proxy. Paths are relative to devenv.yaml.
+	// build behind a TLS-inspecting proxy. Paths are relative to rihtim.yaml.
 	Contexts map[string]string `yaml:"contexts"`
 }
 
@@ -72,8 +99,15 @@ type Service struct {
 	Short       string `yaml:"short"`
 	Group       string `yaml:"group"`
 	Description string `yaml:"description"`
-	// Off: not in the stack at all (the developer can turn it on, .dev/state.json).
-	Enabled *bool  `yaml:"enabled"`
+	// Off: not in the stack at all (the developer can turn it on, .rihtim/state.json).
+	Enabled *bool `yaml:"enabled"`
+	// Compose profiles: a service with profiles is in the stack while one of them is on (the
+	// developer turns them on, .rihtim/state.json), as docker compose --profile does.
+	Profiles []string `yaml:"profiles"`
+	// A compose service it is built on (compose's extends), read again each time.
+	Extends *Extends `yaml:"extends"`
+	// The base's environment: over the env files, under env.
+	baseEnv Pairs
 	Image   string `yaml:"image"`
 	Build   *Build `yaml:"build"`
 	// The port the service listens on in its container, where the gateway reaches it.
@@ -82,16 +116,70 @@ type Service struct {
 	LocalPort int `yaml:"local_port"`
 	// The gateway path prefix, stripped before the request is passed on; "/" for the catch-all.
 	Route string `yaml:"route"`
+	// false: the prefix is passed on as it is (the service serves under it itself).
+	StripPrefix *bool `yaml:"strip_prefix"`
+	// Traefik: the route's router as the project had it, on its entry points, with TLS, through its
+	// middlewares.
+	Router *Router `yaml:"router"`
 	// The switch stops the container while the service runs on the developer's machine.
 	Switch bool `yaml:"switch"`
+	// Files of KEY=value lines (paths of the workspace) read into the container's environment, in
+	// order; env goes over them.
+	EnvFiles []string `yaml:"env_files"`
 	// The container's environment.
 	Env Pairs `yaml:"env"`
+	// Where each variable of Env comes from: an env file's path, or the config file.
+	EnvSources map[string]string `yaml:"-"`
 	// The environment of the service run on the developer's machine (IDE).
 	HostEnv Pairs `yaml:"host_env"`
 	// Anything else of the compose service, as it is (ports, volumes, depends_on, healthcheck...).
 	Compose map[string]any `yaml:"compose"`
 }
 
+// Router is the Traefik router of a service's route, as the project's router was: rihtim keeps its
+// entry points, TLS and middlewares while it sends the route to the container or to the
+// developer's machine.
+type Router struct {
+	// The entry points it is on (websecure); none: the gateway's :80 one.
+	EntryPoints []string `yaml:"entrypoints"`
+	// true, or Traefik's TLS settings: certresolver, options.
+	TLS any `yaml:"tls"`
+	// Traefik middlewares by their full names (simple-chain@file), after the route's prefix strip.
+	Middlewares []string `yaml:"middlewares"`
+}
+
+// TLSSettings tells whether the router is on TLS, with Traefik's settings when given as a mapping.
+func (r *Router) TLSSettings() (bool, map[string]string, error) {
+	if r == nil || r.TLS == nil {
+		return false, nil, nil
+	}
+	switch t := r.TLS.(type) {
+	case bool:
+		return t, nil, nil
+	case string:
+		on, err := strconv.ParseBool(t)
+		if err != nil {
+			return false, nil, fmt.Errorf("tls: %q is not true or false", t)
+		}
+		return on, nil, nil
+	case map[string]any:
+		out := map[string]string{}
+		for k, v := range t {
+			switch strings.ToLower(k) {
+			case "certresolver":
+				out["certResolver"] = fmt.Sprint(v)
+			case "options":
+				out["options"] = fmt.Sprint(v)
+			default:
+				return false, nil, fmt.Errorf("tls.%s: only certresolver and options", k)
+			}
+		}
+		return true, out, nil
+	}
+	return false, nil, errors.New("tls: true, false, or certresolver and options")
+}
+
+// A build: from a repository (repos) at a ref, or from a plain directory (context, no repo).
 type Build struct {
 	Repo string `yaml:"repo"`
 	// Overrides the repo's ref for this service.
@@ -99,10 +187,19 @@ type Build struct {
 	// One of builders, or a Dockerfile path inside the repo.
 	Builder    string `yaml:"builder"`
 	Dockerfile string `yaml:"dockerfile"`
-	// The build context inside the repo; the repo's root by default.
+	// The build context inside the repo, the repo's root by default; without a repo, a directory
+	// of the workspace (or an absolute path).
 	Context string            `yaml:"context"`
 	Args    map[string]string `yaml:"args"`
+	// A stage of a multi-stage Dockerfile.
+	Target string `yaml:"target"`
 }
+
+// Plain: built from a directory as it is, not from a repository's ref.
+func (b *Build) Plain() bool { return b != nil && b.Repo == "" }
+
+// Strips tells whether the gateway strips the route's prefix (the default).
+func (s *Service) Strips() bool { return s.StripPrefix == nil || *s.StripPrefix }
 
 func (s *Service) IsEnabled() bool {
 	return s.Enabled == nil || *s.Enabled
@@ -204,7 +301,7 @@ func (c *Config) Service(nameOrShort string) *Service {
 	return nil
 }
 
-// Abs resolves a path of devenv.yaml against its directory.
+// Abs resolves a path of rihtim.yaml against its directory.
 func (c *Config) Abs(path string) string {
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)
@@ -212,13 +309,29 @@ func (c *Config) Abs(path string) string {
 	return filepath.Join(c.Root, filepath.FromSlash(path))
 }
 
-// Load reads root/devenv.yaml with root/.env and the process environment.
+// FileIn is the config file of a workspace directory: rihtim.yaml, else an older workspace's
+// devenv.yaml; "" if it has neither.
+func FileIn(dir string) string {
+	for _, name := range []string{FileName, LegacyName} {
+		path := filepath.Join(dir, name)
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+// Load reads root/rihtim.yaml with root/.env and the process environment.
 func Load(root string) (*Config, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(root, FileName))
+	file := FileIn(root)
+	if file == "" {
+		return nil, fmt.Errorf("no %s in %s", FileName, root)
+	}
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +342,7 @@ func Load(root string) (*Config, error) {
 	return Parse(data, root, Vars(dotenv, os.Environ()))
 }
 
-// Vars merges the variables devenv.yaml is expanded with: the process environment over .env over
+// Vars merges the variables rihtim.yaml is expanded with: the process environment over .env over
 // the built-ins (DEVELOPER: the user name, usable in group and folder names).
 func Vars(dotenv map[string]string, environ []string) map[string]string {
 	vars := map[string]string{DeveloperVar: Developer()}
@@ -247,7 +360,7 @@ func Vars(dotenv map[string]string, environ []string) map[string]string {
 	return vars
 }
 
-// Parse reads devenv.yaml's content, expanding variables in every value (not in keys).
+// Parse reads rihtim.yaml's content, expanding variables in every value (not in keys).
 func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 	var doc yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
@@ -267,7 +380,16 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 	}
 	c.Root = root
 	c.Vars = vars
+	if c.File = FileIn(root); c.File == "" {
+		c.File = filepath.Join(root, FileName)
+	}
+	if err := c.resolveExtends(lookup); err != nil {
+		return nil, err
+	}
 	c.applyDefaults()
+	if err := c.readEnvFiles(lookup); err != nil {
+		return nil, err
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -302,12 +424,70 @@ func interpolateNode(n *yaml.Node, lookup Lookup) error {
 	return nil
 }
 
+// readEnvFiles puts the services' env files under their env: file by file, then env over them.
+// Values are expanded as compose expands an env_file's; one that does not expand is kept as written.
+func (c *Config) readEnvFiles(lookup Lookup) error {
+	var errs []string
+	for _, s := range c.Services {
+		s.EnvSources = map[string]string{}
+		var merged Pairs
+		index := map[string]int{}
+		put := func(p Pair, source string) {
+			s.EnvSources[p.Key] = source
+			if i, ok := index[p.Key]; ok {
+				merged[i].Value = p.Value
+				return
+			}
+			index[p.Key] = len(merged)
+			merged = append(merged, p)
+		}
+		for _, file := range s.EnvFiles {
+			f, err := os.Open(c.Abs(file))
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("services.%s.env_files: %s: %v", s.Name, file, errors.Unwrap(err)))
+				continue
+			}
+			pairs, err := ParseDotenvPairs(f)
+			f.Close()
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("services.%s.env_files: %s: %v", s.Name, file, err))
+				continue
+			}
+			for _, p := range pairs {
+				if v, err := Interpolate(p.Value, lookup); err == nil {
+					p.Value = v
+				}
+				put(p, file)
+			}
+		}
+		for _, p := range s.baseEnv {
+			put(p, s.Extends.File)
+		}
+		for _, p := range s.Env {
+			put(p, filepath.Base(c.File))
+		}
+		s.Env = merged
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s:\n  %s", filepath.Base(c.File), strings.Join(errs, "\n  "))
+	}
+	return nil
+}
+
 func (c *Config) applyDefaults() {
+	if c.Gateway.Kind == "" {
+		c.Gateway.Kind = Traefik
+	}
 	if c.Gateway.Port == 0 {
 		c.Gateway.Port = 80
 	}
 	if c.Gateway.Image == "" {
-		c.Gateway.Image = "caddy:2.10-alpine"
+		switch c.Gateway.Kind {
+		case Caddy:
+			c.Gateway.Image = "caddy:2.10-alpine"
+		default:
+			c.Gateway.Image = "traefik:v3.6"
+		}
 	}
 	if c.Switch.Grace == 0 {
 		c.Switch.Grace = 20
@@ -325,16 +505,25 @@ func (c *Config) applyDefaults() {
 		if s.Build != nil && s.Build.Repo != "" && s.Build.Ref == "" {
 			s.Build.Ref = c.Repos[s.Build.Repo].Ref
 		}
+		if s.Build.Plain() && s.Build.Builder == "" && s.Build.Dockerfile == "" {
+			s.Build.Dockerfile = "Dockerfile"
+		}
 	}
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// Generated services; a service of devenv.yaml cannot take their names.
+// Generated services; a service of rihtim.yaml cannot take their names.
 var reserved = map[string]bool{"gateway": true, "switch": true}
 
-// Compose keys devenv.yaml owns; setting them under compose would be silently overwritten.
-var ownedComposeKeys = []string{"image", "build", "environment", "container_name"}
+// Compose keys rihtim.yaml owns; setting them under compose would be silently overwritten.
+var ownedComposeKeys = []string{"image", "build", "environment", "env_file", "profiles", "extends"}
+
+var profileRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+// An entry point's, a middleware's or a certificate resolver's name: it goes into the switch's
+// route list as it is.
+var traefikNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]*$`)
 
 func (c *Config) Validate() error {
 	var errs []string
@@ -345,6 +534,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.Port <= 0 || c.Gateway.Port > 65535 {
 		fail("gateway.port: %d is not a port", c.Gateway.Port)
+	}
+	switch c.Gateway.Kind {
+	case Traefik, Caddy, NoGateway:
+	default:
+		fail("gateway.kind: %q is not traefik, caddy or none", c.Gateway.Kind)
+	}
+	if c.Gateway.StaticFile != "" && c.Gateway.Kind != Traefik {
+		fail("gateway.static_file: only for kind traefik")
 	}
 	for name, r := range c.Repos {
 		if r.Dir == "" {
@@ -386,7 +583,9 @@ func (c *Config) Validate() error {
 			fail("%s: has both an image and a build; keep one", at)
 		}
 		if b := s.Build; b != nil {
-			if _, ok := c.Repos[b.Repo]; !ok {
+			if b.Plain() && b.Context == "" {
+				fail("%s.build: needs a repo, or a directory to build (context)", at)
+			} else if _, ok := c.Repos[b.Repo]; !ok && !b.Plain() {
 				fail("%s.build.repo: %q is not in repos", at, b.Repo)
 			}
 			switch {
@@ -425,12 +624,38 @@ func (c *Config) Validate() error {
 		}
 		for _, key := range ownedComposeKeys {
 			if _, set := s.Compose[key]; set {
-				fail("%s.compose.%s: set it outside compose (image, build, env)", at, key)
+				fail("%s.compose.%s: set it outside compose (image, build, env, profiles, extends)", at, key)
+			}
+		}
+		for _, p := range s.Profiles {
+			if !profileRe.MatchString(p) {
+				fail("%s.profiles: %q is not a profile name", at, p)
+			}
+		}
+		if r := s.Router; r != nil {
+			if s.Route == "" {
+				fail("%s.router: only with a route", at)
+			}
+			if c.Gateway.Kind != Traefik {
+				fail("%s.router: only with the traefik gateway", at)
+			}
+			names := append(append([]string{}, r.EntryPoints...), r.Middlewares...)
+			_, opts, err := r.TLSSettings()
+			if err != nil {
+				fail("%s.router.%v", at, err)
+			}
+			for _, v := range opts {
+				names = append(names, v)
+			}
+			for _, n := range names {
+				if !traefikNameRe.MatchString(n) {
+					fail("%s.router: %q is not a Traefik name", at, n)
+				}
 			}
 		}
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("%s:\n  %s", FileName, strings.Join(errs, "\n  "))
+		return fmt.Errorf("%s:\n  %s", filepath.Base(c.File), strings.Join(errs, "\n  "))
 	}
 	return nil
 }

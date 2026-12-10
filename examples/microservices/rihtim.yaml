@@ -1,0 +1,293 @@
+# A sample microservices stack: every service in Docker behind one gateway, any of them replaceable
+# by the developer's own process (IDE, debugger) without touching the gateway or the UI. rihtim (the
+# CLI) and rihtim-desktop read this file and generate the compose file and the gateway's config from
+# it (.rihtim/generated, not committed). See README.md.
+#
+# Values are expanded like docker compose does: ${VAR}, ${VAR:-default}, $$ for a literal $. The
+# variables come from the process environment, then .env (yours, not committed; .env.example is
+# its template), then DEVELOPER: your user name, fit for group and folder names.
+#
+# A service:
+#   short:       the name commands and the app also accept (order for order-service)
+#   group:       the heading it is listed under
+#   enabled:     false: not in the stack until turned on (rihtim enable <service>, or the app)
+#   image:       pulled as it is; or
+#   build:       built from a repository below: repo, builder (one of builders) or dockerfile (a
+#                path in the repo), context (a directory in the repo), args, ref (over the repo's)
+#   port:        the port it listens on in its container, where the gateway reaches it
+#   local_port:  the port it listens on when run on your machine; the gateway tries it first
+#   route:       the gateway path prefix (stripped before it is passed on); / for the catch-all
+#   switch:      true: its container is stopped while it runs on your machine, and started again
+#                once it no longer does (two copies would share its Kafka and database work)
+#   env:         the container's environment
+#   host_env:    its environment when run on your machine (rihtim env <service>, the app's IDE tab)
+#   compose:     anything else of the compose service, as compose takes it
+
+project: shop-dev
+
+gateway:
+  # http://localhost:<port>: the UI and every service's route. Windows: if port 80 is taken
+  # (IIS, another proxy), set GATEWAY_PORT in .env.
+  port: ${GATEWAY_PORT:-80}
+
+switch:
+  # Seconds your process's port stays closed before its container starts again: an IDE restart
+  # fits in it without the container starting in between.
+  grace: ${SWITCH_GRACE:-20}
+  # docker stop's timeout: a service may have work to hand over on the way down.
+  stop_timeout: 30
+
+repos:
+  shop:
+    # A checkout on this machine; its working tree and branch are not touched: refs are fetched
+    # from its origin and exported under .rihtim/src.
+    dir: ${SHOP_DIR:-../../../shop}
+    # A branch, tag or commit whose latest commit is built; "." for the checkout's working tree as
+    # it is, uncommitted changes included.
+    ref: ${SHOP_REF:-main}
+
+builders:
+  # One Spring Boot module of a Maven multi-module repository: MODULE names it.
+  maven-module:
+    dockerfile: |
+      FROM maven:3.9-eclipse-temurin-21 AS build
+      ARG MODULE
+      WORKDIR /src
+      COPY . .
+      RUN --mount=type=cache,target=/root/.m2 \
+          mvn -B -ntp -q -pl "$$MODULE" -am package -Dmaven.test.skip=true \
+       && cp "$$MODULE"/target/"$$MODULE"-*.jar /app.jar
+      FROM eclipse-temurin:21-jre
+      COPY --from=build /app.jar /app/app.jar
+      ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
+
+services:
+
+  # --- infrastructure, also published on localhost for the services run on your machine ---------
+
+  postgres:
+    group: infrastructure
+    image: postgres:16
+    env:
+      POSTGRES_DB: shop
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    compose:
+      command: ["postgres", "-c", "max_connections=100"]
+      ports: ["${POSTGRES_PORT:-5432}:5432"]
+      volumes: ["pgdata:/var/lib/postgresql/data"]
+      healthcheck:
+        test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
+        interval: 5s
+        timeout: 3s
+        retries: 20
+
+  # Two listeners: containers reach the broker as kafka:29092, processes on your machine as
+  # localhost:9092. A broker advertising only one of them is unreachable for the other side.
+  kafka:
+    group: infrastructure
+    image: apache/kafka:3.9.0
+    env:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # The controller listener on the container's own address: Kafka advertises it to the quorum,
+      # and refuses to advertise 0.0.0.0.
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Consumers that ask for a short session timeout (fast rebalances while developing) do not
+      # start against a broker whose minimum is above it; Kafka's own minimum is 6 s.
+      KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS: 3000
+    compose:
+      ports: ["${KAFKA_PORT:-9092}:9092"]
+      healthcheck:
+        test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+        interval: 5s
+        timeout: 10s
+        retries: 30
+
+  redis:
+    group: infrastructure
+    image: redis:7
+    compose:
+      command: ["redis-server", "--save", "", "--appendonly", "no"]
+      ports: ["${REDIS_PORT:-6379}:6379"]
+
+  nats:
+    group: infrastructure
+    image: nats:2.10
+    compose:
+      ports: ["${NATS_PORT:-4222}:4222"]
+
+  # Off by default: files go to a shared object store (.env). On for working offline, with
+  # ORDER_STORAGE_* pointed at it (.env.example).
+  minio:
+    group: infrastructure
+    enabled: false
+    image: minio/minio:latest
+    env:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    compose:
+      command: ["server", "/data", "--console-address", ":9001"]
+      ports: ["9000:9000", "9001:9001"]
+      volumes: ["miniodata:/data"]
+
+  # --- built from the shop repository ----------------------------------------------------------
+
+  # Owns the catalog schema, which order-service reads; order-service waits by restarting.
+  catalog-service:
+    short: catalog
+    group: shop
+    build:
+      repo: shop
+      ref: ${CATALOG_SERVICE_REF:-}
+      builder: maven-module
+      args:
+        MODULE: catalog-service
+    port: 8081
+    local_port: ${CATALOG_SERVICE_LOCAL_PORT:-8081}
+    route: /catalog
+    switch: true
+    env:
+      POSTGRES_URL: jdbc:postgresql://postgres:5432/shop
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      NATS_URL: nats://nats:4222
+    host_env:
+      POSTGRES_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
+      KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}
+      NATS_URL: nats://localhost:${NATS_PORT:-4222}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+    compose:
+      # A service that starts before another one's schema is there exits and is started again.
+      restart: unless-stopped
+      depends_on:
+        postgres: {condition: service_healthy}
+        kafka: {condition: service_healthy}
+
+  order-service:
+    short: order
+    group: shop
+    build:
+      repo: shop
+      ref: ${ORDER_SERVICE_REF:-}
+      builder: maven-module
+      args:
+        MODULE: order-service
+    port: 8082
+    local_port: ${ORDER_SERVICE_LOCAL_PORT:-8082}
+    route: /order
+    switch: true
+    env:
+      DB_URL: jdbc:postgresql://postgres:5432/shop
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      NATS_URL: nats://nats:4222
+      SPRING_DATA_REDIS_HOST: redis
+      # Your own consumer group on a shared broker, the same one your IDE run uses: with the
+      # default one, this stack would take events meant for the other developers' stacks.
+      ORDER_KAFKA_GROUP: ${ORDER_KAFKA_GROUP:-order-service-local-${DEVELOPER}}
+      ORDER_STORAGE_ENDPOINT: ${ORDER_STORAGE_ENDPOINT:-}
+      ORDER_STORAGE_ACCESS_KEY: ${ORDER_STORAGE_ACCESS_KEY:-}
+      ORDER_STORAGE_SECRET_KEY: ${ORDER_STORAGE_SECRET_KEY:-}
+      ORDER_STORAGE_BUCKET: ${ORDER_STORAGE_BUCKET:-orders}
+      # Your own folder in the shared object store (.env.example).
+      ORDER_STORAGE_FOLDER: ${ORDER_STORAGE_FOLDER:-orders-local-${DEVELOPER}}
+    host_env:
+      DB_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
+      KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}
+      NATS_URL: nats://localhost:${NATS_PORT:-4222}
+      SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
+      ORDER_KAFKA_GROUP: ${ORDER_KAFKA_GROUP:-order-service-local-${DEVELOPER}}
+      # A minio of this stack is http://minio:9000 for the container, http://localhost:9000 here.
+      ORDER_STORAGE_ENDPOINT: ${ORDER_STORAGE_HOST_ENDPOINT:-${ORDER_STORAGE_ENDPOINT:-}}
+      ORDER_STORAGE_ACCESS_KEY: ${ORDER_STORAGE_ACCESS_KEY:-}
+      ORDER_STORAGE_SECRET_KEY: ${ORDER_STORAGE_SECRET_KEY:-}
+      ORDER_STORAGE_BUCKET: ${ORDER_STORAGE_BUCKET:-orders}
+      ORDER_STORAGE_FOLDER: ${ORDER_STORAGE_FOLDER:-orders-local-${DEVELOPER}}
+    compose:
+      restart: unless-stopped
+      depends_on:
+        postgres: {condition: service_healthy}
+        kafka: {condition: service_healthy}
+
+  # --- SAMPLES: the other repositories' services. Images, ports and environment are placeholders
+  # to replace with the real ones; each is off until turned on.
+
+  # The UI is not switched: its container does no work of its own, and the gateway already prefers
+  # its dev server (local_port) while that runs.
+  ui:
+    group: platform
+    enabled: false
+    image: ${REGISTRY:-registry.example.com/platform}/ui:${UI_TAG:-latest}
+    port: 80
+    local_port: ${UI_LOCAL_PORT:-5173}
+    route: /
+    compose:
+      restart: unless-stopped
+
+  user-service:
+    short: user
+    group: platform
+    enabled: false
+    image: ${REGISTRY:-registry.example.com/platform}/user-service:${USER_SERVICE_TAG:-latest}
+    port: 8083
+    local_port: ${USER_SERVICE_LOCAL_PORT:-8083}
+    route: /user
+    switch: true
+    env:
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shop
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
+    host_env:
+      SERVER_PORT: ${USER_SERVICE_LOCAL_PORT:-8083}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
+    compose:
+      restart: unless-stopped
+      depends_on:
+        postgres: {condition: service_healthy}
+
+  report-service:
+    short: report
+    group: platform
+    enabled: false
+    image: ${REGISTRY:-registry.example.com/platform}/report-service:${REPORT_SERVICE_TAG:-latest}
+    port: 8084
+    local_port: ${REPORT_SERVICE_LOCAL_PORT:-8084}
+    route: /report
+    switch: true
+    env:
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shop
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
+    host_env:
+      SERVER_PORT: ${REPORT_SERVICE_LOCAL_PORT:-8084}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
+    compose:
+      restart: unless-stopped
+      depends_on:
+        postgres: {condition: service_healthy}
+        kafka: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  miniodata:

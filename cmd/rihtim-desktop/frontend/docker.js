@@ -1,0 +1,677 @@
+// The Docker screens: the whole engine, beyond the workspace — an overview with live CPU, memory and
+// disk use, and the containers, images, volumes and networks with what can be done to them.
+// Uses app.js's helpers ($, esc, api, state, toast, render); its own buttons carry data-dk-*.
+"use strict";
+
+const HISTORY = 60; // samples kept for the sparklines (one every 3 s: the last 3 minutes)
+
+const dk = {
+  tab: "overview",          // overview | containers | images | volumes | networks
+  info: null, infoError: "",
+  df: null, dfAt: 0,
+  containers: null, error: "",
+  stats: {},                // container id -> stat
+  statsAt: 0,
+  objects: null, objectsLoading: false, objectsError: "",
+  networks: null,
+  history: { cpu: [], mem: [] },
+  host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
+  filter: "",
+  show: { containers: "all", images: "all", volumes: "all" },
+  collapsed: {},            // compose project -> true
+  busy: {},                 // id -> true while an action runs
+  polling: false,
+  modal: null,              // {title, kind, id, text, tail, loading}
+};
+
+// --- formatting ------------------------------------------------------------------------------------
+
+function bytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${u[i]}`;
+}
+const pct = (x) => `${x >= 10 ? Math.round(x) : x.toFixed(1)}%`;
+const shortId = (id) => String(id || "").replace(/^sha256:/, "").slice(0, 12);
+const imageName = (im) => im.dangling ? "<none>" : `${im.repository}:${im.tag}`;
+
+function sparkline(values, max, cls) {
+  if (values.length < 2) return `<svg class="spark ${cls}" viewBox="0 0 120 36" preserveAspectRatio="none"></svg>`;
+  const top = Math.max(max || 0, ...values, 1e-9);
+  const step = 120 / (HISTORY - 1);
+  const x0 = 120 - (values.length - 1) * step;
+  const pts = values.map((v, i) => `${(x0 + i * step).toFixed(1)},${(34 - (v / top) * 32).toFixed(1)}`);
+  return `<svg class="spark ${cls}" viewBox="0 0 120 36" preserveAspectRatio="none">
+    <polygon points="${x0.toFixed(1)},36 ${pts.join(" ")} 120,36" class="area"/>
+    <polyline points="${pts.join(" ")}" class="line"/></svg>`;
+}
+
+function meter(value, max, cls = "") {
+  const w = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return `<div class="meter ${cls}"><span style="width:${w.toFixed(1)}%"></span></div>`;
+}
+
+// --- loading ------------------------------------------------------------------------------------------
+
+async function dkLoadInfo() {
+  try { dk.info = await api().DockerInfo(); dk.infoError = ""; } catch (e) { dk.infoError = String(e); }
+}
+
+async function dkLoadDf(force) {
+  if (!force && dk.df && Date.now() - dk.dfAt < 30000) return;
+  dk.dfAt = Date.now();
+  try { dk.df = (await api().DockerDiskUsage()) || []; } catch (e) { /* the overview says Docker is down */ }
+}
+
+async function dkLoadObjects() {
+  if (dk.objectsLoading) return;
+  dk.objectsLoading = true;
+  paintDocker();
+  try { dk.objects = await api().DockerObjects(); dk.objectsError = ""; } catch (e) { dk.objectsError = String(e); }
+  dk.objectsLoading = false;
+  paintDocker();
+}
+
+async function dkLoadNetworks() {
+  try { dk.networks = (await api().DockerNetworks()) || []; } catch (e) { dk.error = String(e); }
+  paintDocker();
+}
+
+// The containers and their stats, every few seconds while a Docker screen is open.
+async function dkPoll() {
+  if (state.view !== "docker" || dk.polling) return;
+  dk.polling = true;
+  try {
+    const [containers, stats] = await Promise.all([
+      api().DockerContainers(),
+      api().DockerStats().catch(() => null),
+    ]);
+    dk.containers = containers || [];
+    dk.error = "";
+    if (stats) {
+      dk.stats = {};
+      for (const s of stats) dk.stats[s.id] = s;
+      const cpus = (dk.info && dk.info.cpus) || 1;
+      dk.history.cpu.push(stats.reduce((a, s) => a + s.cpu, 0) / cpus);
+      dk.history.mem.push(stats.reduce((a, s) => a + s.memory, 0));
+      for (const k of ["cpu", "mem"]) if (dk.history[k].length > HISTORY) dk.history[k].shift();
+    }
+    if (dk.tab === "overview") await dkLoadDf(false);
+    if (dk.tab === "computer") await dkLoadHost();
+  } catch (e) {
+    dk.error = String(e);
+  }
+  dk.polling = false;
+  if (state.view === "docker") paintDocker();
+}
+
+setInterval(dkPoll, 3000);
+
+// --- the view ----------------------------------------------------------------------------------------
+
+const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["containers", "Containers"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Networks"], ["terminal", "Terminal"]];
+
+function renderDocker(main) {
+  main.innerHTML = `<div class="head">
+      <div class="title-row"><h1>Docker</h1>
+        <span class="full-name" id="dk-sub">${dk.info ? `${esc(dk.info.os)} · Engine ${esc(dk.info.version)}` : "The whole engine, every project"}</span>
+        <span class="spacer"></span>
+        <button class="btn" data-dk-refresh title="Read everything again">↻ Refresh</button>
+      </div><div style="height:14px"></div>
+    </div>
+    <div class="tabs">${DK_TABS.map(([k, t]) => `<button class="tab ${dk.tab === k ? "active" : ""}" data-dk-tab="${k}">${t}<span class="tab-count" id="dk-count-${k}"></span></button>`).join("")}</div>
+    <div id="dk-toolbar"></div>
+    <div class="body">${dk.tab === "terminal" ? terminalBodyHTML() : `<div class="scroll dk-scroll" id="dk-body"><div id="dk-inner"></div></div>`}</div>`;
+  renderToolbar();
+  if (dk.tab === "terminal") renderTerminalTab();
+  paintDocker();
+  if (!dk.info) dkLoadInfo().then(() => { const s = $("#dk-sub"); if (s && dk.info) s.textContent = `${dk.info.os} · Engine ${dk.info.version}`; paintDocker(); });
+  if (dk.tab === "overview") dkLoadDf(true).then(paintDocker);
+  if ((dk.tab === "images" || dk.tab === "volumes") && !dk.objects) dkLoadObjects();
+  if (dk.tab === "networks" && !dk.networks) dkLoadNetworks();
+  if (dk.tab === "computer" && !dk.host) dkLoadHost().then(paintDocker);
+  dkPoll();
+}
+
+function renderToolbar() {
+  const bar = $("#dk-toolbar");
+  if (!bar) return;
+  const search = `<input type="search" id="dk-filter" placeholder="Filter…" value="${esc(dk.filter)}">`;
+  const seg = (kind, opts) => `<div class="seg">${opts.map(([k, t]) => `<button class="${dk.show[kind] === k ? "on" : ""}" data-dk-show="${kind}:${k}">${t}</button>`).join("")}</div>`;
+  let html = "";
+  if (dk.tab === "containers") {
+    html = `${search}${seg("containers", [["all", "All"], ["running", "Running"], ["stopped", "Stopped"]])}<span class="spacer"></span>
+      <span class="dim small" id="dk-summary"></span>
+      <button class="btn" data-dk-prune="containers" title="Remove every stopped container">Remove stopped</button>`;
+  } else if (dk.tab === "images") {
+    html = `${search}${seg("images", [["all", "All"], ["used", "In use"], ["unused", "Unused"], ["dangling", "Dangling"]])}<span class="spacer"></span>
+      <span class="dim small" id="dk-summary"></span>
+      <button class="btn" data-dk-prune="images" title="Untagged layers left behind by builds and pulls">Remove dangling</button>
+      <button class="btn danger" data-dk-prune="images-all" title="Every image no container uses, stopped ones included">Remove unused</button>`;
+  } else if (dk.tab === "volumes") {
+    html = `${search}${seg("volumes", [["all", "All"], ["used", "In use"], ["unused", "Unused"], ["anonymous", "Anonymous"]])}<span class="spacer"></span>
+      <span class="dim small" id="dk-summary"></span>
+      <button class="btn danger" data-dk-prune="volumes" title="Every volume no container uses: its data is lost">Remove unused</button>`;
+  } else if (dk.tab === "networks") {
+    html = `${search}<span class="spacer"></span><span class="dim small" id="dk-summary"></span>
+      <button class="btn" data-dk-prune="networks" title="Every network no container uses">Remove unused</button>`;
+  }
+  bar.className = html ? "toolbar" : "";
+  bar.innerHTML = html;
+}
+
+function paintDocker() {
+  if (state.view !== "docker") return;
+  const inner = $("#dk-inner");
+  const counts = {
+    containers: dk.containers ? `${dk.containers.filter((c) => c.state === "running").length}/${dk.containers.length}` : "",
+    images: dk.objects ? dk.objects.images.length : "",
+    volumes: dk.objects ? dk.objects.volumes.length : "",
+    networks: dk.networks ? dk.networks.length : "",
+    terminal: T.sessions.length || "",
+  };
+  for (const [k, v] of Object.entries(counts)) { const el = $(`#dk-count-${k}`); if (el) el.textContent = v === "" ? "" : ` ${v}`; }
+  if (dk.tab === "terminal") {
+    // Repainted only when the running containers change: an open menu would close.
+    const sig = runningContainers().map((c) => c.id).join();
+    if (sig !== dk.termSig) {
+      dk.termSig = sig;
+      paintTermChrome();
+      if (!activeSession()) renderTerminalTab();
+    }
+    return;
+  }
+  if (!inner) return;
+  const html = {
+    overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
+  }[dk.tab]();
+  inner.innerHTML = html;
+  paintModalDk();
+}
+
+// --- this computer --------------------------------------------------------------------------------------
+
+async function dkLoadHost() {
+  if (dk.hostPolling) return;
+  dk.hostPolling = true;
+  try {
+    const h = await api().HostSnapshot(true);
+    dk.host = h; dk.hostError = "";
+    const hh = dk.hostHistory;
+    hh.cpu.push(h.cpu); hh.mem.push(h.memUsed); hh.rx.push(h.netRx); hh.tx.push(h.netTx);
+    for (const k of Object.keys(hh)) if (hh[k].length > HISTORY) hh[k].shift();
+  } catch (e) { dk.hostError = String(e); }
+  dk.hostPolling = false;
+}
+
+function uptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+
+const rate = (b) => `${bytes(b)}/s`;
+
+function computerHTML() {
+  const h = dk.host;
+  if (!h) return dk.hostError ? `<div class="note error">${esc(dk.hostError)}</div>` : `<div class="note">Measuring this computer…</div>`;
+  const hh = dk.hostHistory;
+  const memPct = h.memTotal ? h.memUsed / h.memTotal * 100 : 0;
+  const tiles = `<div class="tiles">
+    <div class="tile"><div class="tl">CPU</div><div class="tv">${pct(h.cpu)}</div>
+      <div class="ts" title="${esc(h.info.cpuModel)}">${h.info.cores} cores · ${h.info.threads} threads</div>${sparkline(hh.cpu, 100, "cpu")}</div>
+    <div class="tile"><div class="tl">Memory</div><div class="tv">${bytes(h.memUsed)}</div>
+      <div class="ts">of ${bytes(h.memTotal)} · ${pct(memPct)}${h.swapTotal ? ` · swap ${bytes(h.swapUsed)}` : ""}</div>
+      ${meter(h.memUsed, h.memTotal, memPct > 85 ? "hot" : "")}${sparkline(hh.mem, h.memTotal, "mem")}</div>
+    <div class="tile"><div class="tl">Network</div><div class="tv small-tv">↓ ${rate(h.netRx)}</div>
+      <div class="ts">↑ ${rate(h.netTx)}</div>${sparkline(hh.rx, 0, "net")}</div>
+    <div class="tile"><div class="tl">Up for</div><div class="tv small-tv">${uptime(h.info.uptime)}</div>
+      <div class="ts">${esc(h.info.name)}</div><div class="ts">${esc(h.info.platform)}</div></div>
+  </div>`;
+
+  const cores = `<div class="card"><h2>Cores <span class="hint">${esc(h.info.cpuModel)}</span></h2>
+    <div class="cores">${(h.perCore || []).map((c, i) => `<div class="core" title="Thread ${i}: ${pct(c)}"><span style="height:${Math.max(2, c).toFixed(0)}%" class="${c > 85 ? "hot" : ""}"></span></div>`).join("")}</div></div>`;
+
+  const disks = `<div class="card"><h2>Drives <button class="btn card-btn" data-health-settings title="When drives and Docker warn">⚙ Warnings</button></h2>
+    ${(h.disks || []).map((d) => {
+      const lvl = driveLevel(d);
+      const images = (h.docker || []).filter((x) => x.mount === d.mount);
+      return `<div class="drive ${lvl}">
+        <div class="row" style="flex-wrap:nowrap"><b class="mono">${esc(d.mount)}</b><span class="dim small">${esc(d.fs)}${d.system ? " · system" : ""}${d.dockerData ? ` · Docker's data: <span class="mono">${esc(d.dockerRoot)}</span>` : ""}</span>
+          <span class="spacer" style="flex:1"></span><span class="small"><b>${bytes(d.free)}</b> <span class="dim">free of ${bytes(d.total)}</span></span></div>
+        <div class="drive-bar"><span style="width:${d.usage.toFixed(1)}%"></span>${(() => {
+          // Docker's images, drawn inside the used part, at its end.
+          const w = Math.min(d.usage, images.reduce((a, x) => a + x.size, 0) / d.total * 100);
+          return w > 0 ? `<i style="left:${(d.usage - w).toFixed(2)}%;width:${Math.max(w, 0.6).toFixed(2)}%" title="Docker's disk images: ${bytes(images.reduce((a, x) => a + x.size, 0))}"></i>` : "";
+        })()}</div>
+        ${images.length ? `<div class="small dim"><span class="swatch-docker"></span>Docker Desktop's disk image${images.length > 1 ? "s" : ""}: <b>${bytes(images.reduce((a, x) => a + x.size, 0))}</b> — it grows as images and volumes do, and does not shrink by itself.</div>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+
+  const maxMem = Math.max(1, ...(h.processes || []).map((p) => p.memory));
+  const procs = `<div class="card"><h2>Using the most memory <span class="hint">CPU since the last look</span></h2>
+    <table class="grid"><tr><th>Process</th><th>PID</th><th style="width:40%">Memory</th><th>CPU</th></tr>
+    ${(h.processes || []).map((p) => `<tr><td>${esc(p.name)}</td><td class="mono dim">${p.pid}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${meter(p.memory, maxMem)}<span class="mono">${bytes(p.memory)}</span></div></td>
+      <td class="mono ${p.cpu > 50 ? "warn-text" : ""}">${pct(p.cpu)}</td></tr>`).join("")}</table></div>`;
+
+  return `${tiles}<div class="dk-grid">${disks}${cores}</div>${procs}`;
+}
+
+function down() {
+  const e = dk.error || dk.infoError;
+  return e ? `<div class="note error">Docker does not answer: ${esc(e)}</div>` : "";
+}
+
+// --- overview ---------------------------------------------------------------------------------------
+
+function overviewHTML() {
+  const info = dk.info;
+  const stats = Object.values(dk.stats);
+  const cpus = info ? info.cpus : 0;
+  const cpuNow = dk.history.cpu.length ? dk.history.cpu[dk.history.cpu.length - 1] : 0;
+  const memNow = stats.reduce((a, s) => a + s.memory, 0);
+  const memTotal = info ? info.memory : 0;
+  const cs = dk.containers || [];
+  const running = cs.filter((c) => c.state === "running").length;
+  const paused = cs.filter((c) => c.state === "paused").length;
+  const df = dk.df || [];
+  const diskTotal = df.reduce((a, u) => a + u.size, 0);
+  const reclaim = df.reduce((a, u) => a + u.reclaimable, 0);
+  const netRx = stats.reduce((a, s) => a + s.netRx, 0), netTx = stats.reduce((a, s) => a + s.netTx, 0);
+
+  const tiles = `<div class="tiles">
+    <div class="tile"><div class="tl">CPU</div><div class="tv">${pct(cpuNow)}</div>
+      <div class="ts">of ${cpus || "?"} cores · ${pct(cpuNow * (cpus || 1))} of one core</div>${sparkline(dk.history.cpu, 10, "cpu")}</div>
+    <div class="tile"><div class="tl">Memory</div><div class="tv">${bytes(memNow)}</div>
+      <div class="ts">of ${bytes(memTotal)} given to Docker</div>${meter(memNow, memTotal, memNow / (memTotal || 1) > .85 ? "hot" : "")}${sparkline(dk.history.mem, memTotal, "mem")}</div>
+    <div class="tile"><div class="tl">Containers</div><div class="tv">${running}<span class="tu"> running</span></div>
+      <div class="ts">${cs.length} in all · ${cs.length - running - paused} stopped${paused ? ` · ${paused} paused` : ""}</div>
+      <div class="ts">Network ↓ ${bytes(netRx)} ↑ ${bytes(netTx)}</div></div>
+    <div class="tile"><div class="tl">Disk</div><div class="tv">${dk.df ? bytes(diskTotal) : "…"}</div>
+      <div class="ts">${dk.df ? `${bytes(reclaim)} can be freed` : "Measuring…"}</div>
+      ${dk.df ? meter(diskTotal - reclaim, diskTotal, "disk") : ""}
+      <button class="link small" data-dk-prune="system" ${dk.df ? "" : "disabled"} title="Stopped containers, unused networks, dangling images and the build cache">Clean up…</button></div>
+  </div>`;
+
+  const kinds = { Images: ["images", "Remove dangling", "images"], Containers: ["containers", "Remove stopped", "containers"], "Local Volumes": ["volumes", "Remove unused", "volumes"], "Build Cache": [null, "Clear", "build-cache"] };
+  const maxSize = Math.max(1, ...df.map((u) => u.size));
+  const disk = `<div class="card"><h2>Disk use <span class="hint">docker system df · ${dk.info ? esc(dk.info.driver) : ""} in ${dk.info ? esc(dk.info.rootDir) : ""}</span><button class="btn card-btn" data-health-settings title="When drives and Docker warn">⚙ Warnings</button></h2>
+    ${dk.df ? `<table class="grid dk-disk">
+      <tr><th>What</th><th>Count</th><th>In use</th><th style="width:38%">Size</th><th>Freeable</th><th></th></tr>
+      ${df.map((u) => {
+        const [tab, label, prune] = kinds[u.type] || [];
+        return `<tr><td>${tab ? `<button class="link" data-dk-tab="${tab}">${esc(u.type)}</button>` : esc(u.type)}</td>
+          <td>${u.count}</td><td>${u.active}</td>
+          <td><div class="row" style="flex-wrap:nowrap"><div class="stack-bar"><span class="used" style="width:${((u.size - u.reclaimable) / maxSize * 100).toFixed(1)}%"></span><span class="free" style="width:${(u.reclaimable / maxSize * 100).toFixed(1)}%"></span></div><b>${bytes(u.size)}</b></div></td>
+          <td class="${u.reclaimable > 1e9 ? "warn-text" : "dim"}">${bytes(u.reclaimable)}</td>
+          <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn" data-dk-prune="${prune}">${label}</button>` : ""}</td></tr>`;
+      }).join("")}</table>
+      <div class="legend"><span><i class="used"></i>in use</span><span><i class="free"></i>can be freed</span></div>` : `<div class="note">Measuring…</div>`}</div>`;
+
+  const engine = info ? `<div class="card"><h2>Engine</h2><dl class="kv">
+      <dt>Version</dt><dd>${esc(info.version)}</dd>
+      <dt>System</dt><dd>${esc(info.os)} (${esc(info.osType)}/${esc(info.arch)})</dd>
+      <dt>Kernel</dt><dd class="mono">${esc(info.kernel)}</dd>
+      <dt>CPUs</dt><dd>${info.cpus}</dd>
+      <dt>Memory</dt><dd>${bytes(info.memory)}</dd>
+      <dt>Images</dt><dd>${info.images}</dd>
+      <dt>Storage</dt><dd>${esc(info.driver)}</dd>
+      <dt>Host name</dt><dd>${esc(info.name)}</dd>
+    </dl>${(info.warnings || []).length ? `<div class="note warn small" style="margin:10px 0 0">${info.warnings.map(esc).join("<br>")}</div>` : ""}</div>` : `<div class="card"><h2>Engine</h2><div class="note">Asking Docker…</div></div>`;
+
+  const byName = {};
+  for (const c of cs) byName[c.id] = c;
+  const top = stats.slice().sort((a, b) => (b.cpu - a.cpu) || (b.memory - a.memory)).slice(0, 8);
+  const maxMem = Math.max(1, ...top.map((s) => s.memory));
+  const busiest = `<div class="card"><h2>Busiest containers <span class="hint">by CPU, live</span></h2>
+    ${top.length ? `<table class="grid"><tr><th>Container</th><th>CPU</th><th style="width:28%">Memory</th><th>Network ↓/↑</th><th>Disk r/w</th><th>PIDs</th></tr>
+      ${top.map((s) => {
+        const c = byName[s.id];
+        return `<tr><td><button class="link" data-dk-goto="${esc(s.name)}">${esc(s.name)}</button>${c && c.project ? ` <span class="tag">${esc(c.project)}</span>` : ""}</td>
+          <td class="mono ${s.cpu > 80 ? "warn-text" : ""}">${pct(s.cpu)}</td>
+          <td><div class="row" style="flex-wrap:nowrap">${meter(s.memory, maxMem)}<span class="mono">${bytes(s.memory)}</span></div></td>
+          <td class="mono dim">${bytes(s.netRx)} / ${bytes(s.netTx)}</td>
+          <td class="mono dim">${bytes(s.blockRead)} / ${bytes(s.blockWrite)}</td>
+          <td class="mono dim">${s.pids}</td></tr>`;
+      }).join("")}</table>` : `<div class="note">${dk.containers ? "No container is running." : "Measuring…"}</div>`}</div>`;
+
+  return `${down()}${tiles}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+}
+
+// --- containers --------------------------------------------------------------------------------------
+
+function matches(...fields) {
+  const f = dk.filter.trim().toLowerCase();
+  return !f || fields.some((x) => String(x || "").toLowerCase().includes(f));
+}
+
+function portLinks(c) {
+  return (c.ports || []).filter((p) => p.public).map((p) => p.protocol === "tcp"
+    ? `<button class="link mono small" data-open="http://localhost:${p.public}" title="Open http://localhost:${p.public} (${p.private} in the container)">${p.public}↗</button>`
+    : `<span class="mono small dim">${p.public}/${esc(p.protocol)}</span>`).join(" ");
+}
+
+function containersHTML() {
+  if (!dk.containers) return down() || `<div class="note">Loading…</div>`;
+  const show = dk.show.containers;
+  const list = dk.containers.filter((c) => (show === "all" || (show === "running" ? c.state === "running" : c.state !== "running"))
+    && matches(c.name, c.image, c.project, c.service, c.id));
+  const groups = [];
+  for (const c of list) {
+    const key = c.project || "";
+    let g = groups.find((x) => x.key === key);
+    if (!g) groups.push((g = { key, items: [] }));
+    g.items.push(c);
+  }
+  groups.sort((a, b) => (a.key === "") - (b.key === "") || a.key.localeCompare(b.key));
+  const sum = $("#dk-summary");
+  if (sum) sum.textContent = `${list.length} shown`;
+  if (!list.length) return `${down()}<div class="note">No container${dk.filter ? " matches" : ""}.</div>`;
+  const rows = groups.map((g) => {
+    const run = g.items.filter((c) => c.state === "running").length;
+    const cpu = g.items.reduce((a, c) => a + (dk.stats[c.id] ? dk.stats[c.id].cpu : 0), 0);
+    const mem = g.items.reduce((a, c) => a + (dk.stats[c.id] ? dk.stats[c.id].memory : 0), 0);
+    const closed = dk.collapsed[g.key];
+    const ids = g.items.map((c) => c.id).join(",");
+    return `<tr class="grp"><td colspan="7">
+        <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : "Standalone containers"}</b></button>
+        <span class="dim small">${run}/${g.items.length} running${run ? ` · CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
+      </td><td class="acts">
+        ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">▶</button>` : ""}
+        ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="Stop them all">■</button>` : ""}
+      </td></tr>
+      ${closed ? "" : g.items.map(containerRow).join("")}`;
+  }).join("");
+  return `${down()}<table class="grid dk-table">
+    <tr><th style="width:14px"></th><th>Name</th><th>Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
+}
+
+function containerRow(c) {
+  const s = dk.stats[c.id];
+  const on = c.state === "running";
+  const b = dk.busy[c.id];
+  const dot = { running: "docker", paused: "pinned", restarting: "starting", exited: "stopped", dead: "down", created: "missing" }[c.state] || "stopped";
+  const failed = c.state === "exited" && !/Exited \(0\)/.test(c.status);
+  return `<tr class="${on ? "" : "stopped-row"}">
+    <td><span class="dot ${failed ? "down" : dot}"></span></td>
+    <td><div class="cname">${esc(c.service || c.name)}</div>${c.service ? `<div class="sub mono">${esc(c.name)}</div>` : ""}</td>
+    <td class="mono small"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
+    <td>${portLinks(c)}</td>
+    <td class="mono small">${s ? pct(s.cpu) : ""}</td>
+    <td class="mono small">${s ? bytes(s.memory) : ""}</td>
+    <td class="small ${failed ? "bad-text" : "dim"}">${esc(c.status)}</td>
+    <td class="acts">${b ? `<span class="spin">●</span>` : `
+      ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">■</button>`
+        : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">▶</button>`
+        : `<button class="icon-btn" data-dk-act="start" data-id="${c.id}" title="Start">▶</button>`}
+      <button class="icon-btn" data-dk-act="restart" data-id="${c.id}" title="Restart" ${on ? "" : "disabled"}>↻</button>
+      ${on ? `<button class="icon-btn" data-dk-act="pause" data-id="${c.id}" title="Pause">⏸</button>` : ""}
+      ${on ? `<button class="icon-btn term-btn" data-term-open="${c.id}" data-name="${esc(c.service || c.name)}" title="Open a terminal in it">&gt;_</button>` : ""}
+      <button class="icon-btn" data-dk-logs="${c.id}" data-name="${esc(c.name)}" title="Logs">≡</button>
+      <button class="icon-btn" data-dk-inspect="container" data-id="${c.id}" data-name="${esc(c.name)}" title="Inspect">{}</button>
+      <button class="icon-btn danger-hover" data-dk-act="remove" data-id="${c.id}" data-name="${esc(c.name)}" title="Remove the container (and its anonymous volumes)">🗑</button>`}
+    </td></tr>`;
+}
+
+// --- images -------------------------------------------------------------------------------------------
+
+function objectsState() {
+  if (dk.objectsError) return `<div class="note error">${esc(dk.objectsError)}</div>`;
+  if (!dk.objects) return `<div class="note">Measuring images and volumes… (docker system df -v can take a few seconds)</div>`;
+  return "";
+}
+
+function imagesHTML() {
+  const wait = objectsState();
+  if (wait) return wait;
+  const show = dk.show.images;
+  const list = dk.objects.images.filter((im) => (show === "all" || (show === "used" ? im.containers > 0 : show === "unused" ? im.containers === 0 : im.dangling))
+    && matches(im.repository, im.tag, im.id));
+  const total = list.reduce((a, im) => a + im.size, 0);
+  const unique = list.reduce((a, im) => a + im.unique, 0);
+  const sum = $("#dk-summary");
+  if (sum) sum.textContent = `${list.length} images · ${bytes(total)} (${bytes(unique)} of their own)${dk.objectsLoading ? " · refreshing…" : ""}`;
+  const max = Math.max(1, ...list.map((im) => im.size));
+  if (!list.length) return `<div class="note">No image${dk.filter || show !== "all" ? " matches" : ""}.</div>`;
+  return `<table class="grid dk-table">
+    <tr><th>Image</th><th>ID</th><th style="width:22%">Size</th><th>Own</th><th>Created</th><th>Used by</th><th></th></tr>
+    ${list.map((im) => {
+      const ref = im.dangling ? im.id : imageName(im);
+      const users = (dk.containers || []).filter((c) => c.image === ref || (im.tag === "latest" && c.image === im.repository));
+      return `<tr class="${im.containers ? "" : "stopped-row"}">
+        <td><div class="cname mono">${im.dangling ? `<span class="dim">&lt;none&gt;</span>` : `${esc(im.repository)}<span class="dim">:${esc(im.tag)}</span>`}</div></td>
+        <td class="mono small dim selectable">${shortId(im.id)}</td>
+        <td><div class="row" style="flex-wrap:nowrap">${meter(im.size, max)}<span class="mono small">${bytes(im.size)}</span></div></td>
+        <td class="mono small dim" title="Not shared with other images: what removing it frees">${bytes(im.unique)}</td>
+        <td class="small dim">${esc(im.since)}</td>
+        <td class="small">${im.containers ? `<span class="tag on" title="${esc(users.map((c) => c.name).join(", "))}">${im.containers} container${im.containers > 1 ? "s" : ""}</span>` : im.dangling ? `<span class="tag warnt">dangling</span>` : `<span class="tag">unused</span>`}</td>
+        <td class="acts">
+          ${im.dangling ? "" : `<button class="icon-btn" data-dk-pull="${esc(ref)}" title="Pull it again: the latest of this tag">⤓</button>`}
+          <button class="icon-btn" data-dk-inspect="image" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" title="Inspect">{}</button>
+          <button class="icon-btn danger-hover" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" title="Remove">🗑</button>
+        </td></tr>`;
+    }).join("")}</table>`;
+}
+
+// --- volumes ------------------------------------------------------------------------------------------
+
+function volumeUsers(name) {
+  return (dk.containers || []).filter((c) => (c.mounts || []).includes(name));
+}
+
+function volumesHTML() {
+  const wait = objectsState();
+  if (wait) return wait;
+  const show = dk.show.volumes;
+  const list = dk.objects.volumes.filter((v) => (show === "all" || (show === "used" ? v.links > 0 : show === "unused" ? v.links === 0 : v.anonymous))
+    && matches(v.name, v.project, ...volumeUsers(v.name).map((c) => c.name)));
+  const total = list.reduce((a, v) => a + v.size, 0);
+  const sum = $("#dk-summary");
+  if (sum) sum.textContent = `${list.length} volumes · ${bytes(total)}${dk.objectsLoading ? " · refreshing…" : ""}`;
+  const max = Math.max(1, ...list.map((v) => v.size));
+  if (!list.length) return `<div class="note">No volume${dk.filter || show !== "all" ? " matches" : ""}.</div>`;
+  return `<table class="grid dk-table">
+    <tr><th>Volume</th><th>Project</th><th style="width:22%">Size</th><th>Used by</th><th>Driver</th><th></th></tr>
+    ${list.map((v) => {
+      const users = volumeUsers(v.name);
+      return `<tr class="${v.links ? "" : "stopped-row"}">
+        <td><div class="cname mono selectable" title="${esc(v.name)}">${v.anonymous ? `<span class="dim">${shortId(v.name)}…</span> <span class="tag">anonymous</span>` : esc(v.name)}</div>
+          <div class="sub mono">${esc(v.mountpoint)}</div></td>
+        <td class="small">${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}</td>
+        <td><div class="row" style="flex-wrap:nowrap">${meter(v.size, max)}<span class="mono small">${bytes(v.size)}</span></div></td>
+        <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : v.links ? `${v.links} container(s)` : `<span class="tag">unused</span>`}</td>
+        <td class="small dim">${esc(v.driver)}</td>
+        <td class="acts">
+          <button class="icon-btn" data-dk-inspect="volume" data-id="${esc(v.name)}" data-name="${esc(v.name)}" title="Inspect">{}</button>
+          <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="In use: remove its containers first"` : `title="Remove: its data is lost"`}>🗑</button>
+        </td></tr>`;
+    }).join("")}</table>`;
+}
+
+// --- networks -----------------------------------------------------------------------------------------
+
+function networksHTML() {
+  if (!dk.networks) return down() || `<div class="note">Loading…</div>`;
+  const list = dk.networks.filter((n) => matches(n.name, n.project, n.driver));
+  const sum = $("#dk-summary");
+  if (sum) sum.textContent = `${list.length} networks`;
+  return `<table class="grid dk-table">
+    <tr><th>Network</th><th>Driver</th><th>Scope</th><th>Project</th><th>Containers</th><th></th></tr>
+    ${list.map((n) => {
+      const users = (dk.containers || []).filter((c) => (c.networks || []).includes(n.name));
+      return `<tr class="${users.length || n.builtin ? "" : "stopped-row"}">
+        <td><div class="cname mono">${esc(n.name)}</div><div class="sub mono">${shortId(n.id)}${n.internal ? " · internal" : ""}</div></td>
+        <td class="small">${esc(n.driver)}</td>
+        <td class="small dim">${esc(n.scope)}</td>
+        <td class="small">${n.project ? `<span class="tag">${esc(n.project)}</span>` : n.builtin ? `<span class="tag">docker</span>` : ""}</td>
+        <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : `<span class="dim">none</span>`}</td>
+        <td class="acts">
+          <button class="icon-btn" data-dk-inspect="network" data-id="${esc(n.id)}" data-name="${esc(n.name)}" title="Inspect">{}</button>
+          <button class="icon-btn danger-hover" data-dk-rmn="${esc(n.id)}" data-name="${esc(n.name)}" ${n.builtin || users.length ? `disabled title="${n.builtin ? "Docker's own" : "In use"}"` : `title="Remove"`}>🗑</button>
+        </td></tr>`;
+    }).join("")}</table>`;
+}
+
+// --- logs and inspect, in a dialog --------------------------------------------------------------------
+
+async function openText(kind, id, name, tail) {
+  dk.modal = { kind, id, name, tail: tail || 500, text: "", loading: true };
+  paintModalDk();
+  try {
+    dk.modal.text = kind === "logs" ? await api().DockerLogs(id, dk.modal.tail) : await api().DockerInspect(kind, id);
+  } catch (e) { dk.modal.text = String(e); }
+  if (!dk.modal || dk.modal.id !== id) return;
+  dk.modal.loading = false;
+  paintModalDk();
+  const pre = $("#dk-text");
+  if (pre && kind === "logs") pre.scrollTop = pre.scrollHeight;
+}
+
+function logHTML(text) {
+  return text.split("\n").map((l) => {
+    const cls = /\b(ERROR|FATAL|PANIC|Exception)\b/i.test(l) ? "e" : /\bWARN(ING)?\b/i.test(l) ? "w" : "";
+    const m = l.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z?)\s(.*)$/);
+    return `<div class="${cls}">${m ? `<span class="ts">${esc(m[1].slice(11, 19))}</span> ${esc(m[2])}` : esc(l)}</div>`;
+  }).join("");
+}
+
+function paintModalDk() {
+  let host = $("#dk-modal");
+  const m = dk.modal;
+  if (!m) { if (host) host.remove(); return; }
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "dk-modal";
+    host.className = "modal-back";
+    document.body.appendChild(host);
+  }
+  const title = m.kind === "logs" ? `Logs · ${m.name}` : `${m.kind} · ${m.name}`;
+  host.innerHTML = `<div class="modal dk-modal">
+    <div class="row"><h2 style="margin:0">${esc(title)}</h2><span class="spacer" style="flex:1"></span>
+      ${m.kind === "logs" ? `<div class="seg">${[200, 1000, 5000].map((n) => `<button class="${m.tail === n ? "on" : ""}" data-dk-tail="${n}">${n}</button>`).join("")}</div>
+        <button class="btn" data-dk-reload title="Read again">↻</button>` : ""}
+      <button class="btn" data-dk-copy>Copy</button>
+      <button class="btn" data-dk-close>Close</button></div>
+    <pre class="dk-text ${m.kind === "logs" ? "logs" : ""}" id="dk-text">${m.loading ? "Loading…" : m.kind === "logs" ? (m.text ? logHTML(m.text) : "No output.") : esc(m.text)}</pre>
+  </div>`;
+}
+
+// --- input ---------------------------------------------------------------------------------------------
+
+async function dkAction(fn, ...args) {
+  try { await api()[fn](...args); return true; } catch (e) { toast("Docker refused it", String(e), "error"); return false; }
+}
+
+async function prune(what) {
+  const text = {
+    containers: ["Remove stopped containers?", "Every container that is not running is removed, with its anonymous volumes' links."],
+    images: ["Remove dangling images?", "Untagged images left behind by builds and pulls are removed."],
+    "images-all": ["Remove every unused image?", "Every image no container uses is removed; they are pulled or built again when needed."],
+    volumes: ["Remove every unused volume?", "Volumes no container uses are removed, named ones too: their data is lost for good."],
+    networks: ["Remove unused networks?", "Networks no container uses are removed."],
+    "build-cache": ["Clear the build cache?", "The next builds start from scratch and take longer."],
+    system: ["Clean up Docker?", "Removes stopped containers, unused networks, dangling images and the build cache. Volumes and images in use are kept."],
+  }[what];
+  if (!(await api().Confirm(text[0], text[1]))) return;
+  toast("Cleaning up…", text[0].replace("?", ""));
+  try {
+    const out = await api().DockerPrune(what);
+    const freed = (out.match(/Total reclaimed space:\s*(.+)/) || [])[1];
+    toast("Done", freed ? `Freed ${freed.trim()}` : "Nothing to remove");
+  } catch (e) { toast("Clean-up failed", String(e), "error"); }
+  dk.df = null;
+  loadHealth();
+  await Promise.all([dkLoadDf(true), what === "networks" ? dkLoadNetworks() : null]);
+  if (dk.objects || dk.tab === "images" || dk.tab === "volumes") dkLoadObjects();
+  dkPoll();
+  paintDocker();
+}
+
+document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "dk-modal") { dk.modal = null; return paintModalDk(); }
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload]");
+  if (!el || el.disabled) return;
+  const d = el.dataset;
+  if (d.dkTab) {
+    dk.tab = d.dkTab;
+    if (state.view !== "docker") state.view = "docker";
+    return render();
+  }
+  if (d.dkRefresh !== undefined) {
+    dk.info = null; dk.df = null; dk.objects = null; dk.networks = null;
+    return render();
+  }
+  if (d.dkShow) {
+    const [kind, v] = d.dkShow.split(":");
+    dk.show[kind] = v;
+    renderToolbar();
+    return paintDocker();
+  }
+  if (d.dkCollapse !== undefined) { dk.collapsed[d.dkCollapse] = !dk.collapsed[d.dkCollapse]; return paintDocker(); }
+  if (d.dkGoto) {
+    dk.tab = "containers"; dk.filter = d.dkGoto; dk.show.containers = "all";
+    return render();
+  }
+  if (d.dkAct) {
+    if (d.dkAct === "remove" && !(await api().Confirm("Remove the container?", `${d.name} is removed, with its anonymous volumes. Named volumes are kept.`))) return;
+    dk.busy[d.id] = true; paintDocker();
+    await dkAction("DockerContainerAction", d.dkAct, d.id);
+    delete dk.busy[d.id];
+    return dkPoll();
+  }
+  if (d.dkGroup) {
+    const ids = d.ids.split(",").filter((id) => {
+      const c = dk.containers.find((x) => x.id === id);
+      return c && (d.dkGroup === "stop" ? c.state === "running" : c.state !== "running");
+    });
+    for (const id of ids) dk.busy[id] = true;
+    paintDocker();
+    await Promise.all(ids.map((id) => dkAction("DockerContainerAction", d.dkGroup, id).then(() => delete dk.busy[id])));
+    return dkPoll();
+  }
+  if (d.dkLogs) return openText("logs", d.dkLogs, d.name);
+  if (d.dkInspect) return openText(d.dkInspect, d.id, d.name);
+  if (d.dkTail) { const m = dk.modal; return openText("logs", m.id, m.name, Number(d.dkTail)); }
+  if (d.dkReload !== undefined) { const m = dk.modal; return openText("logs", m.id, m.name, m.tail); }
+  if (d.dkClose !== undefined) { dk.modal = null; return paintModalDk(); }
+  if (d.dkCopy !== undefined) { await api().CopyText(dk.modal.text); return toast("Copied"); }
+  if (d.dkRmi) {
+    const used = Number(d.used) > 0;
+    if (!(await api().Confirm("Remove the image?", `${d.dkRmi}${used ? " is used by containers; they keep running, but cannot be recreated without it." : " is removed; it is pulled or built again when needed."}`))) return;
+    if (await dkAction("DockerRemoveImage", d.dkRmi, used)) { toast("Image removed", d.dkRmi); dk.df = null; dkLoadObjects(); }
+    return;
+  }
+  if (d.dkRmv) {
+    if (!(await api().Confirm("Remove the volume?", `${d.dkRmv} and all of its data are removed for good.`))) return;
+    if (await dkAction("DockerRemoveVolume", d.dkRmv)) { toast("Volume removed", d.dkRmv); dk.df = null; dkLoadObjects(); }
+    return;
+  }
+  if (d.dkRmn) {
+    if (await dkAction("DockerRemoveNetwork", d.dkRmn)) { toast("Network removed", d.name); dkLoadNetworks(); }
+    return;
+  }
+  if (d.dkPull) {
+    try { await api().DockerPull(d.dkPull); toast("Pulling " + d.dkPull, "Activity shows its progress."); } catch (e) { toast("Pull failed", String(e), "error"); }
+    return;
+  }
+  if (d.dkPrune) return prune(d.dkPrune);
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "dk-filter") return;
+  dk.filter = ev.target.value;
+  paintDocker();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && dk.modal) { dk.modal = null; paintModalDk(); }
+});
+
+// A pull that ends changes the images.
+window.addEventListener("DOMContentLoaded", () => {
+  window.runtime.EventsOn("task:done", (t) => {
+    if (t && /^Pull /.test(t.title) && dk.objects) dkLoadObjects();
+  });
+});

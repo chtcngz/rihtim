@@ -1,0 +1,47 @@
+# The sample's own dynamic configuration: TLS, and middlewares its services use by name.
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: "/etc/traefik/certs/sample.crt"
+        keyFile: "/etc/traefik/certs/sample.key"
+
+http:
+  middlewares:
+    secure-headers:
+      headers:
+        frameDeny: true
+        browserXssFilter: true
+
+    # /api/<service>/x reaches the service as /x.
+    replace-path:
+      replacePathRegex:
+        regex: "^/api/([^/]+)/?(.*)"
+        replacement: "/$2"
+
+    block-swagger:
+      redirectRegex:
+        regex: ".*swagger-ui.*"
+        replacement: "/"
+        permanent: true
+
+    # The sample publishes websecure on 8443: without port, an https request on 8443 would be
+    # redirected to 443.
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+        port: "8443"
+        permanent: true
+
+    simple-chain:
+      chain:
+        middlewares:
+          - replace-path
+          - block-swagger
+          - redirect-to-https
+
+    ip-whitelist:
+      ipAllowList:
+        sourceRange:
+          - "127.0.0.1/32"
+          - "192.168.1.0/24"

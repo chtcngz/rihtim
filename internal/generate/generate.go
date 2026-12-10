@@ -1,6 +1,7 @@
-// Package generate turns devenv.yaml and the developer's state into what Docker runs: a compose
-// file, the gateway's Caddyfile and the switch's script, under .dev/generated. They are written
-// again before every compose call, so a change to devenv.yaml or .env needs no extra step.
+// Package generate turns rihtim.yaml and the developer's state into what Docker runs: a compose
+// file, the gateway's configuration (Traefik's traefik.yml or Caddy's Caddyfile) and the switch's
+// script, under .rihtim/generated. They are written
+// again before every compose call, so a change to rihtim.yaml or .env needs no extra step.
 package generate
 
 import (
@@ -16,9 +17,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
-	"github.com/chtcngz/device-management-dev-env/internal/source"
-	"github.com/chtcngz/device-management-dev-env/internal/state"
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/source"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 //go:embed switch.sh
@@ -40,6 +41,7 @@ type Files struct {
 	Compose   string
 	EnvFile   string
 	Caddyfile string
+	Traefik   string
 	Switch    string
 }
 
@@ -50,6 +52,7 @@ func FilesOf(root string) Files {
 		Compose:   filepath.Join(dir, "compose.yaml"),
 		EnvFile:   filepath.Join(dir, "compose.env"),
 		Caddyfile: filepath.Join(dir, "gateway", "Caddyfile"),
+		Traefik:   filepath.Join(dir, "traefik", "traefik.yml"),
 		Switch:    filepath.Join(dir, "switch", "switch.sh"),
 	}
 }
@@ -62,32 +65,58 @@ func ImageOf(c *config.Config, s *config.Service) string {
 	return s.Image
 }
 
-// Enabled tells whether a service is in the stack: devenv.yaml's word unless the developer changed it.
+// Enabled tells whether a service is in the stack: rihtim.yaml's word unless the developer changed it.
 func Enabled(s *config.Service, st state.State) bool {
 	if on, set := st.Enabled[s.Name]; set {
 		return on
+	}
+	if len(s.Profiles) > 0 && !st.ProfileOn(s.Profiles...) {
+		return false
 	}
 	return s.IsEnabled()
 }
 
 // Write generates every file and returns warnings worth showing (a dependency on a service that is
 // off, say).
+// DockerSocket is the engine's socket on the host, mounted into the switch and Traefik as
+// /var/run/docker.sock. Docker Desktop maps /var/run/docker.sock to its engine on every system; a
+// Linux engine elsewhere (rootless: /run/user/<uid>/docker.sock) is set by stack.Open from the
+// docker context.
+var DockerSocket = "/var/run/docker.sock"
+
 func Write(c *config.Config, st state.State) ([]string, error) {
 	files := FilesOf(c.Root)
-	caddyfile := Caddyfile(c, st)
 	script := strings.ReplaceAll(switchScript, "\r\n", "\n")
-	compose, warnings, err := Compose(c, st, hash(caddyfile), hash(script))
+	written := map[string]string{
+		files.Switch: script,
+		// Empty on purpose: compose reads .env from the project directory otherwise, and rihtim has
+		// already expanded every variable.
+		files.EnvFile: "",
+	}
+	gatewayHash := ""
+	switch c.Gateway.Kind {
+	case config.Caddy:
+		caddyfile := Caddyfile(c, st)
+		written[files.Caddyfile] = caddyfile
+		gatewayHash = hash(caddyfile)
+	case config.Traefik:
+		plan, err := PlanTraefik(c)
+		if err != nil {
+			return nil, err
+		}
+		static, err := TraefikStatic(plan)
+		if err != nil {
+			return nil, err
+		}
+		written[files.Traefik] = static
+		gatewayHash = hash(static)
+	}
+	compose, warnings, err := Compose(c, st, gatewayHash, hash(script))
 	if err != nil {
 		return nil, err
 	}
-	for path, content := range map[string]string{
-		files.Compose:   compose,
-		files.Caddyfile: caddyfile,
-		files.Switch:    script,
-		// Empty on purpose: compose reads .env from the project directory otherwise, and devenv has
-		// already expanded every variable.
-		files.EnvFile: "",
-	} {
+	written[files.Compose] = compose
+	for path, content := range written {
 		if err := writeIfChanged(path, content); err != nil {
 			return nil, err
 		}
@@ -106,7 +135,12 @@ func writeIfChanged(path, content string) error {
 	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		// Windows refuses to replace a file a running container has mounted; written over instead.
+		os.Remove(tmp)
+		return os.WriteFile(path, []byte(content), 0o644)
+	}
+	return nil
 }
 
 func hash(s string) string {
@@ -116,7 +150,7 @@ func hash(s string) string {
 
 // Compose renders the compose file. Every value is final: a $ is written as $$, so compose expands
 // nothing.
-func Compose(c *config.Config, st state.State, caddyHash, switchHash string) (string, []string, error) {
+func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (string, []string, error) {
 	files := FilesOf(c.Root)
 	var warnings []string
 	enabled := map[string]bool{}
@@ -155,40 +189,89 @@ func Compose(c *config.Config, st state.State, caddyHash, switchHash string) (st
 		}
 	}
 
-	services["gateway"] = map[string]any{
-		"image":       c.Gateway.Image,
-		"restart":     "unless-stopped",
-		"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
-		"extra_hosts": []string{hostGateway},
-		"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
-		// Caddy reads its config once: a new one recreates the container.
-		"labels": map[string]string{"dev.config": caddyHash},
+	switchEnv := map[string]string{
+		"SWITCH_SERVICES":     strings.Join(switched, " "),
+		"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
+		"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
+	}
+	switchVolumes := []any{
+		DockerSocket + ":/var/run/docker.sock",
+		bind(filepath.Dir(files.Switch), "/switch"),
+		bind(filepath.Join(c.Root, state.Dir, state.SwitchDir), "/state"),
+	}
+	volumes := map[string]any{}
+	for k, v := range c.Volumes {
+		volumes[k] = v
+	}
+	switch c.Gateway.Kind {
+	case config.Caddy:
+		services["gateway"] = map[string]any{
+			"image":       c.Gateway.Image,
+			"restart":     "unless-stopped",
+			"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
+			"extra_hosts": []string{hostGateway},
+			"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
+			// Caddy reads its config once: a new one recreates the container.
+			"labels": map[string]string{"dev.config": gatewayHash},
+		}
+	case config.Traefik:
+		plan, err := PlanTraefik(c)
+		if err != nil {
+			return "", nil, err
+		}
+		warnings = append(warnings, plan.Warnings...)
+		services["gateway"] = traefikService(c, plan, gatewayHash)
+		volumes[RoutesVolume] = map[string]any{}
+		switchEnv["GATEWAY_KIND"] = config.Traefik
+		switchEnv["GATEWAY_ENTRYPOINT"] = plan.EntryPoint
+		switchEnv["GATEWAY_ROUTES"] = strings.Join(switchRoutes(c, st), " ")
+		if plan.API != "" {
+			switchEnv["GATEWAY_API"] = plan.API
+		}
+		switchVolumes = append(switchVolumes, map[string]any{"type": "volume", "source": RoutesVolume, "target": "/routes"})
+		if plan.UserDynamic != "" {
+			target := switchUserDynamic
+			if info, err := os.Stat(plan.UserDynamic); err == nil && !info.IsDir() {
+				target += "/" + filepath.Base(plan.UserDynamic)
+			}
+			switchVolumes = append(switchVolumes, bind(plan.UserDynamic, target))
+			switchEnv["GATEWAY_USER_DYNAMIC"] = switchUserDynamic
+		}
 	}
 	services["switch"] = map[string]any{
 		"image":       c.Switch.Image,
 		"restart":     "unless-stopped",
 		"entrypoint":  []string{"sh", "/switch/switch.sh"},
 		"extra_hosts": []string{hostGateway},
-		"volumes": []any{
-			// Docker Desktop maps this path to its engine on Windows and macOS as well.
-			"/var/run/docker.sock:/var/run/docker.sock",
-			bind(filepath.Dir(files.Switch), "/switch"),
-			bind(filepath.Join(c.Root, state.Dir, state.SwitchDir), "/state"),
-		},
-		"environment": map[string]string{
-			"SWITCH_SERVICES":     strings.Join(switched, " "),
-			"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
-			"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
-		},
-		"labels": map[string]string{"dev.config": switchHash},
+		"volumes":     switchVolumes,
+		"environment": switchEnv,
+		"labels":      map[string]string{"dev.config": switchHash},
+	}
+	// The gateway and the switch reach every service: they join each network of the workspace.
+	if len(c.Networks) > 0 {
+		networks := []string{"default"}
+		for name := range c.Networks {
+			if name != "default" {
+				networks = append(networks, name)
+			}
+		}
+		sort.Strings(networks[1:])
+		for _, name := range []string{"gateway", "switch"} {
+			if svc, ok := services[name].(map[string]any); ok {
+				svc["networks"] = networks
+			}
+		}
 	}
 
 	doc := map[string]any{"name": c.Project, "services": services}
-	if len(c.Volumes) > 0 {
-		doc["volumes"] = c.Volumes
+	if len(volumes) > 0 {
+		doc["volumes"] = volumes
+	}
+	if len(c.Networks) > 0 {
+		doc["networks"] = c.Networks
 	}
 	var buf bytes.Buffer
-	buf.WriteString("# Generated by devenv from devenv.yaml and .dev/state.json: edit those, not this.\n")
+	buf.WriteString("# Generated by rihtim from rihtim.yaml and .rihtim/state.json: edit those, not this.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(escapeDollars(doc)); err != nil {
@@ -199,11 +282,17 @@ func Compose(c *config.Config, st state.State, caddyHash, switchHash string) (st
 
 func buildOf(c *config.Config, s *config.Service) map[string]any {
 	b := s.Build
-	repoDir := c.Abs(c.Repos[b.Repo].Dir)
-	contextDir := filepath.Join(repoDir, filepath.FromSlash(b.Context))
-	ref, revision := "working tree", "unknown"
-	if info, ok := source.ReadInfo(c.Root, s.Name); ok {
-		contextDir, ref, revision = info.Context, info.Ref, info.Revision
+	var contextDir, ref, revision string
+	if b.Plain() {
+		// A directory as it is: compose builds it, and its cache keeps a rebuild short.
+		contextDir, ref, revision = c.Abs(b.Context), "directory", "as it is"
+	} else {
+		repoDir := c.Abs(c.Repos[b.Repo].Dir)
+		contextDir = filepath.Join(repoDir, filepath.FromSlash(b.Context))
+		ref, revision = "working tree", "unknown"
+		if info, ok := source.ReadInfo(c.Root, s.Name); ok {
+			contextDir, ref, revision = info.Context, info.Ref, info.Revision
+		}
 	}
 	build := map[string]any{
 		"context": contextDir,
@@ -224,6 +313,9 @@ func buildOf(c *config.Config, s *config.Service) map[string]any {
 	}
 	if len(b.Args) > 0 {
 		build["args"] = b.Args
+	}
+	if b.Target != "" {
+		build["target"] = b.Target
 	}
 	return build
 }
@@ -372,10 +464,10 @@ func Caddyfile(c *config.Config, st state.State) string {
 	sort.SliceStable(routes, func(i, j int) bool { return len(routes[i].path) > len(routes[j].path) })
 
 	var b strings.Builder
-	b.WriteString(`# Generated by devenv from devenv.yaml: edit that, not this.
+	b.WriteString(`# Generated by rihtim from rihtim.yaml: edit that, not this.
 #
 # The path prefix names the service and is stripped before the request is passed on, so the
-# services keep their own paths: /train/api/devices reaches train-service as /api/devices.
+# services keep their own paths: /order/api/orders reaches order-service as /api/orders.
 {
 	auto_https off
 	admin off
@@ -402,7 +494,7 @@ func Caddyfile(c *config.Config, st state.State) string {
 		fmt.Fprintf(&b, "\thandle_path %s/* {\n\t\treverse_proxy %s {\n\t\t\timport local_first\n\t\t\theader_up X-Forwarded-Prefix %s\n\t\t}\n\t}\n", r.path, strings.Join(r.upstreams, " "), r.path)
 	}
 	if !taken["/"] {
-		b.WriteString("\thandle {\n\t\trespond \"devenv gateway: no service has the route / (devenv.yaml)\" 404\n\t}\n")
+		b.WriteString("\thandle {\n\t\trespond \"rihtim gateway: no service has the route / (rihtim.yaml)\" 404\n\t}\n")
 	}
 	b.WriteString("}\n")
 	return b.String()

@@ -1,4 +1,4 @@
-// Package run starts the external programs devenv drives (docker, git) the same way everywhere.
+// Package run starts the external programs rihtim drives (docker, git) the same way everywhere.
 package run
 
 import (
