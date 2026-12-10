@@ -1,5 +1,5 @@
 // Package source prepares what a service's image is built from: a ref's latest commit, fetched
-// into the repository's checkout and exported clean under .dev/src/<service>, or the checkout's
+// into the repository's checkout and exported clean under .rihtim/src/<service>, or the checkout's
 // working tree as it is. The checkout's own branch and files are never touched.
 package source
 
@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/chtcngz/device-management-dev-env/internal/run"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // WorkingTree is the ref that builds the checkout's files as they are, uncommitted changes included.
@@ -30,7 +30,7 @@ type Info struct {
 }
 
 func srcDir(root string) string {
-	return filepath.Join(root, ".dev", "src")
+	return filepath.Join(root, ".rihtim", "src")
 }
 
 func infoPath(root, service string) string {
@@ -52,7 +52,7 @@ func ReadInfo(root, service string) (Info, bool) {
 
 // Request names what to prepare.
 type Request struct {
-	Root    string // the workspace (devenv.yaml's directory)
+	Root    string // the workspace (rihtim.yaml's directory)
 	Service string
 	RepoDir string // the checkout
 	Ref     string
@@ -67,7 +67,7 @@ func Prepare(ctx context.Context, req Request, log io.Writer) (Info, error) {
 		return strings.TrimSpace(out), err
 	}
 	if _, err := git("rev-parse", "--git-dir"); err != nil {
-		return Info{}, fmt.Errorf("%s: no git checkout at %s (repos.*.dir in devenv.yaml, or its variable in .env)", req.Service, req.RepoDir)
+		return Info{}, fmt.Errorf("%s: no git checkout at %s (repos.*.dir in rihtim.yaml, or its variable in .env)", req.Service, req.RepoDir)
 	}
 
 	var info Info

@@ -1,6 +1,6 @@
-// Package state keeps what the developer changed from devenv.yaml without editing it: pins,
+// Package state keeps what the developer changed from rihtim.yaml without editing it: pins,
 // services they stopped, refs and environment overrides, services turned on or off. It lives in
-// .dev/state.json, next to the plain files the switch container reads (.dev/state/).
+// .rihtim/state.json, next to the plain files the switch container reads (.rihtim/state/).
 package state
 
 import (
@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	Dir      = ".dev"
+	Dir      = ".rihtim"
 	fileName = "state.json"
 	// Read by the switch container, one service per line.
 	SwitchDir   = "state"
@@ -28,12 +28,14 @@ type State struct {
 	Pinned []string `json:"pinned,omitempty"`
 	// Stopped by the developer: the switch does not start them again.
 	Stopped []string `json:"stopped,omitempty"`
-	// The ref a service is built from instead of devenv.yaml's.
+	// The ref a service is built from instead of rihtim.yaml's.
 	Refs map[string]string `json:"refs,omitempty"`
-	// Container environment over devenv.yaml's, per service.
+	// Container environment over rihtim.yaml's, per service.
 	Env map[string]map[string]string `json:"env,omitempty"`
-	// Turned on or off over devenv.yaml's enabled.
+	// Turned on or off over rihtim.yaml's enabled.
 	Enabled map[string]bool `json:"enabled,omitempty"`
+	// The compose profiles turned on: their services are in the stack.
+	Profiles []string `json:"profiles,omitempty"`
 }
 
 // Store reads and writes the state of one workspace. Its methods are safe for concurrent use;
@@ -166,6 +168,16 @@ func unique(items []string) []string {
 
 func (st State) IsPinned(service string) bool  { return contains(st.Pinned, service) }
 func (st State) IsStopped(service string) bool { return contains(st.Stopped, service) }
+
+// ProfileOn tells whether one of profiles is turned on.
+func (st State) ProfileOn(profiles ...string) bool {
+	for _, p := range profiles {
+		if contains(st.Profiles, p) {
+			return true
+		}
+	}
+	return false
+}
 
 func contains(items []string, item string) bool {
 	for _, i := range items {

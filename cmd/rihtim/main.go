@@ -1,0 +1,490 @@
+// rihtim (Rıhtım) runs a workspace from rihtim.yaml: every service in Docker behind one gateway
+// until you start it on your machine, where the gateway then sends its requests and the switch
+// stops its container. It makes workspaces of docker compose projects (import) and moves them
+// between machines (export).
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/stack"
+	"github.com/chtcngz/rihtim/internal/workspaces"
+)
+
+// Set by the release build.
+var version = "dev"
+
+const usage = `Usage: rihtim [-C <workspace>] <command> [arguments]
+
+Workspaces
+  import <folder | compose file | bundle.zip> [--to <folder> | --in-place] [--name <project>]
+         [-f <compose file>]... [--on <compose file>]... [--dry-run | --json] [--force]
+                           make a workspace of a docker compose project: the project is copied
+                           into a new folder (default: <workspaces folder>/<name>), the original
+                           is not touched; --in-place: rihtim.yaml next to its compose file, edits
+                           go to the project's own files. -f picks the compose files (default:
+                           every one found), --on the ones whose services start on (default: the
+                           main one). A bundle (export zip) is unpacked the same way
+  export zip <file.zip> [--with-env]
+                           the workspace with every file it uses, for another machine (import it)
+  export compose <folder>  the workspace as a plain docker compose project, no rihtim needed
+  workspaces [add <folder> | remove <folder or name>]
+                           the workspaces this machine knows; -C takes their names too
+  workspaces home [<folder> | --default]
+                           the workspaces folder, where new ones are made (Documents\Rihtim)
+
+The stack
+  up [service...]          start the stack (or the services); builds images it lacks
+  down                     stop the stack, keeping its data
+  reset [-y]               stop the stack and delete its data (after a schema change: fresh install)
+  status [--json]          what runs where, and which commit each image was built from
+
+Services
+  start|stop|restart <service>
+                           a stopped service stays stopped: the switch does not start it again
+  update [service...] [--ref <ref>]
+                           rebuild from the ref's latest commit (pull, for images) and restart
+  build [service...] [--ref <ref>]
+                           the same without restarting
+  ref <service> [<ref> | --reset]
+                           the ref a service is built from from now on (rihtim update applies it)
+  branches <service>       the branches of the service's repository
+  enable|disable <service> put a service in the stack, or take it out
+  profiles                 the compose profiles, which are on and their services
+  profile on|off <profile> turn a profile on (its services start) or off, like compose --profile
+  logs [-n <lines>] [--no-follow] [service...]
+                           the containers' logs (switch: what was stopped and started, and why)
+
+Running a service on your machine
+  env <service> [--intellij]
+                           its environment there; also written to .rihtim/env/<service>.env
+  local <service>          keep its container stopped even while yours is not up (debugging its
+                           startup); prints its environment
+  docker <service>         undo local: its container starts whenever yours is not up
+
+Configuration
+  files <service> [--json] the files of the workspace it reads: env files, mounted files and folders
+  yaml <service> [--compose | --json]
+                           its part of rihtim.yaml (--compose: what docker compose gets for it)
+  traefik                  the gateway as JSON: the routes' routers, the project's middlewares and
+                           certificates, the running Traefik's routers and entry points
+  trace <url or path> [--json]
+                           follow a request through its route and middlewares: the path the
+                           service gets (rihtim trace https://localhost/api/train/health)
+  check                    validate rihtim.yaml and .env
+  generate                 write the compose file and the gateway's config (.rihtim/generated)
+  version
+
+Services are named as in rihtim.yaml, or by their short names. The workspace is the directory with
+rihtim.yaml: -C (a folder or a listed workspace's name), else RIHTIM_HOME, else the current
+directory or a parent, else the program's own.
+`
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "rihtim:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	global := flag.NewFlagSet("rihtim", flag.ContinueOnError)
+	global.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	dir := global.String("C", "", "the workspace: the directory with rihtim.yaml")
+	if err := global.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	args = global.Args()
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Print(usage)
+		return nil
+	}
+	if args[0] == "version" {
+		fmt.Println("rihtim", version)
+		return nil
+	}
+	cmd, args := args[0], args[1:]
+
+	// Commands that need no workspace.
+	switch cmd {
+	case "import":
+		return importCmd(args)
+	case "workspaces":
+		return workspacesCmd(args)
+	}
+
+	root, err := workspace(*dir)
+	if err != nil {
+		return err
+	}
+	s, err := stack.Open(root)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	out := os.Stdout
+
+	needs := func(n int) error {
+		if len(args) < n {
+			return fmt.Errorf("%s needs a service (rihtim help)", cmd)
+		}
+		return nil
+	}
+	switch cmd {
+	case "check":
+		c, _, err := s.Load()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d services, project %s, gateway http://localhost:%d\n", config.FileName, len(c.Services), c.Project, c.Gateway.Port)
+		return nil
+	case "generate":
+		c, st, err := s.Load()
+		if err != nil {
+			return err
+		}
+		warnings, err := generate.Write(c, st)
+		for _, w := range warnings {
+			fmt.Println("warning:", w)
+		}
+		if err == nil {
+			fmt.Println("Written to", generate.FilesOf(c.Root).Dir)
+		}
+		return err
+	case "up":
+		if err := dockerCheck(ctx); err != nil {
+			return err
+		}
+		return s.Up(ctx, out, args...)
+	case "down":
+		return s.Down(ctx, out)
+	case "reset":
+		if !(len(args) > 0 && args[0] == "-y") && !confirm("Deletes the stack's database and every other volume. Continue?") {
+			return errors.New("cancelled")
+		}
+		return s.Reset(ctx, out)
+	case "status":
+		if len(args) > 0 && args[0] == "--json" {
+			services, err := s.Status(ctx)
+			if err != nil {
+				return err
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(services)
+		}
+		return status(ctx, s)
+	case "start", "stop", "restart":
+		if err := needs(1); err != nil {
+			return err
+		}
+		for _, name := range args {
+			var err error
+			switch cmd {
+			case "start":
+				err = s.Start(ctx, out, name)
+			case "stop":
+				err = s.Stop(ctx, out, name)
+			default:
+				err = s.Restart(ctx, out, name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	case "update", "build":
+		ref, names, err := refArgs(args)
+		if err != nil {
+			return err
+		}
+		if err := dockerCheck(ctx); err != nil {
+			return err
+		}
+		if cmd == "build" {
+			return s.Build(ctx, out, ref, names...)
+		}
+		return s.Update(ctx, out, ref, names...)
+	case "ref":
+		if err := needs(1); err != nil {
+			return err
+		}
+		ref := ""
+		if len(args) > 1 && args[1] != "--reset" {
+			ref = args[1]
+		}
+		if len(args) == 1 {
+			c, st, err := s.Load()
+			if err != nil {
+				return err
+			}
+			svc := c.Service(args[0])
+			if svc == nil || svc.Build == nil {
+				return fmt.Errorf("%s is not a built service", args[0])
+			}
+			fmt.Println(stack.RefOf(svc, st))
+			return nil
+		}
+		if err := s.SetRef(args[0], ref); err != nil {
+			return err
+		}
+		fmt.Printf("%s: built from %s from now on; rihtim update %s builds it.\n", args[0], orDefault(ref, "rihtim.yaml's ref"), args[0])
+		return nil
+	case "branches":
+		if err := needs(1); err != nil {
+			return err
+		}
+		branches, err := s.Branches(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Println(strings.Join(branches, "\n"))
+		return nil
+	case "enable", "disable":
+		if err := needs(1); err != nil {
+			return err
+		}
+		return s.Enable(ctx, out, args[0], cmd == "enable")
+	case "profiles":
+		profiles, err := s.Profiles()
+		if err != nil {
+			return err
+		}
+		if len(profiles) == 0 {
+			fmt.Println("No compose profiles in this workspace.")
+			return nil
+		}
+		for _, p := range profiles {
+			fmt.Printf("%-3s %-16s %s\n", map[bool]string{true: "on", false: "off"}[p.On], p.Name, strings.Join(p.Services, ", "))
+		}
+		return nil
+	case "profile":
+		if err := needs(2); err != nil {
+			return err
+		}
+		if args[0] != "on" && args[0] != "off" {
+			return errors.New("rihtim profile on|off <profile>")
+		}
+		return s.SetProfile(ctx, out, args[1], args[0] == "on")
+	case "logs":
+		fs := flag.NewFlagSet("logs", flag.ContinueOnError)
+		tail := fs.Int("n", 200, "lines of the past to show")
+		noFollow := fs.Bool("no-follow", false, "print and exit")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		return s.Logs(ctx, out, stack.LogOptions{Follow: !*noFollow, Tail: *tail}, fs.Args()...)
+	case "env":
+		if err := needs(1); err != nil {
+			return err
+		}
+		return printEnv(s, args[0], len(args) > 1 && args[1] == "--intellij")
+	case "local":
+		if err := needs(1); err != nil {
+			return err
+		}
+		if err := s.Pin(ctx, out, args[0]); err != nil {
+			return err
+		}
+		fmt.Println()
+		return printEnv(s, args[0], false)
+	case "docker":
+		if err := needs(1); err != nil {
+			return err
+		}
+		return s.Unpin(ctx, out, args[0])
+	case "export":
+		return exportCmd(s, args)
+	case "files":
+		if err := needs(1); err != nil {
+			return err
+		}
+		return filesCmd(s, args[0], len(args) > 1 && args[1] == "--json")
+	case "yaml":
+		if err := needs(1); err != nil {
+			return err
+		}
+		y, err := s.YAML(args[0])
+		if err != nil {
+			return err
+		}
+		if len(args) > 1 && args[1] == "--compose" {
+			fmt.Print(y.Compose)
+			return nil
+		}
+		if len(args) > 1 && args[1] == "--json" {
+			return printJSON(y)
+		}
+		fmt.Printf("# %s › %s\n%s", y.File, y.Path, y.Config)
+		return nil
+	case "traefik":
+		info, err := s.Traefik(ctx)
+		if err != nil {
+			return err
+		}
+		return printJSON(info)
+	case "trace":
+		if err := needs(1); err != nil {
+			return err
+		}
+		info, err := s.Traefik(ctx)
+		if err != nil {
+			return err
+		}
+		t, err := s.Trace(info, args[0])
+		if err != nil {
+			return err
+		}
+		if len(args) > 1 && args[1] == "--json" {
+			return printJSON(t)
+		}
+		return printTrace(t)
+	default:
+		return fmt.Errorf("unknown command %q (rihtim help)", cmd)
+	}
+}
+
+func workspace(flagDir string) (string, error) {
+	if flagDir != "" {
+		if _, err := os.Stat(flagDir); err != nil {
+			if root := workspaces.Resolve(flagDir); root != "" {
+				return root, nil
+			}
+		}
+		return stack.Find(flagDir)
+	}
+	if home := os.Getenv("RIHTIM_HOME"); home != "" {
+		return stack.Find(home)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if root, err := stack.Find(wd); err == nil {
+			return root, nil
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if root, err := stack.Find(filepath.Dir(exe)); err == nil {
+			return root, nil
+		}
+	}
+	return "", fmt.Errorf("no %s found: run rihtim in the dev-env checkout, or give it with -C", config.FileName)
+}
+
+func dockerCheck(ctx context.Context) error {
+	return stack.CheckDocker(ctx)
+}
+
+func refArgs(args []string) (string, []string, error) {
+	var ref string
+	var names []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--ref" {
+			if i+1 >= len(args) {
+				return "", nil, errors.New("--ref needs a branch, tag or commit")
+			}
+			ref = args[i+1]
+			i++
+			continue
+		}
+		names = append(names, args[i])
+	}
+	return ref, names, nil
+}
+
+func printEnv(s *stack.Stack, name string, intellij bool) error {
+	svc, env, err := s.HostEnv(name)
+	if err != nil {
+		return err
+	}
+	path, err := s.WriteHostEnvFile(name)
+	if err != nil {
+		return err
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	if intellij {
+		fmt.Println(stack.FormatEnv(env, ";"))
+		return nil
+	}
+	fmt.Printf("Environment for %s on your machine (also in %s, which IntelliJ's EnvFile and VS Code load):\n\n", svc.Name, path)
+	fmt.Println(stack.FormatEnv(env, "\n"))
+	if svc.LocalPort != 0 {
+		fmt.Printf("\nRun it on port %d", svc.LocalPort)
+		if svc.Route != "" {
+			fmt.Printf("; the gateway sends http://localhost:%d%s to it", c.Gateway.Port, svc.Route)
+		}
+		fmt.Println(".")
+	}
+	return nil
+}
+
+func status(ctx context.Context, s *stack.Stack) error {
+	services, err := s.Status(ctx)
+	if err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "SERVICE\tWHERE\tCONTAINER\tBUILT FROM\tURL")
+	for _, ss := range services {
+		where := ss.Where
+		switch ss.Where {
+		case stack.WhereHost:
+			where = fmt.Sprintf("your machine :%d", ss.LocalPort)
+		case stack.WherePinned:
+			where = fmt.Sprintf("NOWHERE: pinned, nothing on :%d", ss.LocalPort)
+		case stack.WhereStopped:
+			where = "stopped by you"
+		case stack.WhereDown:
+			where = "DOWN"
+		case stack.WhereDone:
+			where = "done (exited 0)"
+		}
+		container := "-"
+		if ss.Container != nil {
+			container = ss.Container.Status
+		}
+		built := ""
+		if ss.Built {
+			built = "not built yet"
+			if ss.Image.Exists {
+				built = ss.Image.Ref + " @ " + ss.Image.Revision
+			}
+			if ss.DesiredRef != "" && ss.Image.Exists && ss.Image.Ref != ss.DesiredRef {
+				built += " (rihtim update: " + ss.DesiredRef + ")"
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", ss.Label, where, container, built, ss.URL)
+	}
+	return w.Flush()
+}
+
+func confirm(question string) bool {
+	fmt.Printf("%s [y/N] ", question)
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer = strings.TrimSpace(strings.ToLower(answer))
+	return answer == "y" || answer == "yes"
+}
+
+func orDefault(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}

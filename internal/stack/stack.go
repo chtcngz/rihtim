@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
-	"github.com/chtcngz/device-management-dev-env/internal/generate"
-	"github.com/chtcngz/device-management-dev-env/internal/run"
-	"github.com/chtcngz/device-management-dev-env/internal/source"
-	"github.com/chtcngz/device-management-dev-env/internal/state"
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/source"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // The generated services, listed with the others for logs.
@@ -30,18 +30,26 @@ const (
 	Switch  = "switch"
 )
 
+// generated are the services rihtim adds: the switch, and the gateway unless there is none.
+func generated(c *config.Config) []string {
+	if c.Gateway.Kind == config.NoGateway {
+		return []string{Switch}
+	}
+	return []string{Gateway, Switch}
+}
+
 type Stack struct {
 	Root  string
 	Store *state.Store
 }
 
-// Open is a workspace: a directory with devenv.yaml. A missing .env is copied from .env.example.
+// Open is a workspace: a directory with rihtim.yaml. A missing .env is copied from .env.example.
 func Open(root string) (*Stack, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(root, config.FileName)); err != nil {
+	if config.FileIn(root) == "" {
 		return nil, fmt.Errorf("no %s in %s", config.FileName, root)
 	}
 	env := filepath.Join(root, config.EnvFile)
@@ -59,14 +67,14 @@ func Open(root string) (*Stack, error) {
 	return s, nil
 }
 
-// Find walks up from dir to the first directory with devenv.yaml.
+// Find walks up from dir to the first directory with rihtim.yaml.
 func Find(dir string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, config.FileName)); err == nil {
+		if config.FileIn(dir) != "" {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
@@ -98,7 +106,7 @@ func service(c *config.Config, name string) (*config.Service, error) {
 	return nil, fmt.Errorf("unknown service %q (%s)", name, strings.Join(names, ", "))
 }
 
-// composeArgs prefixes args with the generated project, written afresh from devenv.yaml and the
+// composeArgs prefixes args with the generated project, written afresh from rihtim.yaml and the
 // state; warnings go to out.
 func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, args ...string) ([]string, error) {
 	warnings, err := generate.Write(c, st)
@@ -186,7 +194,7 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 				return err
 			}
 			if !generate.Enabled(svc, st) {
-				return fmt.Errorf("%s is off: devenv enable %s", svc.Name, svc.Label())
+				return fmt.Errorf("%s is off: rihtim enable %s", svc.Name, svc.Label())
 			}
 			targets = append(targets, svc)
 		}
@@ -212,7 +220,7 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 	if err != nil {
 		return err
 	}
-	here := []string{Gateway, Switch}
+	here := generated(c)
 	var there []string
 	for _, svc := range targets {
 		if IsLocal(svc, st) {
@@ -362,7 +370,9 @@ func (s *Stack) Enable(ctx context.Context, out io.Writer, name string, on bool)
 		if st.Enabled == nil {
 			st.Enabled = map[string]bool{}
 		}
-		if on == svc.IsEnabled() {
+		// What it is without a choice of the developer's: rihtim.yaml's, and its profiles'.
+		delete(st.Enabled, svc.Name)
+		if on == generate.Enabled(svc, *st) {
 			delete(st.Enabled, svc.Name)
 		} else {
 			st.Enabled[svc.Name] = on
@@ -374,7 +384,7 @@ func (s *Stack) Enable(ctx context.Context, out io.Writer, name string, on bool)
 		return s.Up(ctx, out, svc.Name)
 	}
 	// The gateway's routes changed.
-	return s.compose(ctx, c, st, out, "up", "-d", Gateway, Switch)
+	return s.compose(ctx, c, st, out, append([]string{"up", "-d"}, generated(c)...)...)
 }
 
 func (s *Stack) Down(ctx context.Context, out io.Writer) error {
@@ -396,7 +406,7 @@ func (s *Stack) Reset(ctx context.Context, out io.Writer) error {
 
 // --- building and updating ---------------------------------------------------------------------
 
-// RefOf is what a built service is built from: the developer's choice, else devenv.yaml's.
+// RefOf is what a built service is built from: the developer's choice, else rihtim.yaml's.
 func RefOf(svc *config.Service, st state.State) string {
 	if ref := st.Refs[svc.Name]; ref != "" {
 		return ref
@@ -420,6 +430,11 @@ func (s *Stack) Build(ctx context.Context, out io.Writer, ref string, names ...s
 	}
 	var built []string
 	for _, svc := range targets {
+		if svc.Build.Plain() {
+			fmt.Fprintf(out, "%s: building %s as it is\n", svc.Name, c.Abs(svc.Build.Context))
+			built = append(built, svc.Name)
+			continue
+		}
 		r := ref
 		if r == "" {
 			r = RefOf(svc, st)
@@ -485,7 +500,7 @@ func (s *Stack) Update(ctx context.Context, out io.Writer, ref string, names ...
 		if svc.Build != nil {
 			built = append(built, svc.Name)
 		} else if ref != "" {
-			return fmt.Errorf("%s is pulled as an image: its tag is in devenv.yaml or .env, not a ref", svc.Name)
+			return fmt.Errorf("%s is pulled as an image: its tag is in rihtim.yaml or .env, not a ref", svc.Name)
 		} else {
 			pulled = append(pulled, svc.Name)
 		}
@@ -512,7 +527,7 @@ func (s *Stack) Update(ctx context.Context, out io.Writer, ref string, names ...
 	return s.Up(ctx, out, on...)
 }
 
-// SetRef makes a built service be built from ref from now on; "" goes back to devenv.yaml's.
+// SetRef makes a built service be built from ref from now on; "" goes back to rihtim.yaml's.
 func (s *Stack) SetRef(name, ref string) error {
 	c, _, err := s.Load()
 	if err != nil {
@@ -524,6 +539,9 @@ func (s *Stack) SetRef(name, ref string) error {
 	}
 	if svc.Build == nil {
 		return fmt.Errorf("%s is pulled as an image, not built", svc.Name)
+	}
+	if svc.Build.Plain() {
+		return fmt.Errorf("%s is built from a directory as it is, not from a ref", svc.Name)
 	}
 	_, err = s.Store.Update(func(st *state.State) {
 		if st.Refs == nil {
@@ -550,6 +568,9 @@ func (s *Stack) Branches(ctx context.Context, name string) ([]string, error) {
 	if svc.Build == nil {
 		return nil, fmt.Errorf("%s is pulled as an image, not built", svc.Name)
 	}
+	if svc.Build.Plain() {
+		return nil, fmt.Errorf("%s is built from a directory, which has no branches", svc.Name)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	branches, err := source.Branches(ctx, c.Abs(c.Repos[svc.Build.Repo].Dir))
@@ -559,7 +580,7 @@ func (s *Stack) Branches(ctx context.Context, name string) ([]string, error) {
 
 // --- environment ---------------------------------------------------------------------------------
 
-// SetEnv overrides a container variable of a service (value nil: back to devenv.yaml's) and
+// SetEnv overrides a container variable of a service (value nil: back to rihtim.yaml's) and
 // recreates the container with it, unless the service runs on the developer's machine.
 func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values map[string]*string) error {
 	c, _, err := s.Load()
@@ -678,4 +699,93 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 		return nil
 	}
 	return err
+}
+
+// Profile is a compose profile of the workspace: its services are in the stack while it is on.
+type Profile struct {
+	Name     string   `json:"name"`
+	On       bool     `json:"on"`
+	Services []string `json:"services"`
+}
+
+// Profiles are the workspace's compose profiles, in the order the services give them.
+func (s *Stack) Profiles() ([]Profile, error) {
+	c, st, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	var out []Profile
+	index := map[string]int{}
+	for _, svc := range c.Services {
+		for _, p := range svc.Profiles {
+			i, ok := index[p]
+			if !ok {
+				i = len(out)
+				index[p] = i
+				out = append(out, Profile{Name: p, On: st.ProfileOn(p)})
+			}
+			out[i].Services = append(out[i].Services, svc.Name)
+		}
+	}
+	return out, nil
+}
+
+// SetProfile turns a compose profile on (its services start) or off (the services it alone kept in
+// the stack are removed). A service turned on or off by hand follows the profile again.
+func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on bool) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	var members []*config.Service
+	before := map[string]bool{}
+	for _, svc := range c.Services {
+		for _, p := range svc.Profiles {
+			if p == name {
+				members = append(members, svc)
+				before[svc.Name] = generate.Enabled(svc, st)
+				break
+			}
+		}
+	}
+	if len(members) == 0 {
+		return fmt.Errorf("no service has the profile %s", name)
+	}
+	if st, err = s.Store.Update(func(st *state.State) {
+		var kept []string
+		for _, p := range st.Profiles {
+			if p != name {
+				kept = append(kept, p)
+			}
+		}
+		if on {
+			kept = append(kept, name)
+		}
+		st.Profiles = kept
+		for _, m := range members {
+			delete(st.Enabled, m.Name)
+		}
+	}); err != nil {
+		return err
+	}
+	var gone, up []string
+	for _, m := range members {
+		now := generate.Enabled(m, st)
+		if before[m.Name] && !now {
+			gone = append(gone, m.Name)
+		}
+		if now {
+			up = append(up, m.Name)
+		}
+	}
+	if len(gone) > 0 {
+		if err := s.compose(ctx, c, st, out, append([]string{"rm", "-s", "-f"}, gone...)...); err != nil {
+			return err
+		}
+	}
+	if on && len(up) > 0 {
+		return s.Up(ctx, out, up...)
+	}
+	// The gateway's routes changed.
+	return s.compose(ctx, c, st, out, append([]string{"up", "-d"}, generated(c)...)...)
 }

@@ -1,0 +1,181 @@
+# Rıhtım workspace, imported from examples/compose-sample.
+#
+# Values are expanded like docker compose does: ${VAR}, ${VAR:-default}, $$ for a literal $, from
+# the process environment, then .env. A service: image or build; port (its container's) and route
+# (the gateway's path prefix) put it behind the gateway; local_port is where it listens when run on
+# your machine (the gateway prefers it there), switch: true stops its container meanwhile; env_files
+# and env are its environment; compose holds the rest of the compose service as it is.
+project: sample-stack
+gateway:
+  kind: traefik
+  image: traefik:${TRAEFIK_VERSION}
+  static_file: ./imports/traefik/traefik.yml
+  port: ${GATEWAY_PORT:-${HTTP_PORT}}
+  dashboard_port: 8089
+  compose:
+    networks:
+      - backend
+    ports:
+      - 8098:8098
+      - 8443:443
+    restart: unless-stopped
+    volumes:
+      - ./imports/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./imports/traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./imports/traefik/certs:/etc/traefik/certs:ro
+services:
+  kafka:
+    group: core
+    image: apache/kafka:${KAFKA_VERSION}
+    env_files:
+      - ./envs/infra/.env.kafka
+    env:
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+    compose:
+      labels:
+        - traefik.enable=true
+        - traefik.tcp.routers.kafka.entrypoints=kafka
+        - traefik.tcp.routers.kafka.rule=HostSNI(`*`)
+        - traefik.tcp.services.kafka.loadbalancer.server.port=9092
+      networks:
+        - backend
+      ports:
+        - ${KAFKA_PORTS}
+      restart: unless-stopped
+  postgis:
+    group: core
+    image: postgis/postgis:${POSTGIS_VERSION}
+    env_files:
+      - ./envs/infra/.env.postgis
+    compose:
+      networks:
+        - backend
+      restart: unless-stopped
+      volumes:
+        - ./imports/initdb:/docker-entrypoint-initdb.d:ro
+        - pgdata:/var/lib/postgresql/data
+  redis:
+    group: core
+    image: redis:7
+    env_files:
+      - ./envs/infra/.env.redis
+    compose:
+      networks:
+        - backend
+      restart: unless-stopped
+  nats:
+    group: core
+    image: nats:2.10
+    compose:
+      command:
+        - -c
+        - /etc/nats/nats.conf
+      networks:
+        - backend
+      restart: unless-stopped
+      volumes:
+        - ./imports/nats.conf:/etc/nats/nats.conf:ro
+  jasper-init:
+    group: core
+    image: curlimages/curl:${CURL_VERSION}
+    env_files:
+      - ./envs/infra/.env.jasper
+    compose:
+      depends_on:
+        - nats
+      entrypoint: sh /jasper.sh
+      networks:
+        - backend
+      restart: "no"
+      volumes:
+        - ./imports/jasper/jasper.sh:/jasper.sh
+        - ./imports/jasper/export.zip:/export.zip
+        - ./imports/jasper/js.quartz.base.properties:/js.quartz.base.properties
+  api:
+    group: common
+    image: traefik/whoami:v1.10
+    port: 8081
+    local_port: 8081
+    route: /api
+    env_files:
+      - ./envs/app/.env.whoami
+    compose:
+      command:
+        - --port
+        - "8081"
+        - --name
+        - sample-api
+      depends_on:
+        - postgis
+      networks:
+        - backend
+      restart: unless-stopped
+  web:
+    group: common
+    image: traefik/whoami:v1.10
+    port: 8080
+    local_port: 8080
+    route: /
+    compose:
+      command:
+        - --port
+        - "8080"
+        - --name
+        - sample-web
+      networks:
+        - backend
+      restart: unless-stopped
+  train:
+    group: train
+    enabled: false
+    image: traefik/whoami:v1.10
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+    compose:
+      command:
+        - --port
+        - "8082"
+        - --name
+        - sample-train
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.train.entrypoints=web
+        - traefik.http.routers.train.middlewares=secure-headers@file
+        - traefik.http.routers.train.rule=Host(`train.localhost`) && PathPrefix(`/`)
+        - traefik.http.services.train.loadbalancer.server.port=8082
+      networks:
+        - backend
+      restart: unless-stopped
+  train-service:
+    group: train
+    profiles:
+      - train
+      - all
+    extends:
+      file: ./ymls/common.yml
+      service: golge-env
+    image: traefik/whoami:v1.10
+    port: 8090
+    local_port: 8090
+    route: /api/train
+    strip_prefix: false
+    router:
+      entrypoints:
+        - websecure
+      tls: true
+      middlewares:
+        - simple-chain@file
+    env:
+      SERVICE_VERSION: ${TRAIN_VERSION:-1.0.0}
+    compose:
+      command:
+        - --port
+        - "8090"
+        - --name
+        - sample-train-service
+volumes:
+  pgdata: {}
+networks:
+  backend: {}

@@ -1,0 +1,34 @@
+services:
+  train:
+    image: traefik/whoami:v1.10
+    restart: unless-stopped
+    networks: [backend]
+    command: ["--port", "8082", "--name", "sample-train"]
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - REDIS_HOST=redis
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.train.rule=Host(`train.localhost`) && PathPrefix(`/`)"
+      - "traefik.http.routers.train.entrypoints=web"
+      - "traefik.http.routers.train.middlewares=secure-headers@file"
+      - "traefik.http.services.train.loadbalancer.server.port=8082"
+
+  # As the project's train-service: on websecure with TLS, through simple-chain (middlewares.yml),
+  # built on golge-env, started with the train profile (or all).
+  train-service:
+    image: traefik/whoami:v1.10
+    command: ["--port", "8090", "--name", "sample-train-service"]
+    environment:
+      - SERVICE_VERSION=${TRAIN_VERSION:-1.0.0}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.train-api.rule=PathPrefix(`/api/train`)"
+      - "traefik.http.routers.train-api.entrypoints=websecure"
+      - "traefik.http.routers.train-api.middlewares=simple-chain@file"
+      - "traefik.http.services.train-api.loadbalancer.server.port=8090"
+      - "traefik.http.routers.train-api.tls=true"
+    extends:
+      file: ymls/common.yml
+      service: golge-env
+    profiles: [ "train", "all" ]

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
+	"github.com/chtcngz/rihtim/internal/config"
 )
 
 func TestWhere(t *testing.T) {
@@ -25,6 +25,7 @@ func TestWhere(t *testing.T) {
 		{"docker", ServiceStatus{Enabled: true, Container: running}, WhereDocker},
 		{"stopped by the developer", ServiceStatus{Enabled: true, Stopped: true, Container: exited}, WhereStopped},
 		{"crashed", ServiceStatus{Enabled: true, Container: exited}, WhereDown},
+		{"a one-shot job that finished", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 0}}, WhereDone},
 		{"never started", ServiceStatus{Enabled: true}, WhereMissing},
 	}
 	for _, c := range cases {

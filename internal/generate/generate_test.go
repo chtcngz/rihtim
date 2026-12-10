@@ -9,13 +9,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
-	"github.com/chtcngz/device-management-dev-env/internal/state"
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 func repositoryConfig(t *testing.T) *config.Config {
 	t.Helper()
-	root, _ := filepath.Abs("../..")
+	root, _ := filepath.Abs("../../examples/device-management")
 	data, err := os.ReadFile(filepath.Join(root, config.FileName))
 	if err != nil {
 		t.Fatal(err)

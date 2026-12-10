@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./internal/... ./cmd/devenv
+      - run: go vet ./internal/... ./cmd/rihtim
       # Docker is on the runner: the generated compose file is checked by docker compose itself.
       - run: go test ./internal/...
 
@@ -57,7 +57,7 @@ jobs:
       # The executable's icon, version and manifest (DPI awareness, common controls).
       - name: Windows resources
         if: runner.os == 'Windows'
-        working-directory: cmd/devenv-desktop
+        working-directory: cmd/rihtim-desktop
         run: go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc
       - name: Build
         shell: bash
@@ -65,14 +65,14 @@ jobs:
           CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/devenv${{ matrix.ext }}" ./cmd/devenv
-          go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/devenv-desktop${{ matrix.ext }}" ./cmd/devenv-desktop
+          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
+          go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); every push
       # only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
-          name: devenv-${{ matrix.name }}
+          name: rihtim-${{ matrix.name }}
           path: dist/
           retention-days: 14
 

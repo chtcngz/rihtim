@@ -1,5 +1,7 @@
-# Your settings and keys, and what devenv keeps and generates (state, exports, compose file).
+# Your settings and keys, and what rihtim keeps and generates (state, exports, compose file).
 .env
+!examples/compose-sample/.env
+.rihtim/
 .dev/
 # Binaries built here (go build -o bin/...).
 bin/

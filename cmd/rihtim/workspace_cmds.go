@@ -1,0 +1,313 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/chtcngz/rihtim/internal/bundle"
+	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/stack"
+	"github.com/chtcngz/rihtim/internal/workspaces"
+)
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(v string) error { *l = append(*l, v); return nil }
+
+func importCmd(args []string) error {
+	fs := flag.NewFlagSet("import", flag.ContinueOnError)
+	to := fs.String("to", "", "the new workspace's folder (default: <workspaces folder>/<name>)")
+	inPlace := fs.Bool("in-place", false, "no copy: rihtim.yaml next to the compose file, edits go to the project's own files")
+	name := fs.String("name", "", "the compose project name")
+	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
+	force := fs.Bool("force", false, "replace a rihtim.yaml already there")
+	asJSON := fs.Bool("json", false, "print the plan as JSON, write nothing")
+	var files, on list
+	fs.Var(&files, "f", "a compose file to read (repeatable)")
+	fs.Var(&on, "on", "a compose file whose services start on (repeatable)")
+	if err := fs.Parse(reorder(args)); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("import needs a project folder, a compose file or a bundle (rihtim help)")
+	}
+	source := fs.Arg(0)
+
+	if bundle.IsZip(source) {
+		target := *to
+		if target == "" {
+			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))))
+		}
+		if _, err := bundle.Extract(source, target); err != nil {
+			return err
+		}
+		fmt.Printf("Unpacked into %s\n", target)
+		if _, err := stack.Find(target); err == nil {
+			if *name != "" {
+				if err := importer.Rename(target, *name); err != nil {
+					return err
+				}
+			}
+			if _, err := stack.Open(target); err != nil {
+				return err
+			}
+			if err := workspaces.Add(*name, target, false); err != nil {
+				return err
+			}
+			fmt.Printf("Workspace ready: rihtim -C %s up\n", target)
+			return nil
+		}
+		// A zip of a compose project: imported where it was unpacked (a copy already).
+		source, *to, *inPlace = target, "", true
+	}
+
+	plan, err := importer.Make(importer.Options{Source: source, Files: files, On: on, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(plan)
+	}
+	printPlan(plan)
+	if *dry {
+		fmt.Println("\n--- rihtim.yaml ---")
+		fmt.Print(plan.YAML)
+		return nil
+	}
+	root, err := importer.Apply(plan)
+	if err != nil {
+		return err
+	}
+	if _, err := stack.Open(root); err != nil {
+		return err
+	}
+	if err := workspaces.Add(plan.Name, root, false); err != nil {
+		return err
+	}
+	fmt.Printf("\nWritten %s\nStart it: rihtim -C %s up   (or open it in the app)\n", filepath.Join(root, "rihtim.yaml"), plan.Name)
+	return nil
+}
+
+var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true}
+
+// reorder puts flags before the positional argument: rihtim import ./project --to x.
+func reorder(args []string) []string {
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && !boolFlag[strings.TrimLeft(a, "-")] && i+1 < len(args) {
+				flags = append(flags, args[i+1])
+				i++
+			}
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return append(flags, rest...)
+}
+
+func printPlan(p *importer.Plan) {
+	where := p.Target + " (in place: edits go to the project's own files)"
+	if !p.InPlace {
+		where = fmt.Sprintf("%s\n  a copy of %s: %d files, %.1f MB; the original is not touched", p.Target, p.ProjectDir, p.CopyFiles, float64(p.CopySize)/(1<<20))
+		if len(p.Skipped) > 0 {
+			where += "\n  left out: " + strings.Join(p.Skipped, ", ")
+		}
+	}
+	fmt.Printf("Project %s → workspace %s\n", p.Name, where)
+	fmt.Printf("Gateway: %s\n\n", p.Gateway)
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "SERVICE\tGROUP\tON\tFROM\tROUTE\tNOTES")
+	for _, s := range p.Services {
+		from := s.Image
+		if s.Build != "" {
+			from = "build: " + s.Build
+		}
+		route := ""
+		if s.Route != "" {
+			route = fmt.Sprintf("%s → :%d", s.Route, s.Port)
+			if s.LocalPort != 0 {
+				route += fmt.Sprintf(" (local :%d)", s.LocalPort)
+			}
+		}
+		on := "on"
+		if !s.Enabled {
+			on = "off"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.Group, on, from, route, strings.Join(s.Notes, "; "))
+	}
+	w.Flush()
+	for _, warning := range p.Warnings {
+		fmt.Println("warning:", warning)
+	}
+}
+
+func exportCmd(s *stack.Stack, args []string) error {
+	if len(args) < 2 {
+		return errors.New("export zip <file.zip> [--with-env] | export compose <folder>")
+	}
+	switch args[0] {
+	case "zip":
+		withEnv := len(args) > 2 && args[2] == "--with-env"
+		m, err := bundle.ExportZip(s.Root, args[1], version, withEnv)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d files of %s", args[1], m.Files, m.Project)
+		if !withEnv {
+			fmt.Print(" (.env left out; .env.example in its place)")
+		}
+		fmt.Println("\nOn another machine: rihtim import " + filepath.Base(args[1]))
+		return nil
+	case "compose":
+		c, st, err := s.Load()
+		if err != nil {
+			return err
+		}
+		warnings, err := bundle.ExportCompose(c, st, args[1])
+		for _, w := range warnings {
+			fmt.Println("warning:", w)
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Written to %s: docker compose -f %s up -d\n", args[1], bundle.ComposeFile)
+		return nil
+	}
+	return fmt.Errorf("export %s: zip or compose", args[0])
+}
+
+func workspacesCmd(args []string) error {
+	if len(args) >= 1 && args[0] == "home" {
+		if len(args) >= 2 {
+			dir := args[1]
+			if dir == "--default" {
+				dir = ""
+			}
+			if err := workspaces.SetHome(dir); err != nil {
+				return err
+			}
+		}
+		home := workspaces.Home()
+		fmt.Printf("New workspaces go to %s\n", home)
+		if workspaces.Synced(home) {
+			fmt.Println("warning: it is a cloud-synced folder (OneDrive...): the sync can lock or offload files a container mounts")
+		}
+		return nil
+	}
+	if len(args) >= 2 && args[0] == "add" {
+		root, err := stack.Find(args[1])
+		if err != nil {
+			return err
+		}
+		return workspaces.Add("", root, false)
+	}
+	if len(args) >= 2 && args[0] == "remove" {
+		root := args[1]
+		if r := workspaces.Resolve(root); r != "" {
+			root = r
+		}
+		abs, _ := filepath.Abs(root)
+		return workspaces.Remove(abs)
+	}
+	list := workspaces.List()
+	if len(list) == 0 {
+		fmt.Printf("No workspaces yet: rihtim import <docker compose project> (made in %s)\n", workspaces.Home())
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tFOLDER\t")
+	for _, e := range list {
+		missing := ""
+		if e.Missing {
+			missing = "missing"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", e.Name, e.Root, missing)
+	}
+	return w.Flush()
+}
+
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// filesCmd lists the files of the workspace a service reads.
+func filesCmd(s *stack.Stack, name string, asJSON bool) error {
+	files, err := s.Files(name)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(files)
+	}
+	if len(files.Mounts) == 0 {
+		fmt.Printf("%s reads no file of the workspace\n", name)
+	}
+	for _, m := range files.Mounts {
+		where := m.Kind
+		if m.Target != "" {
+			where = "-> " + m.Target
+			if m.ReadOnly {
+				where += " (ro)"
+			}
+		}
+		if m.Missing {
+			where += "  MISSING"
+		}
+		fmt.Printf("%s  %s\n", m.Source, where)
+		if m.Kind == "dir" {
+			for _, f := range m.Files {
+				kind := "text"
+				if !f.Text {
+					kind = "binary"
+				}
+				fmt.Printf("    %-40s %8d  %s\n", f.Name, f.Size, kind)
+			}
+			if m.More > 0 {
+				fmt.Printf("    ... and %d more\n", m.More)
+			}
+		}
+	}
+	for _, v := range files.Volumes {
+		fmt.Printf("volume %s\n", v)
+	}
+	return nil
+}
+
+// printTrace shows a request followed through a route and its middlewares.
+func printTrace(t stack.Trace) error {
+	if t.Error != "" {
+		return errors.New(t.Error)
+	}
+	fmt.Printf("%s → %s (route %s)\n", t.URL, t.Service, t.Route)
+	for _, step := range t.Steps {
+		mark := map[string]string{"changed": "→", "same": "·", "stop": "✗", "note": "!"}[step.Effect]
+		line := fmt.Sprintf("  %s %-28s %s", mark, step.What, step.Path)
+		if step.Note != "" {
+			line += "   (" + step.Note + ")"
+		}
+		fmt.Println(line)
+	}
+	if t.Ended {
+		fmt.Println("The request ends before the service.")
+		return nil
+	}
+	fmt.Printf("The service gets %s\n  in its container: %s\n", t.Path, t.Container)
+	if t.Local != "" {
+		fmt.Printf("  on your machine:  %s\n", t.Local)
+	}
+	return nil
+}

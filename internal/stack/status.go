@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chtcngz/device-management-dev-env/internal/config"
-	"github.com/chtcngz/device-management-dev-env/internal/generate"
-	"github.com/chtcngz/device-management-dev-env/internal/run"
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // Where a service answers now.
@@ -20,6 +20,7 @@ const (
 	WherePinned  = "pinned"  // pinned to the developer's machine, but nothing listens yet
 	WhereStopped = "stopped" // stopped by the developer
 	WhereDown    = "down"    // its container exists and does not run (exited, crashed, starting over)
+	WhereDone    = "done"    // its container ran and exited with 0: a one-shot job (an init, an import)
 	WhereMissing = "missing" // no container: the stack is down, or it was never started
 	WhereOff     = "off"     // not in the stack
 )
@@ -48,14 +49,16 @@ type ServiceStatus struct {
 	Group       string `json:"group"`
 	Description string `json:"description"`
 	Enabled     bool   `json:"enabled"`
-	Where       string `json:"where"`
-	Switch      bool   `json:"switch"`
-	Pinned      bool   `json:"pinned"`
-	Stopped     bool   `json:"stopped"`
-	LocalPort   int    `json:"localPort"`
-	Listening   bool   `json:"listening"`
-	Route       string `json:"route"`
-	URL         string `json:"url"`
+	// Its compose profiles: it is in the stack while one is on.
+	Profiles  []string `json:"profiles"`
+	Where     string   `json:"where"`
+	Switch    bool     `json:"switch"`
+	Pinned    bool     `json:"pinned"`
+	Stopped   bool     `json:"stopped"`
+	LocalPort int      `json:"localPort"`
+	Listening bool     `json:"listening"`
+	Route     string   `json:"route"`
+	URL       string   `json:"url"`
 	// Built from a repository: what it is to be built from, and what its image was built from.
 	Built      bool       `json:"built"`
 	Repo       string     `json:"repo"`
@@ -81,6 +84,10 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	var out []ServiceStatus
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var plan generate.TraefikPlan
+	if c.Gateway.Kind == config.Traefik {
+		plan, _ = generate.PlanTraefik(c)
+	}
 	for i, svc := range c.Services {
 		out = append(out, ServiceStatus{
 			Name:         svc.Name,
@@ -89,19 +96,20 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			Group:        svc.Group,
 			Description:  svc.Description,
 			Enabled:      generate.Enabled(svc, st),
+			Profiles:     svc.Profiles,
 			Switch:       svc.Switch,
 			Pinned:       st.IsPinned(svc.Name),
 			Stopped:      st.IsStopped(svc.Name),
 			LocalPort:    svc.LocalPort,
 			Route:        svc.Route,
-			Built:        svc.Build != nil,
+			Built:        svc.Build != nil && !svc.Build.Plain(),
 			DesiredRef:   RefOf(svc, st),
 			ImageName:    generate.ImageOf(c, svc),
 			Container:    containers[svc.Name],
 			EnvOverrides: len(st.Env[svc.Name]),
 		})
 		if svc.Route != "" {
-			out[i].URL = fmt.Sprintf("http://localhost:%d%s", c.Gateway.Port, strings.TrimSuffix(svc.Route, "/")+"/")
+			out[i].URL = generate.RouteURL(c, plan, svc)
 		}
 		if svc.Build != nil {
 			out[i].Repo = svc.Build.Repo
@@ -125,10 +133,13 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	for i := range out {
 		out[i].Where = where(out[i])
 	}
-	for _, name := range []string{Gateway, Switch} {
-		ss := ServiceStatus{Name: name, Label: name, Group: "devenv", Enabled: true, Generated: true, Container: containers[name]}
+	for _, name := range generated(c) {
+		ss := ServiceStatus{Name: name, Label: name, Group: "rıhtım", Enabled: true, Generated: true, Container: containers[name]}
 		if name == Gateway {
 			ss.URL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
+			// What it is: the developer looks for traefik.
+			ss.Label = c.Gateway.Kind
+			ss.Description = "The gateway: every route of the workspace goes through it"
 		}
 		ss.Where = where(ss)
 		out = append(out, ss)
@@ -152,6 +163,8 @@ func where(s ServiceStatus) string {
 		return WhereStopped
 	case s.Container == nil:
 		return WhereMissing
+	case s.Container.State == "exited" && s.Container.ExitCode == 0:
+		return WhereDone
 	default:
 		return WhereDown
 	}

@@ -1,8 +1,8 @@
 #!/bin/sh
 # The switch: keeps each service running in Docker only while it is not running on the
 # developer's machine. Runs in its own container (compose.yaml, the docker:cli image as it is, so
-# busybox sh: no bash, no arrays), with the Docker socket. devenv writes it from its own copy
-# (internal/generate/switch.sh) into .dev/generated/switch: edit that one.
+# busybox sh: no bash, no arrays), with the Docker socket. rihtim writes it from its own copy
+# (internal/generate/switch.sh) into .rihtim/generated/switch: edit that one.
 #
 # A service is "on the host" while something listens on its host port (the same port the gateway
 # tries first, Caddyfile). Then its container is stopped: two copies on the same Kafka and database
@@ -14,9 +14,15 @@
 # A port, not a process: from a container the host's processes are not visible, its ports are. A
 # process paused at a breakpoint still accepts connections, so the check is a TCP connect only.
 #
-# devenv local <service> pins a service to the host (state/pinned): its container stays stopped
+# rihtim local <service> pins a service to the host (state/pinned): its container stays stopped
 # whether or not the port is open, e.g. while debugging a startup that has not opened the port yet.
 # A service the developer stopped (state/stopped) is left as it is: started by nobody but them.
+#
+# With Traefik as the gateway (GATEWAY_KIND=traefik) the switch also writes the gateway's routes:
+# each route of rihtim.yaml goes to the developer's machine while its port there is open, to its
+# container otherwise. Traefik watches /routes (a volume it shares with this container) and takes a
+# change at once. The project's own dynamic configuration (GATEWAY_USER_DYNAMIC) is copied next to
+# them: Traefik has one file provider.
 set -u
 
 HOST="${SWITCH_HOST:-host.docker.internal}"
@@ -79,6 +85,121 @@ act() {
   echo $! > "$WORK/$service.pid"
 }
 
+ROUTES_DIR=/routes
+BT='`'
+
+# The URL a route goes to now: the developer's machine while its port is open there, else the
+# container; a service that is off has only the former.
+upstream_of() {
+  up="$1" port="$2"
+  if [ "$port" != 0 ] && listening "$port"; then
+    echo "http://$HOST:$port"
+  elif [ "$up" != "-" ]; then
+    echo "$up"
+  else
+    echo "http://$HOST:$port"
+  fi
+}
+
+# A ;-separated list as YAML's: a;b → "a", "b".
+yaml_list() {
+  printf '"%s"' "$(printf '%s' "$1" | sed 's/;/", "/g')"
+}
+
+write_routes() {
+  [ "${GATEWAY_KIND:-}" = traefik ] || return 0
+  [ -d "$ROUTES_DIR" ] || return 0
+  ep="${GATEWAY_ENTRYPOINT:-web}"
+  tmp="$WORK/routes.yml"
+  {
+    echo "# Written by the rihtim switch: where each route of rihtim.yaml goes right now."
+    echo "http:"
+    if [ -n "${GATEWAY_ROUTES:-}" ] || [ -n "${GATEWAY_API:-}" ]; then
+      echo "  routers:"
+      if [ -n "${GATEWAY_API:-}" ]; then
+        # rihtim's way to Traefik's API and dashboard (the Traefik tab), on an entry point of its own.
+        echo "    rihtim:"
+        printf '      rule: "PathPrefix(%s/api%s) || PathPrefix(%s/dashboard%s)"\n' "$BT" "$BT" "$BT" "$BT"
+        echo "      entryPoints: [\"$GATEWAY_API\"]"
+        echo "      service: api@internal"
+      fi
+      for r in ${GATEWAY_ROUTES:-}; do
+        IFS=, read -r name path strip up port eps tls mws <<EOT
+$r
+EOT
+        echo "    rihtim-$name:"
+        printf '      rule: "PathPrefix(%s%s%s)"\n' "$BT" "$path" "$BT"
+        if [ -n "$eps" ] && [ "$eps" != - ]; then
+          echo "      entryPoints: [$(yaml_list "$eps")]"
+        else
+          echo "      entryPoints: [\"$ep\"]"
+        fi
+        echo "      service: rihtim-$name"
+        [ "$path" = / ] && echo "      priority: 1"
+        chain=""
+        [ "$path" != / ] && [ "$strip" = 1 ] && chain="rihtim-strip-$name"
+        if [ -n "$mws" ] && [ "$mws" != - ]; then
+          chain="${chain:+$chain;}$mws"
+        fi
+        [ -n "$chain" ] && echo "      middlewares: [$(yaml_list "$chain")]"
+        case "${tls:--}" in
+          -) ;;
+          "{}") echo "      tls: {}" ;;
+          *)
+            echo "      tls:"
+            for kv in $(printf '%s' "$tls" | tr ';' ' '); do
+              echo "        ${kv%%=*}: \"${kv#*=}\""
+            done
+            ;;
+        esac
+      done
+      first=yes
+      for r in ${GATEWAY_ROUTES:-}; do
+        IFS=, read -r name path strip up port eps tls mws <<EOT
+$r
+EOT
+        [ "$path" != / ] && [ "$strip" = 1 ] || continue
+        [ "$first" = yes ] && echo "  middlewares:"
+        first=no
+        echo "    rihtim-strip-$name:"
+        echo "      stripPrefix:"
+        echo "        prefixes: [\"$path\"]"
+      done
+      if [ -n "${GATEWAY_ROUTES:-}" ]; then
+        echo "  services:"
+        for r in $GATEWAY_ROUTES; do
+          IFS=, read -r name path strip up port eps tls mws <<EOT
+$r
+EOT
+          echo "    rihtim-$name:"
+          echo "      loadBalancer:"
+          echo "        servers:"
+          echo "          - url: \"$(upstream_of "$up" "$port")\""
+        done
+      fi
+    else
+      echo "  routers: {}"
+    fi
+  } > "$tmp"
+  if ! cmp -s "$tmp" "$ROUTES_DIR/rihtim.yml"; then
+    cp "$tmp" "$ROUTES_DIR/.rihtim.yml.new" && mv "$ROUTES_DIR/.rihtim.yml.new" "$ROUTES_DIR/rihtim.yml"
+    log "gateway: routes now $(grep -o 'url: .*' "$tmp" | tr -d '"' | sed 's/url: //' | tr '\n' ' ')"
+  fi
+}
+
+# The project's own dynamic configuration, copied whenever it changes.
+USER_SUM=""
+sync_user_dynamic() {
+  src="${GATEWAY_USER_DYNAMIC:-}"
+  [ -n "$src" ] && [ -d "$src" ] && [ -d "$ROUTES_DIR" ] || return 0
+  sum="$(find "$src" -type f -exec md5sum {} + 2> /dev/null | sort | md5sum)"
+  [ "$sum" = "$USER_SUM" ] && return 0
+  rm -rf "$ROUTES_DIR/.user.new"
+  cp -r "$src" "$ROUTES_DIR/.user.new" && rm -rf "$ROUTES_DIR/user" && mv "$ROUTES_DIR/.user.new" "$ROUTES_DIR/user"
+  USER_SUM="$sum"
+  log "gateway: the project's dynamic configuration copied ($(find "$src" -type f | wc -l) files)"
+}
+
 log "Switching ${SWITCH_SERVICES:-nothing} in project $PROJECT (grace ${GRACE}s)"
 
 # Nothing is started during the first STARTUP_GRACE seconds: compose up is starting the stack right
@@ -91,6 +212,8 @@ for entry in ${SWITCH_SERVICES:-}; do
 done
 
 while true; do
+  sync_user_dynamic
+  write_routes
   now="$(date +%s)"
   for entry in ${SWITCH_SERVICES:-}; do
     service="${entry%%=*}"
@@ -110,7 +233,7 @@ while true; do
       echo "$now" > "$WORK/$service.seen"
       [ "$up" = yes ] && act "$service" "$id" stop "a process on the host listens on port $port"
     elif pinned "$service"; then
-      [ "$up" = yes ] && act "$service" "$id" stop "pinned to the host (devenv local)"
+      [ "$up" = yes ] && act "$service" "$id" stop "pinned to the host (rihtim local)"
     elif stopped "$service"; then
       :
     elif [ $((now - seen)) -lt "$GRACE" ]; then

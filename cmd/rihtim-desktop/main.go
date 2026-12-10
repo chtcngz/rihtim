@@ -1,0 +1,56 @@
+// rihtim-desktop is the local stack's desktop app: the services and where each runs, their logs,
+// environments and builds, and the configuration, over the same operations as the rihtim CLI.
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+)
+
+//go:embed all:frontend
+var assets embed.FS
+
+// The window icon on Linux; on Windows the executable's, from winres (README.md).
+//
+//go:embed winres/icon.png
+var icon []byte
+
+// Set by the release build.
+var version = "dev"
+
+func main() {
+	frontend, err := fs.Sub(assets, "frontend")
+	if err != nil {
+		log.Fatal(err)
+	}
+	app := NewApp()
+	err = wails.Run(&options.App{
+		Title:            "Rıhtım",
+		Width:            1320,
+		Height:           840,
+		MinWidth:         980,
+		MinHeight:        620,
+		BackgroundColour: &options.RGBA{R: 15, G: 17, B: 21, A: 255},
+		AssetServer:      &assetserver.Options{Assets: frontend},
+		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
+		Bind:             []any{app},
+		// A second start brings the open window forward instead of a second app on the same stack.
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "rihtim-desktop-7a3d91c2",
+			OnSecondInstanceLaunch: app.secondInstance,
+		},
+		Windows: &windows.Options{Theme: windows.Dark},
+		Linux:   &linux.Options{ProgramName: "rihtim", Icon: icon},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}

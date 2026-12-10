@@ -1,0 +1,2126 @@
+// Rıhtım desktop: plain JavaScript over the Go side (window.go.main.App) and its events
+// (window.runtime). No framework, no build step: the folder is embedded as it is.
+"use strict";
+
+const api = () => window.go.main.App;
+const on = (name, fn) => window.runtime.EventsOn(name, fn);
+
+// Lines kept of a followed log, and of one the developer reads back or searches in.
+const MAX_LOG_LINES = 5000;
+const MAX_OLDER_LINES = 20000;
+const WHERE = {
+  docker: "Docker",
+  host: "Your machine",
+  pinned: "Pinned, not running",
+  stopped: "Stopped",
+  down: "Down",
+  done: "Completed",
+  missing: "Not started",
+  off: "Off",
+};
+
+const state = {
+  workspace: null,
+  services: [],
+  stats: {},
+  view: "welcome",        // service | activity | config | welcome | workspaces | import
+  workspaces: [],         // the workspaces this machine knows
+  imp: null,              // the import being set up: {source, opts, plan, error, planning}
+  selected: null,         // service name
+  tab: "logs",            // logs | env | build | files | yaml | traefik
+  tasks: [],              // newest first
+  taskOutput: {},         // id -> text (live)
+  selectedTask: null,
+  unseenTasks: 0,
+  // older: more | loading | start (of the log) | limit | failed | cleared; stream counts the logs opened
+  logs: { id: null, service: null, stream: 0, settled: false, lines: [], rest: "", older: "more", filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
+  branches: {},           // service -> [branches]
+  branchMenu: { service: null, filter: "", active: -1, loading: false }, // service: whose menu is open
+  env: { service: null, docker: [], edits: {}, host: null },
+  files: { service: null },  // the service's files: {service, data, path, content, draft, error, msg, open}
+  newFile: null,             // the new-file dialog: {kind, dir, name, path, target, ro, error}
+  yaml: { service: null },   // the service's part of rihtim.yaml: {service, data, draft, error, msg, view}
+  traefik: { data: null, error: "", loading: false },
+  profiles: [],           // the compose profiles: [{name, on, services}]
+  trace: { url: "", data: null, loading: false }, // a request followed through its route (Traefik tab)
+  config: null,           // {rihtim, env, example}
+  configTab: "rihtim",
+  configDraft: null,
+};
+
+// --- helpers -------------------------------------------------------------------------------------
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const svc = (name) => state.services.find((s) => s.name === name);
+const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
+
+function ago(iso) {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+function displayWhere(s) {
+  if (s.where === "docker" && s.container && s.container.health === "starting") return "starting";
+  if (s.where === "docker" && s.container && s.container.state === "restarting") return "starting";
+  return s.where;
+}
+
+function toast(title, body = "", kind = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), kind === "error" ? 9000 : 5000);
+}
+
+async function call(fn, ...args) {
+  try {
+    return await api()[fn](...args);
+  } catch (e) {
+    toast("Could not do that", String(e), "error");
+    throw e;
+  }
+}
+
+// Starts an operation; its progress shows in Activity and the service's Build tab.
+async function task(fn, ...args) {
+  try {
+    await api()[fn](...args);
+  } catch (e) {
+    toast("Could not start", String(e), "error");
+  }
+}
+
+// --- rendering: sidebar ----------------------------------------------------------------------------
+
+function renderSidebar() {
+  const ws = state.workspace;
+  $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
+  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""} · ${ws.root}` : "Import or open a workspace…";
+  const groups = [];
+  for (const s of state.services) {
+    let g = groups.find((x) => x.name === s.group);
+    if (!g) groups.push((g = { name: s.group, items: [] }));
+    g.items.push(s);
+  }
+  const profiles = state.profiles.length ? `<div class="group-title">Profiles</div>
+    <div class="profiles">${state.profiles.map((p) => `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
+      title="${p.on ? "On: click to take" : "Off: click to start"} ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`).join("")}</div>` : "";
+  $("#services").innerHTML = profiles + groups.map((g) => `
+    <div class="group-title">${esc(g.name)}</div>
+    ${g.items.map((s) => {
+      const st = state.stats[s.name];
+      const w = displayWhere(s);
+      const meta = busy(s.name) ? `<span class="spin">●●●</span>`
+        : w === "host" ? `:${s.localPort}`
+        : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
+      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
+        <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
+      </button>`;
+    }).join("")}`).join("");
+  const running = state.tasks.filter((t) => t.running).length;
+  const badge = $("#activity-badge");
+  badge.textContent = running ? `${running} running` : state.unseenTasks;
+  badge.classList.toggle("hidden", !running && !state.unseenTasks);
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
+  const blocked = !ws || !!ws.error || busy("*");
+  // Everything that is on answers (in Docker, or on the developer's machine): nothing to start.
+  const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done"].includes(s.where));
+  const anyRunning = state.services.some((s) => s.container && (s.container.state === "running" || s.container.state === "restarting"));
+  const up = $("[data-action=up]"), down = $("[data-action=down]");
+  up.disabled = blocked || allUp;
+  up.title = allUp ? "Everything that is on runs" : "Start every service that is on; builds images it lacks";
+  down.disabled = blocked || !anyRunning;
+  down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
+  $("[data-action=update-all]").disabled = blocked;
+}
+
+// --- rendering: main -----------------------------------------------------------------------------
+
+function render() {
+  renderSidebar();
+  const main = $("#main");
+  if (state.view === "welcome") return renderWelcome(main);
+  if (state.view === "activity") return renderActivity(main);
+  if (state.view === "config") return renderConfig(main);
+  if (state.view === "service") return renderService(main);
+  if (state.view === "workspaces") return renderWorkspaces(main);
+  if (state.view === "import") return renderImport(main);
+}
+
+// Leaves the welcome screen for the services once the workspace is known to load and has some; tells
+// whether it did. The two become known in either order: the first status event can come while
+// Workspace() is still asking Docker.
+function leaveWelcome() {
+  const ws = state.workspace;
+  if (state.view !== "welcome" || !ws || ws.error || !state.services.length) return false;
+  state.view = "service";
+  if (!svc(state.selected)) state.selected = (state.services.find((s) => !s.generated && s.switch) || state.services[0]).name;
+  return true;
+}
+
+function renderWelcome(main) {
+  const ws = state.workspace || {};
+  if (!ws.error) {
+    main.innerHTML = `<div class="welcome"><h1>${ws.dockerError ? "Waiting for Docker" : "Loading the services…"}</h1></div>`;
+    return;
+  }
+  const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
+  main.innerHTML = `<div class="welcome">
+    <h1>${ws.root ? "The workspace does not load" : "Rıhtım'a hoş geldin"}</h1>
+    <p>A workspace is a folder with <b>rihtim.yaml</b>. Import any docker compose project to make one: its
+    services, env files, mounts and Traefik come along, nothing of the project is changed.</p>
+    ${problem}
+    <div class="row" style="justify-content:center;margin-top:18px">
+      <button class="btn primary" data-action="import">Import a project…</button>
+      <button class="btn" data-action="choose-workspace">Open a workspace folder…</button>
+      <button class="btn" data-view="workspaces">Workspaces</button>
+      ${ws.root ? `<button class="btn" data-view="config">Open the configuration</button>` : ""}
+    </div></div>`;
+}
+
+function serviceHeader(s) {
+  const w = displayWhere(s);
+  const img = s.built
+    ? (s.image.exists ? `Image <b>${esc(s.image.ref)}</b> @ <b class="selectable">${esc(s.image.revision)}</b>, built ${esc(ago(s.image.created))}` : `<b>Not built yet</b>`)
+    : s.generated ? "" : `Image <b class="selectable">${esc(s.imageName)}</b>`;
+  const stale = s.built && s.image.exists && s.desiredRef && s.image.ref !== s.desiredRef
+    ? `<span style="color:var(--amber)">Builds from <b>${esc(s.desiredRef)}</b> on the next update</span>` : "";
+  const st = state.stats[s.name];
+  const container = s.container ? `Container <b>${esc(s.container.status)}</b>` : `No container`;
+  const isBusy = busy(s.name);
+  const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
+  const a = [];
+  if (!s.generated) {
+    if (!s.enabled) {
+      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>Turn on</button>`);
+      for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="Every service of the profile">Turn on the profile ${esc(p)}</button>`);
+    } else {
+      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>■ Stop</button>`);
+      else a.push(`<button class="btn primary" data-op="start" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>▶ ${s.where === "done" ? "Run again" : "Start"}</button>`);
+      a.push(`<button class="btn" data-op="restart" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""}>↻ Restart</button>`);
+      a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
+      if (s.switch) {
+        a.push(`<span class="sep"></span>`);
+        a.push(`<button class="btn ${s.pinned ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="Keep the container stopped even while your process is not up: for debugging its startup">${s.pinned ? "✓ Kept on my machine" : "Keep on my machine"}</button>`);
+      }
+      a.push(`<span class="sep"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="Take it out of the stack: its container is removed">Turn off</button>`);
+    }
+  }
+  return `<div class="head">
+    <div class="title-row">
+      <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}
+      <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span>
+      <span class="spacer"></span>
+      ${s.url ? `<button class="link" data-open="${esc(s.url)}">${esc(s.url)} ↗</button><button class="link small" data-trace-url="${esc(s.url)}" title="Follow a request through the route and its middlewares: the path the service gets">trace</button>` : ""}
+      ${s.name === "gateway" && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ↗</button>` : ""}
+    </div>
+    <div class="facts">
+      ${s.where === "host" ? `<span>Your process on port <b>${s.localPort}</b>${s.switch ? "; its container is stopped" : ""}</span>` : ""}
+      ${s.generated ? "" : `<span>${container}</span>`}
+      ${img ? `<span>${img}</span>` : ""}
+      ${stale}
+      ${st ? `<span>CPU <b>${esc(st.cpu)}</b> · Memory <b>${esc(st.memory)}</b></span>` : ""}
+      ${(s.profiles || []).length ? `<span>Profiles ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
+      ${s.envOverrides ? `<span style="color:var(--amber)">${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed</span>` : ""}
+    </div>
+    <div class="actions">${a.join("")}</div>
+  </div>`;
+}
+
+function renderService(main) {
+  const s = svc(state.selected);
+  if (!s) { state.view = "welcome"; return render(); }
+  const tabs = [["logs", "Logs"]];
+  if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
+  else if (s.name === "gateway") {
+    if (s.label === "traefik") tabs.unshift(["traefik", "Traefik"]);
+    tabs.push(["files", "Files"], ["yaml", "YAML"]);
+  } else tabs.push(["yaml", "YAML"]);
+  if (!tabs.some((t) => t[0] === state.tab)) state.tab = tabs[0][0];
+  main.innerHTML = `${serviceHeader(s)}
+    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="body" id="tab-body"></div>`;
+  renderTab();
+}
+
+// Re-renders the header only: the tab below keeps its input and scroll.
+function refreshService() {
+  const s = svc(state.selected);
+  if (!s || state.view !== "service") return;
+  const head = $("#main .head");
+  if (!head) return render();
+  const tmp = document.createElement("div");
+  tmp.innerHTML = serviceHeader(s);
+  head.replaceWith(tmp.firstElementChild);
+  if (state.tab === "build") {
+    refreshBuild(s);
+    renderBuildOutput();
+  }
+  const note = $("#log-note");
+  if (note && note.innerHTML !== logNote(s)) note.innerHTML = logNote(s);
+}
+
+function renderTab() {
+  const body = $("#tab-body");
+  if (!body) return;
+  const s = svc(state.selected);
+  if (state.tab === "logs") renderLogs(body, s);
+  else if (state.tab === "env") renderEnv(body, s);
+  else if (state.tab === "build") renderBuild(body, s);
+  else if (state.tab === "files") renderFiles(body, s);
+  else if (state.tab === "yaml") renderYaml(body, s);
+  else if (state.tab === "traefik") renderTraefik(body, s);
+}
+
+// --- logs ------------------------------------------------------------------------------------------
+
+function renderLogs(body, s) {
+  const l = state.logs;
+  body.innerHTML = `
+    <div class="toolbar">
+      <input type="search" id="log-filter" placeholder="Filter (Ctrl+F)" value="${esc(l.filter)}">
+      <label class="check"><input type="checkbox" id="log-errors" ${l.errorsOnly ? "checked" : ""}> Errors and warnings</label>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="log-follow" ${l.follow ? "checked" : ""}> Follow</label>
+      <label class="check"><input type="checkbox" id="log-wrap" ${l.wrap ? "checked" : ""}> Wrap</label>
+      <button class="btn" data-log="clear">Clear</button>
+      <button class="btn" data-log="save">Save…</button>
+    </div>
+    <div id="log-note">${logNote(s)}</div>
+    <div class="log ${l.wrap ? "wrap" : ""}" id="log"></div>`;
+  if (l.service !== s.name) startLogs(s.name);
+  else paintLog();
+}
+
+function logNote(s) {
+  return s.where === "host" && s.switch
+    ? `<div class="note info" style="margin:12px 24px 0">${esc(s.label)} runs on your machine: its output is in your IDE. Below is its container's last log.</div>`
+    : "";
+}
+
+async function startLogs(name) {
+  const l = state.logs;
+  if (l.id) api().StopLogs(l.id);
+  const stream = l.stream + 1;
+  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], rest: "", older: "more", ended: false });
+  paintLog();
+  try {
+    l.id = await api().StartLogs(name, 1000);
+    // The first lines come in batches: until they are there, the view is not short of older ones.
+    setTimeout(() => {
+      if (l.stream !== stream) return;
+      l.settled = true;
+      fillLog();
+    }, 500);
+  } catch (e) {
+    addLines([`(${e})`]);
+    paintLog();
+  }
+}
+
+// The heads of the log lines the stack's images write, each as parts that cover the whole line. The
+// level part decides the line's color; the others are colored as IntelliJ's console does.
+const LOG_TIME = String.raw`\d{4}[-/]\d\d[-/]\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z| UTC|[+-]\d\d:?\d\d)?`;
+const LOG_FORMATS = [
+  // Spring Boot: 2026-12-10T16:56:30.926Z  INFO 1 --- [app] [thread] logger : message
+  [String.raw`(${LOG_TIME})( +)([A-Z]+)( \d+)( --- )((?:\[[^\]]*\] ?)+)(\S+)( *: ?)(.*)`,
+    ["time", "", "level", "pid", "dim", "thread", "logger", "dim", "msg"]],
+  // Kafka: [2026-12-10 16:56:12,345] INFO message (logger)
+  [String.raw`(\[${LOG_TIME}\])( )([A-Z]+)( )(.*?)( \([\w.$-]+\))?`, ["time", "", "level", "", "msg", "logger"]],
+  // PostgreSQL: 2026-12-10 16:56:10.367 UTC [49] LOG:  message; its first start prints dots before it
+  [String.raw`(.*?)(${LOG_TIME})( \[\d+\] )([A-Z]+\d?)(:\s+)(.*)`, ["msg", "time", "pid", "level", "dim", "msg"]],
+  // NATS: [1] 2026/12/10 16:56:09.139834 [INF] message; nginx the same without the pid
+  [String.raw`(\[\d+\] )?(${LOG_TIME})( \[)(TRC|DBG|INF|WRN|ERR|FTL|debug|info|notice|warn|error|crit|alert|emerg)(\] ?)(.*)`, ["pid", "time", "dim", "level", "dim", "msg"]],
+  // Redis: 1:M 10 Dec 2026 16:56:09.330 * message
+  [String.raw`(\d+:[A-Z] )(\d+ \w{3} \d{4} [\d:.]+)( )([.*#-])( )(.*)`, ["pid", "time", "", "level", "", "msg"]],
+  // Caddy: {"level":"info","ts":1796921769.4,"msg":"message",...}
+  [String.raw`(\{"level":")(\w+)(",.*?"msg":")((?:[^"\\]|\\.)*)(".*)`, ["dim", "level", "dim", "msg", "dim"]],
+  // Anything else that starts with a time: its level if it names one, none otherwise.
+  [String.raw`(\[?${LOG_TIME}\]?)(.{0,80}?\b)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL)(\b.*)`, ["time", "", "level", "msg"]],
+  [String.raw`(${LOG_TIME})( .*)`, ["time", "msg"]],
+  // initdb: warning: message; a tool's own output, so the lines after it are not its rest
+  [String.raw`([\w./-]+: )(warning|error|fatal)(: .*)`, ["", "level", "msg"], "alone"],
+].map(([re, parts, alone]) => ({ re: new RegExp(`^${re}$`, "s"), parts, alone }));
+
+const LOG_LEVELS = Object.fromEntries(Object.entries({
+  trace: "TRACE TRC",
+  debug: "DEBUG DBG DEBUG1 DEBUG2 DEBUG3 DEBUG4 DEBUG5 . -",
+  info: "INFO INF LOG NOTICE *",
+  warn: "WARN WARNING WRN #",
+  error: "ERROR ERR SEVERE CRIT CRITICAL ALERT EMERG FATAL FTL PANIC",
+}).flatMap(([level, names]) => names.split(" ").map((name) => [name, level])));
+
+const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b)/;
+
+// A line as it is shown: its level and its parts ([class, text]). before is the level the lines above
+// leave it (their next): a line without a head of its own (a stack trace, the rest of a message)
+// belongs to them.
+function parseLine(text, before) {
+  for (const { re, parts, alone } of LOG_FORMATS) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const at = parts.indexOf("level");
+    // PostgreSQL's DETAIL, HINT and STATEMENT lines are no levels: they explain the line above.
+    const level = at < 0 ? "" : LOG_LEVELS[m[at + 1].toUpperCase()] || before;
+    return { text, level, next: alone ? "" : level, parts: parts.map((cls, i) => [cls, m[i + 1] || ""]) };
+  }
+  // An exception nobody logged (printStackTrace) is an error whatever was above it.
+  const level = before !== "warn" && EXCEPTION.test(text) ? "error" : before;
+  const frame = /^(\s+at .*\()([^()]*)(\).*)$/.exec(text);
+  return { text, level, next: level, parts: frame ? [["frame", frame[1]], ["source", frame[2]], ["frame", frame[3]]] : [["msg", text]] };
+}
+
+// Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.
+function parseLines(raws, before) {
+  return raws.map((raw) => {
+    // compose clears the line (ESC[K) even with --no-color.
+    const clean = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "");
+    const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)(?: |$)/.exec(clean);
+    const line = parseLine(stamp ? clean.slice(stamp[0].length) : clean, before);
+    line.at = stamp ? stamp[1] : "";
+    before = line.next;
+    return line;
+  });
+}
+
+function addLines(raws) {
+  const l = state.logs;
+  const added = parseLines(raws, l.lines.length ? l.lines[l.lines.length - 1].next : "");
+  l.lines.push(...added);
+  return added;
+}
+
+function lineVisible(line) {
+  const l = state.logs;
+  if (l.errorsOnly && line.level !== "error" && line.level !== "warn") return false;
+  return !l.filter || line.text.toLowerCase().includes(l.filter.toLowerCase());
+}
+
+function lineHTML(line) {
+  const filter = state.logs.filter;
+  const hits = filter
+    ? [...line.text.matchAll(new RegExp(filter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"))].map((m) => [m.index, m.index + m[0].length])
+    : [];
+  let start = 0;
+  const html = line.parts.map(([cls, text]) => {
+    // A match can run over several parts: each marks its share of it.
+    let out = "", at = 0;
+    for (const [from, to] of hits) {
+      const a = Math.max(from - start, at), b = Math.min(to - start, text.length);
+      if (a >= b) continue;
+      out += `${esc(text.slice(at, a))}<mark>${esc(text.slice(a, b))}</mark>`;
+      at = b;
+    }
+    out += esc(text.slice(at));
+    start += text.length;
+    return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
+  }).join("");
+  return `<div class="line ${line.level}">${html || " "}</div>`;
+}
+
+function paintLog() {
+  const el = $("#log");
+  if (!el) return;
+  const l = state.logs;
+  const visible = l.lines.filter(lineVisible);
+  el.innerHTML = `<div class="marker" id="log-older"></div>` + (visible.length
+    ? visible.map(lineHTML).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+    : `<div class="empty">${l.lines.length ? "No line matches." : l.ended ? "No log: the container is not running." : "Waiting for the log…"}</div>`);
+  paintOlder();
+  if (l.follow) el.scrollTop = el.scrollHeight;
+  fillLog();
+}
+
+function appendLog(text) {
+  const l = state.logs;
+  // The text comes in batches that can end inside a line: its start waits for the rest.
+  const raws = (l.rest + text).split("\n");
+  l.rest = raws.pop();
+  const lines = addLines(raws);
+  const el = $("#log");
+  if (el && el.querySelector(".empty")) paintLog();
+  else if (el) el.insertAdjacentHTML("beforeend", lines.filter(lineVisible).map(lineHTML).join(""));
+  const max = l.follow && !l.filter && !l.errorsOnly ? MAX_LOG_LINES : MAX_OLDER_LINES;
+  // In bulk: dropping lines one by one would lay the log out again for each.
+  if (l.lines.length > max + 1000) {
+    dropOldest(l.lines.length - max);
+    if (l.older !== "cleared") l.older = max === MAX_LOG_LINES ? "more" : "limit";
+    paintOlder();
+  }
+  if (el && l.follow) el.scrollTop = el.scrollHeight;
+}
+
+// Drops the first lines; the ones in view stay where they are.
+function dropOldest(count) {
+  const gone = state.logs.lines.splice(0, count).filter(lineVisible).length;
+  const el = $("#log");
+  if (!el || !gone) return;
+  const rows = el.querySelectorAll(".line"), height = el.scrollHeight;
+  for (let i = 0; i < gone; i++) rows[i].remove();
+  el.scrollTop -= height - el.scrollHeight;
+}
+
+// --- older log lines: they come as the log is scrolled up
+
+function paintOlder() {
+  const el = $("#log-older"), l = state.logs;
+  if (!el) return;
+  el.innerHTML = !l.lines.length ? "" : {
+    more: `<button class="link" data-log="older">Load older lines</button>`,
+    loading: "Loading older lines…",
+    failed: `Could not load older lines. <button class="link" data-log="older">Try again</button>`,
+    start: "— the log starts here —",
+    limit: `— the last ${MAX_OLDER_LINES} lines; rihtim logs has the older ones —`,
+    cleared: "",
+  }[l.older];
+}
+
+// Loads older lines while the top of the log is in view: it was scrolled to, or the lines (the ones
+// that match, in a search) do not fill the view.
+function fillLog() {
+  const el = $("#log");
+  if (el && el.scrollTop < 300 && state.logs.older === "more") loadOlder();
+}
+
+async function loadOlder() {
+  const l = state.logs, stream = l.stream;
+  const oldest = () => (l.lines.find((line) => line.at) || {}).at;
+  const before = oldest();
+  if (!l.settled || !before || l.older === "loading") return;
+  l.older = "loading";
+  paintOlder();
+  let page;
+  try {
+    // A search can need many pages to fill the view, and reading one reads all that is after it.
+    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.errorsOnly ? 5000 : 1000);
+  } catch (e) {
+    if (l.stream !== stream || l.older !== "loading") return;
+    l.older = "failed";
+    paintOlder();
+    return toast("Could not load older lines", String(e), "error");
+  }
+  // Not the lines before the oldest one anymore: another log, or this one cleared or cut meanwhile.
+  if (l.stream !== stream || l.older !== "loading" || oldest() !== before) return;
+  prependLog(page.lines || []);
+  l.older = page.start ? "start" : l.lines.length >= MAX_OLDER_LINES ? "limit" : "more";
+  paintOlder();
+  fillLog();
+}
+
+function prependLog(raws) {
+  const l = state.logs, el = $("#log");
+  const added = parseLines(raws, "");
+  let before = added.length ? added[added.length - 1].next : "";
+  // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
+  const changed = [];
+  for (const line of l.lines) {
+    const now = { ...parseLine(line.text, before), at: line.at };
+    if (now.level === line.level && now.next === line.next) break;
+    changed.push(now);
+    before = now.next;
+  }
+  const gone = l.lines.splice(0, changed.length).filter(lineVisible).length;
+  added.push(...changed);
+  l.lines = added.concat(l.lines);
+  const shown = added.filter(lineVisible);
+  if (!el || (!shown.length && !gone)) return;
+  if (el.querySelector(".empty")) return paintLog();
+  const top = el.scrollTop, height = el.scrollHeight;
+  const rows = el.querySelectorAll(".line");
+  for (let i = 0; i < gone; i++) rows[i].remove();
+  $("#log-older").insertAdjacentHTML("afterend", shown.map(lineHTML).join(""));
+  el.scrollTop = l.follow ? el.scrollHeight : top + el.scrollHeight - height;
+}
+
+// --- environment ------------------------------------------------------------------------------------
+
+async function loadEnv(name) {
+  const [docker, host] = await Promise.all([api().DockerEnv(name), api().HostEnv(name)]);
+  state.env = { service: name, docker: docker || [], edits: {}, host };
+}
+
+async function renderEnv(body, s) {
+  if (state.env.service !== s.name) {
+    body.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    try { await loadEnv(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
+    if (state.selected !== s.name || state.tab !== "env") return;
+  }
+  const e = state.env;
+  const dirty = Object.keys(e.edits).length > 0;
+  const host = e.host || { vars: [] };
+  body.innerHTML = `<div class="scroll">
+    <h2>In Docker <span class="hint">The container's environment. A change recreates the container; rihtim.yaml stays as it is.</span></h2>
+    <table class="env">${e.docker.map((v) => {
+      const edited = v.key in e.edits;
+      const value = edited ? e.edits[v.key] : v.value;
+      return `<tr class="${v.overridden ? "overridden" : ""}">
+        <td class="key">${esc(v.key)}</td>
+        <td class="val"><input type="text" data-env="${esc(v.key)}" value="${esc(value ?? "")}" class="${edited ? "changed" : ""}" spellcheck="false"></td>
+        <td class="state">${v.overridden ? `changed <button class="link small" data-env-reset="${esc(v.key)}" title="Back to its value from ${esc(v.source || "rihtim.yaml")}: ${esc(v.base)}">reset</button>` : v.inBase ? `<span title="Where the value comes from">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
+      </tr>`;
+    }).join("")}
+      <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:12px" spellcheck="false"></td>
+      <td class="val"><input type="text" id="env-new-value" placeholder="value" spellcheck="false"></td>
+      <td class="state"><button class="btn small" data-env-add>Add</button></td></tr>
+    </table>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" data-env-apply ${dirty && !busy(s.name) ? "" : "disabled"}>Apply${s.where === "docker" ? " and recreate" : ""}</button>
+      <button class="btn" data-env-discard ${dirty ? "" : "disabled"}>Discard</button>
+    </div>
+
+    <h2>On your machine <span class="hint">Run ${esc(s.label)} from your IDE with these${host.localPort ? `, on port ${host.localPort}` : ""}; the gateway${host.route ? ` sends ${esc(host.route)} to it` : " prefers it"} and the switch stops its container.</span></h2>
+    ${host.vars && host.vars.length ? `
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn" data-copy="dotenv">Copy as .env</button>
+        <button class="btn" data-copy="intellij" title="Paste into IntelliJ's run configuration: Environment variables">Copy for IntelliJ</button>
+        <button class="btn" data-save-env>Save as…</button>
+        <span class="small" style="color:var(--faint)">Also in <span class="selectable">${esc(host.file)}</span> (EnvFile, VS Code)</span>
+      </div>
+      <pre class="block">${esc(host.dotenv)}</pre>` : `<div class="note">rihtim.yaml gives ${esc(s.name)} no host_env.</div>`}
+  </div>`;
+}
+
+// --- build -----------------------------------------------------------------------------------------
+
+function lastTaskOf(name) {
+  return state.tasks.find((t) => t.service === name && /^(Update|Build|Start|Turn on)/.test(t.title));
+}
+
+function buildCards(s) {
+  return `<div class="card"><div class="small" style="color:var(--muted)">Image built from</div>
+        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : "not built yet"}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">${s.image.exists ? "built " + esc(ago(s.image.created)) : ""}</div></div>
+      <div class="card"><div class="small" style="color:var(--muted)">Builds from</div>
+        <div class="big">${esc(s.desiredRef)}</div>
+        <div class="small" style="color:var(--faint);margin-top:4px">repository ${esc(s.repo)}; its latest commit on every update</div></div>`;
+}
+
+// Brings an open Build tab up to the service's status: its image and ref change under it.
+function refreshBuild(s) {
+  const cards = $("#build-cards");
+  if (!cards) return;
+  const tmp = document.createElement("div");
+  tmp.innerHTML = buildCards(s);
+  if (cards.innerHTML !== tmp.innerHTML) cards.innerHTML = tmp.innerHTML;
+  // The box follows the ref, unless something else was put in it.
+  const box = $("#ref-input");
+  if (box.value === cards.dataset.ref) box.value = s.desiredRef;
+  cards.dataset.ref = s.desiredRef;
+}
+
+function renderBuild(body, s) {
+  const t = lastTaskOf(s.name);
+  if (!s.built) {
+    body.innerHTML = `<div class="scroll">
+      <div class="card"><div class="small" style="color:var(--muted)">Pulled image</div><div class="big selectable">${esc(s.imageName)}</div>
+      <div class="small" style="color:var(--faint);margin-top:6px">Its tag is in rihtim.yaml or .env (Configuration). Update pulls it again and restarts the service.</div></div>
+      <h2>Last update</h2><pre class="output" id="build-output"></pre></div>`;
+    return renderBuildOutput();
+  }
+  // Drawn again while open (a task started or ended): what is in the box stays.
+  const box = body.querySelector("#ref-input");
+  const ref = box ? box.value : s.desiredRef;
+  body.innerHTML = `<div class="scroll">
+    <div class="grid2" id="build-cards" data-ref="${esc(s.desiredRef)}">${buildCards(s)}</div>
+    <h2>Build from another ref <span class="hint">A branch, tag or commit of origin; "." for your checkout's working tree, uncommitted changes included.</span></h2>
+    <div class="row">
+      <div class="combo">
+        <input type="text" class="ref-input" id="ref-input" value="${esc(ref)}" spellcheck="false" autocomplete="off" placeholder="main">
+        <div class="menu hidden" id="branch-menu"></div>
+      </div>
+      <button class="btn" data-branches title="origin's branches, as they are now"></button>
+      <button class="btn primary" data-build-update ${busy(s.name) ? "disabled" : ""}>Update from it</button>
+      <button class="btn" data-ref-save title="Keep it as the ref; the next update builds it">Save only</button>
+      <button class="link small" data-ref-reset>back to rihtim.yaml's</button>
+    </div>
+    <h2>${t ? esc(t.title) : "Build output"} <span class="hint">${t ? (t.running ? "running…" : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
+    <pre class="output" id="build-output"></pre>
+  </div>`;
+  paintBranches();
+  renderBuildOutput();
+}
+
+// The branch menu under the ref box. Not a <datalist>: that one offers only what matches the box's
+// text, which is the current ref to begin with, so it hid every other branch.
+function matchingBranches() {
+  const filter = state.branchMenu.filter.trim().toLowerCase();
+  return (state.branches[state.selected] || []).filter((b) => b.toLowerCase().includes(filter));
+}
+
+function paintBranches() {
+  const menu = $("#branch-menu"), button = $("[data-branches]");
+  if (!menu || !button) return;
+  const m = state.branchMenu;
+  const all = state.branches[state.selected];
+  button.textContent = m.loading ? "Loading…" : all ? `${all.length} branches ▾` : "Load branches";
+  button.disabled = m.loading;
+  const open = m.service === state.selected;
+  menu.classList.toggle("hidden", !open);
+  if (!open) return;
+  const shown = matchingBranches();
+  menu.innerHTML = shown.map((b, i) => `<button class="item ${i === m.active ? "active" : ""}" data-branch="${esc(b)}" tabindex="-1">${esc(b)}</button>`).join("")
+    || `<div class="none">${all ? "No branch matches; a tag or a commit works too." : "Loading the branches…"}</div>`;
+  const active = menu.querySelector(".active");
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+// Opens the menu with the branches that match filter: all of them unless the developer types.
+function openBranches(filter = "") {
+  Object.assign(state.branchMenu, { service: state.selected, filter, active: -1 });
+  paintBranches();
+}
+
+function closeBranches() {
+  if (state.branchMenu.service === null) return;
+  state.branchMenu.service = null;
+  paintBranches();
+}
+
+function pickBranch(branch) {
+  $("#ref-input").value = branch;
+  closeBranches();
+}
+
+// Opens the menu at once with the branches already known, and brings origin's current ones.
+async function loadBranches(name) {
+  state.branchMenu.loading = true;
+  openBranches();
+  // What is typed next replaces the current ref and filters the menu.
+  $("#ref-input").focus();
+  $("#ref-input").select();
+  try {
+    state.branches[name] = (await api().Branches(name)) || [];
+  } catch (e) {
+    toast("Could not list the branches", String(e), "error");
+    if (!state.branches[name]) state.branchMenu.service = null;
+  }
+  state.branchMenu.loading = false;
+  paintBranches();
+}
+
+function renderBuildOutput() {
+  const el = $("#build-output");
+  if (!el) return;
+  const t = lastTaskOf(state.selected);
+  const text = t ? (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : "") : "Nothing built in this session yet.";
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = text;
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// --- activity --------------------------------------------------------------------------------------
+
+function renderActivity(main) {
+  state.unseenTasks = 0;
+  renderSidebar();
+  if (!state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
+  const t = state.tasks.find((x) => x.id === state.selectedTask);
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">What this window did, the latest first</span></div><div style="height:14px"></div></div>
+    <div class="split" style="border-top:1px solid var(--border)">
+      <div class="task-list">${state.tasks.length ? state.tasks.map((x) => `
+        <button class="task ${x.id === state.selectedTask ? "selected" : ""}" data-task="${x.id}">
+          <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.title)}</div>
+          <div class="when">${esc(ago(x.started))}${x.error ? " · " + esc(x.error.split("\n")[0]) : ""}</div>
+        </button>`).join("") : `<div class="note" style="margin:8px">Nothing yet.</div>`}</div>
+      <div class="task-output">${t ? `
+        <div class="row"><b>${esc(t.title)}</b><span class="spacer" style="flex:1"></span>
+        ${t.running ? `<button class="btn danger" data-cancel="${t.id}">Cancel</button>` : ""}</div>
+        <pre class="output" id="task-output"></pre>` : ""}</div>
+    </div>`;
+  if (t) paintTaskOutput(t);
+}
+
+function paintTaskOutput(t) {
+  const el = $("#task-output");
+  if (!el || !t) return;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : "\n✓ done\n");
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+// --- configuration -----------------------------------------------------------------------------------
+
+async function renderConfig(main) {
+  if (!state.config) {
+    main.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    try {
+      state.config = await api().ReadConfig();
+      state.configDraft = { rihtim: state.config.rihtim, env: state.config.env };
+      for (const f of state.config.envFiles || []) {
+        state.config["file:" + f.path] = f.content;
+        state.configDraft["file:" + f.path] = f.content;
+      }
+      if (!(state.configTab in state.configDraft) && state.configTab !== "example") state.configTab = "rihtim";
+    } catch (e) {
+      main.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`;
+      return;
+    }
+  }
+  const d = state.configDraft;
+  const dirty = configDirty();
+  const file = state.configTab.startsWith("file:") ? (state.config.envFiles || []).find((f) => "file:" + f.path === state.configTab) : null;
+  const ws = state.workspace || {};
+  main.innerHTML = `<div class="head">
+      <div class="title-row"><h1>Configuration</h1><span class="full-name selectable">${esc(state.config.root)}</span><span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="notif" ${ws.notifications ? "checked" : ""}> Notifications</label>
+        <button class="btn" data-action="export-zip" title="The workspace with every file it uses, for another machine (.env left out)">Export bundle…</button>
+        <button class="btn" data-action="export-compose" title="A plain docker compose project that runs without Rıhtım">Export compose…</button>
+        <button class="btn" data-view="workspaces">Workspaces…</button>
+        <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">Delete data…</button></div>
+      <div class="facts"><span>Services, builds, routes and environments: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span><span>Your values and keys: <b>.env</b> (yours)</span>${ws.gatewayKind ? `<span>Gateway: <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${state.configTab === "rihtim" ? "active" : ""}" data-config-tab="rihtim">${esc(state.config.file || "rihtim.yaml")}</button>
+      <button class="tab ${state.configTab === "env" ? "active" : ""}" data-config-tab="env">.env</button>
+      <button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example">.env.example</button>
+      ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="Read by ${esc(f.services.join(", "))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
+    </div>
+    <div class="editor">
+      <div id="config-msg">${file ? `<div class="note info">An env file of <b>${esc(file.services.join(", "))}</b>: KEY=value lines, read into the container's environment (rihtim.yaml's env goes over it). Saved, it applies on the next start or restart.</div>` : ""}</div>
+      ${codeEditor({ id: "config-text", text: state.configTab === "example" ? state.config.example : d[state.configTab], lang: state.configTab === "rihtim" ? "yaml" : "env", readonly: state.configTab === "example" })}
+      <div class="row">
+        <button class="btn primary" data-config="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
+        <button class="btn" data-config="check">Check</button>
+        <button class="btn" data-config="revert" ${dirty ? "" : "disabled"}>Revert</button>
+        <span class="small" style="color:var(--faint)">Saved changes apply on the next start, update or restart; running containers are not touched.</span>
+      </div>
+    </div>`;
+}
+
+// Unsaved changes in the tab shown: rihtim.yaml and .env are saved together, an env file alone.
+function configDirty() {
+  const d = state.configDraft, c = state.config;
+  if (state.configTab.startsWith("file:")) return d[state.configTab] !== c[state.configTab];
+  return d.rihtim !== c.rihtim || d.env !== c.env;
+}
+
+async function configAction(kind) {
+  const d = state.configDraft;
+  const msg = $("#config-msg");
+  const tab = state.configTab;
+  try {
+    if (tab.startsWith("file:") && kind !== "check") {
+      if (kind === "save") {
+        await api().SaveEnvFile(tab.slice(5), d[tab]);
+        state.config[tab] = d[tab];
+        toast("Saved", `${tab.slice(5)}: applies on the next start or restart of its services.`);
+      } else {
+        d[tab] = state.config[tab];
+      }
+      return render();
+    }
+    if (kind === "check") {
+      await api().CheckConfig(d.rihtim, d.env);
+      msg.innerHTML = `<div class="note info">rihtim.yaml and .env are valid.</div>`;
+    } else if (kind === "save") {
+      await api().SaveConfig(d.rihtim, d.env);
+      state.config.rihtim = d.rihtim;
+      state.config.env = d.env;
+      await refreshWorkspace();
+      render();
+      toast("Configuration saved", "It applies on the next start, update or restart.");
+    } else if (kind === "revert") {
+      state.configDraft = { rihtim: state.config.rihtim, env: state.config.env };
+      render();
+    }
+  } catch (e) {
+    msg.innerHTML = `<div class="note error">${esc(e)}</div>`;
+  }
+}
+
+// --- files: what a service reads from the workspace, as a project tree ------------------------------------
+
+const KB = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const SVG_CHEV = `<svg class="chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SVG_FOLDER = `<svg class="fo" viewBox="0 0 16 16"><path d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3.1l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5.6v6.9A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>`;
+
+function allFiles(data) {
+  return (data && data.mounts || []).flatMap((m) => m.files.map((f) => ({ ...f, mount: m })));
+}
+
+const baseName = (p) => String(p).split(/[\\/]/).pop();
+const isAbsPath = (p) => /^([A-Za-z]:[\\/]|\/)/.test(p);
+
+function fileIcon(name) {
+  const n = name.toLowerCase(), ext = n.includes(".") ? n.slice(n.lastIndexOf(".") + 1) : "";
+  if (n.startsWith(".env") || ext === "env") return `<span class="fi env">.e</span>`;
+  const icons = {
+    yml: ["yml", "Y"], yaml: ["yml", "Y"], properties: ["prop", "≡"], sh: ["sh", "›_"], bash: ["sh", "›_"],
+    zip: ["zip", "▤"], jar: ["zip", "▤"], gz: ["zip", "▤"], tar: ["zip", "▤"], tgz: ["zip", "▤"],
+    sql: ["sql", "◫"], json: ["json", "{}"], xml: ["xml", "‹›"], jrxml: ["xml", "‹›"], html: ["xml", "‹›"],
+    conf: ["conf", "⚙"], cfg: ["conf", "⚙"], ini: ["conf", "⚙"], toml: ["conf", "⚙"],
+    pem: ["cert", "✓"], crt: ["cert", "✓"], cer: ["cert", "✓"], key: ["cert", "⚿"], jks: ["cert", "⚿"], p12: ["cert", "⚿"],
+    png: ["img", "▣"], jpg: ["img", "▣"], jpeg: ["img", "▣"], svg: ["img", "▣"], pbf: ["img", "▣"], mbtiles: ["img", "▣"],
+  };
+  const [cls, glyph] = icons[ext] || ["txt", "≣"];
+  return `<span class="fi ${cls}">${glyph}</span>`;
+}
+
+// treeOf puts the service's files in the workspace's folders; a mounted folder carries its mount.
+function treeOf(data) {
+  const root = { name: "", path: "", dirs: {}, files: [] };
+  const dirAt = (rel) => {
+    if (isAbsPath(rel)) {
+      const key = "outside:" + rel;
+      return root.dirs[key] || (root.dirs[key] = { name: rel, path: key, dirs: {}, files: [], outside: true });
+    }
+    let n = root, p = "";
+    for (const part of rel.split("/").filter(Boolean)) {
+      p = p ? `${p}/${part}` : part;
+      n = n.dirs[part] || (n.dirs[part] = { name: part, path: p, dirs: {}, files: [] });
+    }
+    return n;
+  };
+  const parentOf = (rel) => {
+    const i = Math.max(rel.lastIndexOf("/"), isAbsPath(rel) ? rel.lastIndexOf("\\") : -1);
+    return i < 0 ? "" : rel.slice(0, i);
+  };
+  for (const m of data.mounts || []) {
+    if (m.kind === "dir") {
+      const node = dirAt(m.rel);
+      node.mount = m;
+      node.more = m.more;
+    }
+    for (const f of m.files) dirAt(parentOf(f.rel)).files.push({ ...f, mount: m });
+  }
+  return root;
+}
+
+function treeOpen(f, d, depth) {
+  if (d.path in f.open) return f.open[d.path];
+  // Small trees open whole; a big one shows its first levels and the way to the open file.
+  if (f.small) return true;
+  const sel = allFiles(f.data).find((x) => x.path === f.path);
+  return depth < 2 || (sel && (sel.rel === d.path || sel.rel.startsWith(d.path + "/")));
+}
+
+function fileTag(x) {
+  const m = x.mount;
+  if (x.missing) return `<span class="tag bad">missing</span>`;
+  if (x.outside) return `outside · read-only`;
+  if (m.kind === "env") return `env file`;
+  if (m.kind === "extends") return `extends ${esc(m.base)}`;
+  if (m.kind === "static") return `static config${m.target ? ` → ${esc(m.target)}` : ""}`;
+  if (m.kind === "generated") return `generated`;
+  if (m.kind === "file") return `→ ${esc(m.target)}${m.readOnly ? " · ro" : ""}`;
+  return "";
+}
+
+function treeHTML(f, node, depth) {
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  let html = "";
+  for (const d of Object.values(node.dirs).sort(byName)) {
+    const open = treeOpen(f, d, depth);
+    html += `<button class="tn dir ${d.mount ? "mounted" : ""}" style="--d:${depth}" data-dir="${esc(d.path)}" title="${esc(d.path)}">
+      <span class="chev-box ${open ? "open" : ""}">${SVG_CHEV}</span>${SVG_FOLDER}<span class="n">${esc(d.name)}</span>
+      ${d.mount ? `<span class="hint">→ ${esc(d.mount.target)}${d.mount.readOnly ? " · ro" : ""}</span>` : ""}
+      ${d.outside ? "" : `<span class="add" data-new-in="${esc(d.path)}" title="New file in ${esc(d.path)}">+</span>`}
+    </button>`;
+    if (open) {
+      html += treeHTML(f, d, depth + 1);
+      if (d.more) html += `<div class="tn more" style="--d:${depth + 1}">… ${d.more}${d.more > 10000 ? "+" : ""} more files</div>`;
+    }
+  }
+  for (const x of node.files.sort((a, b) => byName({ name: baseName(a.rel) }, { name: baseName(b.rel) }))) {
+    html += `<button class="tn file ${x.path === f.path ? "selected" : ""} ${x.text ? "" : "bin"} ${x.missing ? "missing" : ""}" style="--d:${depth}" data-file="${esc(x.path)}" title="${esc(x.rel)}${x.missing ? "" : " · " + KB(x.size)}">
+      <span class="chev-box"></span>${fileIcon(baseName(x.rel))}<span class="n">${esc(baseName(x.rel))}</span><span class="hint">${fileTag(x)}</span></button>`;
+  }
+  return html;
+}
+
+async function renderFiles(body, s) {
+  let f = state.files;
+  if (f.service !== s.name || !f.data) {
+    if (f.service !== s.name) f = state.files = { service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
+    body.innerHTML = `<div class="scroll"><div class="note">Reading the files…</div></div>`;
+    try {
+      f.data = await api().ServiceFiles(s.name);
+      f.small = allFiles(f.data).length <= 60;
+      f.error = "";
+    } catch (e) {
+      f.error = String(e);
+    }
+    if (state.selected !== s.name || state.tab !== "files") return;
+    if (f.data && (!f.path || !allFiles(f.data).some((x) => x.path === f.path))) {
+      const first = allFiles(f.data).find((x) => x.text && !x.generated && x.mount.kind !== "env") || allFiles(f.data).find((x) => x.text) || allFiles(f.data)[0];
+      if (first) await loadFile(first.path);
+      if (state.selected !== s.name || state.tab !== "files") return;
+    }
+  }
+  paintFiles();
+}
+
+async function loadFile(path) {
+  const f = state.files;
+  const file = allFiles(f.data).find((x) => x.path === path);
+  f.path = path;
+  f.content = f.draft = null;
+  f.msg = "";
+  if (file && file.text && !file.missing) {
+    try {
+      f.content = f.draft = await api().ReadFile(path);
+    } catch (e) {
+      f.msg = `<div class="note error">${esc(e)}</div>`;
+    }
+  }
+}
+
+function paintFiles() {
+  const body = $("#tab-body");
+  const f = state.files;
+  const s = svc(state.selected);
+  if (!body || !s) return;
+  if (f.error) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(f.error)}</div></div>`; return; }
+  const file = allFiles(f.data).find((x) => x.path === f.path);
+  body.innerHTML = `<div class="files"><div class="list" id="file-tree">${treePane(s)}</div><div class="pane" id="file-pane">${filePane(s, file)}</div></div>`;
+}
+
+function treePane(s) {
+  const f = state.files;
+  const ws = state.workspace || {};
+  const volumes = f.data.volumes || [];
+  const empty = !(f.data.mounts || []).length;
+  return `<div class="tree-bar"><span>Project</span><span class="spacer"></span>
+      <button class="icon-btn" data-new-in="" title="New file">＋</button>
+      <button class="icon-btn" data-files-reload title="Read the files again">↻</button>
+      <button class="icon-btn" data-files-collapse title="Collapse all">⊟</button></div>
+    <div class="tn root">${SVG_FOLDER}<b>${esc(ws.project || "workspace")}</b><span class="hint selectable">${esc(ws.root || "")}</span></div>
+    ${empty ? `<div class="tn more" style="--d:1">${esc(s.label)} reads no file of the workspace yet. ＋ makes one: mounted into its container, or an env file.</div>` : treeHTML(f, treeOf(f.data), 1)}
+    ${volumes.length ? `<div class="tree-sep">Docker volumes</div>${volumes.map((v) => `<div class="tn vol" style="--d:1"><span class="chev-box"></span><span class="fi vol">◍</span><span class="n">${esc(v.split(": ")[0])}</span><span class="hint">→ ${esc(v.split(": ")[1] || "")}</span></div>`).join("")}` : ""}`;
+}
+
+// paintTree redraws the tree only: the editor beside it keeps its caret and scroll.
+function paintTree() {
+  const el = $("#file-tree");
+  const s = svc(state.selected);
+  if (!el || !s) return paintFiles();
+  const top = el.scrollTop;
+  el.innerHTML = treePane(s);
+  el.scrollTop = top;
+}
+
+function filePane(s, file) {
+  const f = state.files;
+  if (!file) return `<div class="note">Pick a file, or make one with ＋.</div>`;
+  const m = file.mount;
+  const inContainer = m.target ? (m.kind === "dir" ? `${m.target.replace(/\/$/, "")}/${file.name}` : m.target) : "";
+  const dirty = f.draft !== null && f.draft !== f.content;
+  const head = `<div class="row file-head">
+      ${fileIcon(baseName(file.rel))}<b class="mono selectable">${esc(file.rel)}</b>
+      ${inContainer ? `<span class="dim small">in the container <span class="mono selectable">${esc(inContainer)}</span></span>` : ""}
+      <span class="spacer"></span>
+      <button class="btn" data-reveal="${esc(file.missing ? "" : file.path)}" ${file.missing ? "disabled" : ""}>Show in folder</button>
+      ${file.generated || file.outside ? "" : `<button class="btn" data-replace="${esc(file.path)}" ${file.missing ? "disabled" : ""} title="Copy another file over this one">Replace…</button>`}
+    </div>`;
+  if (file.missing) return `${head}<div class="note error">${esc(m.source)} does not exist: docker would mount an empty folder in its place. Create it, or fix the path in the YAML tab.</div>`;
+  if (!file.text) return `${head}<div class="note">A binary file (${KB(file.size)}): not edited here. <b>Replace…</b> puts another file in its place; the container sees the new one at once.</div>`;
+  if (f.content === null) return `${head}${f.msg || `<div class="note">Reading…</div>`}`;
+  return `${head}
+    ${f.msg || ""}
+    ${file.generated ? `<div class="note info">Rıhtım writes this from the project's configuration and rihtim.yaml: read-only here.</div>` : ""}
+    ${file.outside ? `<div class="note info">Out of the workspace (<span class="mono selectable">${esc(file.path)}</span>): Rıhtım does not change files outside it, read-only here.
+      To edit it, copy it into the workspace and point the mount there (YAML tab).</div>` : ""}
+    ${codeEditor({ id: "file-text", text: f.draft, lang: langOf(file.rel), readonly: file.generated || file.outside })}
+    ${file.generated || file.outside ? "" : `<div class="row">
+      <button class="btn primary" data-file-op="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
+      <button class="btn" data-file-op="revert" ${dirty ? "" : "disabled"}>Revert</button>
+      <span class="small dim">${fileHint(s, m)}</span>
+    </div>`}`;
+}
+
+function fileHint(s, m) {
+  if (s.name === "gateway") {
+    if (m.kind === "static") return "Static configuration: applies once the gateway is recreated (Traefik tab, Apply).";
+    return "Dynamic configuration (middlewares, routers, TLS): Traefik reloads it by itself. Certificates and other mounts: Apply in the Traefik tab.";
+  }
+  if (m.kind === "env") return "Read into the container's environment on its next start or restart.";
+  if (m.kind === "extends") return `The base (${m.base}) of every service that extends it: they take the change on their next restart.`;
+  return "Saved in place: the container sees it at once; a program that reads it only at startup takes it on a restart.";
+}
+
+function restartButton(s) {
+  return !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+}
+
+async function fileOp(kind) {
+  const f = state.files;
+  const s = svc(state.selected);
+  const file = allFiles(f.data).find((x) => x.path === f.path);
+  if (!file || !s) return;
+  if (kind === "revert") { f.draft = f.content; f.msg = ""; return paintFiles(); }
+  try {
+    await api().SaveFile(f.path, f.draft);
+    f.content = f.draft;
+    const apply = s.name === "gateway" && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
+    f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
+  } catch (e) {
+    f.msg = `<div class="note error">${esc(e)}</div>`;
+  }
+  const ta = $("#file-text");
+  const pos = ta ? [ta.selectionStart, ta.scrollTop, ta.scrollLeft] : null;
+  paintFiles();
+  const again = $("#file-text");
+  if (again && pos) {
+    again.focus();
+    again.setSelectionRange(pos[0], pos[0]);
+    again.scrollTop = pos[1];
+    again.scrollLeft = pos[2];
+    codeSync(again);
+  }
+}
+
+// --- a new file --------------------------------------------------------------------------------------------
+
+function newFileDialog(folder) {
+  const f = state.files, s = svc(state.selected);
+  if (!f.data || !s) return;
+  const dirs = (f.data.mounts || []).filter((m) => m.kind === "dir" && !m.missing);
+  const inMount = dirs.find((m) => folder && (folder === m.rel || folder.startsWith(m.rel + "/")));
+  const nf = { kind: "mount", dir: dirs[0] ? dirs[0].source : "", name: "", path: "", target: "/", targetTouched: false, ro: false, error: "", busy: false };
+  if (inMount) {
+    nf.kind = "dir";
+    nf.dir = inMount.source;
+    nf.name = folder === inMount.rel ? "" : folder.slice(inMount.rel.length + 1) + "/";
+  } else if (!folder && dirs.length) {
+    nf.kind = "dir";
+  } else {
+    nf.path = (folder || `imports/${s.name}`) + "/";
+  }
+  state.newFile = nf;
+  paintModal();
+  const first = $(nf.kind === "dir" ? "#nf-name" : "#nf-path");
+  if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); }
+}
+
+function nfTarget() {
+  const nf = state.newFile;
+  const dir = (state.files.data.mounts || []).find((m) => m.source === nf.dir);
+  return dir ? `${dir.target.replace(/\/$/, "")}/${nf.name || "…"}` : "";
+}
+
+function paintModal() {
+  const nf = state.newFile;
+  let el = $("#modal");
+  if (!nf) { if (el) el.remove(); return; }
+  const s = svc(state.selected);
+  const dirs = (state.files.data.mounts || []).filter((m) => m.kind === "dir" && !m.missing);
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "modal";
+    el.className = "modal-back";
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div class="modal">
+    <h2>New file for ${esc(s.label)}</h2>
+    <label class="radio ${dirs.length ? "" : "disabled"}"><input type="radio" name="nf-kind" value="dir" ${nf.kind === "dir" ? "checked" : ""} ${dirs.length ? "" : "disabled"}> In a folder mounted into the container ${dirs.length ? "" : `<span class="dim small">(${esc(s.label)} mounts no folder)</span>`}</label>
+    ${nf.kind === "dir" ? `<div class="sub">
+      <div class="field"><span>Folder</span><select id="nf-dir">${dirs.map((m) => `<option value="${esc(m.source)}" ${m.source === nf.dir ? "selected" : ""}>${esc(m.source)}  →  ${esc(m.target)}</option>`).join("")}</select></div>
+      <div class="field"><span>Name</span><input type="text" id="nf-name" value="${esc(nf.name)}" placeholder="02-more.sql" spellcheck="false"></div>
+      <div class="small dim">In the container at once: <span class="mono" id="nf-preview">${esc(nfTarget())}</span></div></div>` : ""}
+    <label class="radio"><input type="radio" name="nf-kind" value="mount" ${nf.kind === "mount" ? "checked" : ""}> A new file mounted into the container</label>
+    ${nf.kind === "mount" ? `<div class="sub">
+      <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path)}" placeholder="imports/${esc(s.name)}/app.properties" spellcheck="false"></div>
+      <div class="field"><span>In the container</span><input type="text" id="nf-target" value="${esc(nf.target)}" spellcheck="false"></div>
+      <label class="check"><input type="checkbox" id="nf-ro" ${nf.ro ? "checked" : ""}> read-only in the container</label>
+      <div class="small dim">Added to ${esc(s.label)}'s volumes in rihtim.yaml; mounted on its next start or restart.</div></div>` : ""}
+    ${s.generated ? "" : `<label class="radio"><input type="radio" name="nf-kind" value="env" ${nf.kind === "env" ? "checked" : ""}> A new env file</label>
+    ${nf.kind === "env" ? `<div class="sub">
+      <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path || `envs/${s.name}.env`)}" spellcheck="false"></div>
+      <div class="small dim">Added to ${esc(s.label)}'s env_files; read on its next start or restart.</div></div>` : ""}`}
+    ${nf.error ? `<div class="note error">${esc(nf.error)}</div>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="btn" data-nf="cancel">Cancel</button>
+      <button class="btn primary" data-nf="create" ${nf.busy ? "disabled" : ""}>Create</button>
+    </div></div>`;
+}
+
+function nfInput(t) {
+  const nf = state.newFile;
+  if (!nf) return false;
+  if (t.name === "nf-kind") {
+    nf.kind = t.value;
+    if (nf.kind === "env" && !nf.path.match(/env/)) nf.path = `envs/${state.selected}.env`;
+    if (nf.kind === "mount" && (!nf.path || nf.path.match(/^envs\//))) nf.path = `imports/${state.selected}/`;
+    nf.error = "";
+    paintModal();
+    const first = $(nf.kind === "dir" ? "#nf-name" : "#nf-path");
+    if (first) first.focus();
+    return true;
+  }
+  if (t.id === "nf-dir") { nf.dir = t.value; $("#nf-preview").textContent = nfTarget(); return true; }
+  if (t.id === "nf-name") { nf.name = t.value; $("#nf-preview").textContent = nfTarget(); return true; }
+  if (t.id === "nf-path") {
+    nf.path = t.value;
+    if (nf.kind === "mount" && !nf.targetTouched) {
+      nf.target = "/" + baseName(t.value);
+      $("#nf-target").value = nf.target;
+    }
+    return true;
+  }
+  if (t.id === "nf-target") { nf.target = t.value; nf.targetTouched = true; return true; }
+  if (t.id === "nf-ro") { nf.ro = t.checked; return true; }
+  return false;
+}
+
+async function nfCreate() {
+  const nf = state.newFile, s = svc(state.selected), f = state.files;
+  if (!nf || !s) return;
+  nf.busy = true;
+  nf.error = "";
+  paintModal();
+  try {
+    const path = await api().CreateFile(s.name, {
+      kind: nf.kind, dir: nf.dir, path: nf.kind === "dir" ? nf.name : (nf.kind === "env" && !nf.path ? `envs/${s.name}.env` : nf.path),
+      target: nf.target, readOnly: nf.ro,
+    });
+    state.newFile = null;
+    paintModal();
+    f.data = await api().ServiceFiles(s.name);
+    f.small = allFiles(f.data).length <= 60;
+    const made = allFiles(f.data).find((x) => x.path === path);
+    if (made) {
+      // The way to it opens.
+      const parts = made.rel.split("/");
+      for (let i = 1; i < parts.length; i++) f.open[parts.slice(0, i).join("/")] = true;
+    }
+    await loadFile(path);
+    if (nf.kind !== "dir") {
+      state.yaml = { service: null };
+      state.config = null;
+      f.msg = `<div class="note info row">Made it, and added it to rihtim.yaml.${restartButton(s)}</div>`;
+    } else {
+      f.msg = `<div class="note info">Made it: the container sees it already.</div>`;
+    }
+    paintFiles();
+    const ta = $("#file-text");
+    if (ta) ta.focus();
+  } catch (e) {
+    nf.busy = false;
+    nf.error = String(e);
+    paintModal();
+  }
+}
+
+// --- the service's own YAML -------------------------------------------------------------------------------
+
+async function renderYaml(body, s) {
+  let y = state.yaml;
+  if (y.service !== s.name || !y.data) {
+    if (y.service !== s.name) y = state.yaml = { service: s.name, data: null, draft: null, error: "", msg: "", view: "config" };
+    body.innerHTML = `<div class="scroll"><div class="note">Reading rihtim.yaml…</div></div>`;
+    try {
+      y.data = await api().ServiceYAML(s.name);
+      y.draft = y.data.config;
+      y.error = "";
+    } catch (e) {
+      y.error = String(e);
+    }
+    if (state.selected !== s.name || state.tab !== "yaml") return;
+  }
+  paintYaml();
+}
+
+function paintYaml() {
+  const body = $("#tab-body");
+  const y = state.yaml;
+  const s = svc(state.selected);
+  if (!body || !s) return;
+  if (y.error && !y.data) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(y.error)}</div></div>`; return; }
+  const d = y.data;
+  const dirty = y.draft !== d.config;
+  body.innerHTML = `<div class="toolbar">
+      <div class="seg">
+        <button class="${y.view === "config" ? "on" : ""}" data-yaml-view="config">${esc(d.file)} › ${esc(d.path)}</button>
+        <button class="${y.view === "compose" ? "on" : ""}" data-yaml-view="compose">docker compose (generated)</button>
+      </div>
+      <span class="spacer"></span>
+      <span class="small dim">${y.view === "config"
+        ? (d.missing ? "Not in the file yet: the defaults apply. Saved, the entry is added." : "Only this part of the file; the rest stays as it is.")
+        : "What docker compose gets for it: env files read, paths absolute, gateway labels added. Read-only."}</span>
+    </div>
+    <div class="editor">
+      <div id="yaml-msg">${y.msg || ""}</div>
+      ${y.view === "config"
+        ? `${codeEditor({ id: "yaml-text", text: y.draft, lang: "yaml" })}
+          <div class="row">
+            <button class="btn primary" data-yaml="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
+            <button class="btn" data-yaml="check">Check</button>
+            <button class="btn" data-yaml="revert" ${dirty ? "" : "disabled"}>Revert</button>
+            <span class="small dim">${s.name === "gateway" ? "Applies once the gateway is recreated (Traefik tab, Apply)." : "Applies on the next start or restart; the running container is not touched."}</span>
+          </div>`
+        : codeEditor({ text: d.compose || "# Not generated yet: start the stack once.\n", lang: "yaml", readonly: true })}
+    </div>`;
+}
+
+async function yamlAction(kind) {
+  const y = state.yaml;
+  const s = svc(state.selected);
+  if (!s) return;
+  try {
+    if (kind === "revert") {
+      y.draft = y.data.config;
+      y.msg = "";
+    } else if (kind === "check") {
+      await api().CheckServiceYAML(s.name, y.draft);
+      y.msg = `<div class="note info">Valid: rihtim.yaml loads with it.</div>`;
+    } else if (kind === "save") {
+      await api().SaveServiceYAML(s.name, y.draft);
+      y.data = await api().ServiceYAML(s.name);
+      y.draft = y.data.config;
+      state.config = null;
+      state.files = { service: null };
+      const restart = !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+      const apply = s.name === "gateway" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
+      y.msg = `<div class="note info row">Saved to ${esc(y.data.file)}.${restart}${apply}</div>`;
+      await refreshWorkspace();
+    }
+  } catch (e) {
+    y.msg = `<div class="note error">${esc(e)}</div>`;
+  }
+  if (state.tab === "yaml") paintYaml();
+}
+
+// --- Traefik ------------------------------------------------------------------------------------------
+
+async function renderTraefik(body, s) {
+  const t = state.traefik;
+  body.innerHTML = `<div class="scroll" id="traefik-body">${traefikHTML(s)}</div>`;
+  if (t.loading) return;
+  t.loading = true;
+  try {
+    t.data = await api().Traefik();
+    t.error = "";
+  } catch (e) {
+    t.error = String(e);
+  }
+  t.loading = false;
+  const el = $("#traefik-body");
+  if (el && state.tab === "traefik") el.innerHTML = traefikHTML(s);
+}
+
+function traefikHTML(s) {
+  const t = state.traefik, ws = state.workspace || {}, info = t.data;
+  const routeInfo = (name) => (info && info.routes || []).find((r) => r.service === name);
+  const routes = state.services.filter((x) => x.route);
+  const target = (x) => x.where === "host" ? `<span class="tag host">your machine :${x.localPort}</span>`
+    : x.where === "docker" ? `<span class="tag on">container</span>` : `<span class="tag">${esc(WHERE[x.where] || x.where)}</span>`;
+  const routers = info && info.routers || [];
+  const mws = info && info.middlewares || [];
+  const certs = info && info.certificates || [];
+  // Who uses a middleware: the running Traefik's word, else the routes and chains of the files.
+  const users = (m) => {
+    if ((m.usedBy || []).length) return m.usedBy;
+    const out = [];
+    for (const r of info.routes || []) if ((r.middlewares || []).includes(m.name)) out.push(`route ${r.route}`);
+    for (const c of mws) {
+      if (c.type.toLowerCase() !== "chain") continue;
+      const prov = c.name.includes("@") ? c.name.slice(c.name.lastIndexOf("@")) : "";
+      const members = ((c.config || {}).middlewares || []).map((n) => String(n).includes("@") ? String(n) : n + prov);
+      if (members.includes(m.name)) out.push(c.name);
+    }
+    return out;
+  };
+  return `
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn primary" data-traefik="apply" ${busy("gateway") ? "disabled" : ""} title="Write traefik.yml afresh and start a new gateway container">Apply: recreate the gateway</button>
+      <button class="btn" data-traefik="reload">Reload</button>
+      ${ws.dashboardUrl ? `<button class="btn" data-open="${esc(ws.dashboardUrl)}">Dashboard ↗</button>` : ""}
+      <span class="spacer"></span>
+      ${info && info.version ? `<span class="dim">Traefik ${esc(info.version)}</span>` : ""}
+    </div>
+    <h2>Try a URL <span class="hint">What a request goes through, and the path the service gets: in its container, or in your IDE</span></h2>
+    <div class="row"><input type="text" id="trace-url" value="${esc(state.trace.url)}" placeholder="https://localhost/api/train/actuator/health, or just /api/train/actuator/health" spellcheck="false" style="flex:1">
+      <button class="btn" data-traefik="trace" ${state.trace.loading ? "disabled" : ""}>Trace</button></div>
+    <div id="trace-result">${traceHTML(state.trace.data)}</div>
+    ${info && (info.warnings || []).length ? `<div class="note warn" style="margin-top:14px">${info.warnings.map(esc).join("<br>")}</div>` : ""}
+    <h2>Routes of Rıhtım <span class="hint">Your machine first: a service listening on its local port gets the requests</span></h2>
+    ${routes.length ? `<table class="grid"><tr><th>Prefix</th><th>Service</th><th>Entry points</th><th>Middlewares</th><th>Goes to</th><th></th></tr>
+      ${routes.map((x) => {
+        const r = routeInfo(x.name) || {};
+        const chain = [...(r.strip ? [`strip ${r.route}`] : []), ...(r.middlewares || [])];
+        return `<tr><td class="mono">${esc(x.route)}</td><td><button class="link" data-select="${esc(x.name)}">${esc(x.label)}</button></td>
+        <td>${(r.entryPoints || []).map((e) => `<span class="tag">${esc(e)}</span>`).join("")}${r.tls ? `<span class="tag on">TLS</span>` : ""}</td>
+        <td class="mono small">${esc(chain.join(" → "))}</td>
+        <td>${target(x)}${x.localPort ? ` <span class="small dim">IDE port ${x.localPort}</span>` : ""}</td>
+        <td>${x.url ? `<button class="link" data-open="${esc(x.url)}">${esc(x.url)} ↗</button> <button class="link small" data-trace-url="${esc(x.url)}">trace</button>` : ""}</td></tr>`;
+      }).join("")}</table>`
+      : `<div class="note">No service has a route. Give one <span class="mono">route: /api</span> and <span class="mono">port</span> in its YAML tab.</div>`}
+    ${mws.length ? `<h2>Middlewares <span class="hint">What each does to a request; from the project's dynamic files${info.api ? " and the running Traefik" : ""}</span></h2>
+      <table class="grid"><tr><th>Middleware</th><th>What it does</th><th>Used by</th><th>From</th></tr>
+        ${mws.map((m) => `<tr class="${m.status && m.status !== "enabled" ? "off" : ""}">
+          <td class="mono">${esc(m.name)}${m.status && m.status !== "enabled" ? ` <span class="tag bad">${esc(m.status)}</span>` : ""}
+            <div class="small dim">${esc(m.type)}</div>${(m.error || []).length ? `<div class="small" style="color:var(--red)">${esc(m.error.join("; "))}</div>` : ""}</td>
+          <td class="mono small">${esc(m.does)}</td>
+          <td class="small">${users(m).map(esc).join("<br>") || `<span class="dim">nothing</span>`}</td>
+          <td class="small dim mono">${esc(m.source)}</td></tr>`).join("")}</table>` : ""}
+    ${certs.length ? `<h2>Certificates</h2><div class="certs">${certs.map((c) => `<div class="cert ${c.error ? "bad" : c.daysLeft < 0 ? "bad" : c.daysLeft < 30 ? "warn" : ""}">
+        <div><b class="mono">${esc(c.rel || c.file)}</b>${c.default ? ` <span class="tag">default</span>` : ""}${c.selfSigned ? ` <span class="tag">self-signed</span>` : ""}</div>
+        ${c.error ? `<div class="small" style="color:var(--red)">${esc(c.error)}</div>` : `
+        <div class="small">For <span class="mono">${esc((c.names || []).join(", ") || "?")}</span></div>
+        <div class="small dim">Issued by ${esc(c.issuer || "?")} · ${c.daysLeft < 0 ? `<b style="color:var(--red)">expired ${-c.daysLeft} days ago</b>` : `valid until ${esc(c.notAfter.slice(0, 10))} (${c.daysLeft} days)`}</div>`}
+      </div>`).join("")}</div>` : ""}
+    <h2>Where Traefik is configured</h2>
+    <table class="grid where">
+      <tr><td><b>Static</b>: entry points, providers, certificates resolvers, log, API</td>
+        <td>The project's <span class="mono">traefik.yml</span> (Files tab) and <span class="mono">gateway.static</span> (YAML tab), merged into <span class="mono">.rihtim/generated/traefik/traefik.yml</span></td>
+        <td><button class="btn" data-tab="files">Files</button> <button class="btn" data-tab="yaml">YAML</button><div class="small dim">Apply to take it</div></td></tr>
+      <tr><td><b>Dynamic files</b>: middlewares, routers, services, TLS</td>
+        <td>The project's dynamic configuration files (<span class="mono">middleware.yml</span>...)</td>
+        <td><button class="btn" data-tab="files">Files</button><div class="small dim">Traefik reloads them</div></td></tr>
+      <tr><td><b>Labels</b>: a service's own routers (<span class="mono">traefik.tcp.routers.kafka...</span>)</td>
+        <td>Each service's YAML tab, under <span class="mono">compose: labels:</span></td>
+        <td><div class="small dim">On the service's restart</div></td></tr>
+      <tr><td><b>Routes of Rıhtım</b>: a path prefix to a service, or to your IDE</td>
+        <td>A service's <span class="mono">route</span>, <span class="mono">port</span>, <span class="mono">local_port</span>, <span class="mono">router</span> (entry points, TLS, middlewares) in its YAML tab</td>
+        <td><div class="small dim">At once</div></td></tr>
+      <tr><td><b>Ports, mounts, certificates</b> of the gateway container</td>
+        <td><span class="mono">gateway.port</span>, <span class="mono">gateway.compose</span> (ports, volumes) in the YAML tab</td>
+        <td><button class="btn" data-tab="yaml">YAML</button><div class="small dim">Apply to take it</div></td></tr>
+    </table>
+    <h2>Routers in Traefik ${t.loading ? `<span class="hint">asking Traefik…</span>` : ""}</h2>
+    ${t.error ? `<div class="note error">${esc(t.error)}</div>`
+      : !info ? "" : !info.api ? `<div class="note">Traefik's API is off. Give the gateway a <span class="mono">dashboard_port</span> (YAML tab) to see every router here: labels, files and Rıhtım's.</div>`
+      : info.error ? `<div class="note warn">${esc(info.error)}</div>`
+      : `<table class="grid"><tr><th></th><th>Router</th><th>Rule</th><th>Entry points</th><th>Service</th><th>Middlewares</th><th>From</th></tr>
+        ${routers.map((r) => `<tr class="${r.status === "enabled" ? "" : "off"}"><td><span class="tag">${esc(r.protocol)}</span></td>
+          <td class="mono">${esc(r.name)}${r.status !== "enabled" ? ` <span class="tag bad">${esc(r.status)}</span>` : ""}${(r.error || []).length ? `<div class="small" style="color:var(--red)">${esc(r.error.join("; "))}</div>` : ""}</td>
+          <td class="mono">${esc(r.rule)}</td><td>${esc((r.entryPoints || []).join(", "))}${r.tls ? ` <span class="tag on">TLS</span>` : ""}</td><td class="mono">${esc(r.service)}</td>
+          <td class="mono small">${esc((r.middlewares || []).join(", "))}</td><td class="dim">${esc(r.provider)}</td></tr>`).join("")}</table>
+        <h2>Entry points</h2>
+        <div class="row">${(info.entryPoints || []).map((e) => `<span class="tag">${esc(e.name)} <span class="mono">${esc(e.address)}</span></span>`).join("")}</div>`}`;
+}
+
+// traceHTML shows a request followed through its route: each step and the path after it.
+function traceHTML(t) {
+  if (state.trace.loading) return `<div class="note">Following it…</div>`;
+  if (!t) return "";
+  if (t.error) return `<div class="note warn">${esc(t.error)}</div>`;
+  const mark = { changed: "→", same: "·", stop: "✗", note: "!" };
+  const target = svc(t.service);
+  const live = target && target.where === "host" ? "local" : "container";
+  return `<table class="grid trace"><tr><th></th><th>Step</th><th>What it does</th><th>Path after it</th></tr>
+      ${t.steps.map((x) => `<tr class="${x.effect}"><td class="mk">${mark[x.effect] || ""}</td><td class="mono">${esc(x.what)}</td>
+        <td class="small">${esc(x.does)}${x.note ? `<div class="${x.effect === "stop" ? "" : "dim"}">${esc(x.note)}</div>` : ""}</td>
+        <td class="mono">${esc(x.path)}</td></tr>`).join("")}
+    </table>
+    ${t.ended ? `<div class="note warn">The request ends before <b>${esc(t.service)}</b>.</div>`
+      : `<div class="note info"><b>${esc(t.service)}</b> gets <b class="mono selectable">${esc(t.path)}</b>
+        <div class="small ${live === "container" ? "" : "dim"}">in its container: <span class="mono selectable">${esc(t.container)}</span>${live === "container" ? " ← now" : ""}</div>
+        ${t.local ? `<div class="small ${live === "local" ? "" : "dim"}">in your IDE: <span class="mono selectable">${esc(t.local)}</span>${live === "local" ? " ← now" : ""}</div>` : ""}</div>`}`;
+}
+
+async function traceURL(url) {
+  const tr = state.trace;
+  if (url !== undefined) tr.url = url;
+  if (!tr.url.trim()) return;
+  if ($("#trace-url") && $("#trace-url").value !== tr.url) $("#trace-url").value = tr.url;
+  tr.loading = true;
+  const el = $("#trace-result");
+  if (el) el.innerHTML = traceHTML(null);
+  try { tr.data = await api().Trace(tr.url); } catch (e) { tr.data = { error: String(e) }; }
+  tr.loading = false;
+  const box = $("#trace-result");
+  if (box) box.innerHTML = traceHTML(tr.data);
+}
+
+async function traefikAction(kind) {
+  if (kind === "apply") {
+    await task("RecreateGateway");
+    toast("Recreating the gateway", "Its configuration is written afresh; routes answer again in a few seconds.");
+    setTimeout(() => { if (state.tab === "traefik") renderTab(); }, 4000);
+    return;
+  }
+  if (kind === "reload") return renderTab();
+  if (kind === "trace") return traceURL($("#trace-url") ? $("#trace-url").value : undefined);
+}
+
+// --- workspaces ------------------------------------------------------------------------------------
+
+async function renderWorkspaces(main) {
+  try { state.workspaces = (await api().Workspaces()) || []; } catch (e) { state.workspaces = []; }
+  await loadHome();
+  if (state.view !== "workspaces") return;
+  const cur = (state.workspace && state.workspace.root || "").toLowerCase();
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Workspaces</h1>
+      <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
+      <span class="spacer"></span>
+      <button class="btn primary" data-action="import">＋ Import a project…</button>
+      <button class="btn" data-action="choose-workspace">Open a folder…</button></div><div style="height:14px"></div></div>
+    <div class="scroll" style="border-top:1px solid var(--border)">
+      ${state.home ? `<div class="ws-home">
+        <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
+        <div class="row"><span class="mono selectable">${esc(state.home.dir)}</span>${state.home.isDefault ? `<span class="tag">default</span>` : ""}
+          <span class="spacer"></span>
+          <button class="btn" data-reveal="${esc(state.home.dir)}">Folder</button>
+          <button class="btn" data-home="choose">Change…</button>
+          ${state.home.isDefault ? "" : `<button class="btn" data-home="reset" title="${esc(state.home.default)}">Default</button>`}</div>
+        ${state.home.synced ? `<div class="note warn small">This folder is synced by OneDrive (or the like). Containers mount files from the workspaces: keep them on this device
+          (right click → <i>Always keep on this device</i>) or pick a folder outside the sync, so a file is not locked or offloaded while a container uses it.</div>` : ""}
+      </div>` : ""}
+      ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
+        <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
+          <div class="n">${esc(w.name)} ${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
+          <div class="acts">
+            ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
+            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
+            <button class="btn danger" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
+          </div>
+          <div class="p selectable">${esc(w.root)}</div>
+        </div>`).join("")}</div>` : `<div class="note">No workspaces yet. Import a docker compose project to make the first one.</div>`}
+      <h2 style="margin-top:26px">How it works</h2>
+      <div class="note">
+        <b>Import</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,
+        and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder
+        and writes <b>rihtim.yaml</b> there: what you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.) A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to
+        your IDE instead of the container.<br><br>
+        <b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.
+      </div>
+    </div>`;
+}
+
+// --- import ----------------------------------------------------------------------------------------
+
+function homeLine(home) {
+  const h = state.home || { dir: home || "" };
+  return `New workspaces go to <span class="mono selectable">${esc(h.dir || home || "")}</span>
+    <button class="link" data-home="choose">change</button>${h.synced ? ` <span class="tag warnt" title="OneDrive, Dropbox…: the sync can lock or offload files a container has mounted">cloud-synced</span>` : ""}`;
+}
+
+async function loadHome() {
+  try { state.home = await api().WorkspacesHome(); } catch (e) { /* older build */ }
+}
+
+function newImport() {
+  state.imp = { source: null, opts: { source: "", files: [], on: [], target: "", name: "", overwrite: false, inPlace: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
+}
+
+async function pickImportSource(kind) {
+  let path;
+  try { path = await api().ChooseImportSource(kind); } catch (e) { return toast("Could not open the dialog", String(e), "error"); }
+  if (!path) return;
+  return inspectImport(path);
+}
+
+async function inspectImport(path) {
+  const imp = state.imp;
+  imp.error = "";
+  imp.plan = null;
+  try {
+    imp.source = await api().InspectImport(path);
+    await loadHome();
+  } catch (e) {
+    imp.source = null;
+    imp.error = String(e);
+    return render();
+  }
+  const src = imp.source, o = imp.opts;
+  o.source = src.path;
+  o.target = src.target;
+  o.name = "";
+  if (!src.zip) {
+    const d = src.detection;
+    o.name = d.name;
+    o.files = d.candidates.map((c) => c.path);
+    o.on = d.candidates.filter((c) => c.main).map((c) => c.path);
+    imp.mode = "copy";
+  }
+  render();
+  if (!src.zip) replan();
+}
+
+let replanTimer = null;
+function replan() {
+  clearTimeout(replanTimer);
+  replanTimer = setTimeout(async () => {
+    const imp = state.imp;
+    if (!imp || !imp.source || imp.source.zip) return;
+    imp.planning = true;
+    paintImportPreview();
+    try {
+      const o = { ...imp.opts, inPlace: imp.mode === "inplace" };
+      imp.plan = await api().PlanImport(o);
+      imp.error = "";
+    } catch (e) {
+      imp.plan = null;
+      imp.error = String(e);
+    }
+    imp.planning = false;
+    paintImportPreview();
+  }, 250);
+}
+
+function renderImport(main) {
+  if (!state.imp) newImport();
+  const imp = state.imp, src = imp.source, o = imp.opts;
+  let body;
+  if (!src) {
+    body = `<div class="choices">
+        <button class="choice" data-imp-pick="folder"><b>📁 A project folder</b><span>The folder with docker-compose.yml (and ymls/, envs/, imports/…). Every compose file in it is found.</span></button>
+        <button class="choice" data-imp-pick="file"><b>📄 A compose file or a bundle</b><span>One docker-compose.yml, or a .zip exported by Rıhtım on another machine.</span></button>
+      </div>${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}`;
+  } else if (src.zip) {
+    body = `<div class="field"><span>Bundle</span><span class="mono selectable">${esc(src.path)}</span></div>
+      <div class="field"><span>Unpack into</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>Choose…</button></div></div>
+      <div class="field"><span></span><span class="small dim">${homeLine(src.home)}</span></div>
+      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="the bundle's own (give another to run it next to the original)"></div>
+      ${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}
+      <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? "Unpacking…" : "Unpack and open"}</button><button class="btn" data-imp-reset>Back</button></div>`;
+  } else {
+    const d = src.detection;
+    body = `<div class="field"><span>Project</span><span class="mono selectable">${esc(d.projectDir)}</span></div>
+      ${d.workspace && imp.mode === "inplace" ? `<div class="note warn">This folder is already a workspace (rihtim.yaml). <button class="link" data-imp-open="${esc(d.projectDir)}">Open it</button>, or import again to replace its rihtim.yaml:
+        <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-overwrite" ${o.overwrite ? "checked" : ""}> replace</label></div>` : ""}
+      ${d.workspace && imp.mode === "copy" ? `<div class="note info">This folder is already a workspace (rihtim.yaml): <button class="link" data-imp-open="${esc(d.projectDir)}">open it</button>, or copy the project into a new one below (its rihtim.yaml is not carried over).</div>` : ""}
+      <h2>Compose files <span class="hint">Read like docker compose -f a -f b; a service given twice is merged. Off: imported, turned on later one by one.</span></h2>
+      <table class="grid"><tr><th>File</th><th>Services</th><th style="width:70px">Import</th><th style="width:80px">Start on</th></tr>
+        ${d.candidates.map((c) => `<tr><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">main</span>` : ""}</td>
+          <td class="dim">${esc((c.services || []).join(", "))}</td>
+          <td><input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}></td>
+          <td><input type="checkbox" data-imp-on="${esc(c.path)}" ${o.on.includes(c.path) ? "checked" : ""} ${o.files.includes(c.path) ? "" : "disabled"}></td></tr>`).join("")}
+      </table>
+      <h2>Workspace</h2>
+      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false"></div>
+      <div class="field" style="align-items:start"><span>Where</span><div>
+        <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <b>A new workspace</b>: the project is copied into it, the original is not touched</label>
+        ${imp.mode === "copy" ? `<div class="row" style="margin-left:22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>Choose…</button></div>
+          <div class="small dim" style="margin:4px 0 8px 22px">${homeLine(src.home)}</div>` : ""}
+        <label class="radio"><input type="radio" name="imp-mode" value="inplace" ${imp.mode === "inplace" ? "checked" : ""}> In the project folder itself: rihtim.yaml next to the compose file; every edit in Rıhtım changes the project's own files</label>
+      </div></div>
+      <div id="imp-preview"></div>
+      <div class="row" style="margin-top:16px">
+        <button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? "Creating…" : "Create the workspace"}</button>
+        <button class="btn" data-imp-reset>Back</button>
+      </div>`;
+  }
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Import a project</h1>
+      <span class="full-name">A docker compose project becomes a Rıhtım workspace</span></div><div style="height:14px"></div></div>
+    <div class="scroll" style="border-top:1px solid var(--border)">${body}</div>`;
+  paintImportPreview();
+}
+
+function paintImportPreview() {
+  const el = $("#imp-preview");
+  const imp = state.imp;
+  if (!el || !imp) return;
+  const p = imp.plan;
+  if (imp.error) { el.innerHTML = `<h2>Preview</h2><div class="note error">${esc(imp.error)}</div>`; return; }
+  if (!p) { el.innerHTML = `<h2>Preview</h2><div class="note">${imp.planning ? "Reading the project…" : ""}</div>`; return; }
+  el.innerHTML = `<h2>Preview ${imp.planning ? `<span class="hint">updating…</span>` : ""}</h2>
+    <div class="note info"><b>Gateway:</b> ${esc(p.gateway)}<br><b>Workspace:</b> <span class="selectable">${esc(p.target)}</span>
+      ${p.inPlace ? `<br><span class="dim">In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.</span>`
+        : `<br><b>Copied:</b> ${p.copyFiles} files, ${KB(p.copySize)}: ${esc((p.copies || []).join(", "))}${(p.skipped || []).length ? `<span class="dim"> · left out: ${esc(p.skipped.join(", "))}</span>` : ""}
+           <br><span class="dim">The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.</span>`}</div>
+    <table class="grid"><tr><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
+      ${(p.services || []).map((s) => `<tr class="${s.enabled ? "" : "off"}">
+        <td><b>${esc(s.name)}</b> ${s.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}</td>
+        <td class="dim">${esc(s.group)}</td>
+        <td class="mono">${esc(s.build ? "build: " + s.build : s.image)}</td>
+        <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">IDE port ${s.localPort}</div>` : ""}` : ""}</td>
+        <td class="mono dim">${esc((s.envFiles || []).join("\n"))}</td>
+        <td class="dim small">${esc((s.notes || []).join("; "))}</td></tr>`).join("")}
+    </table>
+    ${(p.warnings || []).length ? `<div class="note warn" style="margin-top:12px">${p.warnings.map(esc).join("<br>")}</div>` : ""}
+    <details class="yaml"><summary>rihtim.yaml to be written</summary><pre class="block">${esc(p.yaml)}</pre></details>`;
+}
+
+async function applyImport() {
+  const imp = state.imp;
+  const o = { ...imp.opts };
+  o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
+  imp.applying = true;
+  imp.error = "";
+  render();
+  try {
+    state.workspace = await api().ApplyImport(o);
+    if (state.workspace.error) throw new Error(state.workspace.error);
+    toast("Workspace ready", `${state.workspace.project}: Start all to run it.`);
+    state.imp = null;
+    state.config = null;
+    state.services = [];
+    state.selected = null;
+    state.view = "welcome";
+    await refreshWorkspace();
+    render();
+  } catch (e) {
+    imp.applying = false;
+    imp.error = String(e);
+    render();
+  }
+}
+
+async function openWorkspace(root) {
+  try {
+    state.workspace = await api().OpenWorkspace(root);
+  } catch (e) {
+    return toast("Could not open it", String(e), "error");
+  }
+  state.config = null;
+  state.services = [];
+  state.selected = null;
+  state.env.service = null;
+  state.logs.service = null;
+  state.view = "welcome";
+  await refreshWorkspace();
+  render();
+}
+
+// --- events from Go ------------------------------------------------------------------------------------
+
+async function loadProfiles() {
+  if (!state.services.some((s) => (s.profiles || []).length)) { state.profiles = []; return; }
+  try { state.profiles = (await api().Profiles()) || []; } catch (e) { state.profiles = []; }
+}
+
+async function onStatus(services) {
+  const before = JSON.stringify(state.services);
+  state.services = services || [];
+  if (leaveWelcome()) { await loadProfiles(); return render(); }
+  if (JSON.stringify(state.services) === before) return;
+  await loadProfiles();
+  renderSidebar();
+  if (state.view === "service") refreshService();
+}
+
+function onTaskStart(t) {
+  state.tasks.unshift(t);
+  state.taskOutput[t.id] = "";
+  if (state.view !== "activity") state.unseenTasks++;
+  rerenderForTasks();
+}
+
+function onTaskOutput({ id, text }) {
+  state.taskOutput[id] = (state.taskOutput[id] || "") + text;
+  if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
+  if (state.view === "service" && state.tab === "build") renderBuildOutput();
+}
+
+function onTaskDone(t) {
+  const i = state.tasks.findIndex((x) => x.id === t.id);
+  if (i >= 0) state.tasks[i] = t;
+  if (t.error && t.error !== "cancelled") toast(`${t.title} failed`, t.error.split("\n")[0], "error");
+  if (t.service === state.env.service || t.service === "*") state.env.service = null;
+  rerenderForTasks();
+}
+
+function rerenderForTasks() {
+  renderSidebar();
+  if (state.view === "activity") renderActivity($("#main"));
+  else if (state.view === "service") {
+    refreshService();
+    if (state.tab === "build") renderTab();
+    if (state.tab === "env" && !state.env.service) renderTab();
+  }
+}
+
+// --- user input ----------------------------------------------------------------------------------------
+
+document.addEventListener("mousedown", (ev) => {
+  if (!ev.target.closest(".combo, [data-branches]")) closeBranches();
+});
+
+document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "ref-input" && state.branches[state.selected]) return openBranches();
+  const add = ev.target.closest("[data-new-in]");
+  if (add) { ev.stopPropagation(); return newFileDialog(add.dataset.newIn); }
+  if (ev.target.id === "modal") { state.newFile = null; return paintModal(); }
+  const el = ev.target.closest("button, [data-open], #workspace");
+  if (!el) return;
+  const d = el.dataset;
+  const name = state.selected;
+
+  if (el.id === "workspace") { state.view = "workspaces"; return render(); }
+  if (el.id === "gateway-link" && state.workspace) return api().OpenURL(state.workspace.gatewayUrl);
+  if (d.open) return api().OpenURL(d.open);
+  if (d.select) {
+    state.view = "service";
+    if (state.selected !== d.select) {
+      state.selected = d.select;
+      state.env.service = null;
+      state.files = { service: null };
+      state.yaml = { service: null };
+    }
+    return render();
+  }
+  if (d.view) {
+    state.view = d.view;
+    if (d.view === "config") state.config = null;
+    return render();
+  }
+  if (d.tab) {
+    if (d.tab === "files" && state.files.service === state.selected && state.files.draft === state.files.content) state.files.data = null;
+    state.tab = d.tab;
+    return render();
+  }
+  if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
+  if (d.cancel) return api().CancelTask(d.cancel);
+  if (d.configTab) {
+    state.configTab = d.configTab;
+    return render();
+  }
+  if (d.config) return configAction(d.config);
+  if (d.file) {
+    const f = state.files;
+    if (f.draft !== null && f.draft !== f.content && !(await api().Confirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
+    await loadFile(d.file);
+    const top = $("#file-tree") ? $("#file-tree").scrollTop : 0;
+    paintFiles();
+    if ($("#file-tree")) $("#file-tree").scrollTop = top;
+    return;
+  }
+  if (d.fileOp) return fileOp(d.fileOp);
+  if (d.dir !== undefined && el.classList.contains("tn")) {
+    const f = state.files, depth = Number(el.style.getPropertyValue("--d")) || 1;
+    const node = { path: d.dir };
+    f.open[d.dir] = !treeOpen(f, node, depth);
+    return paintTree();
+  }
+  if ("filesReload" in d) { state.files.data = null; return renderTab(); }
+  if ("filesCollapse" in d) {
+    const f = state.files;
+    f.small = false;
+    f.open = {};
+    for (const x of allFiles(f.data)) {
+      const parts = x.rel.split("/");
+      for (let i = 1; i < parts.length; i++) f.open[parts.slice(0, i).join("/")] = false;
+    }
+    return paintTree();
+  }
+  if (d.nf === "cancel") { state.newFile = null; return paintModal(); }
+  if (d.nf === "create") return nfCreate();
+  if (d.replace) {
+    try {
+      if (await api().ReplaceFile(d.replace)) {
+        toast("Replaced", d.replace);
+        state.files.data = null;
+        state.files.path = d.replace;
+        return renderTab();
+      }
+    } catch (e) { toast("Could not replace it", String(e), "error"); }
+    return;
+  }
+  if (d.yaml) return yamlAction(d.yaml);
+  if (d.yamlView) { state.yaml.view = d.yamlView; return paintYaml(); }
+  if (d.traefik) return traefikAction(d.traefik);
+  if (d.traceUrl) {
+    state.trace = { url: d.traceUrl, data: null, loading: false };
+    if (!(state.view === "service" && state.selected === "gateway" && state.tab === "traefik")) {
+      state.view = "service"; state.selected = "gateway"; state.tab = "traefik";
+      render();
+    }
+    return traceURL();
+  }
+  if (d.wsOpen) return openWorkspace(d.wsOpen);
+  if (d.profile) {
+    const p = state.profiles.find((x) => x.name === d.profile);
+    return task("SetProfile", d.profile, !(p && p.on));
+  }
+  if (d.home) {
+    try { state.home = await api().ChooseWorkspacesHome(d.home === "reset"); } catch (e) { return toast("Could not change it", String(e), "error"); }
+    const imp = state.imp;
+    if (imp && imp.source && imp.source.home !== state.home.dir) {
+      // A target still under the old folder follows to the new one.
+      if (imp.opts.target && imp.source.home && imp.opts.target.toLowerCase().startsWith(imp.source.home.toLowerCase())) {
+        imp.source = await api().InspectImport(imp.source.path);
+        imp.opts.target = imp.source.target;
+        replan();
+      }
+    }
+    return render();
+  }
+  if (d.wsRemove) {
+    if (await api().Confirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
+      await call("RemoveWorkspace", d.wsRemove);
+      return render();
+    }
+    return;
+  }
+  if (d.reveal) return api().RevealPath(d.reveal);
+  if (d.impPick) return pickImportSource(d.impPick);
+  if (d.impOpen) { state.imp = null; return openWorkspace(d.impOpen); }
+  if ("impReset" in d) { newImport(); return render(); }
+  if ("impApply" in d) return applyImport();
+  if ("impTarget" in d) {
+    const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? "Where to unpack the bundle" : "The workspace folder");
+    if (dir) {
+      state.imp.opts.target = state.imp.source && state.imp.source.zip ? dir : dir;
+      render();
+      replan();
+    }
+    return;
+  }
+
+  switch (d.action) {
+    case "up": return task("Up");
+    case "down": return task("Down");
+    case "update-all": return task("UpdateAll");
+    case "choose-workspace": return chooseWorkspace();
+    case "import": newImport(); state.view = "import"; return render();
+    case "export-zip": {
+      try {
+        const path = await api().ExportZip(false);
+        if (path) toast("Bundle written", path + " — import it on another machine.");
+      } catch (e) { toast("Export failed", String(e), "error"); }
+      return;
+    }
+    case "export-compose": {
+      try {
+        const dir = await api().ExportCompose();
+        if (dir) toast("Compose project written", dir + " — docker compose -f rihtim-compose.yaml up -d");
+      } catch (e) { toast("Export failed", String(e), "error"); }
+      return;
+    }
+    case "reset":
+      if (await api().Confirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
+      return;
+  }
+
+  const s = svc(name);
+  switch (d.op) {
+    case "start": return task("Start", name);
+    case "stop": return task("Stop", name);
+    case "restart": return task("Restart", name);
+    case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
+    case "pin": return task("Pin", name, !s.pinned);
+    case "enable": return task("Enable", name, true);
+    case "disable":
+      if (await api().Confirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.")) return task("Enable", name, false);
+      return;
+  }
+
+  if (d.log === "clear") { Object.assign(state.logs, { lines: [], older: "cleared" }); return paintLog(); }
+  if (d.log === "older") return loadOlder();
+  if (d.log === "save") return call("SaveText", `${name}.log`, state.logs.lines.map((line) => line.text).join("\n") + "\n");
+
+  if (d.copy) {
+    await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
+    return toast("Copied", d.copy === "intellij" ? "Paste it into the run configuration's Environment variables." : "As KEY=value lines.");
+  }
+  if ("saveEnv" in d) return call("SaveText", `${name}.env`, state.env.host.dotenv + "\n");
+  if ("envReset" in d) {
+    state.env.service = null;
+    return task("SetEnv", name, { [d.envReset]: null });
+  }
+  if ("envAdd" in d) {
+    const k = $("#env-new-key").value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return toast("Not a variable name", k || "(empty)", "error");
+    state.env.edits[k] = $("#env-new-value").value;
+    state.env.docker.push({ key: k, value: "", base: "", inBase: false, overridden: false });
+    return renderTab();
+  }
+  if ("envApply" in d) {
+    const edits = state.env.edits;
+    state.env.service = null;
+    return task("SetEnv", name, edits);
+  }
+  if ("envDiscard" in d) { state.env.edits = {}; state.env.service = null; return renderTab(); }
+
+  if ("branches" in d) return state.branchMenu.service === name ? closeBranches() : loadBranches(name);
+  if (d.branch) return pickBranch(d.branch);
+  if ("buildUpdate" in d) return task("Update", name, $("#ref-input").value.trim());
+  if ("refSave" in d) {
+    await call("SetRef", name, $("#ref-input").value.trim());
+    return toast("Saved", `${s.label} builds from ${$("#ref-input").value.trim() || "rihtim.yaml's ref"} on the next update.`);
+  }
+  if ("refReset" in d) {
+    // Whatever is in the box goes; it follows the ref from here on (refreshBuild).
+    $("#ref-input").value = $("#build-cards").dataset.ref;
+    await call("SetRef", name, "");
+    return toast("Back to rihtim.yaml's ref", "It applies on the next update.");
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t.id === "trace-url") { state.trace.url = t.value; return; }
+  if (t.id === "log-filter") {
+    state.logs.filter = t.value;
+    return paintLog();
+  }
+  if (t.id === "ref-input" && state.branches[state.selected]) return openBranches(t.value);
+  if (t.dataset.env !== undefined) {
+    const v = state.env.docker.find((x) => x.key === t.dataset.env);
+    if (v && t.value === v.value) delete state.env.edits[v.key];
+    else state.env.edits[t.dataset.env] = t.value;
+    t.classList.toggle("changed", t.dataset.env in state.env.edits);
+    const dirty = Object.keys(state.env.edits).length > 0;
+    $("[data-env-apply]").disabled = !dirty;
+    $("[data-env-discard]").disabled = !dirty;
+    return;
+  }
+  if (nfInput(t)) return;
+  if (t.id === "file-text") {
+    state.files.draft = t.value;
+    const dirty = state.files.draft !== state.files.content;
+    document.querySelectorAll("[data-file-op]").forEach((b) => (b.disabled = !dirty));
+    return;
+  }
+  if (t.id === "yaml-text") {
+    state.yaml.draft = t.value;
+    const dirty = state.yaml.draft !== state.yaml.data.config;
+    document.querySelectorAll("[data-yaml=save],[data-yaml=revert]").forEach((b) => (b.disabled = !dirty));
+    return;
+  }
+  if (t.id === "imp-name" && state.imp) { state.imp.opts.name = t.value; return replan(); }
+  if (t.id === "imp-target" && state.imp) { state.imp.opts.target = t.value; return replan(); }
+  if (t.id === "config-text" && state.configTab !== "example") {
+    state.configDraft[state.configTab] = t.value;
+    const dirty = configDirty();
+    $("[data-config=save]").disabled = !dirty;
+    $("[data-config=revert]").disabled = !dirty;
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  const t = ev.target;
+  const l = state.logs;
+  if (t.id === "log-follow") { l.follow = t.checked; if (l.follow) paintLog(); }
+  if (t.id === "log-wrap") { l.wrap = t.checked; $("#log").classList.toggle("wrap", l.wrap); }
+  if (t.id === "log-errors") { l.errorsOnly = t.checked; paintLog(); }
+  if (state.imp && t.dataset.impFile !== undefined) {
+    const o = state.imp.opts, f = t.dataset.impFile;
+    o.files = t.checked ? [...o.files, f] : o.files.filter((x) => x !== f);
+    if (!t.checked) o.on = o.on.filter((x) => x !== f);
+    render();
+    return replan();
+  }
+  if (state.imp && t.dataset.impOn !== undefined) {
+    const o = state.imp.opts, f = t.dataset.impOn;
+    o.on = t.checked ? [...o.on, f] : o.on.filter((x) => x !== f);
+    return replan();
+  }
+  if (t.name === "imp-mode" && state.imp) {
+    state.imp.mode = t.value;
+    if (t.value === "copy" && !state.imp.opts.target) state.imp.opts.target = state.imp.source.target;
+    render();
+    return replan();
+  }
+  if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
+  if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
+});
+
+document.addEventListener("keydown", (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (state.newFile) {
+    if (ev.key === "Escape") { state.newFile = null; paintModal(); }
+    if (ev.key === "Enter" && ev.target.tagName === "INPUT") { ev.preventDefault(); nfCreate(); }
+    return;
+  }
+  if (ev.key === "Enter" && ev.target.id === "trace-url") { ev.preventDefault(); return traceURL(ev.target.value); }
+  if (mod && ev.key === "f" && $("#log-filter")) { ev.preventDefault(); $("#log-filter").focus(); }
+  if (mod && ev.key === "s" && state.view === "config") { ev.preventDefault(); configAction("save"); }
+  if (mod && ev.key === "s" && state.view === "service" && state.tab === "files" && $("#file-text") && !$("#file-text").readOnly) { ev.preventDefault(); fileOp("save"); }
+  if (mod && ev.key === "s" && state.view === "service" && state.tab === "yaml" && $("#yaml-text")) { ev.preventDefault(); yamlAction("save"); }
+  if (ev.target.id === "ref-input" && state.branchMenu.service === state.selected) {
+    const m = state.branchMenu, shown = matchingBranches();
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      m.active = Math.max(0, Math.min(shown.length - 1, m.active + (ev.key === "ArrowDown" ? 1 : -1)));
+      paintBranches();
+    }
+    if (ev.key === "Enter" && shown[m.active]) pickBranch(shown[m.active]);
+    if (ev.key === "Escape" || ev.key === "Tab") closeBranches();
+  }
+  // Tab indents in the editor instead of leaving it.
+  if (ev.key === "Tab" && ["config-text", "file-text", "yaml-text"].includes(ev.target.id) && !ev.target.readOnly) {
+    ev.preventDefault();
+    const t = ev.target;
+    const s = t.selectionStart;
+    t.setRangeText("  ", s, t.selectionEnd, "end");
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+});
+
+// A scrolled-up log stops following; scrolled to the end, it follows again.
+document.addEventListener("scroll", (ev) => {
+  if (ev.target.id !== "log") return;
+  const el = ev.target;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  if (atEnd !== state.logs.follow) {
+    state.logs.follow = atEnd;
+    const box = $("#log-follow");
+    if (box) box.checked = atEnd;
+  }
+  fillLog();
+}, true);
+
+// --- startup -------------------------------------------------------------------------------------------
+
+async function chooseWorkspace() {
+  try {
+    state.workspace = await api().ChooseWorkspace();
+  } catch (e) {
+    toast("Not a workspace", String(e), "error");
+  }
+  state.config = null;
+  state.view = state.workspace && !state.workspace.error ? "service" : "welcome";
+  state.services = [];
+  render();
+}
+
+async function refreshWorkspace() {
+  state.workspace = await api().Workspace();
+  const banner = $("#banner");
+  banner.textContent = state.workspace.dockerError || "";
+  banner.classList.toggle("hidden", !state.workspace.dockerError);
+}
+
+async function boot() {
+  on("status", onStatus);
+  on("status:error", (e) => {
+    $("#banner").textContent = e;
+    $("#banner").classList.remove("hidden");
+  });
+  on("task:start", onTaskStart);
+  on("task:output", onTaskOutput);
+  on("task:done", onTaskDone);
+  on("logs:output", ({ id, text }) => { if (id === state.logs.id) appendLog(text); });
+  on("logs:end", ({ id }) => {
+    if (id !== state.logs.id) return;
+    if (state.logs.rest) appendLog("\n");
+    state.logs.ended = true;
+    state.logs.id = null;
+    paintLog();
+    // Reconnects once the container runs again.
+    const name = state.logs.service;
+    const retry = setInterval(() => {
+      const s = svc(name);
+      if (state.logs.service !== name) return clearInterval(retry);
+      if (s && s.container && s.container.state === "running") {
+        clearInterval(retry);
+        state.logs.service = null;
+        if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+      }
+    }, 2000);
+  });
+  on("notice", ({ title, body }) => toast(title, body));
+
+  await refreshWorkspace();
+  state.tasks = (await api().Tasks()) || [];
+  if (state.workspace.error) {
+    state.view = state.workspace.root ? "welcome" : "welcome";
+  }
+  leaveWelcome();
+  render();
+  try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
+  setInterval(async () => {
+    if (!state.workspace || state.workspace.error) return;
+    try {
+      state.stats = (await api().Stats()) || {};
+      renderSidebar();
+      if (state.view === "service") refreshService();
+    } catch (e) { /* stats are a nicety */ }
+  }, 5000);
+  setInterval(async () => {
+    if (!state.workspace || !state.workspace.dockerError) return;
+    await refreshWorkspace();
+  }, 5000);
+}
+
+window.addEventListener("DOMContentLoaded", boot);

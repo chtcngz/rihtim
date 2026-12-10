@@ -86,7 +86,7 @@ func TestDeveloperIsSanitized(t *testing.T) {
 }
 
 func TestRepositoryConfigLoads(t *testing.T) {
-	root, _ := filepath.Abs("../..")
+	root, _ := filepath.Abs("../../examples/device-management")
 	data, err := os.ReadFile(filepath.Join(root, FileName))
 	if err != nil {
 		t.Fatal(err)
@@ -192,5 +192,45 @@ func TestPairsWith(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "A=1,B=x,C=3,D=4" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestEnvFilesUnderEnv(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "envs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "envs", "a.env"), []byte("A=1\nB=${HOST:-h}\nC=file\n"), 0o644)
+	data := []byte(`project: p
+services:
+  s:
+    image: x
+    env_files: [./envs/a.env]
+    env:
+      C: yaml
+      D: d
+`)
+	c, err := Parse(data, root, Vars(nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Service("s")
+	want := []string{"A=1", "B=h", "C=yaml", "D=d"}
+	if len(s.Env) != len(want) {
+		t.Fatalf("env: %v", s.Env)
+	}
+	for i, p := range s.Env {
+		if p.Key+"="+p.Value != want[i] {
+			t.Errorf("env[%d] = %s=%s, want %s", i, p.Key, p.Value, want[i])
+		}
+	}
+	if s.EnvSources["A"] != "./envs/a.env" || s.EnvSources["C"] != "rihtim.yaml" {
+		t.Errorf("sources: %v", s.EnvSources)
+	}
+	if c.Gateway.Kind != Traefik {
+		t.Errorf("default gateway: %s", c.Gateway.Kind)
+	}
+	if _, err := Parse([]byte("project: p\nservices:\n  s:\n    image: x\n    env_files: [missing.env]\n"), root, Vars(nil, nil)); err == nil {
+		t.Error("a missing env file must fail")
 	}
 }

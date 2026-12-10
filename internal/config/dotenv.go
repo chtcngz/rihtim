@@ -28,7 +28,22 @@ func ReadDotenv(path string) (map[string]string, error) {
 }
 
 func ParseDotenv(r io.Reader) (map[string]string, error) {
-	values := map[string]string{}
+	pairs, err := ParseDotenvPairs(r)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string, len(pairs))
+	for _, p := range pairs {
+		values[p.Key] = p.Value
+	}
+	return values, nil
+}
+
+// ParseDotenvPairs is ParseDotenv in the file's order: an env file shown as it is written. A key
+// given twice keeps its last value, at its first place.
+func ParseDotenvPairs(r io.Reader) (Pairs, error) {
+	var values Pairs
+	index := map[string]int{}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	line := 0
@@ -48,7 +63,12 @@ func ParseDotenv(r io.Reader) (map[string]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
-		values[key] = value
+		if i, seen := index[key]; seen {
+			values[i].Value = value
+			continue
+		}
+		index[key] = len(values)
+		values = append(values, Pair{Key: key, Value: value})
 	}
 	return values, scanner.Err()
 }

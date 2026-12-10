@@ -1,0 +1,77 @@
+name: sample-stack
+
+x-infra-env: &infra-env
+  restart: unless-stopped
+  networks:
+    - backend
+
+services:
+  kafka:
+    <<: *infra-env
+    image: apache/kafka:${KAFKA_VERSION}
+    ports:
+      - "${KAFKA_PORTS}"
+    env_file:
+      - envs/infra/.env.kafka
+    environment:
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    labels:
+      - "traefik.enable=true"
+      - "traefik.tcp.routers.kafka.rule=HostSNI(`*`)"
+      - "traefik.tcp.routers.kafka.entrypoints=kafka"
+      - "traefik.tcp.services.kafka.loadbalancer.server.port=9092"
+
+  postgis:
+    <<: *infra-env
+    image: postgis/postgis:${POSTGIS_VERSION}
+    env_file: envs/infra/.env.postgis
+    volumes:
+      - ./imports/initdb:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    <<: *infra-env
+    image: redis:7
+    env_file: envs/infra/.env.redis
+
+  nats:
+    <<: *infra-env
+    image: nats:2.10
+    command: ["-c", "/etc/nats/nats.conf"]
+    volumes:
+      - ./imports/nats.conf:/etc/nats/nats.conf:ro
+
+  jasper-init:
+    <<: *infra-env
+    image: curlimages/curl:${CURL_VERSION}
+    restart: no
+    entrypoint: sh /jasper.sh
+    env_file:
+      - envs/infra/.env.jasper
+    volumes:
+      - ./imports/jasper/jasper.sh:/jasper.sh
+      - ./imports/jasper/export.zip:/export.zip
+      - ./imports/jasper/js.quartz.base.properties:/js.quartz.base.properties
+    depends_on:
+      - nats
+
+  traefik:
+    <<: *infra-env
+    image: traefik:${TRAEFIK_VERSION}
+    ports:
+      - "${HTTP_PORT}:80"
+      - "8098:8098" #kafka
+      - "8089:8080" #dashboard
+      - "8443:443" #websecure
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./imports/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./imports/traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./imports/traefik/certs:/etc/traefik/certs:ro
+
+volumes:
+  pgdata:
+
+networks:
+  backend:
