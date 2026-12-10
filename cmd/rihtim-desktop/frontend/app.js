@@ -27,7 +27,11 @@ const state = {
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
-  tab: "logs",            // logs | env | build | files | yaml | traefik
+  // The open tab (logs | terminal | env | build | files | yaml | traefik) is each service's own:
+  // Logs at first, then the one left open there.
+  tabs: {},
+  get tab() { return this.tabs[this.selected] || "logs"; },
+  set tab(v) { this.tabs[this.selected] = v; },
   tasks: [],              // newest first
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
