@@ -384,7 +384,20 @@ func (s *Stack) Enable(ctx context.Context, out io.Writer, name string, on bool)
 		return s.Up(ctx, out, svc.Name)
 	}
 	// The gateway's routes changed.
-	return s.compose(ctx, c, st, out, append([]string{"up", "-d"}, generated(c)...)...)
+	return s.refreshGenerated(ctx, c, st, out)
+}
+
+// refreshGenerated applies a change of the stack's services to the gateway and the switch: to their
+// containers if the stack runs, else to the generated files only. Nothing is started that was not
+// running: the developer starts the stack.
+func (s *Stack) refreshGenerated(ctx context.Context, c *config.Config, st state.State, out io.Writer) error {
+	for _, g := range generated(c) {
+		if s.running(ctx, c.Project, g) {
+			return s.compose(ctx, c, st, out, append([]string{"up", "-d", "--no-deps"}, generated(c)...)...)
+		}
+	}
+	_, err := generate.Write(c, st)
+	return err
 }
 
 func (s *Stack) Down(ctx context.Context, out io.Writer) error {
@@ -611,7 +624,7 @@ func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values m
 	if err != nil {
 		return err
 	}
-	if !generate.Enabled(svc, st) || IsLocal(svc, st) || st.IsStopped(svc.Name) {
+	if !generate.Enabled(svc, st) || IsLocal(svc, st) || st.IsStopped(svc.Name) || !s.running(ctx, c.Project, svc.Name) {
 		_, err := generate.Write(c, st)
 		return err
 	}
@@ -730,12 +743,25 @@ func (s *Stack) Profiles() ([]Profile, error) {
 	return out, nil
 }
 
-// SetProfile turns a compose profile on (its services start) or off (the services it alone kept in
-// the stack are removed). A service turned on or off by hand follows the profile again.
+// SetProfile turns a compose profile on (its services join the stack, not started: Start all, or
+// each one's Start, starts them) or off (the services it alone kept in the stack are removed). A
+// service turned on or off by hand follows the profile again. The last profile on stays on: a
+// workspace with profiles always has one.
 func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on bool) error {
 	c, st, err := s.Load()
 	if err != nil {
 		return err
+	}
+	if !on && st.ProfileOn(name) {
+		others := false
+		for _, p := range st.Profiles {
+			if p != name && profileExists(c, p) {
+				others = true
+			}
+		}
+		if !others {
+			return fmt.Errorf("%s is the only profile on: turn another one on first", name)
+		}
 	}
 	var members []*config.Service
 	before := map[string]bool{}
@@ -793,8 +819,47 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 		return err
 	}
 	if on && len(up) > 0 {
-		return s.Up(ctx, out, up...)
+		fmt.Fprintf(out, "In the stack, not started: %s. Start all starts them.\n", strings.Join(up, ", "))
 	}
 	// The gateway's routes changed.
-	return s.compose(ctx, c, st, out, append([]string{"up", "-d"}, generated(c)...)...)
+	return s.refreshGenerated(ctx, c, st, out)
+}
+
+func profileExists(c *config.Config, name string) bool {
+	for _, svc := range c.Services {
+		for _, p := range svc.Profiles {
+			if p == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EnsureProfile turns the first profile on in a workspace with profiles and none on, starting
+// nothing: a workspace with profiles always has one on.
+func (s *Stack) EnsureProfile() error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	first := ""
+	for _, svc := range c.Services {
+		for _, p := range svc.Profiles {
+			if st.ProfileOn(p) {
+				return nil
+			}
+			if first == "" {
+				first = p
+			}
+		}
+	}
+	if first == "" {
+		return nil
+	}
+	if st, err = s.Store.Update(func(st *state.State) { st.Profiles = append(st.Profiles, first) }); err != nil {
+		return err
+	}
+	_, err = generate.Write(c, st)
+	return err
 }

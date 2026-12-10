@@ -86,7 +86,7 @@ func TestDeveloperIsSanitized(t *testing.T) {
 }
 
 func TestRepositoryConfigLoads(t *testing.T) {
-	root, _ := filepath.Abs("../../examples/device-management")
+	root, _ := filepath.Abs("../../examples/microservices")
 	data, err := os.ReadFile(filepath.Join(root, FileName))
 	if err != nil {
 		t.Fatal(err)
@@ -98,14 +98,14 @@ func TestRepositoryConfigLoads(t *testing.T) {
 	if c.Gateway.Port != 8080 {
 		t.Errorf("gateway port from the environment: got %d", c.Gateway.Port)
 	}
-	train := c.Service("train")
-	if train == nil || train.Name != "train-service" {
-		t.Fatal("train-service by its short name")
+	order := c.Service("order")
+	if order == nil || order.Name != "order-service" {
+		t.Fatal("order-service by its short name")
 	}
-	if train.Build.Ref != "main" {
-		t.Errorf("an empty service ref falls back to the repo's: %q", train.Build.Ref)
+	if order.Build.Ref != "main" {
+		t.Errorf("an empty service ref falls back to the repo's: %q", order.Build.Ref)
 	}
-	if g, _ := train.Env.Get("TRAIN_DEVICE_KAFKA_GROUP"); g != "train-service-inbound-local-ayse" {
+	if g, _ := order.Env.Get("ORDER_KAFKA_GROUP"); g != "order-service-local-ayse" {
 		t.Errorf("group: %q", g)
 	}
 	if v, _ := c.Service("kafka").Env.Get("KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS"); v != "3000" {

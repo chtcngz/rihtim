@@ -1,14 +1,14 @@
-# The local stack: every service in Docker behind one gateway, any of them replaceable by the
-# developer's own process (IDE, debugger) without touching the gateway or the UI. rihtim (the CLI)
-# and rihtim-desktop read this file and generate the compose file and the gateway's config from it
-# (.dev/generated, not committed). See README.md.
+# A sample microservices stack: every service in Docker behind one gateway, any of them replaceable
+# by the developer's own process (IDE, debugger) without touching the gateway or the UI. rihtim (the
+# CLI) and rihtim-desktop read this file and generate the compose file and the gateway's config from
+# it (.rihtim/generated, not committed). See README.md.
 #
 # Values are expanded like docker compose does: ${VAR}, ${VAR:-default}, $$ for a literal $. The
 # variables come from the process environment, then .env (yours, not committed; .env.example is
 # its template), then DEVELOPER: your user name, fit for group and folder names.
 #
 # A service:
-#   short:       the name commands and the app also accept (train for train-service)
+#   short:       the name commands and the app also accept (order for order-service)
 #   group:       the heading it is listed under
 #   enabled:     false: not in the stack until turned on (rihtim enable <service>, or the app)
 #   image:       pulled as it is; or
@@ -23,7 +23,7 @@
 #   host_env:    its environment when run on your machine (rihtim env <service>, the app's IDE tab)
 #   compose:     anything else of the compose service, as compose takes it
 
-project: dm-dev
+project: shop-dev
 
 gateway:
   # http://localhost:<port>: the UI and every service's route. Windows: if port 80 is taken
@@ -34,17 +34,17 @@ switch:
   # Seconds your process's port stays closed before its container starts again: an IDE restart
   # fits in it without the container starting in between.
   grace: ${SWITCH_GRACE:-20}
-  # docker stop's timeout: train-service hands its devices over on the way down.
+  # docker stop's timeout: a service may have work to hand over on the way down.
   stop_timeout: 30
 
 repos:
-  device-management:
+  shop:
     # A checkout on this machine; its working tree and branch are not touched: refs are fetched
-    # from its origin and exported under .dev/src.
-    dir: ${DEVICE_MANAGEMENT_DIR:-../../../device-management}
+    # from its origin and exported under .rihtim/src.
+    dir: ${SHOP_DIR:-../../../shop}
     # A branch, tag or commit whose latest commit is built; "." for the checkout's working tree as
     # it is, uncommitted changes included.
-    ref: ${DEVICE_MANAGEMENT_REF:-main}
+    ref: ${SHOP_REF:-main}
 
 builders:
   # One Spring Boot module of a Maven multi-module repository: MODULE names it.
@@ -67,19 +67,17 @@ services:
 
   postgres:
     group: infrastructure
-    image: postgis/postgis:16-3.4
+    image: postgres:16
     env:
-      POSTGRES_DB: devicemanagement
+      POSTGRES_DB: shop
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     compose:
-      # The connection budget the services' pools are sized against (device-management:
-      # docs/proje-yapisi.md §9.1).
       command: ["postgres", "-c", "max_connections=100"]
       ports: ["${POSTGRES_PORT:-5432}:5432"]
       volumes: ["pgdata:/var/lib/postgresql/data"]
       healthcheck:
-        test: ["CMD-SHELL", "pg_isready -U postgres -d devicemanagement"]
+        test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
         interval: 5s
         timeout: 3s
         retries: 20
@@ -104,9 +102,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      # train-service's device ownership asks for a 3 s session timeout and does not start against
-      # a broker whose minimum is above it; Kafka's own minimum is 6 s (device-management:
-      # docs/cihaz-sahipligi.md §6.1).
+      # Consumers that ask for a short session timeout (fast rebalances while developing) do not
+      # start against a broker whose minimum is above it; Kafka's own minimum is 6 s.
       KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS: 3000
     compose:
       ports: ["${KAFKA_PORT:-9092}:9092"]
@@ -129,12 +126,12 @@ services:
     compose:
       ports: ["${NATS_PORT:-4222}:4222"]
 
-  # Off by default: recordings go to the dev environment's object store (.env). On for working
-  # offline, with TRAIN_WATERFALL_STORAGE_* pointed at it (.env.example).
+  # Off by default: files go to a shared object store (.env). On for working offline, with
+  # ORDER_STORAGE_* pointed at it (.env.example).
   minio:
     group: infrastructure
     enabled: false
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    image: minio/minio:latest
     env:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
@@ -143,29 +140,29 @@ services:
       ports: ["9000:9000", "9001:9001"]
       volumes: ["miniodata:/data"]
 
-  # --- device-management -----------------------------------------------------------------------
+  # --- built from the shop repository ----------------------------------------------------------
 
-  # Owns the core and dm schemas, which train-service reads; train-service waits by restarting.
-  device-service:
-    short: device
-    group: device-management
+  # Owns the catalog schema, which order-service reads; order-service waits by restarting.
+  catalog-service:
+    short: catalog
+    group: shop
     build:
-      repo: device-management
-      ref: ${DEVICE_SERVICE_REF:-}
+      repo: shop
+      ref: ${CATALOG_SERVICE_REF:-}
       builder: maven-module
       args:
-        MODULE: device-service
+        MODULE: catalog-service
     port: 8081
-    local_port: ${DEVICE_SERVICE_LOCAL_PORT:-8081}
-    route: /device
+    local_port: ${CATALOG_SERVICE_LOCAL_PORT:-8081}
+    route: /catalog
     switch: true
     env:
-      POSTGRES_URL: jdbc:postgresql://postgres:5432/devicemanagement
+      POSTGRES_URL: jdbc:postgresql://postgres:5432/shop
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       REDIS_HOST: redis
       NATS_URL: nats://nats:4222
     host_env:
-      POSTGRES_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/devicemanagement
+      POSTGRES_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
       KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}
       NATS_URL: nats://localhost:${NATS_PORT:-4222}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -176,47 +173,45 @@ services:
         postgres: {condition: service_healthy}
         kafka: {condition: service_healthy}
 
-  train-service:
-    short: train
-    group: device-management
+  order-service:
+    short: order
+    group: shop
     build:
-      repo: device-management
-      ref: ${TRAIN_SERVICE_REF:-}
+      repo: shop
+      ref: ${ORDER_SERVICE_REF:-}
       builder: maven-module
       args:
-        MODULE: train-service
+        MODULE: order-service
     port: 8082
-    local_port: ${TRAIN_SERVICE_LOCAL_PORT:-8082}
-    route: /train
+    local_port: ${ORDER_SERVICE_LOCAL_PORT:-8082}
+    route: /order
     switch: true
     env:
-      DB_URL: jdbc:postgresql://postgres:5432/devicemanagement
+      DB_URL: jdbc:postgresql://postgres:5432/shop
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       NATS_URL: nats://nats:4222
       SPRING_DATA_REDIS_HOST: redis
-      # Your own group on the device brokers, the same one your IDE run uses: with the default one,
-      # this stack would take devices' event flows from the dev environment and from the other
-      # developers' stacks.
-      TRAIN_DEVICE_KAFKA_GROUP: ${TRAIN_DEVICE_KAFKA_GROUP:-train-service-inbound-local-${DEVELOPER}}
-      TRAIN_WATERFALL_RECORD_DIRECTORY: /tmp/waterfall
-      TRAIN_WATERFALL_STORAGE_ENDPOINT: ${TRAIN_WATERFALL_STORAGE_ENDPOINT:-}
-      TRAIN_WATERFALL_STORAGE_ACCESS_KEY: ${TRAIN_WATERFALL_STORAGE_ACCESS_KEY:-}
-      TRAIN_WATERFALL_STORAGE_SECRET_KEY: ${TRAIN_WATERFALL_STORAGE_SECRET_KEY:-}
-      TRAIN_WATERFALL_STORAGE_BUCKET: ${TRAIN_WATERFALL_STORAGE_BUCKET:-device}
+      # Your own consumer group on a shared broker, the same one your IDE run uses: with the
+      # default one, this stack would take events meant for the other developers' stacks.
+      ORDER_KAFKA_GROUP: ${ORDER_KAFKA_GROUP:-order-service-local-${DEVELOPER}}
+      ORDER_STORAGE_ENDPOINT: ${ORDER_STORAGE_ENDPOINT:-}
+      ORDER_STORAGE_ACCESS_KEY: ${ORDER_STORAGE_ACCESS_KEY:-}
+      ORDER_STORAGE_SECRET_KEY: ${ORDER_STORAGE_SECRET_KEY:-}
+      ORDER_STORAGE_BUCKET: ${ORDER_STORAGE_BUCKET:-orders}
       # Your own folder in the shared object store (.env.example).
-      TRAIN_WATERFALL_STORAGE_FOLDER: ${TRAIN_WATERFALL_STORAGE_FOLDER:-waterfall-local-${DEVELOPER}}
+      ORDER_STORAGE_FOLDER: ${ORDER_STORAGE_FOLDER:-orders-local-${DEVELOPER}}
     host_env:
-      DB_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/devicemanagement
+      DB_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
       KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}
       NATS_URL: nats://localhost:${NATS_PORT:-4222}
       SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
-      TRAIN_DEVICE_KAFKA_GROUP: ${TRAIN_DEVICE_KAFKA_GROUP:-train-service-inbound-local-${DEVELOPER}}
+      ORDER_KAFKA_GROUP: ${ORDER_KAFKA_GROUP:-order-service-local-${DEVELOPER}}
       # A minio of this stack is http://minio:9000 for the container, http://localhost:9000 here.
-      TRAIN_WATERFALL_STORAGE_ENDPOINT: ${TRAIN_WATERFALL_STORAGE_HOST_ENDPOINT:-${TRAIN_WATERFALL_STORAGE_ENDPOINT:-}}
-      TRAIN_WATERFALL_STORAGE_ACCESS_KEY: ${TRAIN_WATERFALL_STORAGE_ACCESS_KEY:-}
-      TRAIN_WATERFALL_STORAGE_SECRET_KEY: ${TRAIN_WATERFALL_STORAGE_SECRET_KEY:-}
-      TRAIN_WATERFALL_STORAGE_BUCKET: ${TRAIN_WATERFALL_STORAGE_BUCKET:-device}
-      TRAIN_WATERFALL_STORAGE_FOLDER: ${TRAIN_WATERFALL_STORAGE_FOLDER:-waterfall-local-${DEVELOPER}}
+      ORDER_STORAGE_ENDPOINT: ${ORDER_STORAGE_HOST_ENDPOINT:-${ORDER_STORAGE_ENDPOINT:-}}
+      ORDER_STORAGE_ACCESS_KEY: ${ORDER_STORAGE_ACCESS_KEY:-}
+      ORDER_STORAGE_SECRET_KEY: ${ORDER_STORAGE_SECRET_KEY:-}
+      ORDER_STORAGE_BUCKET: ${ORDER_STORAGE_BUCKET:-orders}
+      ORDER_STORAGE_FOLDER: ${ORDER_STORAGE_FOLDER:-orders-local-${DEVELOPER}}
     compose:
       restart: unless-stopped
       depends_on:
@@ -249,13 +244,13 @@ services:
     switch: true
     env:
       SERVER_PORT: 8083
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/devicemanagement
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shop
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
     host_env:
       SERVER_PORT: ${USER_SERVICE_LOCAL_PORT:-8083}
-      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/devicemanagement
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
@@ -275,14 +270,14 @@ services:
     switch: true
     env:
       SERVER_PORT: 8084
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/devicemanagement
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shop
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
     host_env:
       SERVER_PORT: ${REPORT_SERVICE_LOCAL_PORT:-8084}
-      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/devicemanagement
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:${POSTGRES_PORT:-5432}/shop
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       SPRING_KAFKA_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-9092}

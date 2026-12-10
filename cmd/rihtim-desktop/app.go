@@ -110,6 +110,8 @@ func (a *App) open(root string) error {
 	if err != nil {
 		return err
 	}
+	// Opening a workspace starts nothing; it only makes sure one of its profiles is on.
+	_ = s.EnsureProfile()
 	a.mu.Lock()
 	a.stack = s
 	a.settings.Workspace = s.Root
@@ -276,6 +278,11 @@ func (a *App) start(title, service string, notify bool, op func(ctx context.Cont
 	if err != nil {
 		return "", err
 	}
+	return a.startTask(title, service, notify, func(ctx context.Context, out *eventWriter) error { return op(ctx, s, out) })
+}
+
+// startTask runs an operation that needs no workspace (the Docker screens') as a task.
+func (a *App) startTask(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) (string, error) {
 	a.mu.Lock()
 	for _, t := range a.tasks {
 		if t.Running && service != "" && (t.Service == service || t.Service == "*") {
@@ -293,7 +300,7 @@ func (a *App) start(title, service string, notify bool, op func(ctx context.Cont
 
 	runtime.EventsEmit(a.ctx, "task:start", *t)
 	go func() {
-		err := op(ctx, s, t.out)
+		err := op(ctx, t.out)
 		cancelled := ctx.Err() != nil
 		t.out.Close()
 		cancel()

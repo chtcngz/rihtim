@@ -74,6 +74,26 @@ Bir kez çalışıp 0 ile çıkan servisler (`jasper-init` gibi) **Completed** g
 
 CLI karşılıkları: `rihtim files <servis>`, `rihtim yaml <servis> [--compose]`, `rihtim traefik`.
 
+## Docker ekranı
+
+Sol alttaki **Docker**, workspace'ten bağımsız olarak tüm Docker engine'ini gösterir; Docker Desktop'a
+gerek bırakmaz:
+
+- **Overview:** canlı CPU ve bellek (son 3 dakikanın grafiğiyle), container sayıları, ağ trafiği,
+  `docker system df` disk kullanımı (image, container, volume, build cache) ve her birinde ne kadar
+  yer açılabileceği, tek tıkla temizlik; engine bilgisi; en çok kaynak kullanan container'lar.
+- **Containers:** her container, compose projesine göre gruplu; durdur/başlat/yeniden başlat/duraklat/
+  sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`.
+- **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve
+  kullanılmayanları temizleme.
+- **Volumes:** boyut, hangi container'ın kullandığı, compose projesi; kullanılmayanları silme.
+- **Networks:** hangi container'ların bağlı olduğu; kullanılmayanları silme.
+- **Terminal:** container içinde gerçek bir TTY (bash varsa bash, yoksa sh), sekmeli oturumlar.
+  Ctrl+Shift+C/V kopyala-yapıştır, sağ tık yapıştırır, Ctrl +/− yazı boyutu, Ctrl+Tab oturumlar
+  arasında gezer. Her servisin kendi sayfasında da bir **Terminal** sekmesi var. Terminal, Docker
+  Engine API'sine doğrudan bağlanır (Windows'ta named pipe, diğerlerinde unix socket; `DOCKER_HOST`
+  ya da aktif `docker context`).
+
 ## Export
 
 | | |
@@ -159,8 +179,12 @@ services:
 ```
 
 - **profiles**: compose'daki anlamıyla. Kenar çubuğundaki profil düğmeleri (ya da
-  `rihtim profile on train`) o profildeki servisleri stack'e katar/çıkarır. Bir servisin kendi
-  aç/kapa ayarı profilden önce gelir.
+  `rihtim profile on train`) o profildeki servisleri stack'e katar/çıkarır; açılan profil servislerini
+  başlatmaz, **Start all** (ya da servisin kendi Start'ı) başlatır. Profili olan bir workspace'te
+  en az bir profil hep açıktır: sonuncusu kapatılamaz, hiçbiri açık değilse ilki açılır. Bir
+  servisin kendi aç/kapa ayarı profilden önce gelir.
+- Workspace açmak hiçbir şeyi başlatmaz; stack çalışmıyorken yapılan değişiklikler (profil, servis
+  kapatma, env) yalnızca üretilen dosyalara yazılır.
 - **extends**: bağlantı korunur, taban servis (`golge-env`) her `generate`'te dosyasından okunup
   birleştirilir (image, env_file, environment, labels, volumes...). Taban dosyası servisin Files
   sekmesinde ilk sıradadır; düzenlediğinde onu kullanan bütün servisler bir sonraki restart'ta alır.
@@ -191,7 +215,8 @@ sonra `.env`'den gelir. Eski `devenv.yaml` workspace'leri de okunur.
 
 - `examples/compose-sample`: Traefik'li, `envs/`, `imports/`, `ymls/` yapısında örnek bir compose
   projesi ve import edilmiş `rihtim.yaml`'ı. `rihtim import examples/compose-sample --dry-run`.
-- `examples/device-management`: Rıhtım'ın çıktığı proje; kendi README'si orada.
+- `examples/microservices`: bir repodan build edilen servisler, IDE'ye geçiş (switch), Kafka/Postgres
+  ve kapalı başlayan örnek servislerle genel bir `rihtim.yaml`.
 
 ## Derleme
 

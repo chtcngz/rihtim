@@ -1,6 +1,6 @@
 # Rıhtım: ne yapıldı
 
-device-management için yazılmış `devenv`, her docker compose projesini yönetebilen **Rıhtım**'a
+Tek bir projeye özel yazılmış `devenv`, her docker compose projesini yönetebilen **Rıhtım**'a
 dönüştürüldü. Ekran görüntüsündeki yapı (`envs/`, `imports/`, `ymls/`, `.env`, `<<: *infra-env`
 anchor'ları, `env_file`, Traefik ve label'ları) bire bir hedeflendi. O proje diskte olmadığı için aynı
 yapıda bir örnek kuruldu: `examples/compose-sample`.
@@ -170,21 +170,14 @@ Not: `redirectScheme`'de `port` yoksa Traefik https isteğini de 443'e yönlendi
 | `internal/bundle/`, `internal/workspaces/` | export/import zip, workspace listesi |
 | `cmd/rihtim/workspace_cmds.go` | `import`, `export`, `workspaces` komutları |
 | `examples/compose-sample/` | ekran görüntüsündeki yapıda örnek proje + import edilmiş `rihtim.yaml` |
-| `examples/device-management/` | eski `devenv.yaml` (artık `rihtim.yaml`), `.env`'in bir kopyası ve eski README |
+| `examples/microservices/` | kaynaktan build edilen servisler, switch ve örnek servislerle genel bir `rihtim.yaml` |
 
 ## Bilmen gerekenler
 
 - **Hiçbir şey commit edilmedi.** Değişiklikler `claude/hopeful-lamport-08nl6u` branch'inin çalışma
   kopyasında.
 - **Çalışan stack'ler:** `sample-stack` hâlâ koşuyor (8088, 8089, 8098, 19092 port'ları);
-  durdurmak için `bin\rihtim.exe -C sample-stack down`. Senin `dm-dev` stack'ine dokunulmadı; o hâlâ
-  eski `.dev/generated` dosyalarıyla, Caddy ile koşuyor.
-- **device-management artık Traefik ile kalkar.** `rihtim -C dm-dev up` ilk seferde gateway'i
-  Traefik'e çevirir. Eski davranış için `rihtim.yaml`'da `gateway: {kind: caddy}`.
-  Kök dizindeki `.env` yerinde duruyor; `examples/device-management/.env` ondan kopyalandı
-  (sadece `DEVICE_MANAGEMENT_DIR` yolu yeni konuma göre düzeltildi).
-  Kökteki eski `.dev/` klasörü (build kaynak kopyaları, ~22 MB; durum dosyası boş) artık kullanılmıyor.
-  Yeni yerde ilk `update`'te kaynaklar yeniden kopyalanır; `dm-dev`'i yeni yerden kaldırdıktan sonra silinebilir.
+  durdurmak için `bin\rihtim.exe -C sample-stack down`.
 - Gerçek projen (ekran görüntüsündeki) üzerinde denenmedi; onu verdiğinde ilk iş
   `rihtim import <klasör> --dry-run` ile ne çıkacağına bakmak olur. Dönüştürülemeyen şeyler
   (configs/secrets, karmaşık router kuralları) uyarı olarak listelenir ve label olarak bırakılır.

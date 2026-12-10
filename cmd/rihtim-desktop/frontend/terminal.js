@@ -1,0 +1,348 @@
+// Terminals in containers (the Docker view's Terminal tab): xterm.js over a TTY the Go side opens
+// with the engine's API (terminal.go). Sessions live on while other screens are open; each keeps
+// its xterm and its element, put back in place when the tab is shown again.
+"use strict";
+
+// Soft colors on a dark gray, not black: easy on the eyes for hours, every ANSI color still apart.
+const TERM_THEME = {
+  background: "#14171d", foreground: "#c8ccd4", cursor: "#8fb4f0", cursorAccent: "#14171d",
+  selectionBackground: "rgba(143, 180, 240, .26)", selectionInactiveBackground: "rgba(143, 180, 240, .14)",
+  black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
+  brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
+};
+
+const termPrefs = (() => {
+  const d = { font: 13, shell: "auto", user: "", copyOnSelect: true };
+  try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.term") || "{}")); } catch (e) { return d; }
+})();
+function saveTermPrefs() { try { localStorage.setItem("rihtim.term", JSON.stringify(termPrefs)); } catch (e) { /* a nicety */ } }
+
+// picker: the New terminal menu {open, filter, index}
+const T = { sessions: [], active: null, seq: 0, observer: null, picker: { open: false, filter: "", index: 0 } };
+
+const activeSession = () => T.sessions.find((s) => s.key === T.active);
+
+// Opens a shell in a container and shows it in the Docker view's Terminal tab.
+async function openTerminal(container, name) {
+  const s = newSession(container, name, null);
+  T.active = s.key;
+  dk.tab = "terminal";
+  state.view = "docker";
+  render();
+  await connect(s);
+}
+
+// A session, not connected yet. service: the workspace service whose tab it belongs to, if any.
+function newSession(container, name, service) {
+  const s = { key: ++T.seq, container, name, service, id: null, status: "connecting", code: null, shell: termPrefs.shell, user: termPrefs.user };
+  s.el = document.createElement("div");
+  s.el.className = "term-host";
+  s.term = new Terminal({
+    theme: TERM_THEME, fontFamily: '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace',
+    fontSize: termPrefs.font, lineHeight: 1.22, letterSpacing: 0, cursorBlink: true, cursorStyle: "bar", cursorWidth: 2,
+    scrollback: 10000, smoothScrollDuration: 80, drawBoldTextInBrightColors: false, minimumContrastRatio: 1,
+    allowProposedApi: false, rightClickSelectsWord: false,
+  });
+  s.fit = new FitAddon.FitAddon();
+  s.term.loadAddon(s.fit);
+  s.term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, uri) => api().OpenURL(uri)));
+  s.term.attachCustomKeyEventHandler((ev) => termKeys(s, ev));
+  s.term.onData((data) => {
+    if (s.status === "ended") { if (data === "\r") connect(s); return; }
+    if (s.id) api().TerminalInput(s.id, data).catch(() => {});
+  });
+  s.term.onResize(({ cols, rows }) => { if (s.id) api().TerminalResize(s.id, cols, rows).catch(() => {}); });
+  s.term.onSelectionChange(() => {
+    if (!termPrefs.copyOnSelect) return;
+    const text = s.term.getSelection();
+    if (text) window.runtime.ClipboardSetText(text);
+  });
+  s.el.addEventListener("contextmenu", async (ev) => {
+    // Right click pastes, as in Windows Terminal; with a selection, copies it first.
+    ev.preventDefault();
+    const sel = s.term.getSelection();
+    if (sel) { window.runtime.ClipboardSetText(sel); s.term.clearSelection(); return; }
+    paste(s);
+  });
+  T.sessions.push(s);
+  return s;
+}
+
+// Puts a session's terminal in a stage, opening the xterm the first time, and follows its size.
+function mountSession(s, stage) {
+  if (s.el.parentNode !== stage) { stage.innerHTML = ""; stage.appendChild(s.el); }
+  if (!s.term.element) s.term.open(s.el);
+  requestAnimationFrame(() => { fitActive(); if (!T.picker.open) s.term.focus(); });
+  if (!T.observer) T.observer = new ResizeObserver(() => fitActive());
+  T.observer.disconnect();
+  T.observer.observe(stage);
+}
+
+// A workspace service's Terminal tab: its own shell, kept while the app runs; a new container (the
+// service was recreated) gets a new shell.
+function renderServiceTerminal(body, svc) {
+  body.innerHTML = `<div class="term-wrap"><div class="term-bar" id="term-bar"></div><div class="term-stage" id="term-stage"></div></div>`;
+  const id = svc.container && svc.container.id;
+  let s = T.sessions.find((x) => x.service === svc.name);
+  if (s && id && s.container !== id) {
+    s.container = id;
+    T.active = s.key;
+    s.term.reset();
+    connect(s);
+  }
+  const fresh = !s;
+  if (fresh) s = newSession(id, svc.label || svc.name, svc.name);
+  T.active = s.key;
+  paintTermChrome();
+  mountSession(s, $("#term-stage"));
+  if (fresh) connect(s);
+}
+
+async function connect(s) {
+  if (s.id) api().TerminalClose(s.id);
+  s.id = null;
+  s.status = "connecting";
+  paintTermChrome();
+  // The size the shell starts with: the stage's, once it is laid out.
+  await new Promise((r) => requestAnimationFrame(r));
+  fitActive();
+  try {
+    s.id = await api().TerminalOpen(s.container, { shell: s.shell, user: s.user, cols: s.term.cols, rows: s.term.rows });
+    s.status = "open";
+    if (T.active === s.key) s.term.focus();
+  } catch (e) {
+    s.status = "ended";
+    s.term.write(`\r\n\x1b[38;2;224;123;131m✗ ${String(e).replace(/\n/g, "\r\n")}\x1b[0m\r\n\x1b[2mPress Enter to try again.\x1b[0m\r\n`);
+  }
+  paintTermChrome();
+}
+
+function closeTerminal(key) {
+  const i = T.sessions.findIndex((s) => s.key === key);
+  if (i < 0) return;
+  const s = T.sessions[i];
+  if (s.id) api().TerminalClose(s.id);
+  s.term.dispose();
+  s.el.remove();
+  T.sessions.splice(i, 1);
+  if (T.active === key) T.active = (T.sessions[i] || T.sessions[i - 1] || {}).key || null;
+  if (state.view === "service") { state.tab = "logs"; return render(); }
+  renderTerminalTab();
+}
+
+async function paste(s) {
+  let text = "";
+  try { text = await window.runtime.ClipboardGetText(); } catch (e) { /* nothing to paste */ }
+  if (text) s.term.paste(text);
+}
+
+// Ctrl+Shift+C/V copy and paste (Ctrl+C stays the shell's interrupt), Ctrl+= / Ctrl+- / Ctrl+0 size
+// the font, Ctrl+Shift+T opens another shell in the same container, Ctrl+Tab goes to the next.
+function termKeys(s, ev) {
+  if (ev.type !== "keydown") return true;
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.shiftKey && ev.code === "KeyC") { const t = s.term.getSelection(); if (t) window.runtime.ClipboardSetText(t); return false; }
+  if (mod && ev.shiftKey && ev.code === "KeyV") { paste(s); return false; }
+  if (mod && ev.shiftKey && ev.code === "KeyT") { openTerminal(s.container, s.name); return false; }
+  if (mod && ev.code === "Tab") { cycleTerm(ev.shiftKey ? -1 : 1); return false; }
+  if (mod && (ev.key === "=" || ev.key === "+")) { setFont(termPrefs.font + 1); return false; }
+  if (mod && ev.key === "-") { setFont(termPrefs.font - 1); return false; }
+  if (mod && ev.key === "0") { setFont(13); return false; }
+  return true;
+}
+
+function cycleTerm(step) {
+  if (T.sessions.length < 2) return;
+  const i = T.sessions.findIndex((s) => s.key === T.active);
+  T.active = T.sessions[(i + step + T.sessions.length) % T.sessions.length].key;
+  renderTerminalTab();
+}
+
+function setFont(size) {
+  termPrefs.font = Math.max(9, Math.min(24, size));
+  saveTermPrefs();
+  for (const s of T.sessions) s.term.options.fontSize = termPrefs.font;
+  fitActive();
+  paintTermChrome();
+}
+
+function fitActive() {
+  const s = activeSession();
+  if (!s || !s.el.isConnected || !s.el.offsetWidth) return;
+  try { s.fit.fit(); } catch (e) { /* not laid out yet */ }
+}
+
+// --- the tab ------------------------------------------------------------------------------------------
+
+function terminalBodyHTML() {
+  return `<div class="term-wrap">
+    <div class="term-tabs"><div class="term-tab-list" id="term-tabs"></div><div class="term-new" id="term-picker"></div></div>
+    <div class="term-bar" id="term-bar"></div>
+    <div class="term-stage" id="term-stage"></div>
+  </div>`;
+}
+
+function renderTerminalTab() {
+  if (state.view !== "docker" || dk.tab !== "terminal") return;
+  const stage = $("#term-stage");
+  if (!stage) return;
+  paintTermChrome();
+  stage.innerHTML = "";
+  const s = activeSession();
+  if (!s) {
+    stage.innerHTML = terminalEmptyHTML();
+    return;
+  }
+  mountSession(s, stage);
+}
+
+function runningContainers() {
+  return (dk.containers || []).filter((c) => c.state === "running");
+}
+
+function terminalEmptyHTML() {
+  const cs = runningContainers();
+  return `<div class="term-empty">
+    <div class="term-empty-icon">&gt;_</div>
+    <h2>Open a shell in a container</h2>
+    <p class="dim">bash when the image has it, else sh. Ctrl+Shift+C / V copy and paste, a right click pastes, Ctrl + / − sizes the text.</p>
+    ${cs.length ? `<div class="term-picks">${cs.map((c) => `<button class="term-pick" data-term-open="${esc(c.id)}" data-name="${esc(c.service || c.name)}">
+        <span class="dot docker"></span><span class="n">${esc(c.service || c.name)}</span><span class="p">${esc(c.project || c.image)}</span></button>`).join("")}</div>`
+      : `<div class="note">${dk.containers ? "No container is running." : "Loading the containers…"}</div>`}
+  </div>`;
+}
+
+function paintTermChrome() {
+  const tabs = $("#term-tabs"), bar = $("#term-bar");
+  if (!bar) return;
+  const dot = (s) => s.status === "open" ? "docker" : s.status === "connecting" ? "starting" : "stopped";
+  if (tabs) {
+    tabs.innerHTML = T.sessions.map((s) => `<div class="term-tab ${s.key === T.active ? "on" : ""}" data-term-tab="${s.key}" title="${esc(s.name)}">
+      <span class="dot ${dot(s)}"></span><span class="n">${esc(s.name)}</span>
+      <button class="term-x" data-term-close="${s.key}" title="Close (the shell ends)">×</button></div>`).join("");
+    paintPicker();
+  }
+  const s = activeSession();
+  if (!s) { bar.innerHTML = ""; bar.classList.add("hidden"); return; }
+  bar.classList.remove("hidden");
+  bar.innerHTML = `
+    <span class="term-status ${dot(s)}">${s.status === "open" ? "Connected" : s.status === "connecting" ? "Connecting…" : "Ended"}</span>
+    <span class="dim small mono">${esc(shortId(s.container))}</span>
+    <span class="spacer"></span>
+    <label class="small dim">Shell <select id="term-shell">${["auto", "bash", "zsh", "ash", "sh"].map((x) => `<option ${s.shell === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+    <label class="small dim">User <input type="text" id="term-user" placeholder="default" value="${esc(s.user)}" spellcheck="false"></label>
+    <button class="btn" data-term-reconnect title="Start the shell again with these">↻ Reconnect</button>
+    <span class="sep"></span>
+    <button class="icon-btn" data-term-font="-1" title="Smaller (Ctrl −)">A−</button>
+    <span class="small dim mono" style="min-width:22px;text-align:center">${termPrefs.font}</span>
+    <button class="icon-btn" data-term-font="1" title="Larger (Ctrl +)">A+</button>
+    <button class="icon-btn" data-term-clear title="Clear the screen and scrollback">⌫</button>
+    <label class="check small" title="Selected text is copied at once"><input type="checkbox" id="term-cos" ${termPrefs.copyOnSelect ? "checked" : ""}> copy on select</label>`;
+}
+
+// --- the New terminal menu: searchable, by keyboard too ---------------------------------------------
+
+function pickerItems() {
+  const f = T.picker.filter.trim().toLowerCase();
+  return runningContainers().filter((c) => !f || [c.service, c.name, c.project, c.image].some((x) => String(x || "").toLowerCase().includes(f)));
+}
+
+function pickerListHTML() {
+  const items = pickerItems();
+  T.picker.index = Math.max(0, Math.min(T.picker.index, items.length - 1));
+  if (!items.length) return `<div class="none">${runningContainers().length ? "No running container matches." : "No container is running."}</div>`;
+  return items.map((c, i) => `<button class="item term-item ${i === T.picker.index ? "active" : ""}" data-term-open="${esc(c.id)}" data-name="${esc(c.service || c.name)}">
+      <span class="dot docker"></span><span class="n">${esc(c.service || c.name)}</span><span class="p">${esc(c.project || c.image)}</span></button>`).join("");
+}
+
+function paintPicker() {
+  const host = $("#term-picker");
+  if (!host) return;
+  if (T.picker.open && $("#term-search")) { $("#term-list").innerHTML = pickerListHTML(); return; }
+  host.innerHTML = `<button class="term-new-btn ${T.picker.open ? "on" : ""}" data-term-picker title="Open a shell in a running container">＋ New terminal</button>
+    ${T.picker.open ? `<div class="menu term-menu">
+      <input type="search" id="term-search" placeholder="Search containers…" value="${esc(T.picker.filter)}" spellcheck="false" autocomplete="off">
+      <div class="term-list" id="term-list">${pickerListHTML()}</div></div>` : ""}`;
+  if (T.picker.open) $("#term-search").focus();
+}
+
+function setPicker(open) {
+  T.picker = { open, filter: "", index: 0 };
+  paintPicker();
+  if (!open) { const s = activeSession(); if (s) s.term.focus(); }
+}
+
+document.addEventListener("mousedown", (ev) => {
+  if (T.picker.open && !ev.target.closest("#term-picker")) setPicker(false);
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "term-search") return;
+  T.picker.filter = ev.target.value;
+  T.picker.index = 0;
+  $("#term-list").innerHTML = pickerListHTML();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.id !== "term-search") return;
+  const items = pickerItems();
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    T.picker.index = (T.picker.index + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length);
+    $("#term-list").innerHTML = pickerListHTML();
+    const a = $("#term-list .active");
+    if (a) a.scrollIntoView({ block: "nearest" });
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    const c = items[T.picker.index];
+    if (c) { setPicker(false); openTerminal(c.id, c.service || c.name); }
+  } else if (ev.key === "Escape") {
+    ev.stopPropagation();
+    setPicker(false);
+  }
+});
+
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-term-picker]")) return setPicker(!T.picker.open);
+  const el = ev.target.closest("[data-term-open],[data-term-tab],[data-term-close],[data-term-reconnect],[data-term-font],[data-term-clear]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.termClose) { ev.stopPropagation(); return closeTerminal(Number(d.termClose)); }
+  if (d.termOpen) { if (T.picker.open) T.picker = { open: false, filter: "", index: 0 }; return openTerminal(d.termOpen, d.name); }
+  if (d.termTab) { T.active = Number(d.termTab); return renderTerminalTab(); }
+  const s = activeSession();
+  if (!s) return;
+  if (d.termReconnect !== undefined) { s.term.reset(); return connect(s); }
+  if (d.termFont) return setFont(termPrefs.font + Number(d.termFont));
+  if (d.termClear !== undefined) { s.term.clear(); s.term.focus(); }
+});
+
+document.addEventListener("change", (ev) => {
+  const id = ev.target.id;
+  const s = activeSession();
+  if (id === "term-cos") { termPrefs.copyOnSelect = ev.target.checked; return saveTermPrefs(); }
+  if (!s) return;
+  if (id === "term-shell") { s.shell = termPrefs.shell = ev.target.value; saveTermPrefs(); }
+  if (id === "term-user") { s.user = termPrefs.user = ev.target.value.trim(); saveTermPrefs(); }
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+  window.runtime.EventsOn("term:data", ({ id, data }) => {
+    const s = T.sessions.find((x) => x.id === id);
+    if (!s) return;
+    const bin = atob(data);
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    s.term.write(buf);
+  });
+  window.runtime.EventsOn("term:exit", ({ id, code, error }) => {
+    const s = T.sessions.find((x) => x.id === id);
+    if (!s) return;
+    s.id = null;
+    s.status = "ended";
+    const why = error ? `connection lost: ${error}` : code >= 0 ? `exited with ${code}` : "ended";
+    s.term.write(`\r\n\x1b[2m── ${why} · Enter to start it again ──\x1b[0m\r\n`);
+    paintTermChrome();
+  });
+  window.addEventListener("resize", fitActive);
+});

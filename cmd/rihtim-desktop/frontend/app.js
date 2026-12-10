@@ -23,7 +23,7 @@ const state = {
   workspace: null,
   services: [],
   stats: {},
-  view: "welcome",        // service | activity | config | welcome | workspaces | import
+  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js)
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
@@ -125,13 +125,24 @@ function renderSidebar() {
     g.items.push(s);
   }
   const hidden = state.services.filter(profileHidden).length;
+  const onCount = state.profiles.filter((p) => p.on).length;
   const profiles = state.profiles.length ? `<div class="group-title">Profiles</div>
-    <div class="profiles">${state.profiles.map((p) => `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
-      title="${p.on ? "On: click to turn it off, stopping and hiding" : "Off: click to turn it on, starting"} ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`).join("")}</div>
+    <div class="profiles">${state.profiles.map((p) => {
+      const last = p.on && onCount === 1;
+      return `<button class="chip ${p.on ? "on" : ""} ${last ? "locked" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
+      title="${last ? "The only profile on: turn another one on first" : p.on ? "On: click to turn it off, removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`;
+    }).join("")}</div>
     ${hidden ? `<div class="profiles-note">${hidden} more in profiles that are off</div>` : ""}` : "";
-  $("#services").innerHTML = profiles + groups.map((g) => `
-    <div class="group-title">${esc(g.name)}</div>
-    ${g.items.map((s) => {
+  const folded = foldedGroups();
+  $("#services").innerHTML = profiles + groups.map((g) => {
+    const closed = folded.includes(g.name);
+    const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
+    return `
+    <button class="group-title group-toggle" data-group-toggle="${esc(g.name)}" title="${closed ? "Show" : "Hide"} its services">
+      <span class="chev-g ${closed ? "" : "open"}">▸</span><span class="gname">${esc(g.name)}</span>
+      <span class="gcount">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}${up}/${g.items.length}</span>
+    </button>
+    ${closed ? "" : g.items.map((s) => {
       const st = state.stats[s.name];
       const w = displayWhere(s);
       const meta = busy(s.name) ? `<span class="spin">●●●</span>`
@@ -140,7 +151,8 @@ function renderSidebar() {
       return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
         <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
       </button>`;
-    }).join("")}`).join("");
+    }).join("")}`;
+  }).join("");
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
   badge.textContent = running ? `${running} running` : state.unseenTasks;
@@ -158,6 +170,19 @@ function renderSidebar() {
   $("[data-action=update-all]").disabled = blocked;
 }
 
+// The sidebar's groups the developer folded, per workspace; kept in the browser storage.
+function foldedKey() { return "rihtim.folded." + ((state.workspace && state.workspace.root) || ""); }
+function foldedGroups() {
+  try { return JSON.parse(localStorage.getItem(foldedKey()) || "[]"); } catch (e) { return []; }
+}
+function toggleGroup(name) {
+  const f = foldedGroups();
+  const i = f.indexOf(name);
+  if (i >= 0) f.splice(i, 1); else f.push(name);
+  try { localStorage.setItem(foldedKey(), JSON.stringify(f)); } catch (e) { /* only for this session then */ }
+  renderSidebar();
+}
+
 // --- rendering: main -----------------------------------------------------------------------------
 
 function render() {
@@ -169,6 +194,7 @@ function render() {
   if (state.view === "service") return renderService(main);
   if (state.view === "workspaces") return renderWorkspaces(main);
   if (state.view === "import") return renderImport(main);
+  if (state.view === "docker") return renderDocker(main);
 }
 
 // Leaves the welcome screen for the services once the workspace is known to load and has some; tells
@@ -198,6 +224,7 @@ function renderWelcome(main) {
       <button class="btn primary" data-action="import">Import a project…</button>
       <button class="btn" data-action="choose-workspace">Open a workspace folder…</button>
       <button class="btn" data-view="workspaces">Workspaces</button>
+      <button class="btn" data-view="docker" title="Containers, images, volumes, disk and CPU of the whole engine">Docker</button>
       ${ws.root ? `<button class="btn" data-view="config">Open the configuration</button>` : ""}
     </div></div>`;
 }
@@ -222,6 +249,7 @@ function serviceHeader(s) {
       if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>■ Stop</button>`);
       else a.push(`<button class="btn primary" data-op="start" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>▶ ${s.where === "done" ? "Run again" : "Start"}</button>`);
       a.push(`<button class="btn" data-op="restart" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""}>↻ Restart</button>`);
+      if (running && s.container.id) a.push(`<button class="btn" data-tab="terminal" title="A shell in its container">&gt;_ Terminal</button>`);
       a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
       if (s.switch) {
         a.push(`<span class="sep"></span>`);
@@ -256,6 +284,7 @@ function renderService(main) {
   if (!s) { state.view = "welcome"; return render(); }
   const tabs = [["logs", "Logs"]];
   if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
+  if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) tabs.splice(1, 0, ["terminal", "Terminal"]);
   else if (s.name === "gateway") {
     if (s.label === "traefik") tabs.unshift(["traefik", "Traefik"]);
     tabs.push(["files", "Files"], ["yaml", "YAML"]);
@@ -294,6 +323,7 @@ function renderTab() {
   else if (state.tab === "files") renderFiles(body, s);
   else if (state.tab === "yaml") renderYaml(body, s);
   else if (state.tab === "traefik") renderTraefik(body, s);
+  else if (state.tab === "terminal") renderServiceTerminal(body, s);
 }
 
 // --- logs ------------------------------------------------------------------------------------------
@@ -1840,9 +1870,11 @@ document.addEventListener("click", async (ev) => {
     return traceURL();
   }
   if (d.wsOpen) return openWorkspace(d.wsOpen);
+  if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
     const on = !(p && p.on);
+    if (!on && state.profiles.filter((x) => x.on).length === 1) return toast("One profile stays on", "Turn another profile on first, then this one off.");
     if (p) { p.on = on; renderSidebar(); } // at once; the next status corrects it if the task fails
     return task("SetProfile", d.profile, on);
   }

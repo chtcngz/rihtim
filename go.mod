@@ -3,6 +3,7 @@ module github.com/chtcngz/rihtim
 go 1.26.0
 
 require (
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/wailsapp/wails/v2 v2.17.2
 	golang.org/x/sys v0.48.0
 	gopkg.in/yaml.v3 v3.0.1

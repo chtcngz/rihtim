@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rıhtım</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,6 +21,7 @@
       </div>
       <nav id="services" class="services"></nav>
       <footer class="sidebar-footer">
+        <button class="nav-item" data-view="docker" title="The whole engine: containers, images, volumes, networks, disk, CPU and memory"><span class="nav-icon">◈</span>Docker</button>
         <button class="nav-item" data-view="activity"><span class="nav-icon">≡</span>Activity<span id="activity-badge" class="badge hidden"></span></button>
         <button class="nav-item" data-view="config"><span class="nav-icon">⚙</span>Configuration</button>
         <button class="nav-item" data-view="workspaces"><span class="nav-icon">▤</span>Workspaces</button>
@@ -32,5 +34,10 @@
   <div id="toasts" class="toasts"></div>
   <script src="editor.js"></script>
   <script src="app.js"></script>
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
+  <script src="docker.js"></script>
+  <script src="terminal.js"></script>
 </body>
 </html>
