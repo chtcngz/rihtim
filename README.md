@@ -82,6 +82,12 @@ gerek bırakmaz:
 - **Overview:** canlı CPU ve bellek (son 3 dakikanın grafiğiyle), container sayıları, ağ trafiği,
   `docker system df` disk kullanımı (image, container, volume, build cache) ve her birinde ne kadar
   yer açılabileceği, tek tıkla temizlik; engine bilgisi; en çok kaynak kullanan container'lar.
+- **This computer:** bilgisayarın kendisi: CPU (çekirdek çekirdek), bellek ve swap, ağ hızı, açık
+  kalma süresi, sürücülerin doluluğu (Docker Desktop'ın disk imajının ne kadar yer tuttuğu dahil) ve
+  en çok bellek kullanan süreçler.
+- **Disk uyarıları:** sistem sürücüsü ya da Docker imajının durduğu sürücü dolmak üzereyken (%15 ya da
+  20 GB'ın altında boş alan) veya Docker 10 GB'tan fazla yer açabilecekken kenar çubuğunda, her
+  ekranda sakin bir not çıkar; tıklayınca ilgili ekran açılır.
 - **Containers:** her container, compose projesine göre gruplu; durdur/başlat/yeniden başlat/duraklat/
   sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`.
 - **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve
@@ -89,7 +95,7 @@ gerek bırakmaz:
 - **Volumes:** boyut, hangi container'ın kullandığı, compose projesi; kullanılmayanları silme.
 - **Networks:** hangi container'ların bağlı olduğu; kullanılmayanları silme.
 - **Terminal:** container içinde gerçek bir TTY (bash varsa bash, yoksa sh), sekmeli oturumlar.
-  Ctrl+Shift+C/V kopyala-yapıştır, sağ tık yapıştırır, Ctrl +/− yazı boyutu, Ctrl+Tab oturumlar
+  Ctrl+Shift+C/V kopyala-yapıştır, sağ tık panodakini yapıştırır, seçilen metin kendiliğinden kopyalanır, Ctrl +/− yazı boyutu, Ctrl+Tab oturumlar
   arasında gezer. Her servisin kendi sayfasında da bir **Terminal** sekmesi var. Terminal, Docker
   Engine API'sine doğrudan bağlanır (Windows'ta named pipe, diğerlerinde unix socket; `DOCKER_HOST`
   ya da aktif `docker context`).

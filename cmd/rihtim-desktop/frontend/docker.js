@@ -15,6 +15,7 @@ const dk = {
   objects: null, objectsLoading: false, objectsError: "",
   networks: null,
   history: { cpu: [], mem: [] },
+  host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
   filter: "",
   show: { containers: "all", images: "all", volumes: "all" },
   collapsed: {},            // compose project -> true
@@ -98,6 +99,7 @@ async function dkPoll() {
       for (const k of ["cpu", "mem"]) if (dk.history[k].length > HISTORY) dk.history[k].shift();
     }
     if (dk.tab === "overview") await dkLoadDf(false);
+    if (dk.tab === "computer") await dkLoadHost();
   } catch (e) {
     dk.error = String(e);
   }
@@ -109,7 +111,7 @@ setInterval(dkPoll, 3000);
 
 // --- the view ----------------------------------------------------------------------------------------
 
-const DK_TABS = [["overview", "Overview"], ["containers", "Containers"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Networks"], ["terminal", "Terminal"]];
+const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["containers", "Containers"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Networks"], ["terminal", "Terminal"]];
 
 function renderDocker(main) {
   main.innerHTML = `<div class="head">
@@ -129,6 +131,7 @@ function renderDocker(main) {
   if (dk.tab === "overview") dkLoadDf(true).then(paintDocker);
   if ((dk.tab === "images" || dk.tab === "volumes") && !dk.objects) dkLoadObjects();
   if (dk.tab === "networks" && !dk.networks) dkLoadNetworks();
+  if (dk.tab === "computer" && !dk.host) dkLoadHost().then(paintDocker);
   dkPoll();
 }
 
@@ -182,10 +185,86 @@ function paintDocker() {
   }
   if (!inner) return;
   const html = {
-    overview: overviewHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
+    overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
   }[dk.tab]();
   inner.innerHTML = html;
   paintModalDk();
+}
+
+// --- this computer --------------------------------------------------------------------------------------
+
+async function dkLoadHost() {
+  if (dk.hostPolling) return;
+  dk.hostPolling = true;
+  try {
+    const h = await api().HostSnapshot(true);
+    dk.host = h; dk.hostError = "";
+    const hh = dk.hostHistory;
+    hh.cpu.push(h.cpu); hh.mem.push(h.memUsed); hh.rx.push(h.netRx); hh.tx.push(h.netTx);
+    for (const k of Object.keys(hh)) if (hh[k].length > HISTORY) hh[k].shift();
+  } catch (e) { dk.hostError = String(e); }
+  dk.hostPolling = false;
+}
+
+function uptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+
+const rate = (b) => `${bytes(b)}/s`;
+
+// The level of a drive: warn under 15% or 20 GB free, bad under 7% or 8 GB.
+function driveLevel(d) {
+  const freePct = d.total ? d.free / d.total * 100 : 100;
+  if (freePct < 7 || d.free < 8e9) return "bad";
+  if (freePct < 15 || d.free < 20e9) return "warn";
+  return "";
+}
+
+function computerHTML() {
+  const h = dk.host;
+  if (!h) return dk.hostError ? `<div class="note error">${esc(dk.hostError)}</div>` : `<div class="note">Measuring this computer…</div>`;
+  const hh = dk.hostHistory;
+  const memPct = h.memTotal ? h.memUsed / h.memTotal * 100 : 0;
+  const tiles = `<div class="tiles">
+    <div class="tile"><div class="tl">CPU</div><div class="tv">${pct(h.cpu)}</div>
+      <div class="ts" title="${esc(h.info.cpuModel)}">${h.info.cores} cores · ${h.info.threads} threads</div>${sparkline(hh.cpu, 100, "cpu")}</div>
+    <div class="tile"><div class="tl">Memory</div><div class="tv">${bytes(h.memUsed)}</div>
+      <div class="ts">of ${bytes(h.memTotal)} · ${pct(memPct)}${h.swapTotal ? ` · swap ${bytes(h.swapUsed)}` : ""}</div>
+      ${meter(h.memUsed, h.memTotal, memPct > 85 ? "hot" : "")}${sparkline(hh.mem, h.memTotal, "mem")}</div>
+    <div class="tile"><div class="tl">Network</div><div class="tv small-tv">↓ ${rate(h.netRx)}</div>
+      <div class="ts">↑ ${rate(h.netTx)}</div>${sparkline(hh.rx, 0, "net")}</div>
+    <div class="tile"><div class="tl">Up for</div><div class="tv small-tv">${uptime(h.info.uptime)}</div>
+      <div class="ts">${esc(h.info.name)}</div><div class="ts">${esc(h.info.platform)}</div></div>
+  </div>`;
+
+  const cores = `<div class="card"><h2>Cores <span class="hint">${esc(h.info.cpuModel)}</span></h2>
+    <div class="cores">${(h.perCore || []).map((c, i) => `<div class="core" title="Thread ${i}: ${pct(c)}"><span style="height:${Math.max(2, c).toFixed(0)}%" class="${c > 85 ? "hot" : ""}"></span></div>`).join("")}</div></div>`;
+
+  const disks = `<div class="card"><h2>Drives</h2>
+    ${(h.disks || []).map((d) => {
+      const lvl = driveLevel(d);
+      const images = (h.docker || []).filter((x) => x.mount === d.mount);
+      return `<div class="drive ${lvl}">
+        <div class="row" style="flex-wrap:nowrap"><b class="mono">${esc(d.mount)}</b><span class="dim small">${esc(d.fs)}${d.system ? " · system" : ""}</span>
+          <span class="spacer" style="flex:1"></span><span class="small"><b>${bytes(d.free)}</b> <span class="dim">free of ${bytes(d.total)}</span></span></div>
+        <div class="drive-bar"><span style="width:${d.usage.toFixed(1)}%"></span>${(() => {
+          // Docker's images, drawn inside the used part, at its end.
+          const w = Math.min(d.usage, images.reduce((a, x) => a + x.size, 0) / d.total * 100);
+          return w > 0 ? `<i style="left:${(d.usage - w).toFixed(2)}%;width:${Math.max(w, 0.6).toFixed(2)}%" title="Docker's disk images: ${bytes(images.reduce((a, x) => a + x.size, 0))}"></i>` : "";
+        })()}</div>
+        ${images.length ? `<div class="small dim"><span class="swatch-docker"></span>Docker Desktop's disk image${images.length > 1 ? "s" : ""}: <b>${bytes(images.reduce((a, x) => a + x.size, 0))}</b> — it grows as images and volumes do, and does not shrink by itself.</div>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+
+  const maxMem = Math.max(1, ...(h.processes || []).map((p) => p.memory));
+  const procs = `<div class="card"><h2>Using the most memory <span class="hint">CPU since the last look</span></h2>
+    <table class="grid"><tr><th>Process</th><th>PID</th><th style="width:40%">Memory</th><th>CPU</th></tr>
+    ${(h.processes || []).map((p) => `<tr><td>${esc(p.name)}</td><td class="mono dim">${p.pid}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${meter(p.memory, maxMem)}<span class="mono">${bytes(p.memory)}</span></div></td>
+      <td class="mono ${p.cpu > 50 ? "warn-text" : ""}">${pct(p.cpu)}</td></tr>`).join("")}</table></div>`;
+
+  return `${tiles}<div class="dk-grid">${disks}${cores}</div>${procs}`;
 }
 
 function down() {
@@ -511,6 +590,7 @@ async function prune(what) {
     toast("Done", freed ? `Freed ${freed.trim()}` : "Nothing to remove");
   } catch (e) { toast("Clean-up failed", String(e), "error"); }
   dk.df = null;
+  loadHealth();
   await Promise.all([dkLoadDf(true), what === "networks" ? dkLoadNetworks() : null]);
   if (dk.objects || dk.tab === "images" || dk.tab === "volumes") dkLoadObjects();
   dkPoll();

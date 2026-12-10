@@ -57,13 +57,16 @@ function newSession(container, name, service) {
     const text = s.term.getSelection();
     if (text) window.runtime.ClipboardSetText(text);
   });
-  s.el.addEventListener("contextmenu", async (ev) => {
-    // Right click pastes, as in Windows Terminal; with a selection, copies it first.
+  // A right click pastes the clipboard, as in Windows Terminal (a selection is copied as it is made).
+  // Caught before xterm, which would otherwise select a word or open its own menu.
+  s.el.addEventListener("mousedown", (ev) => { if (ev.button === 2) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+  s.el.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
-    const sel = s.term.getSelection();
-    if (sel) { window.runtime.ClipboardSetText(sel); s.term.clearSelection(); return; }
+    ev.stopPropagation();
+    s.term.clearSelection();
     paste(s);
-  });
+    s.term.focus();
+  }, true);
   T.sessions.push(s);
   return s;
 }
@@ -132,7 +135,8 @@ function closeTerminal(key) {
 
 async function paste(s) {
   let text = "";
-  try { text = await window.runtime.ClipboardGetText(); } catch (e) { /* nothing to paste */ }
+  try { text = await window.runtime.ClipboardGetText(); } catch (e) { /* tried below */ }
+  if (!text && navigator.clipboard) { try { text = await navigator.clipboard.readText(); } catch (e) { /* nothing to paste */ } }
   if (text) s.term.paste(text);
 }
 
