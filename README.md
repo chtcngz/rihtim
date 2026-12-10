@@ -90,7 +90,9 @@ gerek bırakmaz:
   durduğu bölüm de disk uyarılarında izlenir. IDE'de çalışan servisler `0.0.0.0`'da dinlemeli.
 - **Disk uyarıları:** sistem sürücüsü ya da Docker imajının durduğu sürücü dolmak üzereyken (%15 ya da
   20 GB'ın altında boş alan) veya Docker 10 GB'tan fazla yer açabilecekken kenar çubuğunda, her
-  ekranda sakin bir not çıkar; tıklayınca ilgili ekran açılır.
+  ekranda sakin bir not çıkar; tıklayınca ilgili ekran açılır. Eşikler (uyarı ve hata için %
+  ve GB) "⚙ Warnings" ile ayarlanır, 0 o kontrolü kapatır. Bir uyarı × ile gizlenir, kötüleşirse
+  geri gelir. Docker menüsünün yanındaki nokta her zaman durumu gösterir: yeşil ✓, amber ya da kırmızı.
 - **Containers:** her container, compose projesine göre gruplu; durdur/başlat/yeniden başlat/duraklat/
   sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`.
 - **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve

@@ -213,14 +213,6 @@ function uptime(sec) {
 
 const rate = (b) => `${bytes(b)}/s`;
 
-// The level of a drive: warn under 15% or 20 GB free, bad under 7% or 8 GB.
-function driveLevel(d) {
-  const freePct = d.total ? d.free / d.total * 100 : 100;
-  if (freePct < 7 || d.free < 8e9) return "bad";
-  if (freePct < 15 || d.free < 20e9) return "warn";
-  return "";
-}
-
 function computerHTML() {
   const h = dk.host;
   if (!h) return dk.hostError ? `<div class="note error">${esc(dk.hostError)}</div>` : `<div class="note">Measuring this computer…</div>`;
@@ -241,7 +233,7 @@ function computerHTML() {
   const cores = `<div class="card"><h2>Cores <span class="hint">${esc(h.info.cpuModel)}</span></h2>
     <div class="cores">${(h.perCore || []).map((c, i) => `<div class="core" title="Thread ${i}: ${pct(c)}"><span style="height:${Math.max(2, c).toFixed(0)}%" class="${c > 85 ? "hot" : ""}"></span></div>`).join("")}</div></div>`;
 
-  const disks = `<div class="card"><h2>Drives</h2>
+  const disks = `<div class="card"><h2>Drives <button class="btn card-btn" data-health-settings title="When drives and Docker warn">⚙ Warnings</button></h2>
     ${(h.disks || []).map((d) => {
       const lvl = driveLevel(d);
       const images = (h.docker || []).filter((x) => x.mount === d.mount);
@@ -305,7 +297,7 @@ function overviewHTML() {
 
   const kinds = { Images: ["images", "Remove dangling", "images"], Containers: ["containers", "Remove stopped", "containers"], "Local Volumes": ["volumes", "Remove unused", "volumes"], "Build Cache": [null, "Clear", "build-cache"] };
   const maxSize = Math.max(1, ...df.map((u) => u.size));
-  const disk = `<div class="card"><h2>Disk use <span class="hint">docker system df · ${dk.info ? esc(dk.info.driver) : ""} in ${dk.info ? esc(dk.info.rootDir) : ""}</span></h2>
+  const disk = `<div class="card"><h2>Disk use <span class="hint">docker system df · ${dk.info ? esc(dk.info.driver) : ""} in ${dk.info ? esc(dk.info.rootDir) : ""}</span><button class="btn card-btn" data-health-settings title="When drives and Docker warn">⚙ Warnings</button></h2>
     ${dk.df ? `<table class="grid dk-disk">
       <tr><th>What</th><th>Count</th><th>In use</th><th style="width:38%">Size</th><th>Freeable</th><th></th></tr>
       ${df.map((u) => {

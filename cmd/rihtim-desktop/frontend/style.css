@@ -496,10 +496,15 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 
 /* --- disk warnings, on every screen (health.js) ------------------------------------------------- */
 .health { display: grid; gap: 6px; padding: 8px 8px 0; }
-.health-item { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 8px 10px; border: 1px solid rgba(245, 184, 75, .28); border-left: 3px solid rgba(245, 184, 75, .75); border-radius: 7px; background: rgba(245, 184, 75, .06); color: #e8d3a6; text-align: left; cursor: pointer; }
+.health-item { display: flex; align-items: flex-start; width: 100%; border: 1px solid rgba(245, 184, 75, .28); border-left: 3px solid rgba(245, 184, 75, .75); border-radius: 7px; background: rgba(245, 184, 75, .06); color: #e8d3a6; }
 .health-item:hover { background: rgba(245, 184, 75, .1); }
 .health-item.bad { border-color: rgba(240, 98, 109, .3); border-left-color: rgba(240, 98, 109, .8); background: rgba(240, 98, 109, .07); color: #f0bcc0; }
 .health-item.bad:hover { background: rgba(240, 98, 109, .11); }
+.hi-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 9px; padding: 8px 4px 8px 10px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.hi-actions { display: flex; flex-direction: column; gap: 2px; padding: 5px 5px 0 0; opacity: .45; transition: opacity .15s; }
+.health-item:hover .hi-actions { opacity: 1; }
+.hi-btn { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
+.hi-btn:hover { background: rgba(255, 255, 255, .08); }
 .hi-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; font: 700 11px var(--sans); background: rgba(245, 184, 75, .16); color: var(--amber); }
 .health-item.bad .hi-icon { background: rgba(240, 98, 109, .18); color: var(--red); }
 .hi-text { display: grid; gap: 1px; min-width: 0; }
@@ -510,3 +515,24 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .menu.term-menu { width: 380px; min-width: 380px; }
 .term-menu input[type=search] { display: block; width: 100%; min-width: 100%; height: 32px; font-size: 13px; flex: none; }
 .swatch-docker { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; background: rgba(124, 191, 196, .85); }
+
+/* the state of disks beside the Docker menu */
+.health-dot { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; font: 700 10px var(--sans); }
+.health-dot.ok { background: rgba(80, 200, 140, .14); color: var(--green); box-shadow: inset 0 0 0 1px rgba(80, 200, 140, .3); }
+.health-dot.warn { background: rgba(245, 184, 75, .16); color: var(--amber); box-shadow: inset 0 0 0 1px rgba(245, 184, 75, .4); }
+.health-dot.bad { background: rgba(240, 98, 109, .18); color: var(--red); box-shadow: inset 0 0 0 1px rgba(240, 98, 109, .45); animation: hl-pulse 2.4s ease-in-out infinite; }
+@keyframes hl-pulse { 50% { box-shadow: inset 0 0 0 1px rgba(240, 98, 109, .45), 0 0 0 4px rgba(240, 98, 109, .12); } }
+.card h2 .card-btn { margin: -5px 0 -5px auto; height: 24px; padding: 0 9px; font-size: 11.5px; font-weight: 500; }
+
+/* warning thresholds */
+.modal.hl-modal { width: 600px; }
+.hl-group { display: grid; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--border); }
+.hl-group:last-of-type { border-bottom: 0; }
+.hl-head { display: flex; align-items: baseline; gap: 10px; }
+.hl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hl-level { width: 58px; padding: 2px 0; border-radius: 4px; text-align: center; font-size: 11px; font-weight: 600; }
+.hl-level.warn { background: rgba(245, 184, 75, .14); color: var(--amber); }
+.hl-level.bad { background: rgba(240, 98, 109, .15); color: var(--red); }
+.hl-input { display: inline-flex; align-items: center; gap: 5px; }
+.hl-input input { width: 70px; text-align: right; }
+.hl-row > span:nth-child(2) { width: 215px; }
