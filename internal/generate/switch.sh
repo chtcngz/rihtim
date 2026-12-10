@@ -1,7 +1,8 @@
 #!/bin/sh
 # The switch: keeps each service running in Docker only while it is not running on the
 # developer's machine. Runs in its own container (compose.yaml, the docker:cli image as it is, so
-# busybox sh: no bash, no arrays), with the Docker socket.
+# busybox sh: no bash, no arrays), with the Docker socket. devenv writes it from its own copy
+# (internal/generate/switch.sh) into .dev/generated/switch: edit that one.
 #
 # A service is "on the host" while something listens on its host port (the same port the gateway
 # tries first, Caddyfile). Then its container is stopped: two copies on the same Kafka and database
@@ -13,13 +14,14 @@
 # A port, not a process: from a container the host's processes are not visible, its ports are. A
 # process paused at a breakpoint still accepts connections, so the check is a TCP connect only.
 #
-# ./dev local <service> pins a service to the host (state/local-services): its container stays
-# stopped whether or not the port is open, e.g. while debugging a startup that has not opened the
-# port yet.
+# devenv local <service> pins a service to the host (state/pinned): its container stays stopped
+# whether or not the port is open, e.g. while debugging a startup that has not opened the port yet.
+# A service the developer stopped (state/stopped) is left as it is: started by nobody but them.
 set -u
 
 HOST="${SWITCH_HOST:-host.docker.internal}"
-STATE_FILE=/state/local-services
+PINNED_FILE=/state/pinned
+STOPPED_FILE=/state/stopped
 INTERVAL="${SWITCH_INTERVAL:-2}"
 GRACE="${SWITCH_GRACE:-20}"
 # A service's shutdown budget (train-service hands its devices over): docker stop's -t.
@@ -46,7 +48,11 @@ listening() {
 }
 
 pinned() {
-  grep -qx "$1" "$STATE_FILE" 2> /dev/null
+  grep -qx "$1" "$PINNED_FILE" 2> /dev/null
+}
+
+stopped() {
+  grep -qx "$1" "$STOPPED_FILE" 2> /dev/null
 }
 
 container_of() {
@@ -75,9 +81,11 @@ act() {
 
 log "Switching ${SWITCH_SERVICES:-nothing} in project $PROJECT (grace ${GRACE}s)"
 
-# Nothing is started during the first grace period: compose up is starting the stack right now,
-# and a service run on the host gets the time to open its port.
-started="$(date +%s)"
+# Nothing is started during the first STARTUP_GRACE seconds: compose up is starting the stack right
+# now (waiting for the database to be healthy, say), and a service run on the host gets the time to
+# open its port.
+STARTUP_GRACE="${SWITCH_STARTUP_GRACE:-90}"
+started="$(( $(date +%s) + STARTUP_GRACE - GRACE ))"
 for entry in ${SWITCH_SERVICES:-}; do
   echo "$started" > "$WORK/${entry%%=*}.seen"
 done
@@ -102,7 +110,9 @@ while true; do
       echo "$now" > "$WORK/$service.seen"
       [ "$up" = yes ] && act "$service" "$id" stop "a process on the host listens on port $port"
     elif pinned "$service"; then
-      [ "$up" = yes ] && act "$service" "$id" stop "pinned to the host (./dev local)"
+      [ "$up" = yes ] && act "$service" "$id" stop "pinned to the host (devenv local)"
+    elif stopped "$service"; then
+      :
     elif [ $((now - seen)) -lt "$GRACE" ]; then
       :
     elif [ "$up" = no ]; then
