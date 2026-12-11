@@ -1849,10 +1849,15 @@ function renderImport(main) {
         <button class="btn" data-imp-reset>Back</button>
       </div>`;
   }
+  // Painted again (a file ticked, Create pressed, its error): the page stays where it was scrolled.
+  const prev = main.querySelector("#imp-scroll");
+  const top = prev && imp.scrolledFor === src ? prev.scrollTop : 0;
+  imp.scrolledFor = src;
   main.innerHTML = `<div class="head"><div class="title-row"><h1>New workspace</h1>
       <span class="full-name">${src ? "A docker compose project becomes a Rıhtım workspace" : "What is it made from?"}</span></div><div style="height:14px"></div></div>
-    <div class="scroll" style="border-top:1px solid var(--border)">${body}</div>`;
+    <div class="scroll" id="imp-scroll" style="border-top:1px solid var(--border)">${body}</div>`;
   paintImportPreview();
+  $("#imp-scroll").scrollTop = top;
 }
 
 function paintImportPreview() {
@@ -1895,7 +1900,12 @@ async function applyImport() {
   o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
   imp.applying = true;
   imp.error = "";
-  render();
+  const btn = $("[data-imp-apply]");
+  if (btn) {
+    // Only the button changes: painting the page again would lose where it was scrolled.
+    btn.disabled = true;
+    btn.textContent = imp.source && imp.source.zip ? "Unpacking…" : "Creating…";
+  } else render();
   try {
     state.workspace = await api().ApplyImport(o);
     if (state.workspace.error) throw new Error(state.workspace.error);
@@ -1911,6 +1921,9 @@ async function applyImport() {
     imp.applying = false;
     imp.error = String(e);
     render();
+    // The error is shown above the files; it is brought into view, not the top of the page.
+    const note = $("#imp-scroll .note.error");
+    if (note) note.scrollIntoView({ block: "nearest" });
   }
 }
 
