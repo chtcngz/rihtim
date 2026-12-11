@@ -21,7 +21,8 @@ rihtim import golge.zip                  # ...orada
 
 ## Import: compose projesinden workspace
 
-`rihtim import <klasör | compose dosyası | bundle.zip>` ya da uygulamada **Workspaces → Import a project**.
+`rihtim import <klasör | compose dosyası | bundle.zip>` ya da uygulamada
+**Workspaces → ＋ New workspace…**.
 
 Okunanlar, docker compose'un okuduğu gibi:
 
@@ -49,7 +50,7 @@ Nereye yazılır:
   tamamı; `.git`, `node_modules`, `.idea`, `.gradle`, `.venv`, eski `.rihtim/` ve `rihtim.yaml` hariç.
   `rihtim.yaml` kopyaya yazılır. Uygulamadaki her düzenleme kopyaya gider, **asıl projeye dokunulmaz**.
   Build klasörleri ve git repoları kopyalanmaz, oldukları yerden okunur.
-- **Yerinde** (`--in-place`, uygulamada "In the project folder itself"): `rihtim.yaml` compose
+- **Yerinde** (`--in-place`, uygulamada "This folder itself"): `rihtim.yaml` compose
   dosyasının yanına. Bundan sonra uygulamadaki düzenlemeler projenin kendi dosyalarını değiştirir.
 
 `--dry-run` yazılacak `rihtim.yaml`'ı gösterir, `--json` planı JSON olarak verir.
@@ -74,19 +75,26 @@ Bir kez çalışıp 0 ile çıkan servisler (`jasper-init` gibi) **Completed** g
 
 CLI karşılıkları: `rihtim files <servis>`, `rihtim yaml <servis> [--compose]`, `rihtim traefik`.
 
-## Bir klasörü açmak
+## Uygulamada yeni workspace
 
-**Open a folder…** ile seçilen klasörde (ya da üstünde) `rihtim.yaml` varsa workspace açılır. Yoksa
-ama klasörde compose dosyası varsa, o klasörün kendisi workspace yapılır: import ekranı "This folder
-itself" seçili ve proje adı alanı odakta gelir. Proje adı compose projesidir, container'lar bu adla
-adlanır; aynı projeyi iki kez çalıştırmak için başka bir ad verilir.
+Tek düğme: **Workspaces → ＋ New workspace…**. Neyden yapılacağı sorulur:
 
-## Varyantlar
+- **A folder:** klasörde (ya da üstünde) `rihtim.yaml` varsa o bir workspace'tir, doğrudan açılır. Yoksa
+  compose projesi olarak import ekranı gelir.
+- **A compose file or a bundle:** tek bir compose dosyası ya da başka makineden gelen `.zip`.
+- **From `<açık workspace>`:** aşağıda.
 
-Bir workspace'ten (base) türetilen workspace: **Workspaces → ＋ New variant…**. Servisler, dosyalar ve
-gateway base'inkilerdir, her seferinde base'den okunur (base'deki değişiklik varyantta da olur).
-Varyantın kendi compose projesi (kendi container'ları ve volume'leri, yani kendi verisi), kendi
-profilleri ve environment'ı (`.rihtim/state.json`) ve isteğe bağlı farklı image sürümleri vardır.
+Import ekranında proje adı compose projesidir, container'lar bu adla adlanır; aynı projeyi iki kez
+çalıştırmak için başka bir ad verilir. Varsayılan, projeyi yeni bir klasöre kopyalamaktır; klasörün
+kendisini workspace yapmak için **This folder itself** seçilir.
+
+## Bir workspace'ten yenisini yapmak
+
+Açık workspace'ten (base) yeni bir workspace türetilir: **＋ New workspace… → From `<ad>`**.
+Servisler, dosyalar ve gateway base'inkilerdir, her seferinde base'den okunur (base'deki değişiklik
+yenisinde de olur). Yeni workspace'in kendi compose projesi (kendi container'ları ve volume'leri, yani
+kendi verisi), kendi profilleri ve environment'ı (`.rihtim/state.json`) ve isteğe bağlı farklı image
+sürümleri vardır.
 Klasöründe sadece küçük bir `rihtim.yaml` durur:
 
 ```yaml
@@ -96,9 +104,9 @@ images:
   postgres: postgis/postgis:17-3.5
 ```
 
-Base ile varyantları aynı portları yayınlar, aynı anda çalışamazlar. **Start all** başlamadan önce
-portları tutan çalışan container'ları (hangi projeden olursa olsun) gösterir; **Stop those and start**
-onları durdurup başlatır, **Start anyway** portu boş olanları başlatır.
+Base ile ondan türetilenler aynı portları yayınlar, aynı anda çalışamazlar. **Start all** başlamadan
+önce portları tutan çalışan container'ları (hangi projeden olursa olsun) gösterir; **Stop those and
+start** onları durdurup başlatır, **Start anyway** portu boş olanları başlatır.
 
 ## Workspace değiştirmek
 
@@ -143,7 +151,7 @@ gerek bırakmaz:
 
 | | |
 |---|---|
-| `rihtim export zip <dosya.zip> [--with-env]` | Workspace ve kullandığı her dosya. `.env` girmez (sırlar), yerine değerleri boşaltılmış `.env.example`. `.rihtim/`, `.git`, `node_modules`, `target` girmez. Başka makinede `rihtim import dosya.zip` (ya da uygulamada Import) açar; `--name` ile yanına ikinci bir kopya kurulabilir. |
+| `rihtim export zip <dosya.zip> [--with-env]` | Workspace ve kullandığı her dosya. `.env` girmez (sırlar), yerine değerleri boşaltılmış `.env.example`. `.rihtim/`, `.git`, `node_modules`, `target` girmez. Başka makinede `rihtim import dosya.zip` (ya da uygulamada New workspace) açar; `--name` ile yanına ikinci bir kopya kurulabilir. |
 | `rihtim export compose <klasör>` | Rıhtım'sız çalışan düz compose projesi: üretilen compose dosyası (`rihtim-compose.yaml`, yollar göreli), gateway config'i, switch ve workspace dosyaları. `docker compose -f rihtim-compose.yaml up -d`. |
 
 ## Workspace'ler
@@ -264,6 +272,12 @@ sonra `.env`'den gelir. Eski `devenv.yaml` workspace'leri de okunur.
   ve kapalı başlayan örnek servislerle genel bir `rihtim.yaml`.
 
 ## Derleme
+
+GitHub'daki repo adı `wharf`; uygulama, komutlar ve Go modülü `rihtim` adını kullanır.
+
+```bash
+git clone https://github.com/chtcngz/wharf.git rihtim
+```
 
 Go 1.26. Yerelde Go yoksa Docker'daki `golang:1.26` imajıyla da olur.
 

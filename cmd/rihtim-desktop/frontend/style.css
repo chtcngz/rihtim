@@ -217,7 +217,7 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .ws .p { color: var(--faint); font-size: 12px; font-family: var(--mono); word-break: break-all; }
 .ws .acts { grid-row: span 2; display: flex; gap: 6px; }
 .ws.missing .n { color: var(--faint); text-decoration: line-through; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 18px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 6px 0 18px; }
 .choice { text-align: left; padding: 16px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; }
 .choice:hover { border-color: var(--accent); background: var(--raised); }
 .choice b { display: block; font-size: 14px; margin-bottom: 4px; }

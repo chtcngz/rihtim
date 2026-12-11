@@ -127,7 +127,7 @@ func (a *App) current() (*stack.Stack, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stack == nil {
-		return nil, errors.New("no workspace: import a project or open a folder with rihtim.yaml")
+		return nil, errors.New("no workspace is open: make or open one with New workspace")
 	}
 	return a.stack, nil
 }
@@ -866,11 +866,11 @@ func (a *App) RemoveWorkspace(root string) error {
 	return workspaces.Remove(root)
 }
 
-// ChooseImportSource asks for what to import: a project folder (kind "folder") or a compose file or
-// bundle (kind "file").
+// ChooseImportSource asks for what a new workspace is made from: a project folder (kind "folder"; one
+// that is a workspace already is opened) or a compose file or bundle (kind "file").
 func (a *App) ChooseImportSource(kind string) (string, error) {
 	if kind == "folder" {
-		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "The docker compose project to import"})
+		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "A docker compose project, or a workspace to open"})
 	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "A compose file, or a Rıhtım bundle (.zip)",

@@ -115,7 +115,7 @@ func freeProject(name string) string {
 func (a *App) CreateVariant(o VariantOptions) (string, error) {
 	o.Name = importer.ProjectName(strings.TrimSpace(o.Name))
 	if o.Name == "" {
-		return "", errors.New("give the variant a name")
+		return "", errors.New("give the workspace a name")
 	}
 	if o.Folder == "" {
 		o.Folder = workspaces.FreeFolder(workspaces.Home(), o.Name)

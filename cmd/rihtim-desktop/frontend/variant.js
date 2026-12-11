@@ -1,13 +1,13 @@
-// Variants: workspaces made from a base workspace, with their own project, profiles and image
-// versions; and the question before starting a stack whose ports other containers hold (a base and
-// its variants publish the same ones).
+// Variants ("New workspace" in the app): workspaces made from a base workspace, with their own
+// project, profiles and image versions; and the question before starting a stack whose ports other
+// containers hold (a base and its variants publish the same ones).
 "use strict";
 
 const VR = { draft: null, name: "", folder: "", profiles: new Set(), images: {}, error: "", busy: false };
 
 async function openVariantModal() {
   let d;
-  try { d = await api().VariantDraft(); } catch (e) { return toast("Cannot make a variant", String(e), "error"); }
+  try { d = await api().VariantDraft(); } catch (e) { return toast("Cannot make a workspace", String(e), "error"); }
   Object.assign(VR, { draft: d, name: d.name, folder: d.folder, error: "", busy: false, images: {} });
   VR.profiles = new Set((d.profiles || []).filter((p) => p.on).map((p) => p.name));
   if (!VR.profiles.size && (d.profiles || []).length) VR.profiles.add(d.profiles[0].name);
@@ -39,7 +39,7 @@ function paintVariantModal() {
   }
   const profiles = d.profiles || [];
   el.innerHTML = `<div class="modal vr-modal">
-    <h2>New variant of ${esc(d.baseProject)}</h2>
+    <h2>New workspace from ${esc(d.baseProject)}</h2>
     <p class="dim small vr-intro">The same services, files and gateway as <b>${esc(d.baseProject)}</b>, read from it each time: a change there is here too.
       Its own containers and volumes (its own data), its own profiles and environment, and the image versions you give below.</p>
     <div class="field"><span>Name</span><input type="text" id="vr-name" value="${esc(VR.name)}" spellcheck="false" placeholder="${esc(d.baseProject)}-pg17"></div>
@@ -47,11 +47,11 @@ function paintVariantModal() {
     <div class="field"><span>Folder</span><div class="row"><input type="text" id="vr-folder" value="${esc(VR.folder)}" spellcheck="false" style="flex:1"><button class="btn" data-vr="folder">Choose…</button></div></div>
     ${profiles.length ? `<div class="field" style="align-items:start"><span>Profiles</span><div class="vr-chips">
       ${profiles.map((p) => `<button class="chip ${VR.profiles.has(p.name) ? "on" : ""}" data-vr-profile="${esc(p.name)}" title="${esc((p.services || []).join(", "))}">${VR.profiles.has(p.name) ? "✓ " : ""}${esc(p.name)}</button>`).join("")}
-      <span class="small dim">at least one; its services are in the variant, none started</span></div></div>` : ""}
+      <span class="small dim">at least one; its services are in the workspace, none started</span></div></div>` : ""}
     <h3 class="vr-h">Image versions <span class="dim small" style="font-weight:400">· left empty: the base's</span></h3>
     <div class="vr-images">
-      <table class="grid"><tr><th>Service</th><th>${esc(d.baseProject)}</th><th>This variant</th></tr>
-      ${(d.images || []).map((i) => `<tr class="${inVariant(i) ? "" : "off"}" title="${inVariant(i) ? "" : "Not in the variant with these profiles"}">
+      <table class="grid"><tr><th>Service</th><th>${esc(d.baseProject)}</th><th>This workspace</th></tr>
+      ${(d.images || []).map((i) => `<tr class="${inVariant(i) ? "" : "off"}" title="${inVariant(i) ? "" : "Not in the workspace with these profiles"}">
         <td>${esc(i.service)}${(i.profiles || []).length ? ` <span class="dim small">${esc(i.profiles.join(", "))}</span>` : ""}</td>
         <td class="mono small dim">${esc(i.image)}</td>
         <td><input type="text" class="mono" data-vr-image="${esc(i.service)}" value="${esc(VR.images[i.service] || "")}" placeholder="${esc(i.image)}" spellcheck="false"></td></tr>`).join("")}
@@ -75,7 +75,7 @@ async function createVariant() {
   }
   closeVariantModal();
   try { state.workspaces = (await api().Workspaces()) || []; } catch (e) { /* listed on the next look */ }
-  toast(`${VR.name} is made`, "A variant of " + d.baseProject);
+  toast(`${VR.name} is made`, "Made from " + d.baseProject);
   return openWorkspace(root);
 }
 
@@ -97,7 +97,7 @@ document.addEventListener("click", async (ev) => {
   if (b.dataset.vr === "cancel") return closeVariantModal();
   if (b.dataset.vr === "create") return createVariant();
   if (b.dataset.vr === "folder") {
-    const dir = await api().ChooseFolder("The variant's folder: an empty one, or a new one");
+    const dir = await api().ChooseFolder("The workspace's folder: an empty one, or a new one");
     if (dir) { VR.folder = dir; paintVariantModal(); }
   }
 });

@@ -9,7 +9,7 @@ yapıda bir örnek kuruldu: `examples/compose-sample`.
 
 | İstek | Durum |
 |---|---|
-| Proje verince workspace oluşsun | `rihtim import <klasör\|dosya\|zip>` ve uygulamada **Import a project** sihirbazı |
+| Proje verince workspace oluşsun | `rihtim import <klasör\|dosya\|zip>` ve uygulamada **New workspace** sihirbazı |
 | Caddy değil Traefik | Varsayılan gateway Traefik v3. Projenin kendi Traefik'i (static config, entry point'ler, dynamic dosyalar, label'lar) korunarak gateway'e dönüşür. Caddy hâlâ seçilebilir |
 | Import / export | Zip bundle (sırlar hariç), düz compose projesi, zip'ten geri import |
 | Birden çok proje | Workspace listesi (`%APPDATA%\rihtim\workspaces.json`), uygulamada **Workspaces** ekranı, CLI'da `-C <isim>` |
@@ -71,7 +71,7 @@ iki seçenek var:
 - workspaces klasörüne sağ tık → "Her zaman bu cihazda tut";
 - ya da OneDrive dışında bir klasör seç (ör. `C:\Rihtim`).
 
-**Eski davranış** hâlâ seçilebilir: sihirbazda "In the project folder itself", CLI'da `--in-place`.
+**Eski davranış** hâlâ seçilebilir: sihirbazda "This folder itself", CLI'da `--in-place`.
 O zaman `rihtim.yaml` compose dosyasının yanına yazılır ve uygulamadaki her düzenleme **projenin
 kendi dosyalarını** değiştirir. `examples/compose-sample` (sample-stack) bu şekilde, yerinde import
 edilmişti: onda yapılan düzenlemeler repo'daki örnek dosyalarına gidiyor.
