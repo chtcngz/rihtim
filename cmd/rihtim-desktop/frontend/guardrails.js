@@ -171,11 +171,16 @@ function paintBackupModal() {
       <label class="field"><span>Job name</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="Nightly DB backup"></label>
       <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
       <div class="field" style="align-items:start"><span>Volumes</span>
-        <div class="bk-vols">${vols.length ? vols.map((v) => `<label class="check small"><input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${(e.volumes || []).includes(v.name) ? "checked" : ""}> <span class="mono">${esc(v.name)}</span></label>`).join("")
+        <div class="bk-vols">${vols.length ? vols.map((v) => `<label class="bk-vol-row">
+            <input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${(e.volumes || []).includes(v.name) ? "checked" : ""}>
+            <span class="bk-vol-name mono" title="${esc(v.name)}">${esc(v.name)}</span>
+            ${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}
+            <span class="mono small dim">${bytes(v.size)}</span>
+          </label>`).join("")
           : `<input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="pgdata, redis_data">`}</div>
       </div>
       <div class="field"><span>Schedule</span>
-        <div class="row">
+        <div class="bk-inline">
           <select id="bk-sched">
             <option value="hourly" ${e.schedule === "hourly" ? "selected" : ""}>Hourly</option>
             <option value="daily" ${e.schedule === "daily" ? "selected" : ""}>Daily</option>
@@ -183,9 +188,10 @@ function paintBackupModal() {
             <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>Every 6 hours</option>
             <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>Every 12 hours</option>
           </select>
-          <input type="text" id="bk-time" style="width:84px" value="${esc(e.scheduleTime || "03:00")}" placeholder="03:00" title="HH:MM (for daily/weekly)">
+          ${e.schedule === "daily" || e.schedule === "weekly" ? `<input type="text" id="bk-time" style="width:76px" value="${esc(e.scheduleTime || "03:00")}" placeholder="03:00" title="HH:MM">` : ""}
           <span class="dim small">Keep</span>
-          <input type="number" id="bk-ret" min="1" style="width:68px" value="${esc(e.retention || 7)}">
+          <input type="number" id="bk-ret" min="1" style="width:66px" value="${esc(e.retention || 7)}">
+          <span class="dim small">backups</span>
         </div>
       </div>
       <label class="field"><span>Destination</span>
@@ -203,7 +209,12 @@ function paintBackupModal() {
         <label class="field"><span>Secret key</span><input type="password" id="bk-s3-sk" class="mono" value="${esc(dest.s3SecretKey || "")}"></label>
         <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> Use path-style URL (recommended for MinIO)</label>
       ` : `
-        <label class="field"><span>Folder</span><input type="text" id="bk-local-dir" class="mono" value="${esc(dest.localDir || "")}" placeholder="Leave empty for default app backup folder"></label>
+        <div class="field"><span>Folder</span>
+          <div class="bk-folder-row">
+            <input type="text" id="bk-local-dir" class="mono" value="${esc(dest.localDir || "")}" placeholder="Default app backup folder">
+            <button class="btn" type="button" data-bk-browse>Browse…</button>
+          </div>
+        </div>
       `}
       <div class="row sw-actions">
         <button class="btn" data-bk-edit-cancel>Back</button>
@@ -261,7 +272,7 @@ function readBackupForm() {
 }
 
 document.addEventListener("change", (ev) => {
-  if (ev.target.id === "bk-dest-type" && BK.editing) {
+  if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched") && BK.editing) {
     readBackupForm();
     paintBackupModal();
   }
@@ -269,7 +280,7 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "bk-modal") { BK.open = false; BK.editing = null; return paintBackupModal(); }
-  const el = ev.target.closest("[data-gr-save],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now]");
+  const el = ev.target.closest("[data-gr-save],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now],[data-bk-browse]");
   if (!el || el.disabled) return;
   const d = el.dataset;
 
@@ -320,6 +331,17 @@ document.addEventListener("click", async (ev) => {
   if (d.bkOpen !== undefined) return openBackupModal("");
   if (d.bkClose !== undefined) { BK.open = false; BK.editing = null; return paintBackupModal(); }
   if (d.bkNew !== undefined) { BK.editing = newBackupJob(""); BK.error = ""; return paintBackupModal(); }
+  if (d.bkBrowse !== undefined && BK.editing) {
+    readBackupForm();
+    try {
+      const dir = await api().ChooseFolder("Select backup folder");
+      if (dir) {
+        BK.editing.destination.localDir = dir;
+        paintBackupModal();
+      }
+    } catch (e) { /* cancelled */ }
+    return;
+  }
   if (d.bkEditCancel !== undefined) { BK.editing = null; BK.error = ""; return paintBackupModal(); }
   if (d.bkEdit) {
     const job = BK.jobs.find((x) => x.id === d.bkEdit);

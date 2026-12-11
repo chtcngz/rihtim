@@ -105,6 +105,11 @@ func TestClientAPIAndCollector(t *testing.T) {
 					"Labels": map[string]string{"com.docker.compose.project": "dm-dev", "com.docker.compose.service": "api"},
 					"SizeRw": 1024000, "SizeRootFs": 50000000,
 				},
+				{
+					"Id": "old999999999", "Names": []string{"/kafka-lab"}, "Image": "apache/kafka",
+					"State": "exited", "Status": "Exited (0) 2 months ago",
+					"Labels": map[string]string{"com.docker.compose.project": "kafka-lab", "com.docker.compose.service": "kafka"},
+				},
 			})
 		case "/containers/abc123456789/json":
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -115,6 +120,16 @@ func TestClientAPIAndCollector(t *testing.T) {
 					"Running": true, "Restarting": false, "OOMKilled": true, "ExitCode": 137,
 					"StartedAt": time.Now().Add(-1 * time.Minute).Format(time.RFC3339),
 					"Health":    map[string]any{"Status": "unhealthy"},
+				},
+			})
+		case "/containers/old999999999/json":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Id": "old999999999", "Name": "/kafka-lab", "RestartCount": 0,
+				"Config":     map[string]any{"User": "", "Labels": map[string]string{"com.docker.compose.project": "kafka-lab"}},
+				"HostConfig": map[string]any{"Privileged": false, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{}}},
+				"State": map[string]any{
+					"Running": false, "Restarting": false, "OOMKilled": false, "ExitCode": 0,
+					"Health": map[string]any{"Status": "unhealthy"},
 				},
 			})
 		case "/containers/abc123456789/stats":
@@ -172,11 +187,11 @@ func TestClientAPIAndCollector(t *testing.T) {
 	if snap.Error != "" {
 		t.Fatalf("snap error: %s", snap.Error)
 	}
-	if len(snap.Containers) != 1 || !snap.Containers[0].OOMKilled || !snap.Containers[0].CrashLoop {
+	if len(snap.Containers) != 2 || !snap.Containers[0].OOMKilled || !snap.Containers[0].CrashLoop {
 		t.Fatalf("unexpected container alerts: %+v", snap.Containers)
 	}
-	if snap.Health.TotalAlerts != 3 {
-		t.Fatalf("expected 3 alerts (unhealthy+oom+crashloop), got %+v", snap.Health)
+	if len(snap.Health.Unhealthy) != 1 || snap.Health.TotalAlerts != 3 {
+		t.Fatalf("expected 1 running unhealthy and 3 total alerts (exited unhealthy ignored), got %+v", snap.Health)
 	}
 	if len(snap.Stats) != 1 || snap.Stats[0].Memory != 50000000 || snap.Stats[0].PIDs != 12 {
 		t.Fatalf("unexpected stats: %+v", snap.Stats)

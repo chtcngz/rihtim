@@ -373,7 +373,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 			c.CrashLoop = c.State == "restarting"
 		}
 
-		if c.Health == "unhealthy" {
+		if strings.EqualFold(c.State, "running") && c.Health == "unhealthy" {
 			snap.Health.Unhealthy = append(snap.Health.Unhealthy, ContainerAlert{
 				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
 				Reason: "unhealthy", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,

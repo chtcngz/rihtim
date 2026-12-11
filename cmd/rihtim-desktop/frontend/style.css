@@ -90,7 +90,7 @@ button { font: inherit; color: inherit; }
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 .link:hover { text-decoration: underline; }
 .small { font-size: 12px; }
-input[type=text], input[type=search], select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0 10px; height: 30px; font: inherit; outline: none; }
+input[type=text], input[type=search], input[type=number], input[type=password], input[type=time], select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0 10px; height: 30px; font: inherit; outline: none; }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 textarea { padding: 10px 12px; height: auto; font: 12.5px/1.55 var(--mono); resize: none; tab-size: 2; }
 input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
@@ -339,7 +339,7 @@ svg.fo { flex: none; width: 16px; height: 16px; color: #8c8f96; }
 .modal label.radio.disabled { color: var(--faint); cursor: default; }
 .modal .sub { margin: 0 0 6px 22px; display: flex; flex-direction: column; gap: 8px; }
 .modal .field { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; margin: 0; }
-.modal .field input, .modal .field select { width: 100%; }
+.modal .field input:not([type=checkbox]):not([type=radio]), .modal .field select { width: 100%; }
 
 /* Traefik tab: a request traced, certificates */
 table.trace td.mk { width: 18px; text-align: center; color: var(--muted); }
@@ -671,7 +671,14 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .modal-back:has(.bk-modal) { padding-top: 7vh; }
 .bk-list { overflow: auto; max-height: 60vh; }
 .bk-form { display: flex; flex-direction: column; gap: 8px; overflow: auto; max-height: 66vh; padding-right: 4px; }
-.bk-vols { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-height: 120px; overflow-y: auto; }
+.bk-vols { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-height: 170px; overflow-y: auto; }
+.bk-vol-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 12px; color: var(--text); }
+.bk-vol-row:hover { background: var(--panel-2); }
+.bk-vol-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.modal .field .bk-inline select, .modal .field .bk-inline input:not([type=checkbox]) { width: auto; }
+.bk-folder-row { display: flex; align-items: center; gap: 8px; }
+.modal .field .bk-folder-row input { flex: 1; min-width: 0; }
 .audit-bar { flex-wrap: wrap; }
 .audit-table th, .audit-table td { vertical-align: middle; }
 .ok-text { color: var(--green); }
