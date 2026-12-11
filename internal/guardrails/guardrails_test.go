@@ -1,0 +1,151 @@
+package guardrails
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/chtcngz/rihtim/internal/docker"
+)
+
+func TestCheckLogRotation(t *testing.T) {
+	dir := t.TempDir()
+	daemonPath := filepath.Join(dir, "daemon.json")
+
+	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
+	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
+	mgr.SetHooks(Hooks{DaemonPath: func() string { return daemonPath }})
+
+	// Missing daemon.json and unbounded running container -> warning.
+	ins := []docker.ContainerInspectSummary{
+		{ID: "c1", Name: "api", Running: true, LogDriver: "json-file", LogOpts: map[string]string{}},
+	}
+	st := mgr.CheckLogRotation(context.Background(), nil, ins, &docker.Info{LoggingDriver: "json-file"})
+	if st.Configured || st.UnboundedContainers != 1 {
+		t.Fatalf("expected unconfigured with 1 unbounded, got %+v", st)
+	}
+
+	// Configured daemon.json and container with max-size -> ok.
+	if err := os.WriteFile(daemonPath, []byte(`{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ins[0].LogOpts = map[string]string{"max-size": "10m", "max-file": "3"}
+	st2 := mgr.CheckLogRotation(context.Background(), nil, ins, &docker.Info{LoggingDriver: "json-file"})
+	if !st2.Configured || st2.MaxSize != "10m" || st2.MaxFile != "3" {
+		t.Fatalf("expected configured log rotation, got %+v", st2)
+	}
+}
+
+func TestAutoPruneThresholdAndExecute(t *testing.T) {
+	pruned := []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/system/df":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Images": []map[string]any{
+					{"Id": "img1", "RepoTags": []string{"<none>:<none>"}, "Size": int64(6_000_000_000), "SharedSize": int64(0), "Containers": 0},
+				},
+				"BuildCache": []map[string]any{
+					{"Size": int64(5_500_000_000), "InUse": false, "Shared": false},
+				},
+			})
+		case "/images/prune":
+			pruned = append(pruned, "images")
+			_ = json.NewEncoder(w).Encode(map[string]any{"SpaceReclaimed": int64(6_000_000_000)})
+		case "/build/prune":
+			pruned = append(pruned, "build-cache")
+			_ = json.NewEncoder(w).Encode(map[string]any{"SpaceReclaimed": int64(5_500_000_000)})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
+	c, err := ctxMgr.Upsert(docker.DockerContext{Name: "Mock", Host: "tcp://" + strings.TrimPrefix(srv.URL, "http://"), Type: docker.ContextTCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ctxMgr.Switch(c.ID)
+
+	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
+	var audited string
+	mgr.SetHooks(Hooks{OnAudit: func(action, target, status, detail string) { audited = action + ":" + status }})
+
+	res, err := mgr.RunAutoPrune(context.Background(), false)
+	if err != nil {
+		t.Fatalf("RunAutoPrune: %v", err)
+	}
+	if !res.Triggered || res.FreedBytes != 11_500_000_000 || len(pruned) != 2 {
+		t.Fatalf("unexpected auto-prune result: %+v pruned=%v", res, pruned)
+	}
+	if audited != "auto_prune:ok" {
+		t.Fatalf("expected audit hook call, got %q", audited)
+	}
+}
+
+func TestCrashEventWebhookAndSuppression(t *testing.T) {
+	var payloads []string
+	wh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		payloads = append(payloads, string(b))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer wh.Close()
+
+	dir := t.TempDir()
+	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
+	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
+	_, err := mgr.SaveConfig(Config{
+		LogRotationCheck: true,
+		AutoPrune:        DefaultConfig().AutoPrune,
+		CrashAlert: CrashAlertConfig{
+			Enabled:         true,
+			WebhookURL:      wh.URL,
+			Format:          "slack",
+			Groups:          []string{"core"},
+			CooldownSeconds: 60,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.SetHooks(Hooks{ResolveGroup: func(svc string) string {
+		if svc == "postgres" {
+			return "core"
+		}
+		return "apps"
+	}})
+
+	// Non-core group should be ignored.
+	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "die", "c-app", map[string]string{
+		"name": "web", "com.docker.compose.service": "web", "exitCode": "1",
+	})
+	if len(payloads) != 0 {
+		t.Fatalf("expected non-core container not to trigger webhook, got %v", payloads)
+	}
+
+	// User-stopped core container should be suppressed.
+	mgr.MarkUserAction("c-db-stopped")
+	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "die", "c-db-stopped", map[string]string{
+		"name": "postgres", "com.docker.compose.service": "postgres", "exitCode": "137",
+	})
+	if len(payloads) != 0 {
+		t.Fatalf("expected user-stopped container to be suppressed, got %v", payloads)
+	}
+
+	// Unexpected crash of core service -> webhook delivered.
+	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "oom", "c-db-crash", map[string]string{
+		"name": "postgres", "com.docker.compose.service": "postgres",
+	})
+	if len(payloads) != 1 || !strings.Contains(payloads[0], "postgres") || !strings.Contains(payloads[0], `"text"`) {
+		t.Fatalf("expected Slack webhook payload, got %v", payloads)
+	}
+}

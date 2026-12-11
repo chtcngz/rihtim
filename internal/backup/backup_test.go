@@ -1,0 +1,126 @@
+package backup
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/docker"
+)
+
+func TestBackupJobCRUDAndLocalRetention(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "backups.json")
+	outDir := filepath.Join(dir, "archives")
+
+	mgr := NewManager(cfgPath, docker.NewContextManager(filepath.Join(dir, "contexts.json")))
+	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+		return []byte("fake-tar-gz-" + vol), nil
+	}
+
+	job, err := mgr.Save(BackupJob{
+		Name:      "Postgres Daily",
+		Enabled:   true,
+		Volumes:   []string{"pgdata"},
+		Schedule:  "daily",
+		Retention: 2,
+		Destination: BackupDestination{
+			Type:     "local",
+			LocalDir: outDir,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	// Seed 2 older files so retention=2 prunes the oldest after running.
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old1 := filepath.Join(outDir, "pgdata-20260101-010000.tar.gz")
+	old2 := filepath.Join(outDir, "pgdata-20260102-010000.tar.gz")
+	_ = os.WriteFile(old1, []byte("old1"), 0o600)
+	_ = os.WriteFile(old2, []byte("old2"), 0o600)
+	_ = os.Chtimes(old1, time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour))
+	_ = os.Chtimes(old2, time.Now().Add(-24*time.Hour), time.Now().Add(-24*time.Hour))
+
+	arts, err := mgr.RunJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	if len(arts) != 1 || arts[0].Size != int64(len("fake-tar-gz-pgdata")) {
+		t.Fatalf("unexpected artifacts: %+v", arts)
+	}
+	entries, _ := os.ReadDir(outDir)
+	if len(entries) != 2 {
+		t.Fatalf("expected retention=2 files, got %d", len(entries))
+	}
+	if _, err := os.Stat(old1); !os.IsNotExist(err) {
+		t.Fatalf("expected oldest backup %s to be pruned", old1)
+	}
+
+	// Reload persistence check.
+	mgr2 := NewManager(cfgPath, nil)
+	if len(mgr2.List()) != 1 || mgr2.List()[0].LastStatus != "ok" {
+		t.Fatalf("reloaded jobs = %+v", mgr2.List())
+	}
+}
+
+func TestIsDueSchedules(t *testing.T) {
+	now := time.Date(2026, 12, 11, 10, 30, 0, 0, time.UTC)
+
+	if !isDue(BackupJob{Schedule: "hourly", LastRun: now.Add(-65 * time.Minute)}, now) {
+		t.Error("hourly should be due after 65m")
+	}
+	if isDue(BackupJob{Schedule: "hourly", LastRun: now.Add(-20 * time.Minute)}, now) {
+		t.Error("hourly should not be due after 20m")
+	}
+	if !isDue(BackupJob{Schedule: "daily", ScheduleTime: "09:00", LastRun: now.Add(-24 * time.Hour)}, now) {
+		t.Error("daily should be due after scheduled time today")
+	}
+	if isDue(BackupJob{Schedule: "daily", ScheduleTime: "09:00", LastRun: now.Add(-1 * time.Hour)}, now) {
+		t.Error("daily already ran today after 09:00")
+	}
+	if !isDue(BackupJob{Schedule: "every:4h", LastRun: now.Add(-5 * time.Hour)}, now) {
+		t.Error("every:4h should be due after 5h")
+	}
+}
+
+func TestUploadS3SigV4(t *testing.T) {
+	var authHeader, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		if r.Header.Get("X-Amz-Content-Sha256") == "" || r.Header.Get("X-Amz-Date") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	err := UploadS3(context.Background(), BackupDestination{
+		Type:        "s3",
+		S3Endpoint:  srv.URL,
+		S3Region:    "eu-central-1",
+		S3Bucket:    "rihtim-backups",
+		S3Prefix:    "prod",
+		S3AccessKey: "AKIAEXAMPLE",
+		S3SecretKey: "secret-key",
+		S3PathStyle: true,
+	}, "pgdata.tar.gz", []byte("archive-bytes"))
+	if err != nil {
+		t.Fatalf("UploadS3: %v", err)
+	}
+	if gotPath != "/rihtim-backups/prod/pgdata.tar.gz" {
+		t.Fatalf("gotPath = %q", gotPath)
+	}
+	if !strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(authHeader, "Signature=") {
+		t.Fatalf("unexpected SigV4 Authorization header: %q", authHeader)
+	}
+}

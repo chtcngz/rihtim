@@ -1,0 +1,502 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/run"
+)
+
+// BackupDestination defines where compressed volume archives are written.
+type BackupDestination struct {
+	Type        string `json:"type"` // local | s3
+	LocalDir    string `json:"localDir,omitempty"`
+	S3Endpoint  string `json:"s3Endpoint,omitempty"`
+	S3Region    string `json:"s3Region,omitempty"`
+	S3Bucket    string `json:"s3Bucket,omitempty"`
+	S3Prefix    string `json:"s3Prefix,omitempty"`
+	S3AccessKey string `json:"s3AccessKey,omitempty"`
+	S3SecretKey string `json:"s3SecretKey,omitempty"`
+	S3PathStyle bool   `json:"s3PathStyle,omitempty"`
+}
+
+// BackupArtifact records a single created archive.
+type BackupArtifact struct {
+	Volume    string    `json:"volume"`
+	Location  string    `json:"location"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// BackupJob configures a recurring or manual backup for one or more Docker volumes.
+type BackupJob struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Enabled      bool              `json:"enabled"`
+	ContextID    string            `json:"contextId,omitempty"`
+	Volumes      []string          `json:"volumes"`
+	Schedule     string            `json:"schedule"` // hourly | daily | weekly | every:6h
+	ScheduleTime string            `json:"scheduleTime,omitempty"`
+	Retention    int               `json:"retention"`
+	Destination  BackupDestination `json:"destination"`
+	LastRun      time.Time         `json:"lastRun,omitempty"`
+	LastStatus   string            `json:"lastStatus,omitempty"` // ok | error
+	LastError    string            `json:"lastError,omitempty"`
+	LastFiles    []BackupArtifact  `json:"lastFiles,omitempty"`
+}
+
+// Manager schedules and executes volume backups.
+type Manager struct {
+	path   string
+	ctxMgr *docker.ContextManager
+
+	mu       sync.RWMutex
+	jobs     []BackupJob
+	onAudit  func(action, target, status, detail string)
+	onNotify func(id, title, body string)
+	archive  func(ctx context.Context, volumeName string) ([]byte, error)
+
+	stopOnce sync.Once
+	stopCh   chan struct{}
+}
+
+// DefaultConfigPath returns %APPDATA%\rihtim\backups.json.
+func DefaultConfigPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "rihtim", "backups.json")
+}
+
+// DefaultBackupDir returns a sensible default local directory for volume backups.
+func DefaultBackupDir() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "rihtim-backups")
+	}
+	return filepath.Join(dir, "rihtim", "volume-backups")
+}
+
+// NewManager creates and loads a backup Manager backed by path.
+func NewManager(path string, ctxMgr *docker.ContextManager) *Manager {
+	m := &Manager{
+		path:   path,
+		ctxMgr: ctxMgr,
+		stopCh: make(chan struct{}),
+	}
+	m.archive = defaultArchiveVolume
+	m.load()
+	return m
+}
+
+// SetHooks sets optional audit and desktop notification callbacks.
+func (m *Manager) SetHooks(onAudit func(action, target, status, detail string), onNotify func(id, title, body string)) {
+	m.mu.Lock()
+	m.onAudit = onAudit
+	m.onNotify = onNotify
+	m.mu.Unlock()
+}
+
+func (m *Manager) load() {
+	if m.path == "" {
+		return
+	}
+	data, err := os.ReadFile(m.path)
+	if err != nil {
+		return
+	}
+	var jobs []BackupJob
+	if json.Unmarshal(data, &jobs) == nil {
+		m.mu.Lock()
+		m.jobs = jobs
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) saveLocked() error {
+	if m.path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(m.path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(m.jobs, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(m.path, append(data, '\n'), 0o600)
+}
+
+// List returns all configured backup jobs.
+func (m *Manager) List() []BackupJob {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]BackupJob, len(m.jobs))
+	copy(out, m.jobs)
+	return out
+}
+
+// Save creates or updates a BackupJob.
+func (m *Manager) Save(job BackupJob) (BackupJob, error) {
+	job.Name = strings.TrimSpace(job.Name)
+	if job.Name == "" {
+		return BackupJob{}, errors.New("backup job name is required")
+	}
+	if len(job.Volumes) == 0 {
+		return BackupJob{}, errors.New("select at least one volume to back up")
+	}
+	if job.Schedule == "" {
+		job.Schedule = "daily"
+	}
+	if job.Retention <= 0 {
+		job.Retention = 7
+	}
+	if job.Destination.Type == "" {
+		job.Destination.Type = "local"
+	}
+	if job.Destination.Type == "local" && strings.TrimSpace(job.Destination.LocalDir) == "" {
+		job.Destination.LocalDir = DefaultBackupDir()
+	}
+	if job.Destination.Type == "s3" && strings.TrimSpace(job.Destination.S3Bucket) == "" {
+		return BackupJob{}, errors.New("S3 bucket is required")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if job.ID == "" {
+		var b [4]byte
+		_, _ = rand.Read(b[:])
+		job.ID = "bk-" + hex.EncodeToString(b[:])
+	}
+	updated := false
+	for i := range m.jobs {
+		if m.jobs[i].ID == job.ID {
+			if job.LastRun.IsZero() {
+				job.LastRun = m.jobs[i].LastRun
+				job.LastStatus = m.jobs[i].LastStatus
+				job.LastError = m.jobs[i].LastError
+				job.LastFiles = m.jobs[i].LastFiles
+			}
+			m.jobs[i] = job
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		m.jobs = append(m.jobs, job)
+	}
+	return job, m.saveLocked()
+}
+
+// Delete removes a backup job by ID.
+func (m *Manager) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	idx := -1
+	for i, j := range m.jobs {
+		if j.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("unknown backup job %q", id)
+	}
+	m.jobs = append(m.jobs[:idx], m.jobs[idx+1:]...)
+	return m.saveLocked()
+}
+
+// Start runs the minute-resolution scheduler loop until ctx is cancelled or Stop is called.
+func (m *Manager) Start(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.stopCh:
+			return
+		case now := <-ticker.C:
+			for _, job := range m.List() {
+				if job.Enabled && isDue(job, now) {
+					runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+					_, _ = m.RunJob(runCtx, job.ID)
+					cancel()
+				}
+			}
+		}
+	}
+}
+
+// Stop stops the background scheduler.
+func (m *Manager) Stop() {
+	m.stopOnce.Do(func() {
+		close(m.stopCh)
+	})
+}
+
+// RunJob executes a saved backup job immediately and updates its history.
+func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, error) {
+	m.mu.RLock()
+	var job BackupJob
+	found := false
+	for _, j := range m.jobs {
+		if j.ID == id {
+			job = j
+			found = true
+			break
+		}
+	}
+	archiveFn := m.archive
+	onAudit := m.onAudit
+	onNotify := m.onNotify
+	m.mu.RUnlock()
+	if !found {
+		return nil, fmt.Errorf("unknown backup job %q", id)
+	}
+
+	var artifacts []BackupArtifact
+	var errs []string
+	for _, vol := range job.Volumes {
+		art, err := m.backupVolume(ctx, vol, job.Destination, job.Retention, archiveFn)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", vol, err))
+			continue
+		}
+		artifacts = append(artifacts, art)
+	}
+
+	now := time.Now()
+	status := "ok"
+	errMsg := ""
+	if len(errs) > 0 {
+		status = "error"
+		errMsg = strings.Join(errs, "; ")
+	}
+
+	m.mu.Lock()
+	for i := range m.jobs {
+		if m.jobs[i].ID == id {
+			m.jobs[i].LastRun = now
+			m.jobs[i].LastStatus = status
+			m.jobs[i].LastError = errMsg
+			if len(artifacts) > 0 {
+				m.jobs[i].LastFiles = artifacts
+			}
+			break
+		}
+	}
+	_ = m.saveLocked()
+	m.mu.Unlock()
+
+	if onAudit != nil {
+		detail := fmt.Sprintf("%d volume(s) backed up", len(artifacts))
+		if errMsg != "" {
+			detail = errMsg
+		}
+		onAudit("backup", job.Name, status, detail)
+	}
+	if onNotify != nil {
+		if errMsg != "" {
+			onNotify("backup-"+id, "Backup failed: "+job.Name, errMsg)
+		} else {
+			onNotify("backup-"+id, "Backup finished: "+job.Name, fmt.Sprintf("%d volume(s) archived", len(artifacts)))
+		}
+	}
+	if errMsg != "" {
+		return artifacts, errors.New(errMsg)
+	}
+	return artifacts, nil
+}
+
+// BackupVolumeNow archives a single volume immediately to dir (or DefaultBackupDir when empty).
+func (m *Manager) BackupVolumeNow(ctx context.Context, volume, dir string) (BackupArtifact, error) {
+	if strings.TrimSpace(volume) == "" {
+		return BackupArtifact{}, errors.New("volume name is required")
+	}
+	if strings.TrimSpace(dir) == "" {
+		dir = DefaultBackupDir()
+	}
+	m.mu.RLock()
+	archiveFn := m.archive
+	onAudit := m.onAudit
+	m.mu.RUnlock()
+
+	art, err := m.backupVolume(ctx, volume, BackupDestination{Type: "local", LocalDir: dir}, 0, archiveFn)
+	if onAudit != nil {
+		if err != nil {
+			onAudit("backup", volume, "error", err.Error())
+		} else {
+			onAudit("backup", volume, "ok", fmt.Sprintf("%s (%s)", art.Location, docker.FormatBytes(art.Size)))
+		}
+	}
+	return art, err
+}
+
+func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDestination, retention int, archiveFn func(context.Context, string) ([]byte, error)) (BackupArtifact, error) {
+	data, err := archiveFn(ctx, volume)
+	if err != nil {
+		return BackupArtifact{}, err
+	}
+	now := time.Now()
+	safeVol := sanitizeFileToken(volume)
+	filename := fmt.Sprintf("%s-%s.tar.gz", safeVol, now.Format("20060102-150405"))
+
+	if dest.Type == "s3" {
+		if err := UploadS3(ctx, dest, filename, data); err != nil {
+			return BackupArtifact{}, err
+		}
+		prefix := strings.Trim(dest.S3Prefix, "/")
+		loc := "s3://" + dest.S3Bucket + "/" + filename
+		if prefix != "" {
+			loc = "s3://" + dest.S3Bucket + "/" + prefix + "/" + filename
+		}
+		return BackupArtifact{
+			Volume:    volume,
+			Location:  loc,
+			Size:      int64(len(data)),
+			CreatedAt: now,
+		}, nil
+	}
+
+	dir := dest.LocalDir
+	if dir == "" {
+		dir = DefaultBackupDir()
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return BackupArtifact{}, err
+	}
+	outPath := filepath.Join(dir, filename)
+	if err := os.WriteFile(outPath, data, 0o600); err != nil {
+		return BackupArtifact{}, err
+	}
+	if retention > 0 {
+		pruneLocalRetention(dir, safeVol+"-", ".tar.gz", retention)
+	}
+	return BackupArtifact{
+		Volume:    volume,
+		Location:  outPath,
+		Size:      int64(len(data)),
+		CreatedAt: now,
+	}, nil
+}
+
+func pruneLocalRetention(dir, prefix, suffix string, keep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var matching []os.FileInfo
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, suffix) {
+			if info, err := e.Info(); err == nil {
+				matching = append(matching, info)
+			}
+		}
+	}
+	if len(matching) <= keep {
+		return
+	}
+	sort.Slice(matching, func(i, j int) bool {
+		if !matching[i].ModTime().Equal(matching[j].ModTime()) {
+			return matching[i].ModTime().After(matching[j].ModTime())
+		}
+		return matching[i].Name() > matching[j].Name()
+	})
+	for _, old := range matching[keep:] {
+		_ = os.Remove(filepath.Join(dir, old.Name()))
+	}
+}
+
+func defaultArchiveVolume(ctx context.Context, volumeName string) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := run.Command(ctx, "docker", "run", "--rm", "-v", volumeName+":/backup-src:ro", "alpine:latest", "tar", "czf", "-", "-C", "/backup-src", ".")
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("archive volume %s: %w: %s", volumeName, err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func isDue(job BackupJob, now time.Time) bool {
+	if job.LastRun.IsZero() {
+		if job.ScheduleTime == "" {
+			return true
+		}
+		return pastScheduleTimeToday(job.ScheduleTime, now)
+	}
+	sched := strings.ToLower(strings.TrimSpace(job.Schedule))
+	switch {
+	case sched == "hourly":
+		return now.Sub(job.LastRun) >= time.Hour
+	case sched == "weekly":
+		if job.ScheduleTime != "" {
+			return now.Sub(job.LastRun) >= 6*24*time.Hour && pastScheduleTimeToday(job.ScheduleTime, now)
+		}
+		return now.Sub(job.LastRun) >= 7*24*time.Hour
+	case strings.HasPrefix(sched, "every:"):
+		d, err := time.ParseDuration(strings.TrimPrefix(sched, "every:"))
+		if err != nil || d <= 0 {
+			return false
+		}
+		return now.Sub(job.LastRun) >= d
+	default: // "daily"
+		if job.ScheduleTime != "" {
+			if !pastScheduleTimeToday(job.ScheduleTime, now) {
+				return false
+			}
+			y1, m1, d1 := job.LastRun.In(now.Location()).Date()
+			y2, m2, d2 := now.Date()
+			return y1 != y2 || m1 != m2 || d1 != d2
+		}
+		return now.Sub(job.LastRun) >= 24*time.Hour
+	}
+}
+
+func pastScheduleTimeToday(hhmm string, now time.Time) bool {
+	hhStr, mmStr, ok := strings.Cut(strings.TrimSpace(hhmm), ":")
+	if !ok {
+		return true
+	}
+	hh, err1 := strconv.Atoi(hhStr)
+	mm, err2 := strconv.Atoi(mmStr)
+	if err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return true
+	}
+	target := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, now.Location())
+	return !now.Before(target)
+}
+
+func sanitizeFileToken(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "volume"
+	}
+	return b.String()
+}

@@ -50,6 +50,9 @@ func (a *App) DockerNetworks() ([]docker.Network, error) {
 }
 
 func (a *App) DockerContainerAction(action, id string) error {
+	if a.guardrails != nil && (action == "stop" || action == "restart" || action == "kill" || action == "remove") {
+		a.guardrails.MarkUserAction(id)
+	}
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
 	defer func() {

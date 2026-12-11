@@ -17,9 +17,11 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/chtcngz/rihtim/internal/backup"
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
@@ -38,18 +40,23 @@ type App struct {
 	logs     map[string]context.CancelFunc
 	nextID   int
 
-	contexts  *docker.ContextManager
-	collector *docker.StatsCollector
-	watcher   *watcher
+	contexts   *docker.ContextManager
+	collector  *docker.StatsCollector
+	guardrails *guardrails.Manager
+	backups    *backup.Manager
+	watcher    *watcher
 }
 
 func NewApp() *App {
 	ctxMgr := docker.DefaultManager()
+	col := docker.NewStatsCollector(ctxMgr, 2500*time.Millisecond)
 	return &App{
-		tasks:     map[string]*task{},
-		logs:      map[string]context.CancelFunc{},
-		contexts:  ctxMgr,
-		collector: docker.NewStatsCollector(ctxMgr, 2500*time.Millisecond),
+		tasks:      map[string]*task{},
+		logs:       map[string]context.CancelFunc{},
+		contexts:   ctxMgr,
+		collector:  col,
+		guardrails: guardrails.NewManager(guardrails.DefaultConfigPath(), ctxMgr, col),
+		backups:    backup.NewManager(backup.DefaultConfigPath(), ctxMgr),
 	}
 }
 
@@ -65,11 +72,43 @@ func (a *App) startup(ctx context.Context) {
 		}
 		return nil
 	})
+	a.guardrails.SetHooks(guardrails.Hooks{
+		ResolveGroup: func(service string) string {
+			s, err := a.current()
+			if err != nil {
+				return ""
+			}
+			c, _, err := s.Load()
+			if err != nil {
+				return ""
+			}
+			if svc := c.Service(service); svc != nil {
+				return svc.Group
+			}
+			return ""
+		},
+		DaemonPath: func() string {
+			return engineManager().Paths.Daemon
+		},
+		OnNotify: func(id, title, body string) {
+			a.notify(id, title, body)
+		},
+	})
+	a.backups.SetHooks(nil, func(id, title, body string) {
+		a.notify(id, title, body)
+	})
+	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
+		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
+		return []docker.SecurityFinding{}, &rot
+	})
 	a.contexts.OnChange(func(docker.DockerContext) {
 		a.collector.ResetForContext()
+		a.guardrails.NotifyContextChanged()
 		a.watcher.poke()
 	})
 	go a.collector.Start(ctx)
+	go a.guardrails.Start(ctx)
+	go a.backups.Start(ctx)
 	go a.forwardSnapshots(ctx)
 
 	if root := a.initialWorkspace(); root != "" {
@@ -96,6 +135,12 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	if a.guardrails != nil {
+		a.guardrails.Stop()
+	}
+	if a.backups != nil {
+		a.backups.Stop()
+	}
 	if a.collector != nil {
 		a.collector.Stop()
 	}
