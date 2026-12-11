@@ -72,6 +72,43 @@ busy() {
   [ -f "$WORK/$1.pid" ] && kill -0 "$(cat "$WORK/$1.pid")" 2> /dev/null
 }
 
+# Whether a service's dependencies are met as compose would have them (its depends_on, which
+# compose writes into the container's com.docker.compose.depends_on label: name:condition:restart),
+# so the switch never starts a container that compose up is still holding back, say until the
+# database is healthy on a first start. A dependency run on the developer's machine is met while its
+# port there is open. $waiting is what is still awaited.
+deps_ready() {
+  waiting=""
+  deps="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.depends_on"}}' "$1" 2> /dev/null)"
+  for dep in $(printf '%s' "$deps" | tr ',' ' '); do
+    name="${dep%%:*}"
+    condition="${dep#*:}"
+    condition="${condition%%:*}"
+    met=no
+    for e in ${SWITCH_SERVICES:-}; do
+      if [ "${e%%=*}" = "$name" ] && listening "${e#*=}"; then
+        met=yes
+      fi
+    done
+    dep_id="$(container_of "$name")"
+    if [ "$met" = no ] && [ -n "$dep_id" ]; then
+      d_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$dep_id" 2> /dev/null)"
+      d_status="${d_state%% *}" d_rest="${d_state#* }"
+      d_code="${d_rest%% *}" d_health="${d_rest#* }"
+      case "$condition" in
+        service_healthy)
+          { [ "$d_health" = healthy ] || { [ "$d_health" = none ] && [ "$d_status" = running ]; }; } && met=yes ;;
+        service_completed_successfully)
+          [ "$d_status" = exited ] && [ "$d_code" = 0 ] && met=yes ;;
+        *)
+          [ "$d_status" = running ] && met=yes ;;
+      esac
+    fi
+    [ "$met" = yes ] || waiting="${waiting:+$waiting, }$name ($condition)"
+  done
+  [ -z "$waiting" ]
+}
+
 # Starting or stopping runs in the background, one at a time per service, so a slow stop does not
 # hold the other services' checks.
 act() {
@@ -239,7 +276,14 @@ while true; do
     elif [ $((now - seen)) -lt "$GRACE" ]; then
       :
     elif [ "$up" = no ]; then
-      act "$service" "$id" start "nothing on host port $port"
+      if deps_ready "$id"; then
+        rm -f "$WORK/$service.waiting"
+        act "$service" "$id" start "nothing on host port $port"
+      elif [ "$waiting" != "$(cat "$WORK/$service.waiting" 2> /dev/null)" ]; then
+        # Said once, not every round.
+        echo "$waiting" > "$WORK/$service.waiting"
+        log "$service: nothing on host port $port; its container starts once these are ready: $waiting"
+      fi
     fi
   done
   sleep "$INTERVAL"

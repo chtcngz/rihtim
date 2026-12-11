@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	wsfiles "github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -76,7 +77,7 @@ func ExportZip(root, dest, version string, withEnv bool) (Manifest, error) {
 			}
 			return nil
 		}
-		if strings.EqualFold(path, dest) || !fi.Mode().IsRegular() {
+		if strings.EqualFold(path, dest) || !wsfiles.Copyable(path, fi.Mode()) {
 			return nil
 		}
 		if rel == config.EnvFile && !withEnv {
@@ -130,10 +131,15 @@ func exampleOf(envPath string) ([]byte, bool) {
 }
 
 func addFile(zw *zip.Writer, path, name string, fi os.FileInfo) error {
+	// A link or a OneDrive file goes in as the file it is.
+	if target, err := os.Stat(path); err == nil {
+		fi = target
+	}
 	h, err := zip.FileInfoHeader(fi)
 	if err != nil {
 		return err
 	}
+	h.SetMode(fi.Mode().Perm())
 	h.Name = name
 	h.Method = zip.Deflate
 	w, err := zw.CreateHeader(h)
@@ -287,7 +293,7 @@ func ExportCompose(c *config.Config, st state.State, dest string) ([]string, err
 			}
 			return nil
 		}
-		if !fi.Mode().IsRegular() {
+		if !wsfiles.Copyable(path, fi.Mode()) {
 			return nil
 		}
 		return copyFile(path, filepath.Join(dest, rel))
@@ -369,7 +375,7 @@ func copyTree(src, dst string) error {
 		if fi.IsDir() {
 			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
 		}
-		if !fi.Mode().IsRegular() {
+		if !wsfiles.Copyable(path, fi.Mode()) {
 			return nil
 		}
 		return copyFile(path, filepath.Join(dst, rel))

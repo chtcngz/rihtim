@@ -133,7 +133,7 @@ async function startAll() {
   try { clashes = (await api().CheckStart()) || []; } catch (e) { /* started as before */ }
   if (!clashes.length) return task("Up");
   const choice = await askPortClash(clashes);
-  if (choice === "stop") return task("UpStopping", [...new Set(clashes.map((c) => c.containerId))]);
+  if (choice === "stop") return task("UpStopping", [...new Set(clashes.map((c) => c.containerId).filter(Boolean))]);
   if (choice === "anyway") return task("Up");
 }
 
@@ -141,22 +141,25 @@ function askPortClash(clashes) {
   return new Promise((resolve) => {
     const el = document.createElement("div");
     el.className = "modal-back";
-    const ids = [...new Set(clashes.map((c) => c.containerId))];
+    const ids = [...new Set(clashes.map((c) => c.containerId).filter(Boolean))];
     const projects = [...new Set(clashes.map((c) => c.project).filter(Boolean))];
+    const programs = clashes.some((c) => !c.containerId);
+    const holders = [...projects, ...(programs ? ["a program on this computer"] : [])];
     const me = esc((state.workspace && state.workspace.project) || "This workspace");
     el.innerHTML = `<div class="modal sw-modal">
       <h2>Ports in use</h2>
       <div class="sw-block warn">
         <div class="sw-title"><span class="hi-icon">!</span><b>${clashes.length} port${clashes.length > 1 ? "s" : ""} held</b>
-          <span class="dim">· by ${projects.length ? projects.map(esc).join(", ") : "other containers"}</span></div>
-        <p>${me} publishes these ports; running containers hold them. Its services that need them cannot start until they are free.</p>
+          <span class="dim">· by ${holders.length ? holders.map(esc).join(", ") : "other containers"}</span></div>
+        <p>${me} publishes these ports; something else holds them. Its services that need them, and those that depend on them, cannot start until they are free. The others start.</p>
         <table class="grid sw-ports"><tr><th>Port</th><th>${me} needs it for</th><th>Held by</th></tr>
-          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td><span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}</td></tr>`).join("")}
+          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>
+        ${programs ? `<p class="small">A program holds a port: stop it, or give the service another port (the gateway's: <span class="mono">gateway.port</span> in rihtim.yaml).</p>` : ""}
       </div>
       <div class="row sw-actions"><button class="btn" data-pc="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-        <button class="btn" data-pc="anyway" title="The services whose ports are free start; the others fail">Start anyway</button>
-        <button class="btn primary" data-pc="stop">Stop ${ids.length === 1 ? "it" : `those ${ids.length}`} and start</button></div>
+        <button class="btn${ids.length ? "" : " primary"}" data-pc="anyway" title="The services whose ports are free start; those that need a held one, and those that depend on them, do not">Start the others</button>
+        ${ids.length ? `<button class="btn primary" data-pc="stop">Stop ${ids.length === 1 ? "the container" : `those ${ids.length} containers`} and start</button>` : ""}</div>
     </div>`;
     document.body.appendChild(el);
     const done = (v) => { el.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
@@ -167,6 +170,6 @@ function askPortClash(clashes) {
       const b = ev.target.closest("[data-pc]");
       if (b) done(b.dataset.pc === "cancel" ? null : b.dataset.pc);
     });
-    el.querySelector('[data-pc="stop"]').focus();
+    el.querySelector(ids.length ? '[data-pc="stop"]' : '[data-pc="anyway"]').focus();
   });
 }

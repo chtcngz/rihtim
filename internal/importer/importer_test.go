@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -400,5 +401,54 @@ services:
 	}
 	if d, _ := Detect(root); d.Previous != nil {
 		t.Errorf("nothing left to migrate: %+v", d.Previous)
+	}
+}
+
+// Links are copied as what they point to (a file, a folder), as a OneDrive file is (Windows): the
+// copy has what the project's containers mount. One that points nowhere is named.
+func TestImportCopiesLinks(t *testing.T) {
+	needCompose(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	src := t.TempDir()
+	shared := t.TempDir()
+	write(t, src, "docker-compose.yml", "name: links\nservices:\n  app:\n    image: alpine\n    volumes:\n      - ./conf/app.conf:/app.conf\n      - ./initdb:/initdb\n")
+	write(t, shared, "app.conf", "port=1")
+	write(t, shared, "initdb/01.sql", "select 1;")
+	os.MkdirAll(filepath.Join(src, "conf"), 0o755)
+	for link, to := range map[string]string{
+		"conf/app.conf": filepath.Join(shared, "app.conf"),
+		"initdb":        filepath.Join(shared, "initdb"),
+		"loop":          src,
+		"gone":          filepath.Join(shared, "none"),
+	} {
+		if err := os.Symlink(to, filepath.Join(src, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(t.TempDir(), "ws")
+	p, err := Make(Options{Source: src, Target: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(p.Warnings, "\n"), "gone") {
+		t.Errorf("the link to nowhere is not named: %v", p.Warnings)
+	}
+	if _, err := Apply(p); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]string{"conf/app.conf": "port=1", "initdb/01.sql": "select 1;"} {
+		got, err := os.ReadFile(filepath.Join(target, rel))
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %q, %v", rel, got, err)
+		}
+		if fi, err := os.Lstat(filepath.Join(target, rel)); err == nil && !fi.Mode().IsRegular() {
+			t.Errorf("%s is not a file of the copy: %v", rel, fi.Mode())
+		}
+	}
+	// The folder linked into itself: walked once, not forever.
+	if _, err := os.Stat(filepath.Join(target, "loop", "loop")); err == nil {
+		t.Error("a folder linked into itself is copied into itself")
 	}
 }

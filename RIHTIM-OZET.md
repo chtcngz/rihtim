@@ -221,3 +221,21 @@ yazılan veri workspace'in ilk başlatılışında gitti, workspace'te yazılan 
   Rıhtım'da da aynı şekilde açılır; açılmıyorsa hata docker compose'un kendi mesajıdır
   (`rihtim import <klasör> --dry-run` ile önce bakılabilir).
 - Henüz yok: Traefik middleware'lerini route'a bağlayan arayüz, Linux/macOS'ta masaüstü testi.
+
+## Yedinci tur: başlatma sırası, dolu portlar, OneDrive kopyası
+
+Sorun: yeni bir workspace ilk başlatıldığında healthcheck'i bekleyen servisler (`depends_on: condition:
+service_healthy`) düşüyordu; aynı klasörde `docker compose up -d` ise hepsini sırayla kaldırıyordu.
+Fark Rıhtım'ın eklediği iki şeydi, bir de kopyalama:
+
+| Sebep | Ne yapıldı |
+|---|---|
+| Gateway'in portu (80) makinede bir programda (IIS, HTTP.sys...): compose gateway'de durup healthcheck bekleyenleri "interrupted by the failure of gateway" diye bırakıyordu | `up` önce portlara bakar: başka bir container ya da **makinedeki bir program** tutuyorsa o servis ve ona bağlı olanlar dışarıda kalır, diğerleri compose'un sırasıyla başlar; hata neyin tuttuğunu ve `gateway.port`'u söyler. Masaüstündeki "Ports in use" penceresi programları da gösterir; "Start anyway" artık "Start the others" |
+| Yeni workspace'te gateway portu dolu | Import boş bir port seçer (8080…), `rihtim.yaml`'a `gateway.port` yazar, uyarır |
+| Switch 90 sn sonra bağımlılığa bakmadan `docker start` ediyordu: uzun süren bir veritabanı init'inde servis db hazır olmadan kalkıyordu | Switch container'ın `com.docker.compose.depends_on` label'ına bakar: healthy / running / 0 ile bitmiş olmadan başlatmaz, neyi beklediğini log'a yazar |
+| Kopyalama düzenli dosya olmayan her şeyi sessizce atlıyordu: Windows'ta **OneDrive dosyaları** (Go 1.23'ten beri "irregular"), link'ler, junction'lar | Kopya bunları dosya/klasör olarak alır (döngüye girmeden); okunamayan link'ler import planında uyarı olarak çıkar. Export zip de aynı |
+
+Denenenler (Docker 29 / compose 5.7): 80 bir container'da → gateway atlandı, db healthy olunca app ve
+worker başladı, switch "db (service_healthy)" diye bekledi; 8080 bir Python sunucusunda → "held by a
+program on this computer"; import 80 doluyken 8080'i seçti; link'li dosya/klasör kopyalandı (eski kod
+kopyalamıyordu). `go test ./internal/...` geçti, Windows için derlendi.

@@ -1917,6 +1917,12 @@ async function openWorkspace(root) {
 }
 
 // The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
+// Who holds a port: a container (with its project), or a program on this computer.
+function heldBy(c) {
+  if (!c.containerId) return `a program on this computer${c.reason ? ` <span class="dim small">· ${esc(c.reason)}</span>` : ""}`;
+  return `<span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}`;
+}
+
 function askSwitch(chk) {
   return new Promise((resolve) => {
     const el = document.createElement("div");
@@ -1924,7 +1930,7 @@ function askSwitch(chk) {
     el.className = "modal-back";
     const clashes = chk.clashes || [];
     // Containers of other projects holding the ports; the current one's go with it when it stops.
-    const others = [...new Map(clashes.filter((c) => c.project !== chk.currentProject).map((c) => [c.containerId, c])).values()];
+    const others = [...new Map(clashes.filter((c) => c.containerId && c.project !== chk.currentProject).map((c) => [c.containerId, c])).values()];
     const running = chk.currentRunning > 0;
     const target = esc(chk.targetProject || chk.target);
     const current = esc(chk.currentProject);
@@ -1936,9 +1942,9 @@ function askSwitch(chk) {
       </div>` : ""}
       ${clashes.length ? `<div class="sw-block warn">
         <div class="sw-title"><span class="hi-icon">!</span><b>Port clash</b> <span class="dim">· ${clashes.length} port${clashes.length > 1 ? "s" : ""}</span></div>
-        <p>${target} publishes ports that running containers hold. Its services that need them will not start until they are free.</p>
+        <p>${target} publishes ports that are held${clashes.some((c) => !c.containerId) ? " (a program on this computer: stop it, or give the service another port)" : ""}. Its services that need them, and those that depend on them, will not start until they are free.</p>
         <table class="grid sw-ports"><tr><th>Port</th><th>${target} needs it for</th><th>Held by</th></tr>
-          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td><span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}</td></tr>`).join("")}
+          ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>
         ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> Also stop the ${others.length === 1 ? `container` : `${others.length} containers`} of other projects holding them</label>` : ""}
       </div>` : ""}

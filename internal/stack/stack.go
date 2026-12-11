@@ -263,6 +263,19 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 			here = append(here, svc.Name)
 		}
 	}
+	// A port held by a program or another project's container stops docker compose at that
+	// service's container, and with it every service still waiting for a dependency (a database's
+	// healthcheck on a first start): those are left out, the others start in compose's order.
+	held := s.heldPorts(ctx, c, st, here)
+	if len(held) > 0 {
+		kept := here[:0:0]
+		for _, name := range here {
+			if _, ok := held[name]; !ok {
+				kept = append(kept, name)
+			}
+		}
+		here = kept
+	}
 	args := append([]string{"up", "-d"}, here...)
 	if len(names) == 0 {
 		// Containers of services turned off since.
@@ -272,8 +285,10 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 			s.removeOff(ctx, c, st)
 		}
 	}
-	if err := s.compose(ctx, c, st, out, args...); err != nil {
-		return err
+	if len(here) > 0 {
+		if err := s.compose(ctx, c, st, out, args...); err != nil {
+			return err
+		}
 	}
 	if len(there) > 0 {
 		if err := s.compose(ctx, c, st, io.Discard, append([]string{"create"}, there...)...); err != nil {
@@ -281,8 +296,69 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 		}
 		fmt.Fprintf(out, "On your machine, not started here: %s\n", strings.Join(there, ", "))
 	}
+	if len(held) > 0 {
+		return heldError(c, held)
+	}
 	fmt.Fprintf(out, "Gateway: http://localhost:%d\n", c.Gateway.Port)
 	return nil
+}
+
+// heldPorts are the services of here that cannot start for a port held elsewhere (heldServices).
+// Ports that cannot be checked are left to docker compose.
+func (s *Stack) heldPorts(ctx context.Context, c *config.Config, st state.State, here []string) map[string]string {
+	ports, err := hostPorts(c, st)
+	if err != nil {
+		return nil
+	}
+	starting := map[string]bool{}
+	for _, name := range here {
+		starting[name] = true
+	}
+	mine := map[int]string{}
+	for port, svc := range ports {
+		if starting[svc] {
+			mine[port] = svc
+		}
+	}
+	if len(mine) == 0 {
+		return nil
+	}
+	clashes, err := PortClashes(ctx, c.Project, mine)
+	if err != nil || len(clashes) == 0 {
+		return nil
+	}
+	return heldServices(c, here, clashes)
+}
+
+// heldError says which services did not start for a held port, and what frees it.
+func heldError(c *config.Config, held map[string]string) error {
+	names := make([]string, 0, len(held))
+	for name := range held {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var lines, deps []string
+	for _, name := range names {
+		why := held[name]
+		if strings.HasPrefix(why, "depends on ") {
+			deps = append(deps, fmt.Sprintf("%s (%s)", name, why))
+			continue
+		}
+		fix := "free the port, or publish the service on another one in its compose file"
+		if name == c.GatewayName() {
+			switch {
+			case strings.HasPrefix(why, fmt.Sprintf("port %d ", c.Gateway.Port)):
+				fix = fmt.Sprintf("free the port, or give the gateway another one: gateway.port in %s (now %d)", config.FileName, c.Gateway.Port)
+			case strings.HasPrefix(why, fmt.Sprintf("port %d ", c.Gateway.DashboardPort)):
+				fix = fmt.Sprintf("free the port, or give the dashboard another one: gateway.dashboard_port in %s (now %d)", config.FileName, c.Gateway.DashboardPort)
+			}
+		}
+		lines = append(lines, fmt.Sprintf("%s did not start: %s; %s", name, why, fix))
+	}
+	if len(deps) > 0 {
+		lines = append(lines, "also not started: "+strings.Join(deps, ", "))
+	}
+	return errors.New(strings.Join(lines, "\n"))
 }
 
 // Stop stops a service's container and keeps it stopped: the switch leaves it alone until it is
