@@ -16,6 +16,7 @@ func hostAccessConfig() *Config {
 			{Key: "IMAGE", Value: "redis:7.2"},
 			{Key: "SELF", Value: "http://api:8080"},
 			{Key: "PROFILE", Value: "postgres"},
+			{Key: "CONFIG_ALT", Value: "configuration-service:8080"},
 		}},
 		{Name: "configuration-service", Compose: map[string]any{"expose": []any{"8888"}}},
 		{Name: "postgres", Compose: map[string]any{"ports": []any{map[string]any{"target": float64(5432), "published": "15432"}}}},
@@ -27,8 +28,8 @@ func hostAccessConfig() *Config {
 	return c
 }
 
-// The ports a service run on the machine reaches others on are published, past the taken ones;
-// a service that runs only in its container (worker) publishes nothing for its own.
+// The ports the services' environments name others on are published, past the taken ones, on a
+// port the environment names even if the compose file does not (configuration-service:8080).
 func TestHostAccess(t *testing.T) {
 	c := hostAccessConfig()
 	c.Services = append(c.Services, &Service{Name: "taken", Compose: map[string]any{"ports": []any{"28888:1"}}})
@@ -36,9 +37,11 @@ func TestHostAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []HostAccess{
+		{Service: "configuration-service", Port: 8080, HostPort: 28080, Auto: true},
 		{Service: "configuration-service", Port: 8888, HostPort: 28889, Auto: true},
 		{Service: "kafka", Port: 9092, HostPort: 29092, Auto: true},
 		{Service: "redis", Port: 6379, HostPort: 26379, Auto: true},
+		{Service: "mailer", Port: 8025, HostPort: 28025, Auto: true},
 	}
 	if !reflect.DeepEqual(c.HostAccess, want) {
 		t.Errorf("%+v", c.HostAccess)
@@ -51,6 +54,7 @@ func TestHostAccess(t *testing.T) {
 		"KAFKA":      "localhost:29092,localhost:15432",
 		"REDIS_HOST": "localhost",
 		"REDIS_PORT": "26379",
+		"CONFIG_ALT": "localhost:28080",
 	} {
 		if vals[k] != v {
 			t.Errorf("%s: %q, want %q", k, vals[k], v)
@@ -74,7 +78,9 @@ func TestHostPortSetting(t *testing.T) {
 	}
 	want := []HostAccess{
 		{Service: "configuration-service", Port: 8888, HostPort: 18888},
+		{Service: "configuration-service", Port: 8080, HostPort: 28080, Auto: true},
 		{Service: "redis", Port: 6379, HostPort: 26379, Auto: true},
+		{Service: "mailer", Port: 8025, HostPort: 28025, Auto: true},
 	}
 	if !reflect.DeepEqual(c.HostAccess, want) {
 		t.Errorf("%+v", c.HostAccess)

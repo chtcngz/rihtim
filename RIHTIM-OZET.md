@@ -284,3 +284,9 @@ bu adları çözemez, stack de o portları dışarı açmıyordu.
 
 Denenenler: gerçek stack'te `configuration-service` host'tan `localhost:28888` ile cevap verdi;
 `host_port: 18888` yazılınca container yeni portla yeniden oluştu; birim testleri.
+
+Düzeltme (aynı tur): "Copy for IntelliJ" / "Copy as .env" ve `rihtim env` hâlâ container adlarını
+veriyordu; artık host_env'de olmayan her değişken için localhost'lu değeri verir. Açma işi yalnızca
+lokalde çalışan servislerle sınırlı değil: her servisin ortamında geçen servis:port açılır
+(compose'un bilmediği bir port da olsa, ör. `configuration-service:8080`). `host_port: N` verilen
+serviste env'de geçen diğer portlar yine otomatik açılır.

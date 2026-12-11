@@ -790,11 +790,14 @@ func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
 	if !c.IsCompose() {
 		return svc, svc.HostEnv, nil
 	}
-	host := map[string]string{}
+	// The container's, a value naming another service of the stack with localhost and the port
+	// this machine reaches it on in its place, host_env over it.
+	docker := svc.Env.With(st.Env[svc.Name])
+	host := c.HostValues(svc, docker)
 	for _, p := range svc.HostEnv {
 		host[p.Key] = p.Value
 	}
-	return svc, svc.Env.With(st.Env[svc.Name]).With(host), nil
+	return svc, docker.With(host), nil
 }
 
 // WriteHostEnvFile writes the host environment as a .env file, which IntelliJ (EnvFile) and VS Code

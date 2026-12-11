@@ -136,7 +136,7 @@ func EnvRefs(env Pairs, names map[string]string, ports func(service string) []in
 				}
 				n, _ := strconv.Atoi(v[j+1 : k])
 				url := strings.HasSuffix(v[:i], "//") || strings.HasSuffix(v[:i], "@")
-				if n > 0 && n < 65536 && (knows(service, n) || url) && (n >= 1024 || url || len(ports(service)) > 0) {
+				if n > 0 && n < 65536 && (url || n >= 1024 || knows(service, n) && len(ports(service)) > 0) {
 					ref.Port, ref.End, ref.Explicit = n, k, true
 					out = append(out, ref)
 				}
@@ -252,12 +252,6 @@ func (s *Service) Published(port int) int {
 	return 0
 }
 
-// RunsOnHost tells whether a service can run on the developer's machine: the gateway tries it
-// there, the switch stops its container for it, or it has its own environment there.
-func (s *Service) RunsOnHost() bool {
-	return s.LocalPort > 0 || s.Switch || len(s.HostEnv) > 0
-}
-
 // HostEnvRefs are the references to the stack's services in the environment a service runs with on
 // the developer's machine (env, with its own over it).
 func (c *Config) HostEnvRefs(s *Service, env Pairs) []EnvRef {
@@ -276,16 +270,12 @@ func (c *Config) HostEnvRefs(s *Service, env Pairs) []EnvRef {
 	})
 }
 
-// hostAccessFor works out c.HostAccess: the ports the services that can run on the developer's
-// machine reach the stack's other services on, which the stack does not publish, and those
-// host_port asks for. A port of its own: 20000 and the container's (28888 for 8888), past what the
+// hostAccessFor works out c.HostAccess: the ports the services' environments name the stack's
+// other services on (any service can be run from the IDE), which the stack does not publish, and
+// those host_port asks for. A port of its own: 20000 and the container's (28888 for 8888), past what the
 // stack publishes and the local ports; not the container's, which a database the developer runs
 // on the machine may hold.
-func (c *Config) hostAccessFor() error { return c.HostAccessIfRun("") }
-
-// HostAccessIfRun works HostAccess out again as if service (if not "") could run on the
-// developer's machine: what saving it with a local port would publish.
-func (c *Config) HostAccessIfRun(service string) error {
+func (c *Config) hostAccessFor() error {
 	c.HostAccess = nil
 	// service → port → reached on the same port (DB_HOST=db alone)
 	wanted := map[string]map[int]bool{}
@@ -296,9 +286,6 @@ func (c *Config) HostAccessIfRun(service string) error {
 		wanted[service][port] = wanted[service][port] || same
 	}
 	for _, s := range c.Services {
-		if !s.RunsOnHost() && s.Name != service {
-			continue
-		}
 		// The container's environment, which the one on the machine is made from, and that one.
 		for _, env := range []Pairs{s.Env, s.HostEnv} {
 			for _, r := range c.HostEnvRefs(s, env) {
@@ -353,7 +340,7 @@ func (c *Config) HostAccessIfRun(service string) error {
 		delete(wanted[s.Name], port)
 	}
 	for _, s := range c.Services {
-		if s.HostPort != nil || s.Name == c.GatewayName() {
+		if s.HostPort != nil && *s.HostPort == 0 || s.Name == c.GatewayName() {
 			continue
 		}
 		for _, port := range sortedPorts(wanted[s.Name]) {

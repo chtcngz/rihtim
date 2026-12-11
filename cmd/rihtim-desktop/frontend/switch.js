@@ -97,7 +97,6 @@ function switchHTML(s) {
       <td>${r.hostPort ? `<b>localhost:${r.hostPort}</b>` : `<span class="warn-text">not reachable</span>`}</td>
       <td class="small dim">${!r.hostPort ? `host_port: 0 on ${esc(r.service)} keeps it in Docker`
         : r.published ? "published by the compose file"
-        : r.pending ? "Rıhtım publishes it on 127.0.0.1 once you save a port above"
         : "published on 127.0.0.1 by Rıhtım"}</td>
       <td class="small dim" title="${esc(r.keys.join(", "))}">${esc(r.keys.join(", "))}</td>
     </tr>`).join("");

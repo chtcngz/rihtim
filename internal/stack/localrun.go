@@ -64,14 +64,12 @@ type LocalEnv struct {
 
 // LocalReach is a service of the stack a service's environment names (Keys), and where the
 // developer's machine reaches it: HostPort, published by the stack itself (Published) or by rihtim
-// for it; 0: not reached (host_port: 0). Pending: rihtim publishes it once the service runs on
-// the machine (a local port saved).
+// for it; 0: not reached (host_port: 0).
 type LocalReach struct {
 	Service   string   `json:"service"`
 	Port      int      `json:"port"`
 	HostPort  int      `json:"hostPort"`
 	Published bool     `json:"published"`
-	Pending   bool     `json:"pending"`
 	Keys      []string `json:"keys"`
 }
 
@@ -179,13 +177,6 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	// The container's variables, then those only host_env has. A value naming another service of
 	// the stack has one for this machine: localhost, on the port it reaches that service on.
 	docker := svc.Env.With(st.Env[svc.Name])
-	active := map[string]bool{}
-	for _, a := range c.HostAccess {
-		active[fmt.Sprintf("%s:%d", a.Service, a.Port)] = true
-	}
-	if !svc.RunsOnHost() {
-		_ = c.HostAccessIfRun(svc.Name)
-	}
 	reach := map[string]*LocalReach{}
 	for _, r := range c.HostEnvRefs(svc, docker) {
 		k := fmt.Sprintf("%s:%d", r.Service, r.Port)
@@ -195,8 +186,7 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 			if o := c.Service(r.Service); o != nil && o.Published(r.Port) > 0 {
 				published = true
 			}
-			reach[k] = &LocalReach{Service: r.Service, Port: r.Port, HostPort: n, Published: published,
-				Pending: n > 0 && !published && !active[k]}
+			reach[k] = &LocalReach{Service: r.Service, Port: r.Port, HostPort: n, Published: published}
 		}
 		if !slices.Contains(reach[k].Keys, r.Key) {
 			reach[k].Keys = append(reach[k].Keys, r.Key)
