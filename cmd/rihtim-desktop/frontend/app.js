@@ -1978,6 +1978,8 @@ async function loadProfiles() {
 }
 
 async function onStatus(services) {
+  // The state was read: Docker answers.
+  if ($("#banner").dataset.kind === "docker") setBanner("");
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
   // Profiles are asked each time: turning one on or off may change no service's status (a service in
@@ -2396,17 +2398,27 @@ document.addEventListener("scroll", (ev) => {
 
 async function refreshWorkspace() {
   state.workspace = await api().Workspace();
+  const err = state.workspace.dockerError || "";
+  // An old docker compose is not over when Docker answers; Docker not answering is.
+  setBanner(err, /^docker compose/i.test(err) ? "compose" : "docker");
+}
+
+document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .banner-close")) setBanner(""); });
+
+// The banner at the top: why Docker cannot be used. kind "docker" (it does not answer) goes by itself
+// once a status read succeeds; × closes any.
+function setBanner(text, kind) {
   const banner = $("#banner");
-  banner.textContent = state.workspace.dockerError || "";
-  banner.classList.toggle("hidden", !state.workspace.dockerError);
+  banner.dataset.kind = text ? kind : "";
+  banner.innerHTML = text ? `<span class="banner-text">${esc(text)}</span><button class="banner-close" title="Close" aria-label="Close">×</button>` : "";
+  banner.classList.toggle("hidden", !text);
 }
 
 async function boot() {
   on("status", onStatus);
-  on("status:error", (e) => {
-    $("#banner").textContent = e;
-    $("#banner").classList.remove("hidden");
-  });
+  on("status:error", (e) => setBanner(e, "docker"));
+  // Docker answers again: what the banner said is over.
+  on("status:ok", () => refreshWorkspace().catch(() => setBanner("")));
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);

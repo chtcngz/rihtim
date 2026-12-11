@@ -827,6 +827,26 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 	if err != nil {
 		return err
 	}
+	// One service: its container's log straight from Docker. docker compose logs reads the whole
+	// project (every compose file, include, env file) before the first line, seconds on Docker
+	// Desktop.
+	if len(names) == 1 {
+		name := names[0]
+		if !isGenerated(c, name) {
+			svc, err := service(c, name)
+			if err != nil {
+				return err
+			}
+			name = svc.Name
+		}
+		if id := containerOf(ctx, c.Project, name); id != "" {
+			err := dockerLogs(ctx, out, id, opts)
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+	}
 	args := []string{"logs", "--no-color"}
 	if opts.Follow {
 		args = append(args, "--follow")
@@ -856,6 +876,41 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 		return nil
 	}
 	return err
+}
+
+// containerOf is the container of a service of the compose project, "" if it has none.
+func containerOf(ctx context.Context, project, service string) string {
+	out, err := run.Output(ctx, "", "docker", "ps", "-a", "-q", "--no-trunc",
+		"--filter", "label=com.docker.compose.project="+project,
+		"--filter", "label=com.docker.compose.service="+service)
+	if err != nil {
+		return ""
+	}
+	ids := strings.Fields(out)
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// dockerLogs writes a container's log to out, its output and its errors in the order they came.
+func dockerLogs(ctx context.Context, out io.Writer, id string, opts LogOptions) error {
+	args := []string{"logs"}
+	if opts.Follow {
+		args = append(args, "--follow")
+	}
+	if opts.Tail > 0 {
+		args = append(args, "--tail", strconv.Itoa(opts.Tail))
+	}
+	if opts.Timestamps {
+		args = append(args, "--timestamps")
+	}
+	cmd := run.Command(ctx, "docker", append(args, id)...)
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		return run.Error("docker", args, err, "")
+	}
+	return nil
 }
 
 // Profile is a compose profile of the workspace: its services are in the stack while it is on.
