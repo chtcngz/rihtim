@@ -2407,6 +2407,11 @@ async function boot() {
     $("#banner").textContent = e;
     $("#banner").classList.remove("hidden");
   });
+  // Docker answers again: what the banner said is over.
+  on("status:ok", () => refreshWorkspace().catch(() => {
+    $("#banner").textContent = "";
+    $("#banner").classList.add("hidden");
+  }));
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);

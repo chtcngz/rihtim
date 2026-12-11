@@ -18,6 +18,8 @@ type watcher struct {
 	app   *App
 	pokes chan struct{}
 	last  map[string]stack.ServiceStatus
+	// Status reads that failed in a row: one is Docker busy for a moment, not worth a banner.
+	failed int
 }
 
 func newWatcher(a *App) *watcher {
@@ -58,9 +60,16 @@ func (w *watcher) tick() {
 	defer cancel()
 	services, err := s.Status(ctx)
 	if err != nil {
-		runtime.EventsEmit(w.app.ctx, "status:error", err.Error())
+		if w.failed++; w.failed >= 2 {
+			runtime.EventsEmit(w.app.ctx, "status:error", err.Error())
+		}
 		return
 	}
+	if w.failed >= 2 {
+		// Docker answers again: the banner goes.
+		runtime.EventsEmit(w.app.ctx, "status:ok")
+	}
+	w.failed = 0
 	runtime.EventsEmit(w.app.ctx, "status", services)
 	current := map[string]stack.ServiceStatus{}
 	for _, ss := range services {

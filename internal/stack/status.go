@@ -2,11 +2,13 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
@@ -81,7 +83,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	}
 	containers, err := containers(ctx, c.Project)
 	if err != nil {
-		return nil, err
+		return nil, dockerProblem(ctx, err)
 	}
 	var out []ServiceStatus
 	var mu sync.Mutex
@@ -176,6 +178,20 @@ func where(s ServiceStatus) string {
 	default:
 		return WhereDown
 	}
+}
+
+// dockerProblem says why docker did not answer, in words a developer can act on, rather than the
+// command line: on Windows a command that runs out of time ends as a bare "exit status 1".
+func dockerProblem(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errors.New("Docker is slow to answer (busy, starting, or waking from Resource Saver): the services' state shown is from before")
+	}
+	check, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if derr := CheckDocker(check); derr != nil {
+		return derr
+	}
+	return fmt.Errorf("Docker could not list the containers: %w", err)
 }
 
 var exitCodeRe = regexp.MustCompile(`Exited \((-?\d+)\)`)
