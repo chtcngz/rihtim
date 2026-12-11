@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +15,8 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/files"
+	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -86,6 +87,8 @@ type Plan struct {
 	// place: its data stays.
 	Fresh   bool     `json:"fresh"`
 	Volumes []string `json:"volumes"`
+	// The gateway's port, when the one it would have is held on this computer (0: that one).
+	GatewayPort int `json:"gatewayPort,omitempty"`
 }
 
 // Make works out the import of opts: the project is read by docker compose itself, as it is; only
@@ -196,6 +199,22 @@ func Make(opts Options) (*Plan, error) {
 			}
 		}
 	}
+	// A new workspace whose gateway port is held on this computer (a web server, another
+	// workspace's gateway) would not start its gateway: it gets a free port instead.
+	if !isWorkspace(p.Target) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		held, free, err := stack.GatewayPortHeld(ctx, c)
+		cancel()
+		if err == nil && held != nil && free > 0 {
+			was := c.Gateway.Port
+			p.GatewayPort = free
+			if c, err = config.Parse([]byte(p.sidecar(off, repos)), d.ProjectDir, vars(d.ProjectDir)); err != nil {
+				return nil, err
+			}
+			p.Warnings = append(p.Warnings, fmt.Sprintf("The gateway's %s: it gets port %d instead (gateway.port in %s). Once %d is free, delete that line to have it back.",
+				held, free, config.FileName, was))
+		}
+	}
 	p.YAML = p.sidecar(off, repos)
 	p.Warnings = append(append(p.Warnings, c.Warnings...), c.Notes...)
 
@@ -279,6 +298,9 @@ func (p *Plan) sidecar(off map[string]bool, repos map[string]config.BuildSetting
 	for _, f := range p.Files {
 		fmt.Fprintf(&b, "    - %s\n", yamlScalar(f))
 	}
+	if p.GatewayPort > 0 {
+		fmt.Fprintf(&b, "# The port the gateway would have was held on this computer when the workspace was made.\ngateway:\n  port: %d\n", p.GatewayPort)
+	}
 	var names []string
 	seen := map[string]bool{}
 	for n := range off {
@@ -345,7 +367,7 @@ func Apply(p *Plan) (string, error) {
 		return "", err
 	}
 	if !p.InPlace {
-		err := p.walkCopy(func(rel string, info os.FileInfo) error {
+		_, err := p.walkCopy(func(rel string, info os.FileInfo) error {
 			dst := filepath.Join(p.Target, filepath.FromSlash(rel))
 			if info.IsDir() {
 				return os.MkdirAll(dst, 0o755)
@@ -405,29 +427,63 @@ var copySkip = map[string]bool{
 	"node_modules": true, ".gradle": true, ".venv": true, "venv": true, "__pycache__": true, ".mypy_cache": true,
 }
 
-// walkCopy calls fn for what of the project goes into the copy, parents first.
-func (p *Plan) walkCopy(fn func(rel string, info os.FileInfo) error) error {
-	return filepath.Walk(p.ProjectDir, func(path string, info os.FileInfo, err error) error {
+// walkCopy calls fn for what of the project goes into the copy, parents first. Links and Windows
+// reparse points are followed: a OneDrive file (Files On-Demand) is copied like any other file, a
+// linked folder or a junction like a folder. What cannot be read (a link to nowhere) is returned.
+func (p *Plan) walkCopy(fn func(rel string, info os.FileInfo) error) ([]string, error) {
+	var unreadable []string
+	seen := map[string]bool{}
+	var walk func(dir, relDir string) error
+	walk = func(dir, relDir string) error {
+		// A folder linked into itself is walked once.
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			if seen[real] {
+				return nil
+			}
+			seen[real] = true
+		}
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		if path == p.ProjectDir {
-			return nil
+		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			rel := e.Name()
+			if relDir != "" {
+				rel = relDir + "/" + e.Name()
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				unreadable = append(unreadable, rel)
+				continue
+			}
+			if info.IsDir() {
+				if copySkip[e.Name()] || samePath(path, p.Target) {
+					continue
+				}
+				if err := fn(rel, info); err != nil {
+					return err
+				}
+				if err := walk(path, rel); err != nil {
+					return err
+				}
+				continue
+			}
+			// A workspace of the project's own is not carried over: a new rihtim.yaml is written.
+			if relDir == "" && (rel == "rihtim.yaml" || rel == "devenv.yaml") {
+				continue
+			}
+			if files.Special(info.Mode()) {
+				continue
+			}
+			if err := fn(rel, info); err != nil {
+				return err
+			}
 		}
-		rel, _ := filepath.Rel(p.ProjectDir, path)
-		rel = filepath.ToSlash(rel)
-		if info.IsDir() && (copySkip[info.Name()] || samePath(path, p.Target)) {
-			return filepath.SkipDir
-		}
-		// A workspace of the project's own is not carried over: a new rihtim.yaml is written.
-		if !strings.Contains(rel, "/") && (rel == "rihtim.yaml" || rel == "devenv.yaml") {
-			return nil
-		}
-		if !info.IsDir() && !info.Mode().IsRegular() {
-			return nil
-		}
-		return fn(rel, info)
-	})
+		return nil
+	}
+	err := walk(p.ProjectDir, "")
+	return unreadable, err
 }
 
 // listCopy tells what is copied: the top-level entries, the files and their size, what is left out.
@@ -442,7 +498,7 @@ func (p *Plan) listCopy() error {
 		}
 		return nil
 	})
-	err := p.walkCopy(func(rel string, info os.FileInfo) error {
+	unreadable, err := p.walkCopy(func(rel string, info os.FileInfo) error {
 		top[strings.SplitN(rel, "/", 2)[0]] = true
 		if !info.IsDir() {
 			p.CopyFiles++
@@ -450,6 +506,9 @@ func (p *Plan) listCopy() error {
 		}
 		return nil
 	})
+	if len(unreadable) > 0 {
+		p.Warnings = append(p.Warnings, fmt.Sprintf("Not copied, they cannot be read (a link to nowhere?): %s", strings.Join(unreadable, ", ")))
+	}
 	for t := range top {
 		p.Copies = append(p.Copies, t)
 	}
@@ -459,36 +518,6 @@ func (p *Plan) listCopy() error {
 	sort.Strings(p.Copies)
 	sort.Strings(p.Skipped)
 	return err
-}
-
-func copyPath(src, dst string) error {
-	info, err := os.Stat(src)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if !info.IsDir() {
-		return copyFile(src, dst, info.Mode())
-	}
-	return filepath.Walk(src, func(path string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, path)
-		target := filepath.Join(dst, rel)
-		if fi.IsDir() {
-			if fi.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			return os.MkdirAll(target, 0o755)
-		}
-		if !fi.Mode().IsRegular() {
-			return nil
-		}
-		return copyFile(path, target, fi.Mode())
-	})
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {

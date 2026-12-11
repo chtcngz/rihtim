@@ -30,14 +30,9 @@ type SwitchCheck struct {
 	Error string `json:"error"`
 }
 
-// PortClash: Port, which the next workspace's Service publishes, is held by a running container.
-type PortClash struct {
-	Port        int    `json:"port"`
-	Service     string `json:"service"`
-	Container   string `json:"container"`
-	ContainerID string `json:"containerId"`
-	Project     string `json:"project"`
-}
+// PortClash: Port, which the next workspace's Service publishes, is held by a running container,
+// or by a program on this computer (no Container).
+type PortClash = stack.PortClash
 
 func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 	target, err := stack.Find(root)

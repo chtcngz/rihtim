@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -674,6 +675,19 @@ func isHex(s string) bool {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
 			return false
 		}
+	}
+	return true
+}
+
+// EngineIsLocal tells whether the engine publishes ports on this computer (Docker Desktop, an engine
+// here), not on another host: only then does a port taken here keep a container from starting.
+func EngineIsLocal() bool {
+	if h := os.Getenv("DOCKER_HOST"); strings.HasPrefix(h, "tcp://") || strings.HasPrefix(h, "ssh://") {
+		return false
+	}
+	switch DefaultManager().Active().Type {
+	case ContextSSH, ContextTCP, ContextTCPTLS:
+		return false
 	}
 	return true
 }

@@ -195,27 +195,5 @@ func (a *App) UpStopping(ids []string) (string, error) {
 }
 
 func portClashes(ctx context.Context, project string, ports map[int]string) ([]PortClash, error) {
-	containers, err := docker.Containers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []PortClash
-	seen := map[string]bool{}
-	for _, ct := range containers {
-		running := ct.State == "running" || ct.State == "restarting"
-		if !running || (project != "" && ct.Project == project) {
-			continue
-		}
-		for _, p := range ct.Ports {
-			svc, taken := ports[p.Public]
-			key := fmt.Sprint(p.Public, ct.ID)
-			if !taken || seen[key] {
-				continue
-			}
-			seen[key] = true
-			out = append(out, PortClash{Port: p.Public, Service: svc, Container: ct.Name, ContainerID: ct.ID, Project: ct.Project})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Port < out[j].Port })
-	return out, nil
+	return stack.PortClashes(ctx, project, ports)
 }
