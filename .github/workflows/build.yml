@@ -1,5 +1,9 @@
-# Tests and builds on every push. Binaries for Windows, macOS and Linux: a release's assets for a
-# v* tag (git tag v0.1.0 && git push origin v0.1.0), artifacts of a run started by hand.
+# Tests and builds on every push. Every push to main (a merge included) is a release once its tests
+# and builds pass: the next version after the last vX.Y.Z tag, the minor one when a commit since
+# then is a feat (feat: or feat(scope):), the patch one otherwise; "[skip release]" in the pushed
+# commit's message skips it. A v* tag pushed by hand is released as it is (a major version, say:
+# git tag v1.0.0 && git push origin v1.0.0). Binaries for Windows, macOS and Linux: a release's
+# assets, artifacts of a run started by hand.
 name: build
 
 on:
@@ -12,7 +16,46 @@ on:
 permissions:
   contents: read
 
+# Releases of main one after another: a run waits for the one before (it reads that one's tag); of
+# several waiting, the latest runs, releasing them all.
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'release-main' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      release: ${{ steps.next.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: next
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          out() { echo "version=$1" >> "$GITHUB_OUTPUT"; echo "release=$2" >> "$GITHUB_OUTPUT"; echo "version $1, release $2"; }
+          if [[ "$REF_TYPE" == tag ]]; then out "$REF_NAME" true; exit 0; fi
+          if [[ "$EVENT" != push || "$REF" != refs/heads/main ]]; then out "$SHA" false; exit 0; fi
+          if tagged=$(git tag --points-at HEAD | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); then out "$tagged" false; exit 0; fi
+          if git log -1 --format=%B | grep -qiF '[skip release]'; then out "$SHA" false; exit 0; fi
+          last=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          if [[ -z "$last" ]]; then out v0.1.0 true; exit 0; fi
+          IFS=. read -r major minor patch <<< "${last#v}"
+          if git log --format=%s "$last..HEAD" | grep -qE '^feat(\([^)]*\))?!?:'; then
+            out "v$major.$((minor + 1)).0" true
+          else
+            out "v$major.$minor.$((patch + 1))" true
+          fi
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -25,7 +68,7 @@ jobs:
       - run: go test ./internal/...
 
   binaries:
-    needs: test
+    needs: [test, version]
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +88,7 @@ jobs:
             tags: desktop,production,webkit2_41
     runs-on: ${{ matrix.os }}
     env:
-      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -67,18 +110,18 @@ jobs:
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
-      # Kept for a release, or a run started by hand (Actions → build → Run workflow); every push
-      # only proves the build, artifact storage being limited.
+      # Kept for a release, or a run started by hand (Actions → build → Run workflow); a push to
+      # another branch only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
         with:
           name: rihtim-${{ matrix.name }}
           path: dist/
           retention-days: 14
 
   release:
-    if: github.ref_type == 'tag'
-    needs: binaries
+    if: needs.version.outputs.release == 'true'
+    needs: [version, binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,7 +135,12 @@ jobs:
           for dir in artifacts/*; do
             (cd "$dir" && zip -q "../../release/$(basename "$dir").zip" *)
           done
+      # On main the tag is made here, at the commit built. A tag made with the workflow's token
+      # starts no run of its own, so the release is not made twice.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" release/*.zip --repo "${{ github.repository }}" --generate-notes
+          TAG: ${{ needs.version.outputs.version }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: gh release create "$TAG" release/*.zip --repo "$REPO" --target "$SHA" --title "Rıhtım $TAG" --generate-notes
