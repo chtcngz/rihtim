@@ -294,10 +294,9 @@ Servisleri kendisi tanımlayan `rihtim.yaml` (compose dosyası olmayan elle yaz�
 
 ## Derleme
 
-GitHub'daki repo adı `wharf`; uygulama, komutlar ve Go modülü `rihtim` adını kullanır.
-
 ```bash
-git clone https://github.com/chtcngz/wharf.git rihtim
+git clone https://github.com/chtcngz/rihtim.git
+go install github.com/chtcngz/rihtim/cmd/rihtim@latest   # ya da yalnızca CLI'ı kurmak için
 ```
 
 Go 1.26. Yerelde Go yoksa Docker'daki `golang:1.26` imajıyla da olur.
