@@ -169,7 +169,7 @@ function paintBackupModal() {
     ${BK.error ? `<div class="note error" style="margin:10px 0 0">${esc(BK.error)}</div>` : ""}
     ${e ? `<div class="bk-form">
       <label class="field"><span>Job name</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="Nightly DB backup"></label>
-      <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
+      <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
       <div class="field" style="align-items:start"><span>Volumes</span>
         <div class="bk-vols">${vols.length ? vols.map((v) => `<label class="bk-vol-row">
             <input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${(e.volumes || []).includes(v.name) ? "checked" : ""}>
@@ -207,7 +207,7 @@ function paintBackupModal() {
         <label class="field"><span>Key prefix</span><input type="text" id="bk-s3-pfx" class="mono" value="${esc(dest.s3Prefix || "")}" placeholder="rihtim/prod"></label>
         <label class="field"><span>Access key</span><input type="text" id="bk-s3-ak" class="mono" value="${esc(dest.s3AccessKey || "")}"></label>
         <label class="field"><span>Secret key</span><input type="password" id="bk-s3-sk" class="mono" value="${esc(dest.s3SecretKey || "")}"></label>
-        <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> Use path-style URL (recommended for MinIO)</label>
+        <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> Use path-style URL (recommended for MinIO)</label>
       ` : `
         <div class="field"><span>Folder</span>
           <div class="bk-folder-row">
@@ -229,7 +229,7 @@ function paintBackupModal() {
         <td class="small">${esc(j.schedule)}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
         <td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${j.lastRun ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>
-        <td class="acts" style="white-space:nowrap">
+        <td class="acts" style="white-space:nowrap;text-align:right">
           <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? "Running…" : "▶ Run"}</button>
           <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">✎</button>
           <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">🗑</button>

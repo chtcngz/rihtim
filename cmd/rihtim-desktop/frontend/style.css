@@ -405,6 +405,21 @@ table.dk-table .cname { font-weight: 500; white-space: nowrap; overflow: hidden;
 table.dk-table .sub { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
 table.dk-table .clip { display: inline-block; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 table.dk-table td.acts { text-align: right; white-space: nowrap; width: 1%; }
+table.dk-table th.acts-h { text-align: right; }
+/* Images: the name column takes the room left over and ends in an ellipsis just before the next column */
+table.dk-table th.im-name, table.dk-table td.im-name { width: 100%; max-width: 0; }
+table.dk-table td.im-name .cname { max-width: 100%; }
+.act-group { display: inline-flex; gap: 6px; }
+.act-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid; font-size: 12px; font-weight: 500; cursor: pointer; background: none; transition: background .12s, border-color .12s; }
+.act-btn .ai { font-family: var(--mono); font-size: 11px; }
+.act-btn.pull { color: var(--blue); border-color: rgba(90, 169, 255, .35); background: rgba(90, 169, 255, .08); }
+.act-btn.pull:hover { background: rgba(90, 169, 255, .18); border-color: var(--blue); }
+.act-btn.inspect { color: var(--amber); border-color: rgba(245, 184, 75, .35); background: rgba(245, 184, 75, .07); }
+.act-btn.inspect:hover { background: rgba(245, 184, 75, .16); border-color: var(--amber); }
+.act-btn.remove { color: var(--red); border-color: rgba(240, 98, 109, .35); background: rgba(240, 98, 109, .07); }
+.act-btn.remove:hover { background: rgba(240, 98, 109, .18); border-color: var(--red); }
+.popover { position: fixed; z-index: 100; max-width: min(560px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: var(--text); font: 12px/1.45 var(--mono); word-break: break-all; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); pointer-events: none; user-select: text; }
+.popover.prose { max-width: 340px; font-family: var(--sans); word-break: normal; overflow-wrap: anywhere; }
 table.dk-table tr.stopped-row td { color: var(--muted); }
 table.dk-table tr.grp td { background: var(--panel); padding-top: 10px; border-bottom-color: var(--border); }
 table.dk-table tr.grp .grp-toggle { color: var(--text); margin-right: 10px; }
@@ -675,11 +690,16 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 
 /* --- guardrails, volume backups & audit log (Faz 5) -------------------------------------------- */
 .gr-cols { margin-top: 14px; }
-.modal.bk-modal { width: 760px; max-height: 86vh; display: flex; flex-direction: column; gap: 12px; }
-.modal-back:has(.bk-modal) { padding-top: 7vh; }
-.bk-list { overflow: auto; max-height: 60vh; }
-.bk-form { display: flex; flex-direction: column; gap: 8px; overflow: auto; max-height: 66vh; padding-right: 4px; }
-.bk-vols { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-height: 170px; overflow-y: auto; }
+.modal.bk-modal { width: 1080px; max-width: calc(100vw - 60px); height: 86vh; display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; }
+.modal-back:has(.bk-modal) { padding-top: 5vh; }
+.bk-modal h2 { font-size: 15px; }
+.bk-list { flex: 1; min-height: 0; overflow: auto; }
+.bk-list table.grid { width: 100%; }
+.bk-list table.grid td { padding-top: 9px; padding-bottom: 9px; vertical-align: middle; }
+.bk-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; padding-right: 6px; }
+.bk-modal .field { grid-template-columns: 140px 1fr; }
+.bk-vols { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); min-height: 120px; max-height: 38vh; overflow-y: auto; }
+.bk-form .sw-actions { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
 .bk-vol-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 12px; color: var(--text); }
 .bk-vol-row:hover { background: var(--panel-2); }
 .bk-vol-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
