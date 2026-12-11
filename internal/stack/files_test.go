@@ -2,6 +2,7 @@ package stack
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,9 @@ import (
 
 func sample(t *testing.T) *Stack {
 	t.Helper()
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed: a compose workspace is read by it")
+	}
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../examples/compose-sample")); err != nil {
 		t.Fatal(err)
@@ -39,7 +43,7 @@ func TestServiceFiles(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(kinds, "|"); got != "env ./envs/infra/.env.postgis |dir ./imports/initdb /docker-entrypoint-initdb.d" {
+	if got := strings.Join(kinds, "|"); got != "compose ./docker-compose.yml |env ./envs/infra/.env.postgis |dir ./imports/initdb /docker-entrypoint-initdb.d" {
 		t.Errorf("postgis mounts: %s", got)
 	}
 	if len(pg.Volumes) != 1 || !strings.HasPrefix(pg.Volumes[0], "pgdata: ") {
@@ -54,7 +58,21 @@ func TestServiceFiles(t *testing.T) {
 	if got, _ := s.ReadFile(initSQL); got != "select 1;\n" {
 		t.Errorf("written: %q", got)
 	}
-	if err := s.WriteFile(filepath.Join(s.Root, "docker-compose.yml"), "x"); err == nil {
+	compose := filepath.Join(s.Root, "docker-compose.yml")
+	before, _ := os.ReadFile(compose)
+	if err := s.WriteFile(compose, "x"); err == nil {
+		t.Error("a compose file docker compose cannot read must not be written")
+	}
+	if after, _ := os.ReadFile(compose); string(after) != string(before) {
+		t.Error("the compose file was left broken")
+	}
+	if err := s.WriteFile(compose, strings.Replace(string(before), "image: redis:7", "image: redis:7.4", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if c, _, err := s.Load(); err != nil || c.Service("redis").Image != "redis:7.4" {
+		t.Errorf("the compose file's change is the workspace's: %v", err)
+	}
+	if err := s.WriteFile(filepath.Join(s.Root, ".env"), "x"); err == nil {
 		t.Error("a file of no service must not be written")
 	}
 	if err := s.WriteFile(filepath.Join(s.Root, "imports", "initdb", "..", "..", "ymls", "train.yml"), "x"); err == nil {
@@ -86,7 +104,7 @@ func TestServiceFiles(t *testing.T) {
 		t.Error("a file out of the workspace must not be written")
 	}
 
-	gw, err := s.Files(Gateway)
+	gw, err := s.Files("traefik")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +112,7 @@ func TestServiceFiles(t *testing.T) {
 	for _, m := range gw.Mounts {
 		kinds = append(kinds, m.Kind+" "+m.Source)
 	}
-	if got := strings.Join(kinds, "|"); !strings.HasPrefix(got, "static ./imports/traefik/traefik.yml|dir ./imports/traefik/dynamic|dir ./imports/traefik/certs|generated ") {
+	if got := strings.Join(kinds, "|"); !strings.HasPrefix(got, "compose ./docker-compose.yml|static ./imports/traefik/traefik.yml|dir ./imports/traefik/dynamic|dir ./imports/traefik/certs|generated ") {
 		t.Errorf("gateway files: %s", got)
 	}
 	dyn := filepath.Join(s.Root, "imports", "traefik", "dynamic", "middlewares.yml")
@@ -109,28 +127,45 @@ func TestServiceYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(y.Config, "api:\n") || y.Path != "services.api" {
+	if len(y.Sections) != 2 {
 		t.Fatalf("api: %+v", y)
 	}
-	if !strings.Contains(y.Compose, "api:") || !strings.Contains(y.Compose, "image: traefik/whoami") {
-		t.Errorf("generated compose: %s", y.Compose)
+	cf, rf := y.Sections[0], y.Sections[1]
+	if cf.ID != "compose" || cf.File != "ymls/app.yml" || cf.Path != "services.api" || !strings.HasPrefix(cf.Text, "api:\n") || cf.Missing {
+		t.Errorf("api's compose entry: %+v", cf)
 	}
-	changed := strings.Replace(y.Config, "local_port: 8081", "local_port: 9081", 1)
-	if changed == y.Config {
-		t.Fatalf("no local_port in %s", y.Config)
+	if rf.ID != "rihtim" || rf.File != "rihtim.yaml" || !rf.Missing || rf.Text != "api:\n" {
+		t.Errorf("api's rihtim.yaml entry: %+v", rf)
 	}
-	if err := s.SaveYAML("api", changed, false); err != nil {
+	if !strings.Contains(y.Compose, "api:") || !strings.Contains(y.Compose, "image: traefik/whoami") || !strings.Contains(y.Compose, "host.docker.internal") {
+		t.Errorf("what docker compose runs: %s", y.Compose)
+	}
+	if err := s.SaveYAML("api", "rihtim", "api:\n  local_port: 9081\n  switch: true\n", false); err != nil {
 		t.Fatal(err)
 	}
 	c, _, err := s.Load()
-	if err != nil || c.Service("api").LocalPort != 9081 {
+	if err != nil || c.Service("api").LocalPort != 9081 || !c.Service("api").Switch {
 		t.Fatalf("saved: %v", err)
 	}
-	if err := s.SaveYAML("api", "api:\n  port: nope\n", false); err == nil {
-		t.Error("an entry that does not load must not be saved")
+	if err := s.SaveYAML("api", "rihtim", "api:\n  image: nope\n", false); err == nil {
+		t.Error("rihtim.yaml says nothing of the image: the compose file does")
 	}
-	g, err := s.YAML(Gateway)
-	if err != nil || !strings.HasPrefix(g.Config, "gateway:\n") || !strings.Contains(g.Compose, "traefik") {
+	changed := strings.Replace(cf.Text, "sample-api", "renamed-api", 1)
+	if err := s.SaveYAML("api", "compose", changed, false); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(s.Root, "ymls", "app.yml")); !strings.Contains(string(data), "renamed-api") || !strings.Contains(string(data), "  web:\n") {
+		t.Errorf("ymls/app.yml:\n%s", data)
+	}
+	before, _ := os.ReadFile(filepath.Join(s.Root, "ymls", "app.yml"))
+	if err := s.SaveYAML("api", "compose", "api:\n  depends_on: [nothing-such]\n", false); err == nil {
+		t.Error("an entry docker compose does not take must not be saved")
+	}
+	if after, _ := os.ReadFile(filepath.Join(s.Root, "ymls", "app.yml")); string(after) != string(before) {
+		t.Error("the compose file was left changed")
+	}
+	g, err := s.YAML("traefik")
+	if err != nil || len(g.Sections) != 2 || g.Sections[0].File != "docker-compose.yml" || g.Sections[1].Path != "gateway" || !strings.Contains(g.Compose, "--configFile=/rihtim/static/traefik.yml") {
 		t.Errorf("gateway: %v %+v", err, g)
 	}
 }
@@ -164,8 +199,8 @@ func TestCreateFile(t *testing.T) {
 		t.Errorf("the new file is mounted: %+v", files.Mounts)
 	}
 	y, _ := s.YAML("jasper-init")
-	if !strings.Contains(y.Config, "- ./imports/jasper/extra.properties:/extra.properties:ro") || !strings.Contains(y.Config, `restart: "no"`) {
-		t.Errorf("rihtim.yaml:\n%s", y.Config)
+	if text := y.Sections[0].Text; !strings.Contains(text, "\n    - ./imports/jasper/extra.properties:/extra.properties:ro\n") || !strings.Contains(text, "<<: *infra-env") || !strings.Contains(text, "restart: no") {
+		t.Errorf("docker-compose.yml:\n%s", text)
 	}
 	if _, err := s.CreateFile("jasper-init", NewFile{Kind: "mount", Path: "imports/jasper/other", Target: "/jasper.sh"}); err == nil {
 		t.Error("a target mounted already must fail")
@@ -181,23 +216,27 @@ func TestCreateFile(t *testing.T) {
 	if ef := c.Service("redis").EnvFiles; len(ef) != 2 || ef[1] != "./envs/infra/.env.redis-extra" {
 		t.Errorf("env files: %v", ef)
 	}
+	// In an included file, a path is written from that file's project folder.
+	if _, err := s.CreateFile("api", NewFile{Kind: "env", Path: "envs/app/.env.extra"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(s.Root, "ymls", "app.yml")); !strings.Contains(string(data), "      - ./envs/app/.env.extra\n") {
+		t.Errorf("ymls/app.yml:\n%s", data)
+	}
 }
 
-// CreateFileCheck mounts dir/app.conf into redis, as an import of a project with ../ paths would.
+// CreateFileCheck mounts dir/app.conf into redis, as a project with ../ paths would.
 func (s *Stack) CreateFileCheck(dir string) error {
-	c, _, err := s.Load()
+	file := filepath.Join(s.Root, "docker-compose.yml")
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(c.File)
+	out, err := config.AppendServiceItem(data, "redis", "volumes", filepath.ToSlash(filepath.Join(dir, "app.conf"))+":/app.conf")
 	if err != nil {
 		return err
 	}
-	out, err := config.AppendItem(data, []string{"services", "redis"}, []string{"compose", "volumes"}, filepath.ToSlash(filepath.Join(dir, "app.conf"))+":/app.conf")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(c.File, out, 0o644)
+	return os.WriteFile(file, out, 0o644)
 }
 
 // A request followed through the sample's TLS route and its chain of middlewares, from the files
@@ -237,10 +276,10 @@ func TestTrace(t *testing.T) {
 
 	// The base of train-service (extends) is one of its files, read and written like the others.
 	ts, err := s.Files("train-service")
-	if err != nil || ts.Mounts[0].Kind != "extends" || ts.Mounts[0].Base != "golge-env" {
+	if err != nil || ts.Mounts[0].Kind != "compose" || ts.Mounts[0].Source != "./ymls/train.yml" || ts.Mounts[1].Kind != "extends" || ts.Mounts[1].Base != "golge-env" {
 		t.Fatalf("train-service's files: %+v %v", ts.Mounts, err)
 	}
-	if text, err := s.ReadFile(ts.Mounts[0].Files[0].Path); err != nil || !strings.Contains(text, "golge-env:") {
+	if text, err := s.ReadFile(ts.Mounts[1].Files[0].Path); err != nil || !strings.Contains(text, "golge-env:") {
 		t.Errorf("read the base: %v", err)
 	}
 

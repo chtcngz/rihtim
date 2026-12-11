@@ -56,6 +56,14 @@ func ReplaceSection(data []byte, text string, path ...string) ([]byte, error) {
 	sp, err := findSection(data, lines, path)
 	if errors.Is(err, ErrNoSection) {
 		sp, err = appendPoint(data, lines, path)
+		if errors.Is(err, ErrNoSection) && len(path) == 2 && !HasSection(data, path[0]) {
+			// services: itself is missing: it goes at the end, with the entry under it.
+			if len(strings.TrimSpace(string(data))) == 0 {
+				lines = nil
+			}
+			lines = append(lines, path[0]+":")
+			sp, err = span{start: len(lines), end: len(lines), indent: 2}, nil
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -236,4 +244,133 @@ func AppendItem(data []byte, entry []string, list []string, item string) ([]byte
 	}
 	enc.Close()
 	return ReplaceSection(data, buf.String(), entry...)
+}
+
+// AppendServiceItem adds item to the list key (volumes, env_file) of the service's entry of a
+// compose file, as lines: the rest of the file stays as it is, anchors and comments included. A
+// key the service lacks is added at its end; a single value (env_file: x) becomes a list.
+func AppendServiceItem(data []byte, service, key, item string) ([]byte, error) {
+	lines := splitLines(data)
+	sp, err := findSection(data, lines, []string{"services", service})
+	if err != nil {
+		return nil, err
+	}
+	m, err := root(data)
+	if err != nil {
+		return nil, err
+	}
+	svc := child(child(m, "services"), service)
+	if svc == nil || (svc.Kind != yaml.MappingNode && svc.Tag != "!!null") {
+		return nil, fmt.Errorf("services.%s is not a mapping", service)
+	}
+	if svc.Style&yaml.FlowStyle != 0 {
+		return nil, fmt.Errorf("services.%s is written in {...}: edit it in the file", service)
+	}
+	quoted := yamlScalar(item)
+	insert := func(at int, add ...string) []byte {
+		out := append(append(append([]string{}, lines[:at]...), add...), lines[at:]...)
+		return []byte(strings.Join(out, "\n") + "\n")
+	}
+	indent := sp.indent + 2
+	if svc.Kind == yaml.MappingNode && len(svc.Content) > 0 {
+		indent = svc.Content[0].Column - 1
+	}
+	pad := strings.Repeat(" ", indent)
+	var keyNode, val *yaml.Node
+	next := sp.end // the line after the key's value: the next key of the service, or its end
+	if svc.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(svc.Content); i += 2 {
+			if svc.Content[i].Value == key {
+				keyNode, val = svc.Content[i], svc.Content[i+1]
+				if i+2 < len(svc.Content) {
+					next = svc.Content[i+2].Line - 1
+				}
+			}
+		}
+	}
+	if keyNode == nil {
+		if svc.Kind != yaml.MappingNode {
+			// "api:" with nothing under it.
+			lines[sp.start] = strings.TrimRight(lines[sp.start], " ")
+		}
+		return insert(sp.end, pad+key+":", pad+"  - "+quoted), nil
+	}
+	if val.Kind == yaml.AliasNode {
+		return nil, fmt.Errorf("services.%s.%s is an alias (*%s): edit it in the file", service, key, val.Value)
+	}
+	switch val.Kind {
+	case yaml.SequenceNode:
+		for _, x := range val.Content {
+			if x.Value == item {
+				return data, nil
+			}
+		}
+		if val.Style&yaml.FlowStyle != 0 {
+			if val.Line != keyNode.Line {
+				return nil, fmt.Errorf("services.%s.%s is written in [...] over lines: edit it in the file", service, key)
+			}
+			l := lines[val.Line-1]
+			end := strings.LastIndex(l, "]")
+			if end < 0 {
+				return nil, fmt.Errorf("services.%s.%s: no ] on its line", service, key)
+			}
+			sep := ", "
+			if len(val.Content) == 0 {
+				sep = ""
+			}
+			lines[val.Line-1] = l[:end] + sep + quoted + l[end:]
+			return []byte(strings.Join(lines, "\n") + "\n"), nil
+		}
+		if len(val.Content) == 0 {
+			return nil, fmt.Errorf("services.%s.%s is empty in an unusual way: edit it in the file", service, key)
+		}
+		dash := strings.Repeat(" ", val.Content[0].Column-3)
+		// After the list's last line: before the next key, blank and comment lines at its end left after.
+		at := next
+		for at > val.Content[len(val.Content)-1].Line {
+			t := strings.TrimSpace(lines[at-1])
+			if t == "" || strings.HasPrefix(t, "#") {
+				at--
+				continue
+			}
+			break
+		}
+		return insert(at, dash+"- "+quoted), nil
+	case yaml.ScalarNode:
+		if val.Tag == "!!null" {
+			lines[keyNode.Line-1] = strings.Repeat(" ", keyNode.Column-1) + key + ":"
+			return insert(keyNode.Line, pad+"  - "+quoted), nil
+		}
+		if val.Line != keyNode.Line {
+			return nil, fmt.Errorf("services.%s.%s: edit it in the file", service, key)
+		}
+		lines[keyNode.Line-1] = strings.Repeat(" ", keyNode.Column-1) + key + ":"
+		return insert(keyNode.Line, pad+"  - "+yamlScalar(val.Value), pad+"  - "+quoted), nil
+	}
+	return nil, fmt.Errorf("services.%s.%s is not a list", service, key)
+}
+
+func child(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// yamlScalar is s as a YAML scalar, quoted only when it has to be.
+func yamlScalar(s string) string {
+	out, err := yaml.Marshal(s)
+	if err != nil {
+		return strconvQuote(s)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func strconvQuote(s string) string {
+	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
 }

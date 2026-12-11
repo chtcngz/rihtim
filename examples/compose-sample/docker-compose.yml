@@ -1,5 +1,12 @@
 name: sample-stack
 
+# As the project's own: the other files are included, their paths read from this folder.
+include:
+  - path: ymls/app.yml
+    project_directory: .
+  - path: ymls/train.yml
+    project_directory: .
+
 x-infra-env: &infra-env
   restart: unless-stopped
   networks:

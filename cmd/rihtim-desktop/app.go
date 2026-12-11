@@ -247,6 +247,11 @@ type WorkspaceInfo struct {
 	Base          string `json:"base"`
 	BaseProject   string `json:"baseProject"`
 	Notifications bool   `json:"notifications"`
+	// The project's compose files, relative to the workspace (a compose workspace).
+	ComposeFiles []string `json:"composeFiles"`
+	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
+	// imported again in place, docker compose reads the project as it is.
+	Migratable bool `json:"migratable"`
 }
 
 func (a *App) Workspace() WorkspaceInfo {
@@ -270,6 +275,13 @@ func (a *App) Workspace() WorkspaceInfo {
 		info.DashboardURL = fmt.Sprintf("http://localhost:%d/dashboard/", c.Gateway.DashboardPort)
 	}
 	info.Developer = c.Vars[config.DeveloperVar]
+	for _, f := range c.ComposeFiles() {
+		if rel, err := filepath.Rel(c.Root, f); err == nil {
+			f = filepath.ToSlash(rel)
+		}
+		info.ComposeFiles = append(info.ComposeFiles, f)
+	}
+	info.Migratable = importer.Migratable(c)
 	if err := stack.CheckDocker(a.ctx); err != nil {
 		info.DockerError = err.Error()
 	}
@@ -1014,6 +1026,11 @@ func (w *eventWriter) String() string {
 type Settings struct {
 	Workspace     string `json:"workspace"`
 	Notifications bool   `json:"notifications"`
+	// The project's compose files, relative to the workspace (a compose workspace).
+	ComposeFiles []string `json:"composeFiles"`
+	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
+	// imported again in place, docker compose reads the project as it is.
+	Migratable bool `json:"migratable"`
 }
 
 // --- workspaces: list, import, export --------------------------------------------------------------

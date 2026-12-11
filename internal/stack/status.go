@@ -11,6 +11,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // Where a service answers now.
@@ -69,6 +70,7 @@ type ServiceStatus struct {
 	// Container variables the developer changed.
 	EnvOverrides int  `json:"envOverrides"`
 	Generated    bool `json:"generated"` // the gateway or the switch
+	Gateway      bool `json:"gateway"`   // the gateway (the project's Traefik service, or rihtim's)
 }
 
 // Status tells, per service, where it answers and what runs.
@@ -135,11 +137,17 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	}
 	for _, name := range generated(c) {
 		ss := ServiceStatus{Name: name, Label: name, Group: "rıhtım", Enabled: true, Generated: true, Container: containers[name]}
-		if name == Gateway {
+		if name == c.GatewayName() && c.Gateway.Kind != config.NoGateway {
+			ss.Gateway = true
 			ss.URL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
 			// What it is: the developer looks for traefik.
 			ss.Label = c.Gateway.Kind
 			ss.Description = "The gateway: every route of the workspace goes through it"
+			if c.Gateway.Service != "" {
+				// The project's own Traefik: with the services of its compose file.
+				ss.Label = name
+				ss.Group = config.GroupOfFile(c.ServiceFiles[name])
+			}
 		}
 		ss.Where = where(ss)
 		out = append(out, ss)
@@ -268,6 +276,29 @@ func (s *Stack) Stats(ctx context.Context) (map[string]Stats, error) {
 		}
 	}
 	return result, nil
+}
+
+// removeOff removes the containers of services that are off: started before they were turned off
+// (rihtim.yaml's enabled, or their profile).
+func (s *Stack) removeOff(ctx context.Context, c *config.Config, st state.State) {
+	cs, err := containers(ctx, c.Project)
+	if err != nil {
+		return
+	}
+	var ids []string
+	for _, svc := range c.Services {
+		if ct := cs[svc.Name]; ct != nil && !generate.Enabled(svc, st) {
+			ids = append(ids, ct.ID)
+		}
+	}
+	for _, t := range c.Templates {
+		if ct := cs[t]; ct != nil {
+			ids = append(ids, ct.ID)
+		}
+	}
+	if len(ids) > 0 {
+		_, _ = run.Output(ctx, "", "docker", append([]string{"rm", "-f"}, ids...)...)
+	}
 }
 
 // Running tells whether a service's container runs.

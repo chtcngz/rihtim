@@ -30,13 +30,19 @@ const usage = `Usage: rihtim [-C <workspace>] <command> [arguments]
 
 Workspaces
   import <folder | compose file | bundle.zip> [--to <folder> | --in-place] [--name <project>]
-         [-f <compose file>]... [--on <compose file>]... [--dry-run | --json] [--force]
+         [-f <compose file>]... [--off <service>]... [--dry-run | --json] [--force]
                            make a workspace of a docker compose project: the project is copied
                            into a new folder (default: <workspaces folder>/<name>), the original
                            is not touched; --in-place: rihtim.yaml next to its compose file, edits
-                           go to the project's own files. -f picks the compose files (default:
-                           every one found), --on the ones whose services start on (default: the
-                           main one). A bundle (export zip) is unpacked the same way
+                           go to the project's own files. docker compose reads the project as it
+                           is (-f: its compose files, default the main one); rihtim.yaml only
+                           names them and holds what compose has no word for. --off keeps a
+                           service out of the stack until it is turned on. A bundle (export zip)
+                           is unpacked the same way
+  migrate [-f <compose file>]... [--dry-run]
+                           an older workspace, whose rihtim.yaml defines the services itself:
+                           rihtim.yaml names the compose files instead (kept: the project name,
+                           the services off, the builds' checkouts; the old file is rihtim.yaml.bak)
   export zip <file.zip> [--with-env]
                            the workspace with every file it uses, for another machine (import it)
   export compose <folder>  the workspace as a plain docker compose project, no rihtim needed
@@ -77,17 +83,18 @@ Running a service on your machine
 Configuration
   files <service> [--json] the files of the workspace it reads: env files, mounted files and folders
   yaml <service> [--compose | --json]
-                           its part of rihtim.yaml (--compose: what docker compose gets for it)
+                           its entry in its compose file and in rihtim.yaml (--compose: what
+                           docker compose gets for it, Rıhtım's override merged)
   traefik                  the gateway as JSON: the routes' routers, the project's middlewares and
                            certificates, the running Traefik's routers and entry points
   trace <url or path> [--json]
                            follow a request through its route and middlewares: the path the
                            service gets (rihtim trace https://localhost/api/train/health)
   check                    validate rihtim.yaml and .env
-  generate                 write the compose file and the gateway's config (.rihtim/generated)
+  generate                 write Rıhtım's override and the gateway's config (.rihtim/generated)
   version
 
-Services are named as in rihtim.yaml, or by their short names. The workspace is the directory with
+Services are named as in the compose files, or by their short names. The workspace is the directory with
 rihtim.yaml: -C (a folder or a listed workspace's name), else RIHTIM_HOME, else the current
 directory or a parent, else the program's own.
 `
@@ -126,6 +133,12 @@ func run(args []string) error {
 		return importCmd(args)
 	case "workspaces":
 		return workspacesCmd(args)
+	case "migrate":
+		root, err := workspace(*dir)
+		if err != nil {
+			return err
+		}
+		return migrateCmd(root, args)
 	}
 
 	root, err := workspace(*dir)
@@ -244,7 +257,19 @@ func run(args []string) error {
 		if err := s.SetRef(args[0], ref); err != nil {
 			return err
 		}
-		fmt.Printf("%s: built from %s from now on; rihtim update %s builds it.\n", args[0], orDefault(ref, "rihtim.yaml's ref"), args[0])
+		what := ref
+		if what == "" || what == config.WorkingTreeRef {
+			what = "its default"
+			if c, st, err := s.Load(); err == nil {
+				if svc := c.Service(args[0]); svc != nil && svc.Build != nil {
+					what = stack.RefOf(svc, st)
+				}
+			}
+		}
+		if what == config.WorkingTreeRef {
+			what = "the working tree as it is"
+		}
+		fmt.Printf("%s: built from %s from now on; rihtim update %s builds it.\n", args[0], what, args[0])
 		return nil
 	case "branches":
 		if err := needs(1); err != nil {
@@ -331,7 +356,16 @@ func run(args []string) error {
 		if len(args) > 1 && args[1] == "--json" {
 			return printJSON(y)
 		}
-		fmt.Printf("# %s › %s\n%s", y.File, y.Path, y.Config)
+		for i, sec := range y.Sections {
+			if i > 0 {
+				fmt.Println()
+			}
+			missing := ""
+			if sec.Missing {
+				missing = " (not in the file yet: the defaults apply)"
+			}
+			fmt.Printf("# %s › %s%s\n%s", sec.File, sec.Path, missing, sec.Text)
+		}
 		return nil
 	case "traefik":
 		info, err := s.Traefik(ctx)
@@ -480,11 +514,4 @@ func confirm(question string) bool {
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	answer = strings.TrimSpace(strings.ToLower(answer))
 	return answer == "y" || answer == "yes"
-}
-
-func orDefault(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
 }

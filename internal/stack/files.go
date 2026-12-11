@@ -53,7 +53,7 @@ type Mount struct {
 	Rel string `json:"rel"`
 	// In the container; empty for an env file and for the gateway's own files.
 	Target   string `json:"target"`
-	Kind     string `json:"kind"` // env, file, dir, static (the gateway's static configuration), generated, extends
+	Kind     string `json:"kind"` // compose (the service's compose file), env, file, dir, static (the gateway's static configuration), generated, extends
 	ReadOnly bool   `json:"readOnly"`
 	// extends: the base service of the compose file.
 	Base    string `json:"base,omitempty"`
@@ -82,13 +82,17 @@ func (s *Stack) Files(name string) (ServiceFiles, error) {
 func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 	out := ServiceFiles{Service: name}
 	var volumes any
-	switch name {
-	case Gateway:
+	gateway := name == c.GatewayName() && c.Gateway.Kind != config.NoGateway
+	switch {
+	case gateway:
+		if f := c.ServiceFiles[name]; f != "" {
+			out.Mounts = append(out.Mounts, mountOf(c, f, "", "compose", false))
+		}
 		if c.Gateway.StaticFile != "" {
 			out.Mounts = append(out.Mounts, mountOf(c, c.Gateway.StaticFile, "", "static", false))
 		}
 		volumes = c.Gateway.Compose["volumes"]
-	case Switch:
+	case name == c.SwitchName():
 		return out, nil
 	default:
 		svc := c.Service(name)
@@ -96,7 +100,11 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 			return out, fmt.Errorf("unknown service %q", name)
 		}
 		out.Service = svc.Name
-		if svc.Extends != nil {
+		if svc.File != "" {
+			// The compose file it is written in.
+			out.Mounts = append(out.Mounts, mountOf(c, svc.File, "", "compose", false))
+		}
+		if svc.Extends != nil && !samePath(c.Abs(svc.Extends.File), c.Abs(svc.File)) {
 			m := mountOf(c, svc.Extends.File, "", "extends", false)
 			m.Base = svc.Extends.Service
 			out.Mounts = append(out.Mounts, m)
@@ -116,7 +124,7 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 			out.Volumes = append(out.Volumes, src+": "+dst)
 			continue
 		}
-		if name == Gateway && (dst == "/var/run/docker.sock" || strings.HasSuffix(src, "docker.sock")) {
+		if gateway && (dst == "/var/run/docker.sock" || strings.HasSuffix(src, "docker.sock")) {
 			continue
 		}
 		dup := false
@@ -133,7 +141,7 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 		}
 		out.Mounts = append(out.Mounts, mountOf(c, src, dst, "", ro))
 	}
-	if name == Gateway {
+	if gateway {
 		files := generate.FilesOf(c.HomeDir())
 		gen := files.Traefik
 		if c.Gateway.Kind == config.Caddy {
@@ -170,6 +178,10 @@ func volumeParts(v any) (src, dst string, ro bool) {
 
 func mountOf(c *config.Config, src, dst, kind string, ro bool) Mount {
 	abs := c.Abs(src)
+	if filepath.IsAbs(src) && within(c.Root, abs) {
+		// A compose workspace's model has absolute paths: shown as the workspace's.
+		src = "./" + relOf(c.Root, abs)
+	}
 	m := Mount{Source: src, Rel: relOf(c.Root, abs), Target: dst, Kind: kind, ReadOnly: ro}
 	info, err := os.Stat(abs)
 	if err != nil {
@@ -301,7 +313,7 @@ func (s *Stack) owner(path string) (*config.Config, Mount, error) {
 		return nil, Mount{}, err
 	}
 	path = filepath.Clean(path)
-	names := []string{Gateway}
+	names := []string{c.GatewayName()}
 	for _, svc := range c.Services {
 		names = append(names, svc.Name)
 	}
@@ -348,7 +360,26 @@ func (s *Stack) WriteFile(path, content string) error {
 	if err := CheckText(path, content, m.Kind == "env"); err != nil {
 		return err
 	}
-	return writeInPlace(path, []byte(content))
+	if c, _, err := s.Load(); err == nil && c.IsCompose() && isComposeInput(c, path) {
+		// A compose file of the project: kept once docker compose reads the project with it.
+		old, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return replaceChecked(c.Root, path, old, []byte(content), false)
+	}
+	err = writeInPlace(path, []byte(content))
+	config.ForgetModel()
+	return err
+}
+
+func isComposeInput(c *config.Config, path string) bool {
+	for _, f := range c.ComposeInputs {
+		if samePath(f, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReplaceFile copies another file over a service's file (a new export.zip), in place.
@@ -364,7 +395,9 @@ func (s *Stack) ReplaceFile(path, from string) error {
 	if err != nil {
 		return err
 	}
-	return writeInPlace(path, data)
+	err = writeInPlace(path, data)
+	config.ForgetModel()
+	return err
 }
 
 // CheckText tells whether content reads as what its file is: an env file, YAML or JSON.
@@ -455,7 +488,7 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 		if nf.Kind == "mount" && !strings.HasPrefix(nf.Target, "/") {
 			return "", fmt.Errorf("the path in the container is absolute: /%s", strings.TrimPrefix(nf.Target, "/"))
 		}
-		if nf.Kind == "env" && (name == Gateway || name == Switch) {
+		if nf.Kind == "env" && isGenerated(c, name) {
 			return "", errors.New("only a service reads env files")
 		}
 	default:
@@ -471,10 +504,19 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 		return "", fmt.Errorf("%s is there already", relOf(c.Root, abs))
 	}
 	if nf.Kind != "dir" {
-		path, err := sectionPath(c, name)
+		for _, m := range files.Mounts {
+			if nf.Kind == "mount" && m.Target == nf.Target {
+				return "", fmt.Errorf("%s is mounted at %s already", m.Source, m.Target)
+			}
+		}
+		if c.IsCompose() {
+			return abs, createInCompose(c, name, nf, abs)
+		}
+		secs, err := sections(c, name)
 		if err != nil {
 			return "", err
 		}
+		path := strings.Split(secs[len(secs)-1].Path, ".")
 		data, err := os.ReadFile(c.File)
 		if err != nil {
 			return "", err
@@ -485,11 +527,6 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 		}
 		if nf.Kind == "env" {
 			list, item = []string{"env_files"}, "./"+rel
-		}
-		for _, m := range files.Mounts {
-			if nf.Kind == "mount" && m.Target == nf.Target {
-				return "", fmt.Errorf("%s is mounted at %s already", m.Source, m.Target)
-			}
 		}
 		out, err := config.AppendItem(data, path, list, item)
 		if err != nil {
@@ -519,4 +556,55 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 		return "", err
 	}
 	return abs, f.Close()
+}
+
+// createInCompose makes a new file of a compose workspace's service and names it in the compose
+// file the service is written in: a mount (volumes) or an env file (env_file), its path as that
+// file reads paths. The compose file is kept once docker compose reads the project with it.
+func createInCompose(c *config.Config, name string, nf NewFile, abs string) error {
+	file := c.ServiceFiles[name]
+	if file == "" {
+		return fmt.Errorf("%s: its compose file is not known; add the file there by hand", name)
+	}
+	if !within(c.Root, file) {
+		return errOutside(file)
+	}
+	base := c.ComposeDirs[file]
+	if base == "" {
+		base = c.Root
+	}
+	rel, err := filepath.Rel(base, abs)
+	if err != nil {
+		return err
+	}
+	ref := filepath.ToSlash(rel)
+	if !strings.HasPrefix(ref, "../") {
+		ref = "./" + ref
+	}
+	key, item := "volumes", ref+":"+nf.Target
+	if nf.ReadOnly {
+		item += ":ro"
+	}
+	if nf.Kind == "env" {
+		key, item = "env_file", ref
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	out, err := config.AppendServiceItem(data, name, key, item)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(abs, nil, 0o644); err != nil {
+		return err
+	}
+	if err := replaceChecked(c.Root, file, data, out, false); err != nil {
+		os.Remove(abs)
+		return err
+	}
+	return nil
 }

@@ -8,103 +8,181 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
-// A service's own part of rihtim.yaml, and of the compose file generated from it.
+// ServiceYAML is what a service is written as: its entry in its compose file (a compose workspace)
+// and in rihtim.yaml, each editable on its own; and, read-only, what docker compose runs for it.
 type ServiceYAML struct {
-	Service string `json:"service"`
-	// The config file's name and the entry in it: services.api, or gateway.
-	File    string `json:"file"`
-	Path    string `json:"path"`
-	Config  string `json:"config"`
-	Missing bool   `json:"missing"` // not in the file yet (the gateway's defaults)
+	Service  string        `json:"service"`
+	Sections []YAMLSection `json:"sections"`
 	// What docker compose gets for it, read-only; empty before the stack was first generated.
 	Compose string `json:"compose"`
 }
 
-func sectionPath(c *config.Config, name string) ([]string, error) {
-	switch name {
-	case Gateway:
-		return []string{"gateway"}, nil
-	case Switch:
-		return []string{"switch"}, nil
-	}
-	svc := c.Service(name)
-	if svc == nil {
-		return nil, fmt.Errorf("unknown service %q", name)
-	}
-	return []string{"services", svc.Name}, nil
+// YAMLSection is one entry of one file: services.api of docker-compose.yml, say.
+type YAMLSection struct {
+	// compose: the compose file the service is written in; rihtim: rihtim.yaml.
+	ID   string `json:"id"`
+	File string `json:"file"` // relative to the workspace
+	Path string `json:"path"`
+	Text string `json:"text"`
+	// Not in the file yet: saving adds it.
+	Missing bool `json:"missing"`
 }
 
-// YAML is the service's entry of rihtim.yaml, and of the generated compose file.
+// sections are where a service is written: its compose file's entry (a compose workspace), then
+// its rihtim.yaml entry.
+func sections(c *config.Config, name string) ([]YAMLSection, error) {
+	var out []YAMLSection
+	gateway := name == c.GatewayName() && c.Gateway.Kind != config.NoGateway
+	switch {
+	case gateway:
+		if f := c.ServiceFiles[name]; f != "" {
+			out = append(out, YAMLSection{ID: "compose", File: f, Path: "services." + name})
+		}
+		out = append(out, YAMLSection{ID: "rihtim", File: c.File, Path: "gateway"})
+	case name == c.SwitchName():
+		out = append(out, YAMLSection{ID: "rihtim", File: c.File, Path: "switch"})
+	default:
+		svc := c.Service(name)
+		if svc == nil {
+			return nil, fmt.Errorf("unknown service %q", name)
+		}
+		if svc.File != "" {
+			out = append(out, YAMLSection{ID: "compose", File: svc.File, Path: "services." + svc.Name})
+		}
+		out = append(out, YAMLSection{ID: "rihtim", File: c.File, Path: "services." + svc.Name})
+	}
+	return out, nil
+}
+
+// YAML is the service's entries, and what docker compose gets for it.
 func (s *Stack) YAML(name string) (ServiceYAML, error) {
 	c, st, err := s.Load()
 	if err != nil {
 		return ServiceYAML{}, err
 	}
-	path, err := sectionPath(c, name)
+	secs, err := sections(c, name)
 	if err != nil {
 		return ServiceYAML{}, err
 	}
-	out := ServiceYAML{Service: name, File: filepath.Base(c.File), Path: strings.Join(path, ".")}
-	data, err := os.ReadFile(c.File)
-	if err != nil {
-		return out, err
-	}
-	out.Config, err = config.Section(data, path...)
-	if errors.Is(err, config.ErrNoSection) {
-		out.Missing, err = true, nil
-		out.Config = path[len(path)-1] + ":\n"
-	}
-	if err != nil {
-		return out, err
+	out := ServiceYAML{Service: name}
+	for _, sec := range secs {
+		data, err := os.ReadFile(sec.File)
+		if err != nil && !(sec.ID == "rihtim" && errors.Is(err, os.ErrNotExist)) {
+			return out, err
+		}
+		path := strings.Split(sec.Path, ".")
+		sec.Text, err = config.Section(data, path...)
+		if errors.Is(err, config.ErrNoSection) || len(data) == 0 {
+			sec.Missing, err = true, nil
+			sec.Text = path[len(path)-1] + ":\n"
+		}
+		if err != nil {
+			return out, err
+		}
+		sec.File = relOf(c.Root, sec.File)
+		out.Sections = append(out.Sections, sec)
 	}
 	// Written afresh, so it is what the next start uses.
-	if _, err := generate.Write(c, st); err == nil {
-		if data, err := os.ReadFile(generate.FilesOf(c.HomeDir()).Compose); err == nil {
-			service := name
-			if p := path; p[0] == "services" {
-				service = p[1]
-			}
-			out.Compose, _ = config.Section(data, "services", service)
+	if _, err := generate.Write(c, st); err != nil {
+		return out, nil
+	}
+	if c.IsCompose() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		args, err := s.composeArgs(c, st, io.Discard, "config", name)
+		if err != nil {
+			return out, nil
 		}
+		cmd := run.Command(ctx, "docker", args...)
+		cmd.Dir = c.Root
+		cmd.Env = composeEnv(c)
+		data, err := cmd.Output()
+		if err == nil {
+			out.Compose, _ = config.Section(data, "services", name)
+		}
+		return out, nil
+	}
+	if data, err := os.ReadFile(generate.FilesOf(c.HomeDir()).Compose); err == nil {
+		service := name
+		if secs[0].Path != "services."+name {
+			service = c.GatewayName()
+		}
+		out.Compose, _ = config.Section(data, "services", service)
 	}
 	return out, nil
 }
 
-// SaveYAML puts the service's entry back into rihtim.yaml, once the whole file loads with it;
-// check only: it is not written.
-func (s *Stack) SaveYAML(name, text string, check bool) error {
+// SaveYAML puts one of the service's entries back into its file (id: compose or rihtim), once the
+// workspace loads with it; check only: it is not kept. The rest of the file stays as it is.
+func (s *Stack) SaveYAML(name, id, text string, check bool) error {
 	c, _, err := s.Load()
 	if err != nil {
 		return err
 	}
-	path, err := sectionPath(c, name)
+	secs, err := sections(c, name)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(c.File)
+	var sec *YAMLSection
+	for i := range secs {
+		if secs[i].ID == id || (id == "" && i == len(secs)-1) {
+			sec = &secs[i]
+		}
+	}
+	if sec == nil {
+		return fmt.Errorf("%s has no %s entry", name, id)
+	}
+	data, err := os.ReadFile(sec.File)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	out, err := config.ReplaceSection(data, text, strings.Split(sec.Path, ".")...)
 	if err != nil {
 		return err
 	}
-	out, err := config.ReplaceSection(data, text, path...)
+	if sec.ID == "rihtim" {
+		if _, err := config.Parse(out, c.Root, c.Vars); err != nil {
+			return err
+		}
+		if check {
+			return nil
+		}
+		return os.WriteFile(sec.File, out, 0o644)
+	}
+	if !within(c.Root, sec.File) {
+		return errOutside(sec.File)
+	}
+	return replaceChecked(c.Root, sec.File, data, out, check)
+}
+
+// replaceChecked writes a compose file of the workspace and keeps it once docker compose reads the
+// project with it (check: puts the old one back either way).
+func replaceChecked(root, file string, old, data []byte, check bool) error {
+	info, err := os.Stat(file)
 	if err != nil {
 		return err
 	}
-	if _, err := config.Parse(out, c.Root, c.Vars); err != nil {
+	if err := os.WriteFile(file, data, info.Mode().Perm()); err != nil {
 		return err
 	}
-	if check {
-		return nil
+	config.ForgetModel()
+	_, loadErr := config.Load(root)
+	if loadErr != nil || check {
+		if err := os.WriteFile(file, old, info.Mode().Perm()); err != nil {
+			return err
+		}
+		config.ForgetModel()
 	}
-	return os.WriteFile(c.File, out, 0o644)
+	return loadErr
 }
 
 // RecreateGateway writes the gateway's configuration afresh and starts a new gateway container:
@@ -117,7 +195,7 @@ func (s *Stack) RecreateGateway(ctx context.Context, out io.Writer) error {
 	if c.Gateway.Kind == config.NoGateway {
 		return errors.New("this workspace has no gateway")
 	}
-	return s.compose(ctx, c, st, out, "up", "-d", "--no-deps", "--force-recreate", Gateway)
+	return s.compose(ctx, c, st, out, "up", "-d", "--no-deps", "--force-recreate", c.GatewayName())
 }
 
 // A router the running Traefik has, from its API (the dashboard's port).

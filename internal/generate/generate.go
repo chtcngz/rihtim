@@ -37,8 +37,10 @@ const (
 
 // Files are the generated files' paths.
 type Files struct {
-	Dir       string
-	Compose   string
+	Dir     string
+	Compose string
+	// A compose workspace's: what rihtim puts over the project's compose files.
+	Override  string
 	EnvFile   string
 	Caddyfile string
 	Traefik   string
@@ -50,6 +52,7 @@ func FilesOf(root string) Files {
 	return Files{
 		Dir:       dir,
 		Compose:   filepath.Join(dir, "compose.yaml"),
+		Override:  filepath.Join(dir, "override.yaml"),
 		EnvFile:   filepath.Join(dir, "compose.env"),
 		Caddyfile: filepath.Join(dir, "gateway", "Caddyfile"),
 		Traefik:   filepath.Join(dir, "traefik", "traefik.yml"),
@@ -59,6 +62,13 @@ func FilesOf(root string) Files {
 
 // ImageOf is the image a built service is tagged with.
 func ImageOf(c *config.Config, s *config.Service) string {
+	if c.IsCompose() {
+		// Compose's own naming: the image the service names, else <project>-<service>.
+		if s.Image != "" {
+			return s.Image
+		}
+		return c.Project + "-" + s.Name
+	}
 	if s.Build != nil {
 		return c.Project + "/" + s.Name + ":local"
 	}
@@ -111,11 +121,21 @@ func Write(c *config.Config, st state.State) ([]string, error) {
 		written[files.Traefik] = static
 		gatewayHash = hash(static)
 	}
-	compose, warnings, err := Compose(c, st, gatewayHash, hash(script))
+	var compose string
+	var warnings []string
+	var err error
+	if c.IsCompose() {
+		delete(written, files.EnvFile)
+		compose, warnings, err = Override(c, st, gatewayHash, hash(script))
+		written[files.Override] = compose
+		warnings = append(append([]string{}, c.Warnings...), warnings...)
+	} else {
+		compose, warnings, err = Compose(c, st, gatewayHash, hash(script))
+		written[files.Compose] = compose
+	}
 	if err != nil {
 		return nil, err
 	}
-	written[files.Compose] = compose
 	for path, content := range written {
 		if err := writeIfChanged(path, content); err != nil {
 			return nil, err
@@ -141,6 +161,11 @@ func writeIfChanged(path, content string) error {
 		return os.WriteFile(path, []byte(content), 0o644)
 	}
 	return nil
+}
+
+func isFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
 }
 
 func hash(s string) string {

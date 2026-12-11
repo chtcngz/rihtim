@@ -29,9 +29,9 @@ func importCmd(args []string) error {
 	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
 	force := fs.Bool("force", false, "replace a rihtim.yaml already there")
 	asJSON := fs.Bool("json", false, "print the plan as JSON, write nothing")
-	var files, on list
-	fs.Var(&files, "f", "a compose file to read (repeatable)")
-	fs.Var(&on, "on", "a compose file whose services start on (repeatable)")
+	var files, off list
+	fs.Var(&files, "f", "a compose file docker compose reads, as its -f (repeatable; default: the main one)")
+	fs.Var(&off, "off", "a service kept out of the stack until turned on (repeatable)")
 	if err := fs.Parse(reorder(args)); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func importCmd(args []string) error {
 		source, *to, *inPlace = target, "", true
 	}
 
-	plan, err := importer.Make(importer.Options{Source: source, Files: files, On: on, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force})
+	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force})
 	if err != nil {
 		return err
 	}
@@ -94,6 +94,45 @@ func importCmd(args []string) error {
 		return err
 	}
 	fmt.Printf("\nWritten %s\nStart it: rihtim -C %s up   (or open it in the app)\n", filepath.Join(root, "rihtim.yaml"), plan.Name)
+	return nil
+}
+
+// migrateCmd imports an older workspace again in place: rihtim.yaml names its compose files instead
+// of defining the services itself.
+func migrateCmd(root string, args []string) error {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
+	var files list
+	fs.Var(&files, "f", "a compose file docker compose reads, as its -f (repeatable; default: the main one)")
+	if err := fs.Parse(reorder(args)); err != nil {
+		return err
+	}
+	d, err := importer.Detect(root)
+	if err != nil {
+		return err
+	}
+	if d.Previous == nil {
+		return fmt.Errorf("%s: rihtim.yaml does not define services itself (it names compose files already, or is a variant's): nothing to migrate", root)
+	}
+	if len(d.Candidates) == 0 {
+		return fmt.Errorf("%s has no compose file: its rihtim.yaml stays as it is, and runs as before", root)
+	}
+	plan, err := importer.Make(importer.Options{Source: root, Files: files, InPlace: true, Overwrite: true})
+	if err != nil {
+		return err
+	}
+	printPlan(plan)
+	if *dry {
+		fmt.Println("\n--- rihtim.yaml ---")
+		fmt.Print(plan.YAML)
+		return nil
+	}
+	if _, err := importer.Apply(plan); err != nil {
+		return err
+	}
+	fmt.Printf("\nWritten %s; the old one is rihtim.yaml.bak.\n", filepath.Join(root, "rihtim.yaml"))
+	fmt.Println("What only the old rihtim.yaml said (env, volumes, routes it added) is not carried over: see rihtim.yaml.bak, and put what is still needed into the compose files.")
+	fmt.Printf("Start it again: rihtim -C %s up\n", root)
 	return nil
 }
 
@@ -126,6 +165,7 @@ func printPlan(p *importer.Plan) {
 		}
 	}
 	fmt.Printf("Project %s → workspace %s\n", p.Name, where)
+	fmt.Printf("Compose files: %s\n", strings.Join(p.Files, ", "))
 	fmt.Printf("Gateway: %s\n\n", p.Gateway)
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "SERVICE\tGROUP\tON\tFROM\tROUTE\tNOTES")

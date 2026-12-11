@@ -61,7 +61,8 @@ func (a *App) ReplaceFile(path string) (bool, error) {
 	return true, nil
 }
 
-// ServiceYAML is the service's entry of rihtim.yaml, and what docker compose gets for it.
+// ServiceYAML is where the service is written (its compose file's entry, its rihtim.yaml entry)
+// and what docker compose gets for it.
 func (a *App) ServiceYAML(name string) (stack.ServiceYAML, error) {
 	s, err := a.current()
 	if err != nil {
@@ -70,22 +71,23 @@ func (a *App) ServiceYAML(name string) (stack.ServiceYAML, error) {
 	return s.YAML(name)
 }
 
-// CheckServiceYAML tells whether rihtim.yaml loads with the entry given, without saving it.
-func (a *App) CheckServiceYAML(name, text string) error {
+// CheckServiceYAML tells whether the workspace loads with the entry given (id: compose or rihtim),
+// without saving it.
+func (a *App) CheckServiceYAML(name, id, text string) error {
 	s, err := a.current()
 	if err != nil {
 		return err
 	}
-	return s.SaveYAML(name, text, true)
+	return s.SaveYAML(name, id, text, true)
 }
 
-// SaveServiceYAML puts the entry back into rihtim.yaml; the rest of the file stays as it is.
-func (a *App) SaveServiceYAML(name, text string) error {
+// SaveServiceYAML puts the entry back into its file; the rest of the file stays as it is.
+func (a *App) SaveServiceYAML(name, id, text string) error {
 	s, err := a.current()
 	if err != nil {
 		return err
 	}
-	if err := s.SaveYAML(name, text, false); err != nil {
+	if err := s.SaveYAML(name, id, text, false); err != nil {
 		return err
 	}
 	a.watcher.poke()
@@ -122,7 +124,13 @@ func (a *App) Traefik() (stack.TraefikInfo, error) {
 
 // RecreateGateway applies the gateway's static configuration, ports and mounts: a new container.
 func (a *App) RecreateGateway() (string, error) {
-	return a.start("Apply the gateway's configuration", stack.Gateway, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+	name := "gateway"
+	if s, err := a.current(); err == nil {
+		if c, _, err := s.Load(); err == nil {
+			name = c.GatewayName()
+		}
+	}
+	return a.start("Apply the gateway's configuration", name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.RecreateGateway(ctx, out)
 	})
 }

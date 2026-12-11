@@ -1,0 +1,287 @@
+package generate
+
+import (
+	"bytes"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/source"
+	"github.com/chtcngz/rihtim/internal/state"
+)
+
+// A compose workspace runs as docker compose -f <the project's files> -f override.yaml: the override
+// holds only what rihtim adds or the developer chose, so the project's own files are what docker
+// compose reads, as it reads them without rihtim:
+//
+//   - a service kept out of the stack (turned off, or its profile off) goes into the profile
+//     rihtim-off, which is never activated; one in the stack is taken out of its profiles;
+//   - the gateway: the project's Traefik service with rihtim's static configuration (its command),
+//     the routes' volume and the gateway's port; or rihtim's own gateway service;
+//   - the switch;
+//   - a dependency on a service that is off is dropped; the labels of a router rihtim's route
+//     stands in for are taken off; host.docker.internal resolves; the developer's environment
+//     changes, a variant's images, a branch to build.
+//
+// Values taken from compose's model are written with $ doubled: compose expands the override too.
+
+// tagged is a YAML value with a tag: !override replaces what the project's files give, !reset
+// empties it.
+type tagged struct {
+	tag string
+	v   any
+}
+
+func (t tagged) MarshalYAML() (any, error) {
+	var n yaml.Node
+	if err := n.Encode(t.v); err != nil {
+		return nil, err
+	}
+	n.Tag = t.tag
+	return &n, nil
+}
+
+func override(v any) tagged { return tagged{"!override", escapeDollars(v)} }
+
+// Override renders the override file of a compose workspace.
+func Override(c *config.Config, st state.State, gatewayHash, switchHash string) (string, []string, error) {
+	var warnings []string
+	enabled := map[string]bool{}
+	for _, s := range c.Services {
+		enabled[s.Name] = Enabled(s, st)
+	}
+	off := func() map[string]any { return map[string]any{"profiles": override([]string{config.OffProfile})} }
+
+	services := map[string]any{}
+	var switched []string
+	for _, s := range c.Services {
+		if !enabled[s.Name] {
+			services[s.Name] = off()
+			continue
+		}
+		o := map[string]any{}
+		if len(s.Profiles) > 0 {
+			o["profiles"] = tagged{"!reset", []string{}}
+		}
+		if !hasExtraHost(s.Compose["extra_hosts"], hostName) {
+			o["extra_hosts"] = []string{hostGateway}
+		}
+		if env := st.Env[s.Name]; len(env) > 0 {
+			o["environment"] = escapeDollars(stringMap(env))
+		}
+		if deps, ok := s.Compose["depends_on"].(map[string]any); ok {
+			kept := map[string]any{}
+			var dropped []string
+			for name, d := range deps {
+				if _, known := enabled[name]; known && !enabled[name] {
+					dropped = append(dropped, name)
+					continue
+				}
+				kept[name] = d
+			}
+			if len(dropped) > 0 {
+				sort.Strings(dropped)
+				o["depends_on"] = override(kept)
+				warnings = append(warnings, fmt.Sprintf("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+			}
+		}
+		if len(s.RouteLabels) > 0 {
+			labels := map[string]any{}
+			for k, v := range mapOf(s.Compose["labels"]) {
+				labels[k] = v
+			}
+			for _, k := range s.RouteLabels {
+				delete(labels, k)
+			}
+			o["labels"] = override(labels)
+		}
+		if s.BaseImage != "" && s.Image != s.BaseImage {
+			o["image"] = escapeDollars(s.Image)
+		}
+		if b := s.Build; b != nil && b.Repo != "" {
+			o["build"] = overrideBuild(c, s)
+		}
+		if len(o) > 0 {
+			services[s.Name] = o
+		}
+		if s.Switch {
+			switched = append(switched, fmt.Sprintf("%s=%d", s.Name, s.LocalPort))
+		}
+	}
+	for _, t := range c.Templates {
+		services[t] = off()
+	}
+
+	files := FilesOf(c.HomeDir())
+	switchEnv := map[string]string{
+		"SWITCH_SERVICES":     strings.Join(switched, " "),
+		"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
+		"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
+	}
+	switchVolumes := []any{
+		DockerSocket + ":/var/run/docker.sock",
+		bind(filepath.Dir(files.Switch), "/switch"),
+		bind(filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir), "/state"),
+	}
+	volumes := map[string]any{}
+	gateway := c.GatewayName()
+	switch c.Gateway.Kind {
+	case config.Caddy:
+		services[gateway] = map[string]any{
+			"image":       c.Gateway.Image,
+			"restart":     "unless-stopped",
+			"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
+			"extra_hosts": []string{hostGateway},
+			"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
+			"labels":      map[string]string{"dev.config": gatewayHash},
+		}
+	case config.Traefik:
+		plan, err := PlanTraefik(c)
+		if err != nil {
+			return "", nil, err
+		}
+		warnings = append(warnings, plan.Warnings...)
+		if c.Gateway.Service != "" {
+			services[gateway] = traefikOverride(c, plan, gatewayHash)
+		} else {
+			services[gateway] = traefikService(c, plan, gatewayHash)
+		}
+		volumes[RoutesVolume] = map[string]any{}
+		switchEnv["GATEWAY_KIND"] = config.Traefik
+		switchEnv["GATEWAY_ENTRYPOINT"] = plan.EntryPoint
+		switchEnv["GATEWAY_ROUTES"] = strings.Join(switchRoutes(c, st), " ")
+		if plan.API != "" {
+			switchEnv["GATEWAY_API"] = plan.API
+		}
+		switchVolumes = append(switchVolumes, map[string]any{"type": "volume", "source": RoutesVolume, "target": "/routes"})
+		if plan.UserDynamic != "" {
+			target := switchUserDynamic
+			if isFile(plan.UserDynamic) {
+				target += "/" + filepath.Base(plan.UserDynamic)
+			}
+			switchVolumes = append(switchVolumes, bind(plan.UserDynamic, target))
+			switchEnv["GATEWAY_USER_DYNAMIC"] = switchUserDynamic
+		}
+	}
+	services[c.SwitchName()] = map[string]any{
+		"image":       c.Switch.Image,
+		"restart":     "unless-stopped",
+		"entrypoint":  []string{"sh", "/switch/switch.sh"},
+		"extra_hosts": []string{hostGateway},
+		"volumes":     escapeDollars(switchVolumes),
+		"environment": escapeDollars(switchEnv),
+		"labels":      map[string]string{"dev.config": switchHash},
+	}
+	// The gateway and the switch reach every service: they join each network of the project.
+	if len(c.Networks) > 0 {
+		networks := []string{"default"}
+		for name := range c.Networks {
+			if name != "default" {
+				networks = append(networks, name)
+			}
+		}
+		sort.Strings(networks[1:])
+		for _, name := range []string{gateway, c.SwitchName()} {
+			if svc, ok := services[name].(map[string]any); ok {
+				svc["networks"] = networks
+			}
+		}
+	}
+
+	doc := map[string]any{"services": services}
+	if len(volumes) > 0 {
+		doc["volumes"] = volumes
+	}
+	var buf bytes.Buffer
+	buf.WriteString("# Written by rihtim over the project's compose files (rihtim.yaml, .rihtim/state.json): edit those,\n# not this. docker compose -f <the project's files> -f this.\n")
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return "", nil, err
+	}
+	return buf.String(), warnings, enc.Close()
+}
+
+// overrideBuild builds a service from its checkout: the ref prepared under .rihtim/src, or the
+// checkout's working tree; labelled with what it was built from.
+func overrideBuild(c *config.Config, s *config.Service) map[string]any {
+	b := s.Build
+	contextDir := filepath.Join(c.Abs(c.Repos[b.Repo].Dir), filepath.FromSlash(b.Context))
+	ref, revision := "working tree", "unknown"
+	if info, ok := source.ReadInfo(c.HomeDir(), s.Name); ok {
+		contextDir, ref, revision = info.Context, info.Ref, info.Revision
+	}
+	return map[string]any{
+		"context": escapeDollars(contextDir),
+		"labels":  escapeDollars(map[string]string{LabelRef: ref, LabelRevision: revision}),
+	}
+}
+
+// traefikOverride makes the project's Traefik service the gateway: rihtim's static configuration
+// as its one source, the routes' volume, the docker socket, the gateway's and the dashboard's ports
+// in place of its :80 and dashboard ones; its other ports, mounts, networks and labels stay.
+func traefikOverride(c *config.Config, plan TraefikPlan, staticHash string) map[string]any {
+	files := FilesOf(c.HomeDir())
+	ports := []any{fmt.Sprintf("%d:80", c.Gateway.Port)}
+	if c.Gateway.DashboardPort > 0 {
+		ports = append(ports, fmt.Sprintf("127.0.0.1:%d:%s", c.Gateway.DashboardPort, apiPort))
+	}
+	if list, ok := c.Gateway.Compose["ports"].([]any); ok {
+		ports = append(ports, list...)
+	}
+	o := map[string]any{
+		"image":   escapeDollars(c.Gateway.Image),
+		"command": override([]string{"--configFile=" + traefikStaticDir + "/traefik.yml"}),
+		"ports":   override(ports),
+		"volumes": []any{
+			bind(filepath.Dir(files.Traefik), traefikStaticDir),
+			map[string]any{"type": "volume", "source": RoutesVolume, "target": traefikRoutesDir, "read_only": true},
+			map[string]any{"type": "bind", "source": DockerSocket, "target": "/var/run/docker.sock", "read_only": true},
+		},
+		// Traefik reads its static configuration once: a new one recreates the container.
+		"labels":     map[string]string{"dev.config": staticHash},
+		"entrypoint": tagged{"!reset", nil},
+		// Its static configuration is rihtim's file now, not TRAEFIK_* variables.
+		"environment": override(mapOf(c.Gateway.Compose["environment"])),
+		"profiles":    tagged{"!reset", []string{}},
+	}
+	if !hasExtraHost(c.Gateway.Compose["extra_hosts"], hostName) {
+		o["extra_hosts"] = []string{hostGateway}
+	}
+	return o
+}
+
+func hasExtraHost(v any, host string) bool {
+	switch t := v.(type) {
+	case []any:
+		for _, x := range t {
+			if s, ok := x.(string); ok {
+				name, _, _ := strings.Cut(strings.ReplaceAll(s, "=", ":"), ":")
+				if name == host {
+					return true
+				}
+			}
+		}
+	case map[string]any:
+		_, ok := t[host]
+		return ok
+	}
+	return false
+}
+
+func stringMap(m map[string]string) map[string]any {
+	out := map[string]any{}
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func mapOf(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}

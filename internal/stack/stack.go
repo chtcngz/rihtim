@@ -26,18 +26,23 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// The generated services, listed with the others for logs.
-const (
-	Gateway = "gateway"
-	Switch  = "switch"
-)
-
-// generated are the services rihtim adds: the switch, and the gateway unless there is none.
+// generated are the services rihtim runs itself: the switch, and the gateway unless there is none
+// (in a compose workspace, the project's Traefik service is the gateway).
 func generated(c *config.Config) []string {
 	if c.Gateway.Kind == config.NoGateway {
-		return []string{Switch}
+		return []string{c.SwitchName()}
 	}
-	return []string{Gateway, Switch}
+	return []string{c.GatewayName(), c.SwitchName()}
+}
+
+// isGenerated tells the gateway's and the switch's names from a service's.
+func isGenerated(c *config.Config, name string) bool {
+	for _, g := range generated(c) {
+		if g == name {
+			return true
+		}
+	}
+	return false
 }
 
 type Stack struct {
@@ -129,8 +134,20 @@ func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, arg
 		fmt.Fprintln(out, "warning:", w)
 	}
 	files := generate.FilesOf(c.HomeDir())
+	if c.IsCompose() {
+		// The project's own files, rihtim's override over them.
+		return append(c.ComposeArgs(files.Override), args...), nil
+	}
 	return append([]string{"compose", "-p", c.Project, "--project-directory", c.Root,
 		"--env-file", files.EnvFile, "-f", files.Compose}, args...), nil
+}
+
+// composeEnv is a compose command's environment.
+func composeEnv(c *config.Config) []string {
+	if c.IsCompose() {
+		return config.ComposeEnv()
+	}
+	return run.DockerEnv()
 }
 
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
@@ -142,7 +159,7 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	cmd.Dir = s.Root
 	cmd.Stdout, cmd.Stderr = out, out
 	// Builds print line by line, readable in a log view.
-	cmd.Env = append(run.DockerEnv(), "BUILDKIT_PROGRESS=plain")
+	cmd.Env = append(composeEnv(c), "BUILDKIT_PROGRESS=plain")
 	if err := cmd.Run(); err != nil {
 		return run.Error("docker compose", args, err, "")
 	}
@@ -156,8 +173,8 @@ func CheckDocker(ctx context.Context) error {
 	if _, err := run.Output(ctx, "", "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
 		return fmt.Errorf("Docker does not answer: start Docker Desktop (or the Docker engine) and try again (%v)", err)
 	}
-	if _, err := run.Output(ctx, "", "docker", "compose", "version"); err != nil {
-		return fmt.Errorf("docker compose is missing: it comes with Docker Desktop (%v)", err)
+	if _, err := config.ComposeVersion(ctx); err != nil {
+		return err
 	}
 	return nil
 }
@@ -245,6 +262,10 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 	if len(names) == 0 {
 		// Containers of services turned off since.
 		args = append(args, "--remove-orphans")
+		if c.IsCompose() {
+			// Off is a profile never on in a compose workspace: compose keeps their containers.
+			s.removeOff(ctx, c, st)
+		}
 	}
 	if err := s.compose(ctx, c, st, out, args...); err != nil {
 		return err
@@ -709,7 +730,7 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 		args = append(args, "--no-log-prefix")
 	}
 	for _, name := range names {
-		if name == Gateway || name == Switch {
+		if isGenerated(c, name) {
 			args = append(args, name)
 			continue
 		}

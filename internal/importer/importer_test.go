@@ -2,6 +2,7 @@ package importer
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,14 @@ import (
 )
 
 const sample = "../../examples/compose-sample"
+
+// needCompose skips a test where docker compose is not installed: the project is read by it.
+func needCompose(t *testing.T) {
+	t.Helper()
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+}
 
 func TestDetectFindsEveryComposeFile(t *testing.T) {
 	d, err := Detect(sample)
@@ -24,22 +33,25 @@ func TestDetectFindsEveryComposeFile(t *testing.T) {
 	var paths []string
 	for _, c := range d.Candidates {
 		paths = append(paths, c.Path)
+		if c.Main != (c.Path == "docker-compose.yml") || c.Selected != c.Main {
+			t.Errorf("%s: main %v, selected %v", c.Path, c.Main, c.Selected)
+		}
+		if !c.Main && !c.Included {
+			t.Errorf("%s is read through the main file (include, extends)", c.Path)
+		}
 	}
-	if got := strings.Join(paths, " "); got != "docker-compose.yml ymls/common.yml ymls/train.yml" {
+	if got := strings.Join(paths, " "); got != "docker-compose.yml ymls/app.yml ymls/common.yml ymls/train.yml" {
 		t.Errorf("candidates: %s", got)
-	}
-	if !d.Candidates[0].Main {
-		t.Error("docker-compose.yml is the main file")
 	}
 }
 
-// The sample imported into a new workspace: the project copied whole (the original untouched),
-// anchors merged, Traefik become the gateway, a PathPrefix router a route; and what is written
-// loads and generates.
+// The sample imported into a new workspace: the project copied whole and untouched, rihtim.yaml
+// only naming its compose file; what docker compose reads of it is the workspace's.
 func TestImportSampleElsewhere(t *testing.T) {
+	needCompose(t)
 	target := filepath.Join(t.TempDir(), "ws")
-	original, _ := os.ReadFile(filepath.Join(sample, "rihtim.yaml"))
-	p, err := Make(Options{Source: sample, Target: target, On: []string{"docker-compose.yml", "ymls/common.yml"}})
+	original, _ := os.ReadFile(filepath.Join(sample, "docker-compose.yml"))
+	p, err := Make(Options{Source: sample, Target: target, Off: []string{"train"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,50 +65,43 @@ func TestImportSampleElsewhere(t *testing.T) {
 	if _, ok := byName["traefik"]; ok {
 		t.Error("the project's traefik is the gateway, not a service")
 	}
-	if api := byName["api"]; api.Route != "/api" || api.Port != 8081 || !api.Enabled {
+	if api := byName["api"]; api.Route != "/api" || api.Port != 8081 || api.LocalPort != 8081 || !api.Enabled || api.File != "ymls/app.yml" {
 		t.Errorf("api: %+v", api)
 	}
 	if train := byName["train"]; train.Route != "" || train.Enabled {
-		t.Errorf("train: a Host rule stays a label, and its file is off: %+v", train)
+		t.Errorf("train: a Host rule stays a label, and it is off: %+v", train)
 	}
-	// As the project's train-service: websecure, TLS and a middleware of the files kept on the
-	// route's router; its base kept as a reference; its profiles kept.
 	if ts := byName["train-service"]; ts.Route != "/api/train" || ts.Port != 8090 || ts.Enabled || strings.Join(ts.Profiles, ",") != "train,all" {
 		t.Errorf("train-service: %+v", ts)
 	}
 	if _, ok := byName["golge-env"]; ok {
 		t.Error("golge-env is a base (no image), not a service")
 	}
-	for _, want := range []string{"extends:\n      file: ./ymls/common.yml\n      service: golge-env", "router:\n      entrypoints:\n        - websecure\n      tls: true\n      middlewares:\n        - simple-chain@file", "strip_prefix: false", "profiles:\n      - train\n      - all"} {
+	if !strings.Contains(p.Gateway, "the project's traefik service") {
+		t.Errorf("gateway: %s", p.Gateway)
+	}
+	for _, want := range []string{"project: sample-stack\n", "compose:\n  files:\n    - docker-compose.yml\n", "services:\n  train:\n    enabled: false\n"} {
 		if !strings.Contains(p.YAML, want) {
-			t.Errorf("rihtim.yaml lacks %q", want)
+			t.Errorf("rihtim.yaml lacks %q:\n%s", want, p.YAML)
+		}
+	}
+	for _, not := range []string{"image:", "env_file", "volumes:", "labels"} {
+		if strings.Contains(p.YAML, not) {
+			t.Errorf("rihtim.yaml repeats the compose file (%s):\n%s", not, p.YAML)
 		}
 	}
 	if got := strings.Join(p.Copies, " "); got != ".env docker-compose.yml envs imports ymls" {
 		t.Errorf("copied: %s (rihtim.yaml and .rihtim are not)", got)
 	}
-	if p.CopyFiles < 10 || p.CopySize == 0 {
-		t.Errorf("copy: %d files, %d bytes", p.CopyFiles, p.CopySize)
-	}
-	for _, want := range []string{"restart: unless-stopped", "static_file: ./imports/traefik/traefik.yml", "dashboard_port: 8089", "port: ${GATEWAY_PORT:-${HTTP_PORT}}", "traefik.tcp.routers.kafka.rule=HostSNI(`*`)", "- ./envs/infra/.env.kafka"} {
-		if !strings.Contains(p.YAML, want) {
-			t.Errorf("rihtim.yaml lacks %q", want)
-		}
-	}
 	root, err := Apply(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := os.ReadFile(filepath.Join(sample, "rihtim.yaml")); string(after) != string(original) {
+	if after, _ := os.ReadFile(filepath.Join(sample, "docker-compose.yml")); string(after) != string(original) {
 		t.Error("the original project was changed")
 	}
-	for _, f := range []string{"docker-compose.yml", "ymls/train.yml", "imports/jasper/export.zip", ".env"} {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err != nil {
-			t.Errorf("%s is not in the copy", f)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(root, ".rihtim")); err == nil {
-		t.Error(".rihtim is not copied")
+	if copied, _ := os.ReadFile(filepath.Join(root, "docker-compose.yml")); string(copied) != string(original) {
+		t.Error("the copy's compose file is the project's, as it is")
 	}
 	c, err := config.Load(root)
 	if err != nil {
@@ -105,8 +110,14 @@ func TestImportSampleElsewhere(t *testing.T) {
 	if g, _ := c.Service("kafka").Env.Get("KAFKA_NODE_ID"); g != "1" {
 		t.Errorf("kafka's env file: %q", g)
 	}
-	if c.Gateway.Port != 8088 {
-		t.Errorf("gateway port from the project's .env: %d", c.Gateway.Port)
+	if g, _ := c.Service("train-service").Env.Get("GOLGE_ENV"); g != "sample" {
+		t.Errorf("train-service's base's env file: %q", g)
+	}
+	if c.Gateway.Port != 8088 || c.Gateway.DashboardPort != 8089 || c.Gateway.Service != "traefik" {
+		t.Errorf("gateway: %+v", c.Gateway)
+	}
+	if c.Service("train").IsEnabled() {
+		t.Error("train is off")
 	}
 	plan, err := generate.PlanTraefik(c)
 	if err != nil {
@@ -118,11 +129,11 @@ func TestImportSampleElsewhere(t *testing.T) {
 	if _, err := generate.Write(c, state.State{}); err != nil {
 		t.Fatal(err)
 	}
-	compose, _ := os.ReadFile(generate.FilesOf(root).Compose)
+	override, _ := os.ReadFile(generate.FilesOf(root).Override)
 	// train-service is off (its profile is): its route goes to the developer's machine only.
-	for _, want := range []string{"train-service,/api/train,0,-,8090,websecure,{},simple-chain@file api,/api,1,http://api:8081,8081,-,-,- web,/,1,http://web:8080,8080,-,-,-", "GATEWAY_API: rihtim-api", "--configFile=/rihtim/static/traefik.yml", "backend", "127.0.0.1:8089:18080"} {
-		if !strings.Contains(string(compose), want) {
-			t.Errorf("compose lacks %q", want)
+	for _, want := range []string{"train-service,/api/train,0,-,8090,websecure,{},simple-chain@file api,/api,1,http://api:8081,8081,-,-,- web,/,1,http://web:8080,8080,-,-,-", "GATEWAY_API: rihtim-api", "--configFile=/rihtim/static/traefik.yml", "127.0.0.1:8089:18080", "8088:80"} {
+		if !strings.Contains(string(override), want) {
+			t.Errorf("the override lacks %q", want)
 		}
 	}
 	// The same folder again: not over a workspace.
@@ -132,6 +143,7 @@ func TestImportSampleElsewhere(t *testing.T) {
 }
 
 func TestImportDefaultFolder(t *testing.T) {
+	needCompose(t)
 	home := t.TempDir()
 	t.Setenv("RIHTIM_WORKSPACES", home)
 	os.MkdirAll(filepath.Join(home, "sample-stack"), 0o755)
@@ -144,7 +156,8 @@ func TestImportDefaultFolder(t *testing.T) {
 	}
 }
 
-func TestImportInPlaceKeepsRelativePaths(t *testing.T) {
+func TestImportInPlace(t *testing.T) {
+	needCompose(t)
 	p, err := Make(Options{Source: sample, InPlace: true})
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +165,10 @@ func TestImportInPlaceKeepsRelativePaths(t *testing.T) {
 	if !p.InPlace || len(p.Copies) != 0 {
 		t.Errorf("in place, nothing copied: %v", p.Copies)
 	}
-	if !strings.Contains(p.YAML, "- ./envs/infra/.env.kafka") {
-		t.Error("env file path relative to the project")
+	// The example's own rihtim.yaml is what an import in place writes.
+	own, _ := os.ReadFile(filepath.Join(sample, "rihtim.yaml"))
+	if strings.TrimSpace(string(own)) != strings.TrimSpace(strings.ReplaceAll(p.YAML, filepath.ToSlash(p.ProjectDir), "examples/compose-sample")) {
+		t.Errorf("examples/compose-sample/rihtim.yaml is not what the import writes:\n%s", p.YAML)
 	}
 }
 
@@ -169,34 +184,34 @@ func TestRename(t *testing.T) {
 	}
 }
 
-// include as compose reads it: an entry's path and project_directory from the including file's
-// project folder; the included file's relative paths from project_directory (here the project's
-// own), else from the included file's folder.
-func TestImportIncludeProjectDirectory(t *testing.T) {
-	src := t.TempDir()
-	write := func(rel, content string) {
-		t.Helper()
-		path := filepath.Join(src, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+func write(t *testing.T, root, rel, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	write("docker-compose.yml", `include:
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An include with project_directory, extends of another file, env files: docker compose's own
+// rules, so what the workspace runs is what docker compose runs.
+func TestImportIncludeProjectDirectory(t *testing.T) {
+	needCompose(t)
+	src := t.TempDir()
+	write(t, src, "docker-compose.yml", `include:
   - path: ymls/announce.yml
     project_directory: .
   - path: [ymls/usync.yml]
     project_directory: .
-    env_file: ./envs/other.env
   - ymls/nested/own.yml
 services:
   db:
     image: postgres:16
 `)
-	write("ymls/common.yml", "services:\n  java-base:\n    image: eclipse-temurin:21\n")
-	write("ymls/announce.yml", `services:
+	write(t, src, "ymls/common.yml", "services:\n  java-base:\n    image: eclipse-temurin:21\n")
+	write(t, src, "ymls/announce.yml", `services:
   announce:
     extends:
       file: ymls/common.yml
@@ -205,31 +220,15 @@ services:
     volumes:
       - ./imports/announce:/opt/announce
 `)
-	write("ymls/usync.yml", "services:\n  user-sync:\n    image: alpine\n    env_file: ./envs/infra/.env.kafka\n")
-	write("ymls/nested/own.yml", "services:\n  own:\n    image: alpine\n    env_file: ./own.env\n")
-	write("ymls/nested/own.env", "OWN=1\n")
-	write("envs/infra/.env.kafka", "KAFKA=1\n")
-	write("envs/other.env", "OTHER=1\n")
-	write("imports/announce/app.properties", "x=1\n")
+	write(t, src, "ymls/usync.yml", "services:\n  user-sync:\n    image: alpine\n    env_file: ./envs/infra/.env.kafka\n")
+	write(t, src, "ymls/nested/own.yml", "services:\n  own:\n    image: alpine\n    env_file: ./own.env\n")
+	write(t, src, "ymls/nested/own.env", "OWN=1\n")
+	write(t, src, "envs/infra/.env.kafka", "KAFKA=1\n")
+	write(t, src, "imports/announce/app.properties", "x=1\n")
 
-	p, err := Make(Options{Source: src, Target: filepath.Join(t.TempDir(), "ws"), On: []string{"docker-compose.yml"}})
+	p, err := Make(Options{Source: src, Target: filepath.Join(t.TempDir(), "ws")})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, want := range []string{"file: ./ymls/common.yml", "- ./envs/infra/.env.kafka", "- ./imports/announce:/opt/announce", "- ./ymls/nested/own.env"} {
-		if !strings.Contains(p.YAML, want) {
-			t.Errorf("rihtim.yaml lacks %q\n%s", want, p.YAML)
-		}
-	}
-	var envWarned bool
-	for _, w := range p.Warnings {
-		if strings.Contains(w, "missing") || strings.Contains(w, "not found") {
-			t.Errorf("warning: %s", w)
-		}
-		envWarned = envWarned || strings.Contains(w, "env_file ./envs/other.env is not read")
-	}
-	if !envWarned {
-		t.Errorf("an include's own env_file is warned about: %v", p.Warnings)
 	}
 	root, err := Apply(p)
 	if err != nil {
@@ -242,7 +241,135 @@ services:
 	if c.Service("announce").Image != "eclipse-temurin:21" {
 		t.Errorf("announce's image from its base: %q", c.Service("announce").Image)
 	}
-	if v, _ := c.Service("user-sync").Env.Get("KAFKA"); v != "1" {
-		t.Errorf("user-sync's env file: %q", v)
+	for name, want := range map[string]string{"announce": "KAFKA", "user-sync": "KAFKA", "own": "OWN"} {
+		if v, _ := c.Service(name).Env.Get(want); v != "1" {
+			t.Errorf("%s's env file: %s=%q", name, want, v)
+		}
+	}
+	if got := strings.Join(c.Service("own").EnvFiles, ","); got != "./ymls/nested/own.env" {
+		t.Errorf("own's env file, from its own folder: %s", got)
+	}
+	vols, _ := c.Service("announce").Compose["volumes"].([]any)
+	if len(vols) != 1 || vols[0].(map[string]any)["source"] != filepath.Join(root, "imports", "announce") {
+		t.Errorf("announce's mount, from the project's folder: %v", vols)
+	}
+	if c.Service("announce").Group != "announce" || c.Service("db").Group != "core" {
+		t.Errorf("groups by file: %s %s", c.Service("announce").Group, c.Service("db").Group)
+	}
+}
+
+// A copy has no .git: a build context in a checkout is built from the checkout, where a branch
+// of it can be picked.
+func TestImportBuildFromCheckout(t *testing.T) {
+	needCompose(t)
+	src := t.TempDir()
+	write(t, src, "docker-compose.yml", "services:\n  api:\n    build: ./api\n")
+	write(t, src, "api/Dockerfile", "FROM alpine\n")
+	if err := os.Mkdir(filepath.Join(src, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Make(Options{Source: src, Target: filepath.Join(t.TempDir(), "ws")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "  api:\n    build:\n      repo: " + filepath.ToSlash(src) + "\n      context: api\n"
+	if !strings.Contains(p.YAML, want) {
+		t.Errorf("rihtim.yaml lacks %q:\n%s", want, p.YAML)
+	}
+	root, err := Apply(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := c.Service("api").Build
+	if b == nil || b.Repo == "" || c.Repos[b.Repo].Dir != src || b.Context != "api" || b.Ref != "." {
+		t.Errorf("api's build: %+v %+v", b, c.Repos)
+	}
+}
+
+// An older workspace (rihtim.yaml defining the services itself) imported again in place: rihtim.yaml
+// names the compose files, and keeps its project name, its services off and its builds' checkouts.
+func TestMigrateOlderWorkspace(t *testing.T) {
+	needCompose(t)
+	root := t.TempDir()
+	write(t, root, "docker-compose.yml", "services:\n  api:\n    build: ./api\n  db:\n    image: postgres:16\n  web:\n    image: nginx\n")
+	write(t, root, "ymls/extra.yml", "services:\n  extra:\n    image: alpine\n")
+	write(t, root, "api/Dockerfile", "FROM alpine\n")
+	write(t, root, "checkout/api/Dockerfile", "FROM alpine\n")
+	if err := os.Mkdir(filepath.Join(root, "checkout", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := `project: old-name
+repos:
+  backend:
+    dir: ./checkout
+    ref: develop
+services:
+  api:
+    build:
+      repo: backend
+      context: api
+      dockerfile: Dockerfile
+  db:
+    image: postgres:16
+  web:
+    image: nginx
+    enabled: false
+  extra:
+    image: alpine
+    enabled: false
+  gone:
+    image: alpine
+    enabled: false
+`
+	write(t, root, "rihtim.yaml", old)
+
+	d, err := Detect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Previous == nil || d.Previous.Project != "old-name" {
+		t.Fatalf("the older rihtim.yaml: %+v", d.Previous)
+	}
+	p, err := Make(Options{Source: root, InPlace: true, Overwrite: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "old-name" {
+		t.Errorf("the project name is kept: %s", p.Name)
+	}
+	if got := strings.Join(p.Files, " "); got != "docker-compose.yml ymls/extra.yml" {
+		t.Errorf("the files with the older workspace's services: %s", got)
+	}
+	for _, want := range []string{"  extra:\n    enabled: false\n", "  web:\n    enabled: false\n",
+		"  api:\n    build:\n      repo: ./checkout\n      context: api\n      ref: develop\n"} {
+		if !strings.Contains(p.YAML, want) {
+			t.Errorf("rihtim.yaml lacks %q:\n%s", want, p.YAML)
+		}
+	}
+	if strings.Contains(p.YAML, "gone") {
+		t.Errorf("a service the compose files do not have is left out:\n%s", p.YAML)
+	}
+	if _, err := Apply(p); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "rihtim.yaml.bak")); string(data) != old {
+		t.Errorf("the older rihtim.yaml is kept as rihtim.yaml.bak: %q", data)
+	}
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsCompose() || c.Project != "old-name" {
+		t.Errorf("a compose workspace now: %v %s", c.IsCompose(), c.Project)
+	}
+	if b := c.Service("api").Build; b == nil || b.Ref != "develop" || c.Repos[b.Repo].Dir != filepath.Join(root, "checkout") {
+		t.Errorf("api builds from the checkout at develop: %+v %+v", b, c.Repos)
+	}
+	if d, _ := Detect(root); d.Previous != nil {
+		t.Errorf("nothing left to migrate: %+v", d.Previous)
 	}
 }

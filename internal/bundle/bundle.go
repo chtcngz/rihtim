@@ -5,6 +5,7 @@ package bundle
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -254,7 +255,15 @@ func ExportCompose(c *config.Config, st state.State, dest string) ([]string, err
 		return nil, err
 	}
 	files := generate.FilesOf(c.HomeDir())
-	data, err := os.ReadFile(files.Compose)
+	var data []byte
+	if c.IsCompose() {
+		// The project's files with rihtim's override merged over them, as compose runs them.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		data, err = c.Merged(ctx, files.Override)
+	} else {
+		data, err = os.ReadFile(files.Compose)
+	}
 	if err != nil {
 		return nil, err
 	}

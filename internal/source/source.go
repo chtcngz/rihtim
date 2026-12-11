@@ -212,8 +212,15 @@ func writeEntry(path string, r io.Reader, mode os.FileMode) error {
 	return f.Close()
 }
 
-// Branches lists origin's branches, as origin has them now.
+// Branches lists origin's branches, as origin has them now; a checkout without origin, its own.
 func Branches(ctx context.Context, repoDir string) ([]string, error) {
+	if remotes, err := run.Output(ctx, repoDir, "git", "remote"); err == nil && !hasLine(remotes, "origin") {
+		out, err := run.Output(ctx, repoDir, "git", "for-each-ref", "--format=%(refname:short)", "refs/heads")
+		if err != nil {
+			return nil, err
+		}
+		return strings.Fields(out), nil
+	}
 	out, err := run.Output(ctx, repoDir, "git", "ls-remote", "--heads", "origin")
 	if err != nil {
 		return nil, err
@@ -225,4 +232,13 @@ func Branches(ctx context.Context, repoDir string) ([]string, error) {
 		}
 	}
 	return branches, nil
+}
+
+func hasLine(text, line string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		if strings.TrimSpace(l) == line {
+			return true
+		}
+	}
+	return false
 }

@@ -152,6 +152,9 @@ func traefikService(c *config.Config, plan TraefikPlan, staticHash string) map[s
 			if s, ok := p.(string); ok && hostPort(s) == "80" {
 				continue
 			}
+			if _, published, _, _ := config.PortParts(p); published == "80" {
+				continue
+			}
 			ports = append(ports, p)
 		}
 	}
@@ -273,19 +276,15 @@ func EntryPointPort(c *config.Config, plan TraefikPlan, name string) int {
 	}
 	list, _ := c.Gateway.Compose["ports"].([]any)
 	for _, p := range list {
-		s, ok := p.(string)
-		if !ok {
+		_, published, t, _ := config.PortParts(p)
+		if t != target {
 			continue
 		}
-		parts := strings.Split(strings.TrimSuffix(strings.TrimSuffix(s, "/tcp"), "/udp"), ":")
-		if len(parts) >= 2 && parts[len(parts)-1] == target {
-			port, _ := strconv.Atoi(parts[len(parts)-2])
-			return port
+		if published == "" {
+			published = t
 		}
-		if len(parts) == 1 && parts[0] == target {
-			port, _ := strconv.Atoi(target)
-			return port
-		}
+		port, _ := strconv.Atoi(strings.SplitN(published, "-", 2)[0])
+		return port
 	}
 	return 0
 }

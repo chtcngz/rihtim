@@ -1,5 +1,5 @@
 services:
-  # A base for other services (extends): no image of its own.
+  # A base for other services (extends): no image of its own. Its paths are read from this folder.
   golge-env:
     networks: [backend]
     env_file:
@@ -7,32 +7,3 @@ services:
     environment:
       - TZ=Europe/Istanbul
       - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
-
-  api:
-    image: traefik/whoami:v1.10
-    restart: unless-stopped
-    networks: [backend]
-    env_file:
-      - envs/app/.env.whoami
-    command: ["--port", "8081", "--name", "sample-api"]
-    depends_on:
-      - postgis
-      - traefik
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
-      - "traefik.http.routers.api.entrypoints=web"
-      - "traefik.http.routers.api.middlewares=api-strip"
-      - "traefik.http.middlewares.api-strip.stripprefix.prefixes=/api"
-      - "traefik.http.services.api.loadbalancer.server.port=8081"
-
-  web:
-    image: traefik/whoami:v1.10
-    restart: unless-stopped
-    networks: [backend]
-    command: ["--port", "8080", "--name", "sample-web"]
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.web.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.web.entrypoints=web"
-      - "traefik.http.services.web.loadbalancer.server.port=8080"

@@ -40,6 +40,22 @@ type Config struct {
 	Volumes map[string]any `yaml:"volumes"`
 	// Networks, as compose's top-level networks; the gateway and the switch join every one of them.
 	Networks map[string]any `yaml:"networks"`
+	// A compose project's workspace: its compose files, which docker compose reads (compose.go).
+	// Its services, volumes and networks are then the project's, and rihtim.yaml says only what
+	// compose has no word for.
+	Compose *ComposeProject `yaml:"compose"`
+	// A compose workspace's services with neither image nor build: bases of extends.
+	Templates []string `yaml:"-"`
+	// A compose workspace: the file each service is written in (absolute), and every compose file
+	// docker compose reads (the -f ones, their includes, the files of their extends).
+	ServiceFiles  map[string]string `yaml:"-"`
+	ComposeInputs []string          `yaml:"-"`
+	// The folder a compose file's relative paths are read from (see scanCompose).
+	ComposeDirs map[string]string `yaml:"-"`
+	// Worth telling, not stopping for: a service of rihtim.yaml the project lacks; and what was
+	// made of the project's Traefik labels (a router kept as labels, and why).
+	Warnings []string `yaml:"-"`
+	Notes    []string `yaml:"-"`
 	// The file it was read from (rihtim.yaml, or devenv.yaml in an older workspace).
 	File string `yaml:"-"`
 	// The variables rihtim.yaml was expanded with (process environment over .env over built-ins).
@@ -74,9 +90,12 @@ const (
 
 type Gateway struct {
 	// traefik (the default), caddy, or none: no gateway, the services' own ports only.
-	Kind  string `yaml:"kind"`
-	Port  int    `yaml:"port"`
-	Image string `yaml:"image"`
+	Kind string `yaml:"kind"`
+	// A compose workspace: the project's Traefik service, run as the gateway; found by itself
+	// (traefik), "none" for rihtim's own gateway.
+	Service string `yaml:"service"`
+	Port    int    `yaml:"port"`
+	Image   string `yaml:"image"`
 	// traefik: its dashboard on this port of localhost; 0 keeps it off.
 	DashboardPort int `yaml:"dashboard_port"`
 	// traefik: static configuration merged under what rihtim needs (entryPoints, certificates,
@@ -155,6 +174,10 @@ type Service struct {
 	HostEnv Pairs `yaml:"host_env"`
 	// Anything else of the compose service, as it is (ports, volumes, depends_on, healthcheck...).
 	Compose map[string]any `yaml:"compose"`
+	// A compose workspace: the compose file it is written in (absolute), and the Traefik labels of
+	// its router, taken off its container while rihtim's route stands in for them.
+	File        string   `yaml:"-"`
+	RouteLabels []string `yaml:"-"`
 }
 
 // Router is the Traefik router of a service's route, as the project's router was: rihtim keeps its
@@ -214,6 +237,9 @@ type Build struct {
 	Args    map[string]string `yaml:"args"`
 	// A stage of a multi-stage Dockerfile.
 	Target string `yaml:"target"`
+	// A compose workspace: built from a git URL by compose itself; with an inline Dockerfile.
+	Remote bool `yaml:"-"`
+	Inline bool `yaml:"-"`
 }
 
 // Plain: built from a directory as it is, not from a repository's ref.
@@ -402,6 +428,9 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 	if err := interpolateNode(&doc, lookup); err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
+	if hasKey(&doc, "compose") {
+		return parseCompose(&doc, root, vars)
+	}
 	c := &Config{}
 	if err := doc.Decode(c); err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
@@ -423,6 +452,20 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// hasKey tells whether a document's top mapping has key.
+func hasKey(doc *yaml.Node, key string) bool {
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	top := doc.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
 }
 
 func interpolateNode(n *yaml.Node, lookup Lookup) error {
@@ -534,7 +577,7 @@ func (c *Config) applyDefaults() {
 		if s.Build != nil && s.Build.Repo != "" && s.Build.Ref == "" {
 			s.Build.Ref = c.Repos[s.Build.Repo].Ref
 		}
-		if s.Build.Plain() && s.Build.Builder == "" && s.Build.Dockerfile == "" {
+		if s.Build.Plain() && s.Build.Builder == "" && s.Build.Dockerfile == "" && !s.Build.Inline {
 			s.Build.Dockerfile = "Dockerfile"
 		}
 	}
@@ -593,7 +636,7 @@ func (c *Config) Validate() error {
 		if !nameRe.MatchString(s.Name) {
 			fail("%s: the name must be lower case letters, digits, - and _", at)
 		}
-		if reserved[s.Name] || reserved[s.Short] {
+		if !c.IsCompose() && (reserved[s.Name] || reserved[s.Short]) {
 			fail("%s: %q is the generated gateway or switch", at, s.Name)
 		}
 		for _, n := range []string{s.Name, s.Short} {
@@ -608,10 +651,10 @@ func (c *Config) Validate() error {
 		switch {
 		case s.Image == "" && s.Build == nil:
 			fail("%s: needs an image or a build", at)
-		case s.Image != "" && s.Build != nil:
+		case s.Image != "" && s.Build != nil && !c.IsCompose():
 			fail("%s: has both an image and a build; keep one", at)
 		}
-		if b := s.Build; b != nil {
+		if b := s.Build; b != nil && !c.IsCompose() {
 			if b.Plain() && b.Context == "" {
 				fail("%s.build: needs a repo, or a directory to build (context)", at)
 			} else if _, ok := c.Repos[b.Repo]; !ok && !b.Plain() {
