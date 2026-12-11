@@ -15,6 +15,13 @@ const dk = {
   objects: null, objectsLoading: false, objectsError: "",
   networks: null,
   history: { cpu: [], mem: [] },
+  health: null,             // {unhealthy, crashLoop, oomKilled, totalAlerts}
+  topDisk: [],              // [{id, name, project, size, writableSize, logSize, rootFsSize}]
+  security: [],             // [{severity, category, containerId, containerName, project, detail, port}]
+  logRotation: null,        // {configured, driver, maxSize, maxFile, unboundedContainers, warning}
+  secOpen: false,
+  quickLinks: null,
+  hostAddress: "localhost",
   host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
   filter: "",
   show: { containers: "all", images: "all", volumes: "all" },
@@ -79,26 +86,44 @@ async function dkLoadNetworks() {
   paintDocker();
 }
 
-// The containers and their stats, every few seconds while a Docker screen is open.
+async function dkLoadQuickLinks() {
+  try { dk.quickLinks = (await api().DockerQuickLinks()) || []; } catch (e) { dk.quickLinks = []; }
+  if (state.view === "docker" && dk.tab === "overview") paintDocker();
+}
+
+function applyDockerSnapshot(snap) {
+  if (!snap) return;
+  if (snap.info) { dk.info = snap.info; dk.infoError = ""; }
+  if (snap.error) dk.error = snap.error;
+  else if (snap.containers) dk.error = "";
+  if (snap.containers) dk.containers = snap.containers;
+  if (snap.stats) {
+    const m = {};
+    for (const s of snap.stats) m[s.id] = s;
+    dk.stats = m;
+  }
+  if (snap.diskUsage && snap.diskUsage.length) {
+    dk.df = snap.diskUsage;
+    dk.dfAt = Date.now();
+  }
+  if (snap.historyCpu) dk.history.cpu = snap.historyCpu.slice();
+  if (snap.historyMem) dk.history.mem = snap.historyMem.slice();
+  if (snap.health) dk.health = snap.health;
+  if (snap.topDisk) dk.topDisk = snap.topDisk;
+  if (snap.security) dk.security = snap.security;
+  if (snap.logRotation) dk.logRotation = snap.logRotation;
+  if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
+  if (typeof paintContextSwitcher === "function") paintContextSwitcher();
+  if (state.view === "docker") paintDocker();
+}
+
 async function dkPoll() {
   if (state.view !== "docker" || dk.polling) return;
   dk.polling = true;
   try {
-    const [containers, stats] = await Promise.all([
-      api().DockerContainers(),
-      api().DockerStats().catch(() => null),
-    ]);
-    dk.containers = containers || [];
-    dk.error = "";
-    if (stats) {
-      dk.stats = {};
-      for (const s of stats) dk.stats[s.id] = s;
-      const cpus = (dk.info && dk.info.cpus) || 1;
-      dk.history.cpu.push(stats.reduce((a, s) => a + s.cpu, 0) / cpus);
-      dk.history.mem.push(stats.reduce((a, s) => a + s.memory, 0));
-      for (const k of ["cpu", "mem"]) if (dk.history[k].length > HISTORY) dk.history[k].shift();
-    }
-    if (dk.tab === "overview") await dkLoadDf(false);
+    const snap = await api().DockerSnapshot();
+    applyDockerSnapshot(snap);
+    if (dk.tab === "overview") await dkLoadQuickLinks();
     if (dk.tab === "computer") await dkLoadHost();
   } catch (e) {
     dk.error = String(e);
@@ -107,7 +132,11 @@ async function dkPoll() {
   if (state.view === "docker") paintDocker();
 }
 
-setInterval(dkPoll, 3000);
+setInterval(() => {
+  if (state.view !== "docker") return;
+  if (dk.tab === "computer") dkLoadHost().then(paintDocker);
+  else if (dk.tab === "overview") dkLoadQuickLinks();
+}, 4000);
 
 // --- the view ----------------------------------------------------------------------------------------
 
@@ -116,7 +145,7 @@ const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["cont
 function renderDocker(main) {
   main.innerHTML = `<div class="head">
       <div class="title-row"><h1>Docker</h1>
-        <span class="full-name" id="dk-sub">${dk.info ? `${esc(dk.info.os)} · Engine ${esc(dk.info.version)}` : "The whole engine, every project"}</span>
+        <div class="ctx-slot" id="dk-sub">${typeof contextSwitcherHTML === "function" ? contextSwitcherHTML() : (dk.info ? `${esc(dk.info.os)} · Engine ${esc(dk.info.version)}` : "The whole engine, every project")}</div>
         <span class="spacer"></span>
         <button class="btn" data-dk-refresh title="Read everything again">↻ Refresh</button>
       </div><div style="height:14px"></div>
@@ -128,8 +157,9 @@ function renderDocker(main) {
   if (dk.tab === "terminal") renderTerminalTab();
   if (dk.tab === "settings") { paintSettings(); dsLoad(); }
   paintDocker();
-  if (!dk.info) dkLoadInfo().then(() => { const s = $("#dk-sub"); if (s && dk.info) s.textContent = `${dk.info.os} · Engine ${dk.info.version}`; paintDocker(); });
-  if (dk.tab === "overview") dkLoadDf(true).then(paintDocker);
+  if (typeof ctxLoad === "function") ctxLoad();
+  if (!dk.info) dkLoadInfo().then(() => { if (typeof paintContextSwitcher === "function") paintContextSwitcher(); paintDocker(); });
+  if (dk.tab === "overview") { dkLoadDf(true).then(paintDocker); dkLoadQuickLinks(); }
   if ((dk.tab === "images" || dk.tab === "volumes") && !dk.objects) dkLoadObjects();
   if (dk.tab === "networks" && !dk.networks) dkLoadNetworks();
   if (dk.tab === "computer" && !dk.host) dkLoadHost().then(paintDocker);
@@ -270,6 +300,54 @@ function down() {
 
 // --- overview ---------------------------------------------------------------------------------------
 
+function crashBannerHTML() {
+  const h = dk.health;
+  if (!h || !h.totalAlerts) return "";
+  const items = [
+    ...(h.oomKilled || []).map((a) => ({ ...a, badge: "OOMKilled", cls: "bad" })),
+    ...(h.crashLoop || []).map((a) => ({ ...a, badge: "CrashLoop", cls: "bad" })),
+    ...(h.unhealthy || []).map((a) => ({ ...a, badge: "Unhealthy", cls: "warn" })),
+  ];
+  if (!items.length) return "";
+  const seen = new Set();
+  const uniq = items.filter((a) => {
+    const k = a.id + ":" + a.badge;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return `<div class="crash-banner">
+    <div class="cb-head">
+      <span class="hi-icon">!</span>
+      <b>${uniq.length} container alert${uniq.length > 1 ? "s" : ""}</b>
+      <span class="dim small">Click an item to open its logs</span>
+    </div>
+    <div class="cb-list">${uniq.map((a) => `<span class="cb-pill ${a.cls}">
+      <button class="cb-main" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}" title="${esc(a.status)} — open logs">
+        <span class="cb-tag">${esc(a.badge)}</span>
+        <b>${esc(a.service || a.name)}</b>
+        ${a.project ? `<span class="tag">${esc(a.project)}</span>` : ""}
+        ${a.restartCount ? `<span class="mono small dim">×${a.restartCount}</span>` : ""}
+      </button>
+      <button class="cb-go" data-dk-goto="${esc(a.name)}" title="Show in Containers">↗</button>
+    </span>`).join("")}</div>
+  </div>`;
+}
+
+function quickLinksHTML() {
+  const links = dk.quickLinks || [];
+  if (!links.length) return "";
+  return `<div class="card quick-links">
+    <h2>Quick Links / Routes <span class="hint">Traefik routes and exposed ports</span></h2>
+    <div class="ql-list">${links.map((l) => `<button class="ql-item" data-open="${esc(l.url)}" title="Open ${esc(l.url)} in browser">
+      <span class="ql-kind ${esc(l.kind)}">${l.kind === "dashboard" ? "UI" : l.kind === "route" ? "ROUTE" : "PORT"}</span>
+      <span class="ql-label">${esc(l.label)}</span>
+      ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}
+      <span class="ql-arrow">↗</span>
+    </button>`).join("")}</div>
+  </div>`;
+}
+
 function overviewHTML() {
   const info = dk.info;
   const stats = Object.values(dk.stats);
@@ -285,6 +363,16 @@ function overviewHTML() {
   const reclaim = df.reduce((a, u) => a + u.reclaimable, 0);
   const netRx = stats.reduce((a, s) => a + s.netRx, 0), netTx = stats.reduce((a, s) => a + s.netTx, 0);
 
+  const h = dk.health || { unhealthy: [], crashLoop: [], oomKilled: [], totalAlerts: 0 };
+  const cUnhealthy = (h.unhealthy || []).length;
+  const cCrash = (h.crashLoop || []).length;
+  const cOOM = (h.oomKilled || []).length;
+  const alertChips = [
+    cUnhealthy ? `<span class="tile-pill warn">${cUnhealthy} unhealthy</span>` : "",
+    cCrash ? `<span class="tile-pill bad">${cCrash} crashloop</span>` : "",
+    cOOM ? `<span class="tile-pill bad">${cOOM} OOM</span>` : "",
+  ].filter(Boolean).join("");
+
   const tiles = `<div class="tiles">
     <div class="tile"><div class="tl">CPU</div><div class="tv">${pct(cpuNow)}</div>
       <div class="ts">of ${cpus || "?"} cores · ${pct(cpuNow * (cpus || 1))} of one core</div>${sparkline(dk.history.cpu, 10, "cpu")}</div>
@@ -292,7 +380,8 @@ function overviewHTML() {
       <div class="ts">of ${bytes(memTotal)} given to Docker</div>${meter(memNow, memTotal, memNow / (memTotal || 1) > .85 ? "hot" : "")}${sparkline(dk.history.mem, memTotal, "mem")}</div>
     <div class="tile"><div class="tl">Containers</div><div class="tv">${running}<span class="tu"> running</span></div>
       <div class="ts">${cs.length} in all · ${cs.length - running - paused} stopped${paused ? ` · ${paused} paused` : ""}</div>
-      <div class="ts">Network ↓ ${bytes(netRx)} ↑ ${bytes(netTx)}</div></div>
+      <div class="ts">Network ↓ ${bytes(netRx)} ↑ ${bytes(netTx)}</div>
+      ${alertChips ? `<div class="tile-alerts">${alertChips}</div>` : (running ? `<div class="tile-alerts"><span class="tile-pill ok">Healthy</span></div>` : "")}</div>
     <div class="tile"><div class="tl">Disk</div><div class="tv">${dk.df ? bytes(diskTotal) : "…"}</div>
       <div class="ts">${dk.df ? `${bytes(reclaim)} can be freed` : "Measuring…"}</div>
       ${dk.df ? meter(diskTotal - reclaim, diskTotal, "disk") : ""}
@@ -301,6 +390,22 @@ function overviewHTML() {
 
   const kinds = { Images: ["images", "Remove dangling", "images"], Containers: ["containers", "Remove stopped", "containers"], "Local Volumes": ["volumes", "Remove unused", "volumes"], "Build Cache": [null, "Clear", "build-cache"] };
   const maxSize = Math.max(1, ...df.map((u) => u.size));
+  const topDisk = dk.topDisk || [];
+  const topDiskMax = Math.max(1, ...topDisk.map((d) => d.size || d.rootFsSize || 1));
+  const topConsumersHTML = topDisk.length ? `<div class="top-consumers">
+    <div class="tc-head"><span>Top container / log consumers</span><span class="dim small">Writable layer + logs</span></div>
+    ${topDisk.map((d) => {
+      const shown = d.size || d.rootFsSize || 0;
+      return `<div class="tc-row">
+        <button class="link tc-name" data-dk-logs="${esc(d.id)}" data-name="${esc(d.name)}" title="Open container logs">${esc(d.name)}</button>
+        ${d.project ? `<span class="tag">${esc(d.project)}</span>` : `<span></span>`}
+        <div class="tc-bar">${meter(shown, topDiskMax, d.logSize > 50e6 ? "hot" : "")}</div>
+        <span class="mono small dim" title="Writable: ${bytes(d.writableSize)} · Log: ${bytes(d.logSize)}">RW ${bytes(d.writableSize)} · Log ${bytes(d.logSize)}</span>
+        <b class="mono small">${bytes(shown)}</b>
+      </div>`;
+    }).join("")}
+  </div>` : "";
+
   const disk = `<div class="card"><h2>Disk use <span class="hint">docker system df · ${dk.info ? esc(dk.info.driver) : ""} in ${dk.info ? esc(dk.info.rootDir) : ""}</span><button class="btn card-btn" data-health-settings title="When drives and Docker warn">⚙ Warnings</button></h2>
     ${dk.df ? `<table class="grid dk-disk">
       <tr><th>What</th><th>Count</th><th>In use</th><th style="width:38%">Size</th><th>Freeable</th><th></th></tr>
@@ -312,7 +417,30 @@ function overviewHTML() {
           <td class="${u.reclaimable > 1e9 ? "warn-text" : "dim"}">${bytes(u.reclaimable)}</td>
           <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn" data-dk-prune="${prune}">${label}</button>` : ""}</td></tr>`;
       }).join("")}</table>
-      <div class="legend"><span><i class="used"></i>in use</span><span><i class="free"></i>can be freed</span></div>` : `<div class="note">Measuring…</div>`}</div>`;
+      <div class="legend"><span><i class="used"></i>in use</span><span><i class="free"></i>can be freed</span></div>
+      ${topConsumersHTML}` : `<div class="note">Measuring…</div>`}</div>`;
+
+  const rot = dk.logRotation;
+  const rotWarn = rot && !rot.configured ? `<div class="note warn small" style="margin:10px 0 0">
+    <b>Log rotation missing:</b> ${esc(rot.warning)}
+    <button class="link small" data-dk-tab="settings" style="margin-left:6px">Configure in Settings →</button>
+  </div>` : "";
+  const sec = dk.security || [];
+  const secHigh = sec.filter((f) => f.severity === "high").length;
+  const secWarn = sec.filter((f) => f.severity === "warn").length;
+  const secHTML = sec.length ? `<div class="sec-findings">
+    <button class="sec-toggle" data-dk-sec-toggle>
+      <span class="hi-icon ${secHigh ? "bad" : ""}">!</span>
+      <span>Security audit: ${secHigh ? `<b class="bad-text">${secHigh} high</b>` : ""}${secHigh && secWarn ? " · " : ""}${secWarn ? `<b class="warn-text">${secWarn} warn</b>` : ""}</span>
+      <span class="spacer"></span>
+      <span class="dim small">${dk.secOpen ? "Hide ▾" : "Details ▸"}</span>
+    </button>
+    ${dk.secOpen ? `<div class="sec-list">${sec.slice(0, 12).map((f) => `<div class="sec-row">
+      <span class="sec-sev ${esc(f.severity)}">${esc(f.severity)}</span>
+      <button class="link small" data-dk-inspect="container" data-id="${esc(f.containerId)}" data-name="${esc(f.containerName)}">${esc(f.containerName)}</button>
+      <span class="small dim">${esc(f.detail)}</span>
+    </div>`).join("")}${sec.length > 12 ? `<div class="dim small" style="padding-top:4px">+${sec.length - 12} more…</div>` : ""}</div>` : ""}
+  </div>` : "";
 
   const engine = info ? `<div class="card"><h2>Engine</h2><dl class="kv">
       <dt>Version</dt><dd>${esc(info.version)}</dd>
@@ -323,7 +451,7 @@ function overviewHTML() {
       <dt>Images</dt><dd>${info.images}</dd>
       <dt>Storage</dt><dd>${esc(info.driver)}</dd>
       <dt>Host name</dt><dd>${esc(info.name)}</dd>
-    </dl>${(info.warnings || []).length ? `<div class="note warn small" style="margin:10px 0 0">${info.warnings.map(esc).join("<br>")}</div>` : ""}</div>` : `<div class="card"><h2>Engine</h2><div class="note">Asking Docker…</div></div>`;
+    </dl>${(info.warnings || []).length ? `<div class="note warn small" style="margin:10px 0 0">${info.warnings.map(esc).join("<br>")}</div>` : ""}${rotWarn}${secHTML}</div>` : `<div class="card"><h2>Engine</h2><div class="note">Asking Docker…</div></div>`;
 
   const byName = {};
   for (const c of cs) byName[c.id] = c;
@@ -341,7 +469,7 @@ function overviewHTML() {
           <td class="mono dim">${s.pids}</td></tr>`;
       }).join("")}</table>` : `<div class="note">${dk.containers ? "No container is running." : "Measuring…"}</div>`}</div>`;
 
-  return `${down()}${tiles}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+  return `${down()}${crashBannerHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
 
 // --- containers --------------------------------------------------------------------------------------
@@ -352,8 +480,9 @@ function matches(...fields) {
 }
 
 function portLinks(c) {
+  const host = dk.hostAddress || "localhost";
   return (c.ports || []).filter((p) => p.public).map((p) => p.protocol === "tcp"
-    ? `<button class="link mono small" data-open="http://localhost:${p.public}" title="Open http://localhost:${p.public} (${p.private} in the container)">${p.public}↗</button>`
+    ? `<button class="link mono small" data-open="http://${esc(host)}:${p.public}" title="Open http://${esc(host)}:${p.public} (${p.private} in the container)">${p.public}↗</button>`
     : `<span class="mono small dim">${p.public}/${esc(p.protocol)}</span>`).join(" ");
 }
 
@@ -595,16 +724,18 @@ async function prune(what) {
 
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "dk-modal") { dk.modal = null; return paintModalDk(); }
-  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload]");
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload],[data-dk-sec-toggle]");
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
   if (d.dkTab) {
     dk.tab = d.dkTab;
     if (state.view !== "docker") state.view = "docker";
     return render();
   }
   if (d.dkRefresh !== undefined) {
-    dk.info = null; dk.df = null; dk.objects = null; dk.networks = null;
+    dk.info = null; dk.df = null; dk.objects = null; dk.networks = null; dk.quickLinks = null;
+    api().RefreshDockerSnapshot().catch(() => {});
     return render();
   }
   if (d.dkShow) {
@@ -673,8 +804,9 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && dk.modal) { dk.modal = null; paintModalDk(); }
 });
 
-// A pull that ends changes the images.
+// A pull that ends changes the images; live collector snapshots push Overview updates.
 window.addEventListener("DOMContentLoaded", () => {
+  window.runtime.EventsOn("docker:snapshot", applyDockerSnapshot);
   window.runtime.EventsOn("task:done", (t) => {
     if (t && /^Pull /.test(t.title) && dk.objects) dkLoadObjects();
   });
