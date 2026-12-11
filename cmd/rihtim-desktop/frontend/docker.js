@@ -20,6 +20,7 @@ const dk = {
   security: [],             // [{severity, category, containerId, containerName, project, detail, port}]
   logRotation: null,        // {configured, driver, maxSize, maxFile, unboundedContainers, warning}
   secOpen: false,
+  busiestStack: "",         // "" = all, "__standalone__" = no project, else project name
   quickLinks: null,
   hostAddress: "localhost",
   host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
@@ -114,7 +115,7 @@ function applyDockerSnapshot(snap) {
   if (snap.logRotation) dk.logRotation = snap.logRotation;
   if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
   if (typeof paintContextSwitcher === "function") paintContextSwitcher();
-  if (state.view === "docker") paintDocker();
+  if (state.view === "docker") paintDocker(true);
 }
 
 async function dkPoll() {
@@ -184,6 +185,7 @@ function renderToolbar() {
   } else if (dk.tab === "volumes") {
     html = `${search}${seg("volumes", [["all", "All"], ["used", "In use"], ["unused", "Unused"], ["anonymous", "Anonymous"]])}<span class="spacer"></span>
       <span class="dim small" id="dk-summary"></span>
+      <button class="btn" data-bk-open title="Configure automated local or S3 volume backups">⏱ Backup schedules…</button>
       <button class="btn danger" data-dk-prune="volumes" title="Every volume no container uses: its data is lost">Remove unused</button>`;
   } else if (dk.tab === "networks") {
     html = `${search}<span class="spacer"></span><span class="dim small" id="dk-summary"></span>
@@ -195,7 +197,7 @@ function renderToolbar() {
   bar.innerHTML = html;
 }
 
-function paintDocker() {
+function paintDocker(fromPush = false) {
   if (state.view !== "docker") return;
   const inner = $("#dk-inner");
   const counts = {
@@ -218,6 +220,11 @@ function paintDocker() {
   }
   // Painted by itself, when its data changes: it is a form.
   if (!inner || dk.tab === "settings") return;
+  if (fromPush && dk.tab === "overview" && inner.querySelector(".busiest-table tbody tr:hover")) {
+    dk.pendingRepaint = true;
+    return;
+  }
+  dk.pendingRepaint = false;
   const html = {
     overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
   }[dk.tab]();
@@ -455,19 +462,47 @@ function overviewHTML() {
 
   const byName = {};
   for (const c of cs) byName[c.id] = c;
-  const top = stats.slice().sort((a, b) => (b.cpu - a.cpu) || (b.memory - a.memory)).slice(0, 8);
+  const stackProjects = [...new Set(cs.filter((c) => c.state === "running" && c.project).map((c) => c.project))].sort();
+  const hasStandalone = cs.some((c) => c.state === "running" && !c.project);
+  if (dk.busiestStack && dk.busiestStack !== "__standalone__" && !stackProjects.includes(dk.busiestStack)) {
+    dk.busiestStack = "";
+  }
+  const filteredStats = stats.filter((s) => {
+    if (!dk.busiestStack) return true;
+    const c = byName[s.id];
+    const proj = (c && c.project) || "";
+    return dk.busiestStack === "__standalone__" ? !proj : proj === dk.busiestStack;
+  });
+  const top = filteredStats.slice().sort((a, b) => (b.cpu - a.cpu) || (b.memory - a.memory)).slice(0, 8);
   const maxMem = Math.max(1, ...top.map((s) => s.memory));
-  const busiest = `<div class="card"><h2>Busiest containers <span class="hint">by CPU, live</span></h2>
-    ${top.length ? `<table class="grid"><tr><th>Container</th><th>CPU</th><th style="width:28%">Memory</th><th>Network ↓/↑</th><th>Disk r/w</th><th>PIDs</th></tr>
+  const stackChips = (stackProjects.length || (hasStandalone && stackProjects.length))
+    ? `<div class="stack-chips">
+        <button class="chip ${dk.busiestStack === "" ? "on" : ""}" data-dk-bstack="">All</button>
+        ${stackProjects.map((p) => `<button class="chip ${dk.busiestStack === p ? "on" : ""}" data-dk-bstack="${esc(p)}">${esc(p)}</button>`).join("")}
+        ${hasStandalone ? `<button class="chip ${dk.busiestStack === "__standalone__" ? "on" : ""}" data-dk-bstack="__standalone__">Standalone</button>` : ""}
+      </div>` : "";
+  const busiest = `<div class="card busiest-card">
+    <div class="busiest-head">
+      <h2 style="margin:0">Busiest containers <span class="hint">by CPU, live</span></h2>
+      ${stackChips}
+    </div>
+    ${top.length ? `<table class="grid busiest-table"><thead><tr><th>Container</th><th>CPU</th><th style="width:26%">Memory</th><th>Network ↓/↑</th><th>Disk r/w</th><th>PIDs</th><th style="width:94px"></th></tr></thead><tbody>
       ${top.map((s) => {
         const c = byName[s.id];
+        const b = dk.busy[s.id];
+        const disp = (c && c.service) || s.name;
         return `<tr><td><button class="link" data-dk-goto="${esc(s.name)}">${esc(s.name)}</button>${c && c.project ? ` <span class="tag">${esc(c.project)}</span>` : ""}</td>
           <td class="mono ${s.cpu > 80 ? "warn-text" : ""}">${pct(s.cpu)}</td>
           <td><div class="row" style="flex-wrap:nowrap">${meter(s.memory, maxMem)}<span class="mono">${bytes(s.memory)}</span></div></td>
           <td class="mono dim">${bytes(s.netRx)} / ${bytes(s.netTx)}</td>
           <td class="mono dim">${bytes(s.blockRead)} / ${bytes(s.blockWrite)}</td>
-          <td class="mono dim">${s.pids}</td></tr>`;
-      }).join("")}</table>` : `<div class="note">${dk.containers ? "No container is running." : "Measuring…"}</div>`}</div>`;
+          <td class="mono dim">${s.pids}</td>
+          <td class="acts">${b ? `<span class="spin">●</span>` : `<span class="row-acts">
+            <button class="icon-btn" data-dk-logs="${esc(s.id)}" data-name="${esc(s.name)}" title="Logs">≡</button>
+            <button class="icon-btn term-btn" data-term-open="${esc(s.id)}" data-name="${esc(disp)}" title="Terminal (exec)">&gt;_</button>
+            <button class="icon-btn" data-dk-act="restart" data-id="${esc(s.id)}" title="Restart">↻</button>
+          </span>`}</td></tr>`;
+      }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? "No running container in this stack." : "No container is running.") : "Measuring…"}</div>`}</div>`;
 
   return `${down()}${crashBannerHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
@@ -617,6 +652,7 @@ function volumesHTML() {
         <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : v.links ? `${v.links} container(s)` : `<span class="tag">unused</span>`}</td>
         <td class="small dim">${esc(v.driver)}</td>
         <td class="acts">
+          <button class="icon-btn" data-bk-now="${esc(v.name)}" title="Back up now (.tar.gz)">⤓</button>
           <button class="icon-btn" data-dk-inspect="volume" data-id="${esc(v.name)}" data-name="${esc(v.name)}" title="Inspect">{}</button>
           <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="In use: remove its containers first"` : `title="Remove: its data is lost"`}>🗑</button>
         </td></tr>`;
@@ -724,10 +760,11 @@ async function prune(what) {
 
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "dk-modal") { dk.modal = null; return paintModalDk(); }
-  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload],[data-dk-sec-toggle]");
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload],[data-dk-sec-toggle],[data-dk-bstack]");
   if (!el || el.disabled) return;
   const d = el.dataset;
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
+  if (d.dkBstack !== undefined) { dk.busiestStack = d.dkBstack; return paintDocker(); }
   if (d.dkTab) {
     dk.tab = d.dkTab;
     if (state.view !== "docker") state.view = "docker";
@@ -809,5 +846,12 @@ window.addEventListener("DOMContentLoaded", () => {
   window.runtime.EventsOn("docker:snapshot", applyDockerSnapshot);
   window.runtime.EventsOn("task:done", (t) => {
     if (t && /^Pull /.test(t.title) && dk.objects) dkLoadObjects();
+  });
+  document.addEventListener("mouseout", (ev) => {
+    if (dk.pendingRepaint && ev.target.closest && ev.target.closest(".busiest-table")) {
+      setTimeout(() => {
+        if (dk.pendingRepaint && !$("#dk-inner .busiest-table tbody tr:hover")) paintDocker();
+      }, 40);
+    }
   });
 });

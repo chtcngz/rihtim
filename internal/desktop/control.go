@@ -29,10 +29,14 @@ func Open(dir string, threads, memoryMB int) *Manager {
 	case "windows":
 		exe := windowsApp()
 		m.Paths.Store = storeIn(filepath.Join(os.Getenv("APPDATA"), "Docker"))
-		m.control = &desktopApp{exe: exe}
+		m.Paths.WSL = filepath.Join(home, ".wslconfig")
+		m.Paths.Daemon = filepath.Join(home, ".docker", "daemon.json")
 		if exe != "" && m.Paths.Store != "" {
 			m.Kind = "desktop"
-			m.Paths.WSL = filepath.Join(home, ".wslconfig")
+			m.control = &desktopApp{exe: exe}
+		} else {
+			m.Kind = "wsl"
+			m.control = &wslEngine{}
 		}
 	case "darwin":
 		m.Paths.Store = storeIn(filepath.Join(home, "Library", "Group Containers", "group.com.docker"))
@@ -340,6 +344,33 @@ func (s *systemEngine) Stop(context.Context) error {
 
 func (s *systemEngine) Start() error                  { return s.do("start", "docker.service") }
 func (s *systemEngine) StopWSL(context.Context) error { return nil }
+
+// wslEngine manages WSL2 + daemon.json on Windows without requiring Docker Desktop.
+type wslEngine struct {
+	cli
+}
+
+func (w *wslEngine) Running() bool {
+	c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	v, err := run.Output(c, "", "docker", "version", "--format", "{{.Server.Version}}")
+	return err == nil && strings.TrimSpace(v) != ""
+}
+
+func (w *wslEngine) Stop(ctx context.Context) error {
+	return w.StopWSL(ctx)
+}
+
+func (w *wslEngine) Start() error {
+	return run.Command(context.Background(), "wsl.exe", "-e", "true").Run()
+}
+
+func (w *wslEngine) StopWSL(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, err := wsl(ctx, "--shutdown")
+	return err
+}
 
 func exists(path string) bool {
 	_, err := os.Stat(path)

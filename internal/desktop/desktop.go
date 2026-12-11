@@ -101,6 +101,12 @@ func (m *Manager) Read(distros []Distro) (Settings, error) {
 		s.DaemonWritable = writable(m.Paths.Daemon)
 	}
 	if m.Kind != "desktop" {
+		if m.Paths.WSL != "" && m.os == "windows" {
+			s.WSLEngine = true
+			data, _ := os.ReadFile(m.Paths.WSL)
+			w := parseWSL(string(data))
+			s.WSL = &w
+		}
 		return s, nil
 	}
 	st, err := m.store()

@@ -656,3 +656,22 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .sec-sev { font: 700 9.5px var(--mono); text-transform: uppercase; padding: 1px 5px; border-radius: 4px; }
 .sec-sev.high { background: rgba(240, 98, 109, .18); color: var(--red); }
 .sec-sev.warn { background: rgba(245, 184, 75, .18); color: var(--amber); }
+
+/* --- busiest stack filter & hover row actions (Faz 5) ------------------------------------------ */
+.busiest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.stack-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.busiest-table .row-acts { display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .12s; }
+.busiest-table tbody tr:hover .row-acts,
+.busiest-table tbody tr:focus-within .row-acts { opacity: 1; }
+.busiest-table td.acts { text-align: right; white-space: nowrap; }
+
+/* --- guardrails, volume backups & audit log (Faz 5) -------------------------------------------- */
+.gr-cols { margin-top: 14px; }
+.modal.bk-modal { width: 760px; max-height: 86vh; display: flex; flex-direction: column; gap: 12px; }
+.modal-back:has(.bk-modal) { padding-top: 7vh; }
+.bk-list { overflow: auto; max-height: 60vh; }
+.bk-form { display: flex; flex-direction: column; gap: 8px; overflow: auto; max-height: 66vh; padding-right: 4px; }
+.bk-vols { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-height: 120px; overflow-y: auto; }
+.audit-bar { flex-wrap: wrap; }
+.audit-table th, .audit-table td { vertical-align: middle; }
+.ok-text { color: var(--green); }

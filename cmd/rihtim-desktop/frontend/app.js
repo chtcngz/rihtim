@@ -36,6 +36,10 @@ const state = {
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
   unseenTasks: 0,
+  activityTab: "tasks",   // tasks | audit
+  audit: [],
+  auditFilter: { action: "", search: "" },
+  auditLoaded: false,
   // older: more | loading | start (of the log) | limit | failed | cleared; stream counts the logs opened
   logs: { id: null, service: null, stream: 0, settled: false, lines: [], rest: "", older: "more", filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
   branches: {},           // service -> [branches]
@@ -768,13 +772,67 @@ function renderBuildOutput() {
 
 // --- activity --------------------------------------------------------------------------------------
 
+const AUDIT_CATS = [["", "All"], ["stack", "Stack"], ["container", "Containers"], ["prune", "Prune"], ["backup", "Backups"], ["context", "Contexts"], ["alerts", "Alerts"]];
+
+async function loadAudit() {
+  try {
+    state.audit = (await api().AuditLog(200, state.auditFilter.action, state.auditFilter.search)) || [];
+    state.auditLoaded = true;
+  } catch (e) { /* ignore */ }
+  const body = $("#audit-body");
+  if (body && state.view === "activity" && state.activityTab === "audit") {
+    body.innerHTML = auditTableHTML();
+  }
+}
+
+function formatAuditTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso || "";
+  return d.toLocaleString();
+}
+
+function formatAuditDur(ms) {
+  if (!ms || ms <= 0) return "";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+}
+
+function auditTableHTML() {
+  const rows = state.audit || [];
+  if (!state.auditLoaded) return `<div class="note">Loading audit log…</div>`;
+  if (!rows.length) return `<div class="note">No recorded actions match the current filter.</div>`;
+  return `<table class="grid audit-table">
+    <tr><th>Time</th><th>Environment</th><th>Action</th><th>Target</th><th>Status</th><th>Duration</th><th>Detail</th></tr>
+    ${rows.map((e) => `<tr>
+      <td class="mono small dim" title="${esc(e.timestamp)}">${esc(formatAuditTime(e.timestamp))}</td>
+      <td class="small">${e.contextName ? `<span class="tag">${esc(e.contextName)}</span>` : ""}</td>
+      <td><span class="tag">${esc(e.action)}</span></td>
+      <td class="mono small">${esc(e.target || "—")}</td>
+      <td class="small ${e.status === "error" ? "bad-text" : "ok-text"}">${e.status === "error" ? "✗ error" : "✓ ok"}</td>
+      <td class="mono small dim">${esc(formatAuditDur(e.durationMs))}</td>
+      <td class="small dim selectable">${esc(e.detail || "")}</td>
+    </tr>`).join("")}
+  </table>`;
+}
+
 function renderActivity(main) {
   state.unseenTasks = 0;
   renderSidebar();
-  if (!state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
+  const isAudit = state.activityTab === "audit";
+  if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">What this window did, the latest first</span></div><div style="height:14px"></div></div>
-    <div class="split" style="border-top:1px solid var(--border)">
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "What this window did, the latest first"}</span></div><div style="height:14px"></div></div>
+    <div class="tabs">
+      <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">Live Tasks${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
+      <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">Audit Log</button>
+    </div>
+    ${isAudit ? `<div class="toolbar audit-bar">
+      <input type="search" id="audit-search" placeholder="Search actions, targets, details…" value="${esc(state.auditFilter.search)}">
+      <div class="stack-chips">${AUDIT_CATS.map(([k, lbl]) => `<button class="chip ${state.auditFilter.action === k ? "on" : ""}" data-audit-cat="${k}">${lbl}</button>`).join("")}</div>
+      <span class="spacer"></span>
+      <button class="btn danger small-btn" data-audit-clear title="Clear persistent audit history">Clear</button>
+    </div>
+    <div class="scroll" id="audit-body">${auditTableHTML()}</div>` : `
+    <div class="split">
       <div class="task-list">${state.tasks.length ? state.tasks.map((x) => `
         <button class="task ${x.id === state.selectedTask ? "selected" : ""}" data-task="${x.id}">
           <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.title)}</div>
@@ -784,8 +842,9 @@ function renderActivity(main) {
         <div class="row"><b>${esc(t.title)}</b><span class="spacer" style="flex:1"></span>
         ${t.running ? `<button class="btn danger" data-cancel="${t.id}">Cancel</button>` : ""}</div>
         <pre class="output" id="task-output"></pre>` : ""}</div>
-    </div>`;
-  if (t) paintTaskOutput(t);
+    </div>`}`;
+  if (isAudit) loadAudit();
+  else if (t) paintTaskOutput(t);
 }
 
 function paintTaskOutput(t) {
@@ -1897,6 +1956,17 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
+  if (d.actTab) { state.activityTab = d.actTab; return renderActivity($("#main")); }
+  if (d.auditCat !== undefined) { state.auditFilter.action = d.auditCat; return renderActivity($("#main")); }
+  if (d.auditClear !== undefined) {
+    if (await api().Confirm("Clear audit log?", "Remove all recorded action history from disk?")) {
+      await api().ClearAuditLog();
+      state.audit = [];
+      toast("Audit log cleared");
+      return renderActivity($("#main"));
+    }
+    return;
+  }
   if (d.cancel) return api().CancelTask(d.cancel);
   if (d.configTab) {
     state.configTab = d.configTab;
@@ -2081,6 +2151,7 @@ document.addEventListener("click", async (ev) => {
 document.addEventListener("input", (ev) => {
   const t = ev.target;
   if (t.id === "trace-url") { state.trace.url = t.value; return; }
+  if (t.id === "audit-search") { state.auditFilter.search = t.value; return loadAudit(); }
   if (t.id === "log-filter") {
     state.logs.filter = t.value;
     return paintLog();
@@ -2230,6 +2301,9 @@ async function boot() {
     }, 2000);
   });
   on("notice", ({ title, body }) => toast(title, body));
+  on("audit:entry", () => {
+    if (state.view === "activity" && state.activityTab === "audit") loadAudit();
+  });
 
   await refreshWorkspace();
   state.tasks = (await api().Tasks()) || [];

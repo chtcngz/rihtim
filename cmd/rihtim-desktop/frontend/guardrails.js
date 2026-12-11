@@ -1,0 +1,392 @@
+// Production Guardrails (Auto-Prune + Crash Alert Webhook) and Scheduled Volume Backups UI.
+// Uses app.js helpers ($, esc, api, toast) and docker.js helpers (bytes, dk).
+"use strict";
+
+const GR = {
+  cfg: null,
+  error: "",
+  pruning: false,
+  testing: false,
+  saving: false,
+};
+
+const BK = {
+  jobs: [],
+  open: false,
+  editing: null, // null or BackupJob form object
+  running: {},   // jobId -> true
+  saving: false,
+  error: "",
+};
+
+async function grLoad() {
+  try {
+    GR.cfg = await api().GuardrailsConfig();
+    GR.error = "";
+  } catch (e) {
+    GR.error = String(e);
+  }
+  if (state.view === "docker" && dk.tab === "settings" && typeof paintSettings === "function") {
+    paintSettings();
+  }
+}
+
+function grFormConfig() {
+  const c = GR.cfg ? JSON.parse(JSON.stringify(GR.cfg)) : {
+    logRotationCheck: true,
+    recommendedMaxSize: "10m",
+    recommendedMaxFile: "3",
+    autoPrune: { enabled: false, thresholdGb: 10, intervalMinutes: 30, pruneDanglingImages: true, pruneBuildCache: true, dryRun: false },
+    crashAlert: { enabled: false, webhookUrl: "", format: "generic", groups: ["core"], services: [], notifyAll: false, cooldownSeconds: 60 },
+  };
+  const chk = (id, fb) => { const el = document.getElementById(id); return el ? el.checked : fb; };
+  const val = (id, fb) => { const el = document.getElementById(id); return el ? el.value : fb; };
+  const num = (id, fb) => { const n = Number(val(id, fb)); return Number.isFinite(n) && n > 0 ? n : fb; };
+  const csv = (id, fb) => {
+    const el = document.getElementById(id);
+    if (!el) return fb || [];
+    return el.value.split(",").map((x) => x.trim()).filter(Boolean);
+  };
+
+  c.autoPrune.enabled = chk("gr-ap-on", c.autoPrune.enabled);
+  c.autoPrune.thresholdGb = num("gr-ap-gb", c.autoPrune.thresholdGb || 10);
+  c.autoPrune.intervalMinutes = num("gr-ap-min", c.autoPrune.intervalMinutes || 30);
+  c.autoPrune.pruneDanglingImages = chk("gr-ap-img", c.autoPrune.pruneDanglingImages);
+  c.autoPrune.pruneBuildCache = chk("gr-ap-bc", c.autoPrune.pruneBuildCache);
+  c.autoPrune.dryRun = chk("gr-ap-dry", c.autoPrune.dryRun);
+
+  c.crashAlert.enabled = chk("gr-ca-on", c.crashAlert.enabled);
+  c.crashAlert.webhookUrl = val("gr-ca-url", c.crashAlert.webhookUrl).trim();
+  c.crashAlert.format = val("gr-ca-fmt", c.crashAlert.format || "generic");
+  c.crashAlert.groups = csv("gr-ca-groups", c.crashAlert.groups);
+  c.crashAlert.services = csv("gr-ca-services", c.crashAlert.services);
+  c.crashAlert.notifyAll = chk("gr-ca-all", c.crashAlert.notifyAll);
+  c.crashAlert.cooldownSeconds = num("gr-ca-cool", c.crashAlert.cooldownSeconds || 60);
+  return c;
+}
+
+function guardrailsHTML() {
+  if (!GR.cfg) return `<div class="note">${GR.error ? esc(GR.error) : "Loading production guardrails…"}</div>`;
+  const ap = GR.cfg.autoPrune || {};
+  const ca = GR.cfg.crashAlert || {};
+  return `<div class="ds-cols gr-cols">
+    <div class="card">
+      <h2>Auto-Prune <span class="hint">automatic dangling image &amp; build cache cleanup</span></h2>
+      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ap-on" ${ap.enabled ? "checked" : ""}> <span>Enable scheduled auto-prune</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Threshold</span><input type="number" min="1" step="1" class="ds-num" id="gr-ap-gb" value="${esc(ap.thresholdGb ?? 10)}"><span class="dim small">GB reclaimable</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Check every</span><input type="number" min="5" step="5" class="ds-num" id="gr-ap-min" value="${esc(ap.intervalMinutes ?? 30)}"><span class="dim small">minutes</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-img" ${ap.pruneDanglingImages !== false ? "checked" : ""}> <span>Prune dangling images</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-bc" ${ap.pruneBuildCache !== false ? "checked" : ""}> <span>Prune build cache</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>Dry run only (log without deleting)</span></label></div>
+      ${ap.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last check: ${esc(ago(ap.lastRun))}${ap.lastFreedBytes ? ` · freed <b>${bytes(ap.lastFreedBytes)}</b>` : ""}${ap.lastError ? ` · <span class="bad-text">${esc(ap.lastError)}</span>` : ""}</div>` : ""}
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-gr-save ${GR.saving ? "disabled" : ""}>Save Guardrails</button>
+        <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? "Checking…" : "Run prune check now"}</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Crash Alert Webhook <span class="hint">Docker /events listener (die, OOM, unhealthy)</span></h2>
+      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ca-on" ${ca.enabled ? "checked" : ""}> <span>Send webhook on unexpected container crash</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Webhook URL</span><input type="text" class="ds-text" id="gr-ca-url" value="${esc(ca.webhookUrl || "")}" placeholder="https://hooks.slack.com/services/..." spellcheck="false"></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Payload format</span>
+        <select id="gr-ca-fmt">
+          <option value="generic" ${ca.format === "generic" ? "selected" : ""}>Generic JSON</option>
+          <option value="slack" ${ca.format === "slack" ? "selected" : ""}>Slack</option>
+          <option value="discord" ${ca.format === "discord" ? "selected" : ""}>Discord</option>
+        </select></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Critical groups</span><input type="text" class="ds-text" id="gr-ca-groups" value="${esc((ca.groups || []).join(", "))}" placeholder="core, infra" spellcheck="false"></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Services</span><input type="text" class="ds-text" id="gr-ca-services" value="${esc((ca.services || []).join(", "))}" placeholder="postgres, kafka" spellcheck="false"></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ca-all" ${ca.notifyAll ? "checked" : ""}> <span>Alert on all containers (ignore group/service filter)</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>Cooldown</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">seconds per container</span></label></div>
+      ${ca.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last alert: ${esc(ago(ca.lastSent))}${ca.lastError ? ` · <span class="bad-text">${esc(ca.lastError)}</span>` : " · delivered"}</div>` : ""}
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-gr-save ${GR.saving ? "disabled" : ""}>Save Guardrails</button>
+        <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? "Sending…" : "Send test webhook"}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// --- Scheduled Volume Backups ---------------------------------------------------------------------
+
+async function openBackupModal(preselectVolume) {
+  BK.open = true;
+  BK.error = "";
+  BK.editing = preselectVolume ? newBackupJob(preselectVolume) : null;
+  paintBackupModal();
+  try {
+    BK.jobs = (await api().BackupJobs()) || [];
+  } catch (e) {
+    BK.error = String(e);
+  }
+  paintBackupModal();
+}
+
+function newBackupJob(vol) {
+  return {
+    id: "",
+    name: vol ? `${vol} backup` : "",
+    enabled: true,
+    volumes: vol ? [vol] : [],
+    schedule: "daily",
+    scheduleTime: "03:00",
+    retention: 7,
+    destination: {
+      type: "local",
+      localDir: "",
+      s3Endpoint: "",
+      s3Region: "us-east-1",
+      s3Bucket: "",
+      s3Prefix: "",
+      s3AccessKey: "",
+      s3SecretKey: "",
+      s3PathStyle: true,
+    },
+  };
+}
+
+function paintBackupModal() {
+  let host = $("#bk-modal");
+  if (!BK.open) { if (host) host.remove(); return; }
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "bk-modal";
+    host.className = "modal-back";
+    document.body.appendChild(host);
+  }
+
+  const vols = (dk.objects && dk.objects.volumes) || [];
+  const e = BK.editing;
+  const dest = e ? (e.destination || {}) : {};
+
+  host.innerHTML = `<div class="modal bk-modal">
+    <div class="row"><h2 style="margin:0">${e ? (e.id ? `Edit backup · ${esc(e.name)}` : "New scheduled backup") : "Scheduled volume backups"}</h2>
+      <span class="spacer" style="flex:1"></span>
+      ${!e ? `<button class="btn primary small-btn" data-bk-new>＋ New schedule</button>` : ""}
+      <button class="btn" data-bk-close>Close</button>
+    </div>
+    ${BK.error ? `<div class="note error" style="margin:10px 0 0">${esc(BK.error)}</div>` : ""}
+    ${e ? `<div class="bk-form">
+      <label class="field"><span>Job name</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="Nightly DB backup"></label>
+      <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
+      <div class="field" style="align-items:start"><span>Volumes</span>
+        <div class="bk-vols">${vols.length ? vols.map((v) => `<label class="check small"><input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${(e.volumes || []).includes(v.name) ? "checked" : ""}> <span class="mono">${esc(v.name)}</span></label>`).join("")
+          : `<input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="pgdata, redis_data">`}</div>
+      </div>
+      <div class="field"><span>Schedule</span>
+        <div class="row">
+          <select id="bk-sched">
+            <option value="hourly" ${e.schedule === "hourly" ? "selected" : ""}>Hourly</option>
+            <option value="daily" ${e.schedule === "daily" ? "selected" : ""}>Daily</option>
+            <option value="weekly" ${e.schedule === "weekly" ? "selected" : ""}>Weekly</option>
+            <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>Every 6 hours</option>
+            <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>Every 12 hours</option>
+          </select>
+          <input type="text" id="bk-time" style="width:84px" value="${esc(e.scheduleTime || "03:00")}" placeholder="03:00" title="HH:MM (for daily/weekly)">
+          <span class="dim small">Keep</span>
+          <input type="number" id="bk-ret" min="1" style="width:68px" value="${esc(e.retention || 7)}">
+        </div>
+      </div>
+      <label class="field"><span>Destination</span>
+        <select id="bk-dest-type">
+          <option value="local" ${dest.type !== "s3" ? "selected" : ""}>Local directory (.tar.gz)</option>
+          <option value="s3" ${dest.type === "s3" ? "selected" : ""}>S3-compatible storage (S3 / MinIO / R2)</option>
+        </select>
+      </label>
+      ${dest.type === "s3" ? `
+        <label class="field"><span>Endpoint</span><input type="text" id="bk-s3-ep" class="mono" value="${esc(dest.s3Endpoint || "")}" placeholder="https://s3.eu-central-1.amazonaws.com or http://localhost:9000"></label>
+        <label class="field"><span>Region</span><input type="text" id="bk-s3-reg" value="${esc(dest.s3Region || "us-east-1")}"></label>
+        <label class="field"><span>Bucket</span><input type="text" id="bk-s3-bkt" class="mono" value="${esc(dest.s3Bucket || "")}" placeholder="my-backups"></label>
+        <label class="field"><span>Key prefix</span><input type="text" id="bk-s3-pfx" class="mono" value="${esc(dest.s3Prefix || "")}" placeholder="rihtim/prod"></label>
+        <label class="field"><span>Access key</span><input type="text" id="bk-s3-ak" class="mono" value="${esc(dest.s3AccessKey || "")}"></label>
+        <label class="field"><span>Secret key</span><input type="password" id="bk-s3-sk" class="mono" value="${esc(dest.s3SecretKey || "")}"></label>
+        <label class="check" style="margin-left:130px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> Use path-style URL (recommended for MinIO)</label>
+      ` : `
+        <label class="field"><span>Folder</span><input type="text" id="bk-local-dir" class="mono" value="${esc(dest.localDir || "")}" placeholder="Leave empty for default app backup folder"></label>
+      `}
+      <div class="row sw-actions">
+        <button class="btn" data-bk-edit-cancel>Back</button>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn primary" data-bk-save ${BK.saving ? "disabled" : ""}>${BK.saving ? "Saving…" : "Save schedule"}</button>
+      </div>
+    </div>` : `<div class="bk-list">${BK.jobs.length ? `<table class="grid">
+      <tr><th>Job</th><th>Volumes</th><th>Schedule</th><th>Target</th><th>Last run</th><th></th></tr>
+      ${BK.jobs.map((j) => `<tr>
+        <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}</td>
+        <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
+        <td class="small">${esc(j.schedule)}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
+        <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
+        <td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${j.lastRun ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>
+        <td class="acts" style="white-space:nowrap">
+          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? "Running…" : "▶ Run"}</button>
+          <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">✎</button>
+          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">🗑</button>
+        </td>
+      </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.</div>`}</div>`}
+  </div>`;
+}
+
+function readBackupForm() {
+  if (!BK.editing) return null;
+  const e = BK.editing;
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
+  const chk = (id) => { const el = document.getElementById(id); return !!(el && el.checked); };
+  e.name = val("bk-name");
+  e.enabled = chk("bk-enabled");
+  const chks = [...document.querySelectorAll(".bk-vol-chk:checked")].map((x) => x.value);
+  if (chks.length || document.querySelector(".bk-vol-chk")) {
+    e.volumes = chks;
+  } else {
+    e.volumes = val("bk-vols-csv").split(",").map((x) => x.trim()).filter(Boolean);
+  }
+  e.schedule = val("bk-sched") || "daily";
+  e.scheduleTime = val("bk-time");
+  e.retention = Math.max(1, Number(val("bk-ret")) || 7);
+  const dtype = val("bk-dest-type") || "local";
+  e.destination = e.destination || {};
+  e.destination.type = dtype;
+  if (dtype === "s3") {
+    e.destination.s3Endpoint = val("bk-s3-ep");
+    e.destination.s3Region = val("bk-s3-reg") || "us-east-1";
+    e.destination.s3Bucket = val("bk-s3-bkt");
+    e.destination.s3Prefix = val("bk-s3-pfx");
+    e.destination.s3AccessKey = val("bk-s3-ak");
+    e.destination.s3SecretKey = val("bk-s3-sk");
+    e.destination.s3PathStyle = chk("bk-s3-path");
+  } else {
+    e.destination.localDir = val("bk-local-dir");
+  }
+  return e;
+}
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "bk-dest-type" && BK.editing) {
+    readBackupForm();
+    paintBackupModal();
+  }
+});
+
+document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "bk-modal") { BK.open = false; BK.editing = null; return paintBackupModal(); }
+  const el = ev.target.closest("[data-gr-save],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now]");
+  if (!el || el.disabled) return;
+  const d = el.dataset;
+
+  if (d.grSave !== undefined) {
+    GR.saving = true;
+    paintSettings();
+    try {
+      GR.cfg = await api().SaveGuardrailsConfig(grFormConfig());
+      toast("Guardrails saved");
+    } catch (e) {
+      toast("Could not save guardrails", String(e), "error");
+    }
+    GR.saving = false;
+    paintSettings();
+    return;
+  }
+  if (d.grPruneNow !== undefined) {
+    GR.pruning = true;
+    paintSettings();
+    try {
+      await api().SaveGuardrailsConfig(grFormConfig());
+      const res = await api().RunAutoPruneNow(false);
+      await grLoad();
+      toast(res.triggered ? "Auto-prune complete" : "Auto-prune check", res.detail);
+      if (typeof dkLoadDf === "function") dkLoadDf(true);
+    } catch (e) {
+      toast("Auto-prune failed", String(e), "error");
+    }
+    GR.pruning = false;
+    paintSettings();
+    return;
+  }
+  if (d.grTestWh !== undefined) {
+    GR.testing = true;
+    paintSettings();
+    try {
+      const cfg = grFormConfig();
+      await api().TestCrashWebhook(cfg.crashAlert);
+      toast("Webhook delivered", "Test crash payload accepted");
+    } catch (e) {
+      toast("Webhook test failed", String(e), "error");
+    }
+    GR.testing = false;
+    paintSettings();
+    return;
+  }
+
+  if (d.bkOpen !== undefined) return openBackupModal("");
+  if (d.bkClose !== undefined) { BK.open = false; BK.editing = null; return paintBackupModal(); }
+  if (d.bkNew !== undefined) { BK.editing = newBackupJob(""); BK.error = ""; return paintBackupModal(); }
+  if (d.bkEditCancel !== undefined) { BK.editing = null; BK.error = ""; return paintBackupModal(); }
+  if (d.bkEdit) {
+    const job = BK.jobs.find((x) => x.id === d.bkEdit);
+    if (job) { BK.editing = JSON.parse(JSON.stringify(job)); BK.error = ""; paintBackupModal(); }
+    return;
+  }
+  if (d.bkSave !== undefined) {
+    const job = readBackupForm();
+    BK.saving = true;
+    BK.error = "";
+    paintBackupModal();
+    try {
+      await api().SaveBackupJob(job);
+      BK.jobs = (await api().BackupJobs()) || [];
+      BK.editing = null;
+      toast("Backup schedule saved", job.name);
+    } catch (e) {
+      BK.error = String(e);
+    }
+    BK.saving = false;
+    paintBackupModal();
+    return;
+  }
+  if (d.bkRun) {
+    BK.running[d.bkRun] = true;
+    paintBackupModal();
+    try {
+      const arts = await api().RunBackupJobNow(d.bkRun);
+      BK.jobs = (await api().BackupJobs()) || [];
+      toast("Backup finished", `${(arts || []).length} volume(s) archived`);
+    } catch (e) {
+      BK.jobs = (await api().BackupJobs()) || [];
+      toast("Backup failed", String(e), "error");
+    }
+    delete BK.running[d.bkRun];
+    paintBackupModal();
+    return;
+  }
+  if (d.bkDel) {
+    if (!(await api().Confirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
+    try {
+      await api().DeleteBackupJob(d.bkDel);
+      BK.jobs = (await api().BackupJobs()) || [];
+      toast("Backup schedule deleted", d.name);
+    } catch (e) {
+      toast("Could not delete", String(e), "error");
+    }
+    paintBackupModal();
+    return;
+  }
+  if (d.bkNow) {
+    toast("Backing up " + d.bkNow + "…", "Writing tar.gz archive");
+    try {
+      const art = await api().BackupVolumeNow(d.bkNow, "");
+      if (art && art.location) {
+        toast("Volume backed up", `${art.location} (${bytes(art.size)})`);
+      }
+    } catch (e) {
+      toast("Volume backup failed", String(e), "error");
+    }
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && BK.open) {
+    BK.open = false;
+    BK.editing = null;
+    paintBackupModal();
+  }
+});
