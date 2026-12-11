@@ -200,6 +200,10 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 
 /* --- banner and toasts ------------------------------------------------------------------------ */
 .banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 720px; padding: 10px 16px; border-radius: var(--radius); background: #2a1a1d; border: 1px solid rgba(240, 98, 109, .5); color: #f3b3b8; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); }
+.banner:not(.hidden) { display: flex; align-items: flex-start; gap: 12px; }
+.banner-text { flex: 1; overflow-wrap: anywhere; }
+.banner-close { background: none; border: 0; color: inherit; font-size: 18px; line-height: 1; padding: 0 2px; cursor: pointer; opacity: .7; }
+.banner-close:hover { opacity: 1; }
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 30; }
 .toast { width: 340px; padding: 11px 14px; border-radius: var(--radius); background: var(--raised); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); animation: slide .18s ease-out; }
 .toast .tt { font-weight: 600; margin-bottom: 2px; }
