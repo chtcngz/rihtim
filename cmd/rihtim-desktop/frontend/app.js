@@ -74,7 +74,7 @@ function serviceBusy(s) {
     if (t.service === s.name) return true;
     if (t.service !== "*") continue;
     if (t.title === "Start the stack") {
-      if (s.enabled && !["docker", "host", "pinned", "done"].includes(displayWhere(s))) return true;
+      if (s.enabled && !["docker", "host", "pinned", "done"].includes(baseWhere(s))) return true;
     } else if (t.title === "Stop the stack") {
       if (s.container && (s.container.state === "running" || s.container.state === "restarting")) return true;
     } else if (t.title === "Update the built services") {
@@ -99,10 +99,23 @@ function ago(iso) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-function displayWhere(s) {
+function baseWhere(s) {
   if (s.where === "docker" && s.container && s.container.health === "starting") return "starting";
   if (s.where === "docker" && s.container && s.container.state === "restarting") return "starting";
   return s.where;
+}
+
+// Where a service is, as shown: while a task starts it (the stack's start, its own), one not running
+// yet is starting, not red: red is for a container that failed on its own.
+function displayWhere(s) {
+  const w = baseWhere(s);
+  if ((w === "down" || w === "missing" || w === "stopped") && s.enabled && serviceStarting(s)) return "starting";
+  return w;
+}
+
+function serviceStarting(s) {
+  return state.tasks.some((t) => t.running && (t.service === s.name || t.service === "*")
+    && /^(Start|Restart|Update|Apply|Turn on)/.test(t.title)) && serviceBusy(s);
 }
 
 function toast(title, body = "", kind = "") {

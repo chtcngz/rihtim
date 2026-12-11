@@ -27,6 +27,9 @@ func TestWhere(t *testing.T) {
 		{"crashed", ServiceStatus{Enabled: true, Container: exited}, WhereDown},
 		{"a one-shot job that finished", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 0}}, WhereDone},
 		{"never started", ServiceStatus{Enabled: true}, WhereMissing},
+		{"created, waiting for a dependency", ServiceStatus{Enabled: true, Container: &Container{State: "created"}}, WhereMissing},
+		{"stopped by docker stop", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 143}}, WhereStopped},
+		{"killed", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 137}}, WhereDown},
 	}
 	for _, c := range cases {
 		if got := where(c.s); got != c.want {

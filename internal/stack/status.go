@@ -175,9 +175,20 @@ func where(s ServiceStatus) string {
 		return WhereMissing
 	case s.Container.State == "exited" && s.Container.ExitCode == 0:
 		return WhereDone
+	// Created, not started yet: a start under way (waiting for a dependency), not a failure.
+	case s.Container.State == "created":
+		return WhereMissing
+	// Stopped by a signal (docker stop, Docker Desktop's stop button or its restart): not a crash.
+	case s.Container.State == "exited" && stoppedBySignal(s.Container.ExitCode):
+		return WhereStopped
 	default:
 		return WhereDown
 	}
+}
+
+// stoppedBySignal: the exit codes of a process ended by SIGTERM or SIGINT, as docker stop does.
+func stoppedBySignal(code int) bool {
+	return code == 143 || code == 130
 }
 
 // dockerProblem says why docker did not answer, in words a developer can act on, rather than the
