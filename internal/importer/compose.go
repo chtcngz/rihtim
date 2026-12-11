@@ -76,26 +76,8 @@ func (l *loader) load(path, base string, depth int) error {
 				return fmt.Errorf("%s: include: %w", l.rel(path), err)
 			}
 			for _, inc := range includes {
-				var paths []string
-				switch t := inc.(type) {
-				case string:
-					paths = []string{t}
-				case map[string]any:
-					switch p := t["path"].(type) {
-					case string:
-						paths = []string{p}
-					case []any:
-						for _, x := range p {
-							paths = append(paths, fmt.Sprint(x))
-						}
-					}
-				}
-				for _, p := range paths {
-					full := resolve(filepath.Dir(path), p)
-					// An included file's relative paths are its own directory's.
-					if err := l.load(full, filepath.Dir(full), depth+1); err != nil {
-						return err
-					}
+				if err := l.include(path, base, inc, depth); err != nil {
+					return err
 				}
 			}
 		case "services":
@@ -135,6 +117,74 @@ func (l *loader) load(path, base string, depth int) error {
 		case "configs", "secrets":
 			l.warn("%s: top-level %s are not carried over; mount the files as volumes instead", l.rel(path), key)
 		}
+	}
+	return nil
+}
+
+// include loads an entry of a compose file's include, as compose does: its paths and its
+// project_directory are relative to the project folder of the file including it (base); the
+// included files' own relative paths are relative to project_directory, or else to the folder of
+// the entry's first file.
+func (l *loader) include(path, base string, inc any, depth int) error {
+	var paths []string
+	var projectDir string
+	var envFiles []string
+	switch t := inc.(type) {
+	case string:
+		paths = []string{t}
+	case map[string]any:
+		paths = stringList(t["path"])
+		projectDir, _ = t["project_directory"].(string)
+		envFiles = stringList(t["env_file"])
+	}
+	if len(paths) == 0 {
+		return fmt.Errorf("%s: include: an entry without a path", l.rel(path))
+	}
+	full := make([]string, len(paths))
+	for i, p := range paths {
+		full[i] = includePath(base, path, p)
+	}
+	dir := filepath.Dir(full[0])
+	if projectDir != "" {
+		dir = resolve(base, projectDir)
+	}
+	for _, f := range envFiles {
+		if abs := resolve(base, f); abs != filepath.Join(l.projectDir, ".env") {
+			l.warn("%s: include %s: env_file %s is not read; its variables are taken from .env", l.rel(path), paths[0], f)
+		}
+	}
+	for _, f := range full {
+		if err := l.load(f, dir, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// includePath is where an include's path is: from the project folder of the file including it, as
+// compose has it, else next to that file, where older versions of rihtim looked.
+func includePath(base, file, p string) string {
+	full := resolve(base, p)
+	if _, err := os.Stat(full); err != nil {
+		if near := resolve(filepath.Dir(file), p); near != full {
+			if _, err := os.Stat(near); err == nil {
+				return near
+			}
+		}
+	}
+	return full
+}
+
+func stringList(v any) []string {
+	switch t := v.(type) {
+	case string:
+		return []string{t}
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, x := range t {
+			out = append(out, fmt.Sprint(x))
+		}
+		return out
 	}
 	return nil
 }

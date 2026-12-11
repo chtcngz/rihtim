@@ -168,3 +168,81 @@ func TestRename(t *testing.T) {
 		t.Errorf("%s", data)
 	}
 }
+
+// include as compose reads it: an entry's path and project_directory from the including file's
+// project folder; the included file's relative paths from project_directory (here the project's
+// own), else from the included file's folder.
+func TestImportIncludeProjectDirectory(t *testing.T) {
+	src := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		path := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("docker-compose.yml", `include:
+  - path: ymls/announce.yml
+    project_directory: .
+  - path: [ymls/usync.yml]
+    project_directory: .
+    env_file: ./envs/other.env
+  - ymls/nested/own.yml
+services:
+  db:
+    image: postgres:16
+`)
+	write("ymls/common.yml", "services:\n  java-base:\n    image: eclipse-temurin:21\n")
+	write("ymls/announce.yml", `services:
+  announce:
+    extends:
+      file: ymls/common.yml
+      service: java-base
+    env_file: [./envs/infra/.env.kafka]
+    volumes:
+      - ./imports/announce:/opt/announce
+`)
+	write("ymls/usync.yml", "services:\n  user-sync:\n    image: alpine\n    env_file: ./envs/infra/.env.kafka\n")
+	write("ymls/nested/own.yml", "services:\n  own:\n    image: alpine\n    env_file: ./own.env\n")
+	write("ymls/nested/own.env", "OWN=1\n")
+	write("envs/infra/.env.kafka", "KAFKA=1\n")
+	write("envs/other.env", "OTHER=1\n")
+	write("imports/announce/app.properties", "x=1\n")
+
+	p, err := Make(Options{Source: src, Target: filepath.Join(t.TempDir(), "ws"), On: []string{"docker-compose.yml"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"file: ./ymls/common.yml", "- ./envs/infra/.env.kafka", "- ./imports/announce:/opt/announce", "- ./ymls/nested/own.env"} {
+		if !strings.Contains(p.YAML, want) {
+			t.Errorf("rihtim.yaml lacks %q\n%s", want, p.YAML)
+		}
+	}
+	var envWarned bool
+	for _, w := range p.Warnings {
+		if strings.Contains(w, "missing") || strings.Contains(w, "not found") {
+			t.Errorf("warning: %s", w)
+		}
+		envWarned = envWarned || strings.Contains(w, "env_file ./envs/other.env is not read")
+	}
+	if !envWarned {
+		t.Errorf("an include's own env_file is warned about: %v", p.Warnings)
+	}
+	root, err := Apply(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("the written workspace does not load: %v\n%s", err, p.YAML)
+	}
+	if c.Service("announce").Image != "eclipse-temurin:21" {
+		t.Errorf("announce's image from its base: %q", c.Service("announce").Image)
+	}
+	if v, _ := c.Service("user-sync").Env.Get("KAFKA"); v != "1" {
+		t.Errorf("user-sync's env file: %q", v)
+	}
+}
