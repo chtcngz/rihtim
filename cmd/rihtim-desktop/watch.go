@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -20,6 +21,10 @@ type watcher struct {
 	last  map[string]stack.ServiceStatus
 	// Status reads that failed in a row: one is Docker busy for a moment, not worth a banner.
 	failed int
+	// rihtim.yaml as last seen (its stamp, the switch settings it gives), of the workspace root.
+	root     string
+	stamp    string
+	switches map[string]string
 }
 
 func newWatcher(a *App) *watcher {
@@ -56,6 +61,7 @@ func (w *watcher) tick() {
 	if err != nil {
 		return
 	}
+	w.configChanged(s)
 	ctx, cancel := context.WithTimeout(w.app.ctx, 15*time.Second)
 	defer cancel()
 	services, err := s.Status(ctx)
@@ -129,4 +135,52 @@ func orRoute(s stack.ServiceStatus) string {
 
 func sortTasks(tasks []task) {
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].Started.After(tasks[j].Started) })
+}
+
+// configChanged tells the app when rihtim.yaml changed on disk (the Switch tab, the YAML tab,
+// Configuration, an editor) and brings a running stack up to its switch settings when those changed:
+// the switch and the gateway's routes follow them.
+func (w *watcher) configChanged(s *stack.Stack) {
+	stamp := s.ConfigStamp()
+	if s.Root != w.root {
+		// Another workspace: what it is now is where it starts from.
+		w.root, w.stamp, w.switches = s.Root, stamp, nil
+		if c, _, err := s.Load(); err == nil {
+			w.switches = stack.SwitchSettings(c)
+		}
+		return
+	}
+	if stamp == w.stamp {
+		return
+	}
+	w.stamp = stamp
+	runtime.EventsEmit(w.app.ctx, "config:changed", stamp)
+	c, _, err := s.Load()
+	if err != nil {
+		// Half-edited: the next good one is compared with the last good one.
+		return
+	}
+	now := stack.SwitchSettings(c)
+	before := w.switches
+	w.switches = now
+	if before == nil {
+		return
+	}
+	var changed, unswitched []string
+	for name, v := range now {
+		if before[name] != v {
+			changed = append(changed, name)
+			if strings.HasPrefix(before[name], "true ") && !strings.HasPrefix(v, "true ") {
+				unswitched = append(unswitched, name)
+			}
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	sort.Strings(changed)
+	title := "Apply the switch settings of " + strings.Join(changed, ", ")
+	_, _ = w.app.start(title, "*", false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.ApplyLocalRun(ctx, out, unswitched...)
+	})
 }

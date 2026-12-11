@@ -328,7 +328,7 @@ function renderService(main) {
   const s = svc(state.selected);
   if (!s) { state.view = "welcome"; return render(); }
   const tabs = [["logs", "Logs"]];
-  if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
+  if (!s.generated) tabs.push(["env", "Environment"], ["switch", "Switch"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
   else if (s.gateway) {
     if (state.workspace && state.workspace.gatewayKind === "traefik") tabs.unshift(["traefik", "Traefik"]);
     tabs.push(["files", "Files"], ["yaml", "YAML"]);
@@ -367,6 +367,7 @@ function renderTab() {
   const s = svc(state.selected);
   if (state.tab === "logs") renderLogs(body, s);
   else if (state.tab === "env") renderEnv(body, s);
+  else if (state.tab === "switch") renderSwitch(body, s);
   else if (state.tab === "build") renderBuild(body, s);
   else if (state.tab === "files") renderFiles(body, s);
   else if (state.tab === "yaml") renderYaml(body, s);
@@ -679,6 +680,7 @@ async function renderEnv(body, s) {
         <span class="small" style="color:var(--faint)">Also in <span class="selectable">${esc(host.file)}</span> (EnvFile, VS Code)</span>
       </div>
       <pre class="block">${esc(host.dotenv)}</pre>` : `<div class="note">rihtim.yaml gives ${esc(s.name)} no host_env.</div>`}
+    <div class="small dim" style="margin-top:8px">The port, the switch and what differs on your machine: <button class="link small" data-tab="switch">the Switch tab</button>.</div>
   </div>`;
 }
 
@@ -896,6 +898,24 @@ function paintTaskOutput(t) {
 }
 
 // --- configuration -----------------------------------------------------------------------------------
+
+// rihtim.yaml changed on disk (the Switch tab, the YAML tab, Configuration, an editor): what shows it is
+// read again, unless it has changes of its own, which are not overwritten.
+async function onConfigChanged(stamp) {
+  await switchConfigChanged(stamp);
+  if (!Object.keys(state.env.edits || {}).length) {
+    state.env.service = null;
+    if (state.view === "service" && state.tab === "env") renderTab();
+  }
+  if (state.yaml.service && !yamlDirty(state.yaml)) {
+    state.yaml = { service: null };
+    if (state.view === "service" && state.tab === "yaml") renderTab();
+  }
+  if (state.config && !configDirty()) {
+    state.config = null;
+    if (state.view === "config") render();
+  }
+}
 
 async function renderConfig(main) {
   if (!state.config) {
@@ -2053,6 +2073,7 @@ document.addEventListener("click", async (ev) => {
       state.env.service = null;
       state.files = { service: null };
       state.yaml = { service: null };
+      SW.service = null;
     }
     return render();
   }
@@ -2418,6 +2439,7 @@ function setBanner(text, kind) {
 async function boot() {
   on("status", onStatus);
   on("status:error", (e) => setBanner(e, "docker"));
+  on("config:changed", onConfigChanged);
   // Docker answers again: what the banner said is over.
   on("status:ok", () => refreshWorkspace().catch(() => setBanner("")));
   on("task:start", onTaskStart);

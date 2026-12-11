@@ -239,3 +239,28 @@ Denenenler (Docker 29 / compose 5.7): 80 bir container'da → gateway atlandı, 
 worker başladı, switch "db (service_healthy)" diye bekledi; 8080 bir Python sunucusunda → "held by a
 program on this computer"; import 80 doluyken 8080'i seçti; link'li dosya/klasör kopyalandı (eski kod
 kopyalamıyordu). `go test ./internal/...` geçti, Windows için derlendi.
+
+## Sekizinci tur: Switch sekmesi
+
+Servis sayfasında **Switch** sekmesi: servisin makinende nasıl çalışacağı, `rihtim.yaml`'daki bölümü
+form olarak.
+
+| Alan | rihtim.yaml | Ne yapar |
+|---|---|---|
+| Port on your machine | `local_port` | IDE'de çalışan sürecin portu; boşsa container portu (kullanılamıyorsa nedeni yazar). Yayınlanan ya da başka servisin portu seçilemez |
+| Stop its container while it runs on my machine | `switch: true` | Süreç açılınca container durur, kapanınca 20 sn sonra geri başlar |
+| Environment on your machine | `host_env` | Container'daki her değişken yanında; boş bırakılan container'ın değeri. Başka servisi `ad:port` diye gösterenler için `localhost:<yayınlanan port>` önerisi, tek tuşla hepsi. "Copy for IntelliJ" bütün ortamı verir (container'ınki + `host_env`) |
+
+- **İki yönlü:** kaydedince yalnızca `services.<servis>` bölümüne yazılır, dosyanın geri kalanı ve
+  yorumlar kalır. `rihtim.yaml` başka yerden (YAML sekmesi, Configuration, editör) değişince uygulama
+  2 sn içinde görür: Switch, Environment, YAML sekmeleri ve Configuration yenilenir; kaydedilmemiş
+  değişiklik varsa üzerine yazılmaz, "değişti, yükle" notu çıkar ve eski dosyanın üstüne kaydetme
+  reddedilir.
+- **Çalışan stack hemen alır:** switch ayarları (switch, local_port, route) nereden değişirse değişsin
+  switch container'ı ve gateway güncellenir; switch'i kapatılan servisin switch'in durdurduğu
+  container'ı yeniden başlar.
+- `rihtim env <servis>` de artık bütün ortamı verir (container'ınki + `host_env`).
+
+Denenenler: form tarayıcıda gerçek Go koduyla (kaydet, dışarıdan değiştir, çakışma, port uyarıları);
+çalışan stack'te switch açma/kapama (switch container'ı yeni ayarı aldı, durdurulan container geri
+geldi); `go test ./internal/...`.

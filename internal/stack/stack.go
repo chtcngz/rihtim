@@ -775,9 +775,11 @@ func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values m
 	return s.compose(ctx, c, st, out, "up", "-d", svc.Name)
 }
 
-// HostEnv is a service's environment for running it on the developer's machine.
+// HostEnv is a service's environment for running it on the developer's machine. In a compose
+// workspace: its container's, with host_env over it (what differs there: localhost for another
+// service, say).
 func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
-	c, _, err := s.Load()
+	c, st, err := s.Load()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -785,7 +787,14 @@ func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return svc, svc.HostEnv, nil
+	if !c.IsCompose() {
+		return svc, svc.HostEnv, nil
+	}
+	host := map[string]string{}
+	for _, p := range svc.HostEnv {
+		host[p.Key] = p.Value
+	}
+	return svc, svc.Env.With(st.Env[svc.Name]).With(host), nil
 }
 
 // WriteHostEnvFile writes the host environment as a .env file, which IntelliJ (EnvFile) and VS Code

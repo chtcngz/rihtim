@@ -693,3 +693,12 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 
 .migrate-note { display: block; width: calc(100% - 16px); margin: 8px 8px 4px; padding: 7px 10px; border-radius: var(--radius); border: 1px solid rgba(240, 180, 80, .45); background: rgba(240, 180, 80, .08); color: var(--amber); text-align: left; font-size: 12px; cursor: pointer; }
 .migrate-note:hover { background: rgba(240, 180, 80, .16); }
+
+/* the Switch tab */
+.sw-port { width: 120px; height: 30px; font-family: var(--mono); }
+table.sw-env th { text-align: left; font-weight: 500; color: var(--faint); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.sw-env td.key { width: 26%; }
+table.sw-env td.key input { width: 100%; height: 28px; font-family: var(--mono); font-size: 12px; }
+table.sw-env td.docker { width: 30%; font-family: var(--mono); font-size: 12px; color: var(--faint); max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.warn-text { color: #e9cf9b; }

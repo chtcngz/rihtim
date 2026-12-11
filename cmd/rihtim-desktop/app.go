@@ -1228,3 +1228,28 @@ func saveSettings(s Settings) {
 	data, _ := json.MarshalIndent(s, "", "  ")
 	_ = os.WriteFile(path, data, 0o644)
 }
+
+// --- switch: how a service runs on the developer's machine ------------------------------------------
+
+// LocalRun is a service's switch, local_port and host_env, as its entry in rihtim.yaml has them.
+func (a *App) LocalRun(name string) (stack.LocalRun, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.LocalRun{}, err
+	}
+	return s.LocalRun(name)
+}
+
+// SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
+// for a change of rihtim.yaml made anywhere else.
+func (a *App) SaveLocalRun(name string, in stack.LocalRunInput) error {
+	s, err := a.current()
+	if err != nil {
+		return err
+	}
+	if err := s.SaveLocalRun(name, in); err != nil {
+		return err
+	}
+	a.watcher.poke()
+	return nil
+}
