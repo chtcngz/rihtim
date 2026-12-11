@@ -115,9 +115,12 @@ type ServiceSettings struct {
 	Enabled *bool `yaml:"enabled"`
 	// The gateway's path prefix to the service; by default the one of its Traefik router (a plain
 	// PathPrefix rule). "none": no route, its labels as they are.
-	Route       *string `yaml:"route"`
-	Port        *int    `yaml:"port"`
-	LocalPort   *int    `yaml:"local_port"`
+	Route     *string `yaml:"route"`
+	Port      *int    `yaml:"port"`
+	LocalPort *int    `yaml:"local_port"`
+	// The port on 127.0.0.1 the developer's machine reaches the service's container on; 0: none,
+	// not even the one rihtim publishes when a service run there names this one.
+	HostPort    *int    `yaml:"host_port"`
 	StripPrefix *bool   `yaml:"strip_prefix"`
 	Router      *Router `yaml:"router"`
 	Switch      bool    `yaml:"switch"`
@@ -183,6 +186,9 @@ func parseCompose(doc *yaml.Node, root string, vars map[string]string) (*Config,
 	}
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if err := c.hostAccessFor(); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -675,7 +681,7 @@ func (c *Config) fromModel(m *composeModel, settings map[string]*ServiceSettings
 		s := &Service{
 			Name: name, Short: set.Short, Group: set.Group, Description: set.Description,
 			Enabled: set.Enabled, Switch: set.Switch, HostEnv: set.HostEnv, Router: set.Router,
-			StripPrefix: set.StripPrefix, Image: img, File: m.Scan.file[name],
+			StripPrefix: set.StripPrefix, Image: img, File: m.Scan.file[name], HostPort: set.HostPort,
 		}
 		if s.Group == "" {
 			s.Group = GroupOfFile(s.File)

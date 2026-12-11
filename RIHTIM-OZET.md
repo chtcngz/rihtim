@@ -264,3 +264,23 @@ form olarak.
 Denenenler: form tarayıcıda gerçek Go koduyla (kaydet, dışarıdan değiştir, çakışma, port uyarıları);
 çalışan stack'te switch açma/kapama (switch container'ı yeni ayarı aldı, durdurulan container geri
 geldi); `go test ./internal/...`.
+
+## Dokuzuncu tur: lokaldeki servisin yayınlanmamış servislere erişimi
+
+Sorun: IDE'de çalışan servis `configuration-service:8888` gibi container adlarıyla çağırıyordu; makine
+bu adları çözemez, stack de o portları dışarı açmıyordu.
+
+- Lokalde çalışabilen her servisin (local_port, switch ya da host_env'i olan) ortamında geçen diğer
+  servisler bulunur: `ad:port`, port yazmayan URL'ler (`jdbc:postgresql://db/app` → şemanın portu),
+  `X_HOST=ad` + `X_PORT=...` çiftleri. Container adı ve network alias'ları da sayılır; `redis:7.2`
+  gibi imaj etiketleri sayılmaz.
+- Stack'in yayınlamadığı her biri override'da `127.0.0.1:<20000+port>:<port>` olarak açılır
+  (8888 → 28888): makinede çalışan bir veritabanının portuyla çakışmasın diye container'ınkiyle aynı
+  değil. Yalnızca `X_HOST=ad` (port değişkeni yok) ise aynı port, boşsa.
+- `services.<ad>.host_port: N` portu elle verir, `host_port: 0` hiç açmaz.
+- Switch sekmesinde "Services it calls" tablosu: her servis, makineden hangi adresle ulaşıldığı.
+  Ortam önerileri buna göre: `http://localhost:28888/config`, `REDIS_HOST=localhost`, `REDIS_PORT=26379`.
+- Bu açılan portlar değişince çalışan stack'te yalnızca o servisin container'ı yeniden oluşturulur.
+
+Denenenler: gerçek stack'te `configuration-service` host'tan `localhost:28888` ile cevap verdi;
+`host_port: 18888` yazılınca container yeni portla yeniden oluştu; birim testleri.

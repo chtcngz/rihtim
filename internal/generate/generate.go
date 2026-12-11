@@ -194,6 +194,13 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 			svc[k] = deepCopy(v)
 		}
 		svc["image"] = ImageOf(c, s)
+		if ports := hostAccessPorts(c, s.Name); len(ports) > 0 {
+			list, _ := svc["ports"].([]any)
+			for _, p := range ports {
+				list = append(list, p)
+			}
+			svc["ports"] = list
+		}
 		if s.Build != nil {
 			svc["build"] = buildOf(c, s)
 		}

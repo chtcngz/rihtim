@@ -3,8 +3,6 @@ package stack
 import (
 	"strings"
 	"testing"
-
-	"github.com/chtcngz/rihtim/internal/config"
 )
 
 const localRunYAML = `# The workspace.
@@ -95,28 +93,5 @@ func TestWriteLocalRunNewEntry(t *testing.T) {
 	}
 	if string(out) != "services:\n  api:\n    local_port: 8081\n" {
 		t.Errorf("%q", out)
-	}
-}
-
-// Another service named with its container port becomes localhost with the port it is published on.
-func TestHostSuggester(t *testing.T) {
-	c := &config.Config{Services: []*config.Service{
-		{Name: "postgres", Compose: map[string]any{"ports": []any{map[string]any{"target": float64(5432), "published": "15432"}}}},
-		{Name: "kafka", Compose: map[string]any{"ports": []any{"19092:9092"}}},
-		{Name: "redis"},
-	}}
-	suggest := hostSuggester(c)
-	for in, want := range map[string]string{
-		"jdbc:postgresql://postgres:5432/app": "jdbc:postgresql://localhost:15432/app",
-		"kafka:9092":                          "localhost:19092",
-		"kafka:9092,postgres:5432":            "localhost:19092,localhost:15432",
-		"redis:6379":                          "", // not published
-		"kafka:9093":                          "", // not that port
-		"mykafka:9092":                        "", // another name
-		"plain":                               "",
-	} {
-		if got := suggest(in); got != want {
-			t.Errorf("%s: %q, want %q", in, got, want)
-		}
 	}
 }

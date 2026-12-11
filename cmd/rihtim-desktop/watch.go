@@ -168,12 +168,15 @@ func (w *watcher) configChanged(s *stack.Stack) {
 		w.switches = now
 		return
 	}
-	var changed, unswitched []string
+	var changed, unswitched, reached []string
 	for name, v := range now {
 		if before[name] != v {
 			changed = append(changed, name)
 			if strings.HasPrefix(before[name], "true ") && !strings.HasPrefix(v, "true ") {
 				unswitched = append(unswitched, name)
+			}
+			if hostAccessOf(before[name]) != hostAccessOf(v) {
+				reached = append(reached, name)
 			}
 		}
 	}
@@ -190,11 +193,19 @@ func (w *watcher) configChanged(s *stack.Stack) {
 	}
 	title := "Apply the switch settings of " + strings.Join(changed, ", ")
 	if _, err := w.app.start(title, scope, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
-		return s.ApplyLocalRun(ctx, out, unswitched...)
+		return s.ApplyLocalRun(ctx, out, unswitched, reached)
 	}); err != nil {
 		// Busy (a start of the stack, an update of the service): tried again on the next round.
 		w.pending = true
 		return
 	}
 	w.switches = now
+}
+
+// hostAccessOf: the ports published for the developer's machine of a service's SwitchSettings.
+func hostAccessOf(settings string) string {
+	if i := strings.Index(settings, " 127.0.0.1:"); i >= 0 {
+		return settings[i:]
+	}
+	return ""
 }

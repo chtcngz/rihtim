@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +45,8 @@ type LocalRun struct {
 	Published map[int]string `json:"published"`
 	Taken     map[int]string `json:"taken"`
 	Env       []LocalEnv     `json:"env"`
+	// The stack's services its environment names, and where this machine reaches them.
+	Reach []LocalReach `json:"reach"`
 	// rihtim.yaml as it was read (Stamp): a save over a newer one is refused.
 	Stamp string `json:"stamp"`
 }
@@ -57,6 +60,19 @@ type LocalEnv struct {
 	Host     string `json:"host"`
 	InHost   bool   `json:"inHost"`
 	Suggest  string `json:"suggest"`
+}
+
+// LocalReach is a service of the stack a service's environment names (Keys), and where the
+// developer's machine reaches it: HostPort, published by the stack itself (Published) or by rihtim
+// for it; 0: not reached (host_port: 0). Pending: rihtim publishes it once the service runs on
+// the machine (a local port saved).
+type LocalReach struct {
+	Service   string   `json:"service"`
+	Port      int      `json:"port"`
+	HostPort  int      `json:"hostPort"`
+	Published bool     `json:"published"`
+	Pending   bool     `json:"pending"`
+	Keys      []string `json:"keys"`
 }
 
 // LocalRunInput is what the Switch tab saves. Env is host_env, in order; a variable not in it is
@@ -160,12 +176,43 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	}
 	out.Listening = port > 0 && Listening(port)
 
-	// The container's variables, then those only host_env has.
+	// The container's variables, then those only host_env has. A value naming another service of
+	// the stack has one for this machine: localhost, on the port it reaches that service on.
 	docker := svc.Env.With(st.Env[svc.Name])
-	suggest := hostSuggester(c)
+	active := map[string]bool{}
+	for _, a := range c.HostAccess {
+		active[fmt.Sprintf("%s:%d", a.Service, a.Port)] = true
+	}
+	if !svc.RunsOnHost() {
+		_ = c.HostAccessIfRun(svc.Name)
+	}
+	reach := map[string]*LocalReach{}
+	for _, r := range c.HostEnvRefs(svc, docker) {
+		k := fmt.Sprintf("%s:%d", r.Service, r.Port)
+		if reach[k] == nil {
+			n := c.HostAddress(r.Service, r.Port)
+			published := false
+			if o := c.Service(r.Service); o != nil && o.Published(r.Port) > 0 {
+				published = true
+			}
+			reach[k] = &LocalReach{Service: r.Service, Port: r.Port, HostPort: n, Published: published,
+				Pending: n > 0 && !published && !active[k]}
+		}
+		if !slices.Contains(reach[k].Keys, r.Key) {
+			reach[k].Keys = append(reach[k].Keys, r.Key)
+		}
+	}
+	for _, r := range reach {
+		out.Reach = append(out.Reach, *r)
+	}
+	sort.Slice(out.Reach, func(i, j int) bool {
+		a, b := out.Reach[i], out.Reach[j]
+		return a.Service < b.Service || a.Service == b.Service && a.Port < b.Port
+	})
+	suggest := c.HostValues(svc, docker)
 	seen := map[string]bool{}
 	for _, p := range docker {
-		e := LocalEnv{Key: p.Key, Docker: p.Value, InDocker: true, Suggest: suggest(p.Value)}
+		e := LocalEnv{Key: p.Key, Docker: p.Value, InDocker: true, Suggest: suggest[p.Key]}
 		e.Host, e.InHost = set.HostEnv.Get(p.Key)
 		seen[p.Key] = true
 		out.Env = append(out.Env, e)
@@ -231,14 +278,18 @@ func SwitchSettings(c *config.Config) map[string]string {
 	out := map[string]string{}
 	for _, svc := range c.Services {
 		out[svc.Name] = fmt.Sprintf("%t %d %s", svc.Switch, svc.LocalPort, svc.Route)
+		for _, a := range c.HostAccessOf(svc.Name) {
+			out[svc.Name] += fmt.Sprintf(" 127.0.0.1:%d:%d", a.HostPort, a.Port)
+		}
 	}
 	return out
 }
 
 // ApplyLocalRun brings a running stack up to rihtim.yaml's switch settings: the switch and the
-// gateway, and the containers of services switched no more (unswitched) that the switch had left
-// stopped. Nothing starts that was not running.
-func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched ...string) error {
+// gateway, the containers of services switched no more (unswitched) that the switch had left
+// stopped, and the running containers of services whose ports published for the developer's
+// machine changed (reached), made again with them. Nothing starts that was not running.
+func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched, reached []string) error {
 	c, st, err := s.Load()
 	if err != nil {
 		return err
@@ -275,6 +326,24 @@ func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched ...
 			if err := s.compose(ctx, c, st, out, "up", "-d", name); err != nil {
 				return err
 			}
+		}
+	}
+	for _, name := range reached {
+		svc := c.Service(name)
+		if svc == nil || slices.Contains(restart, name) || !s.running(ctx, c.Project, name) {
+			continue
+		}
+		var ports []string
+		for _, a := range c.HostAccessOf(name) {
+			ports = append(ports, fmt.Sprintf("localhost:%d", a.HostPort))
+		}
+		if len(ports) > 0 {
+			fmt.Fprintf(out, "%s is reached from this machine on %s: its container is made again\n", name, strings.Join(ports, ", "))
+		} else {
+			fmt.Fprintf(out, "%s is reached from this machine no more: its container is made again\n", name)
+		}
+		if err := s.compose(ctx, c, st, out, "up", "-d", "--no-deps", name); err != nil {
+			return err
 		}
 	}
 	fmt.Fprintln(out, "The switch and the gateway have it now.")
@@ -406,50 +475,5 @@ func deleteKey(m *yaml.Node, key string) {
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			return
 		}
-	}
-}
-
-// hostSuggester gives, for a container's value, the value for the developer's machine: another
-// service named with its container port (postgres:5432, kafka:9092 in a URL) becomes localhost
-// with the port the stack publishes it on. "" when the value names none.
-func hostSuggester(c *config.Config) func(string) string {
-	// service → container port → host port
-	published := map[string]map[string]string{}
-	for _, s := range c.Services {
-		list, _ := s.Compose["ports"].([]any)
-		for _, p := range list {
-			ip, pub, target, _ := config.PortParts(p)
-			if pub == "" || strings.Contains(pub, "-") || ip == "::1" {
-				continue
-			}
-			if published[s.Name] == nil {
-				published[s.Name] = map[string]string{}
-			}
-			published[s.Name][target] = pub
-		}
-	}
-	if len(published) == 0 {
-		return func(string) string { return "" }
-	}
-	names := make([]string, 0, len(published))
-	for n := range published {
-		names = append(names, regexp.QuoteMeta(n))
-	}
-	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
-	re := regexp.MustCompile(`(^|[^A-Za-z0-9_.-])(` + strings.Join(names, "|") + `):(\d+)\b`)
-	return func(v string) string {
-		changed := false
-		out := re.ReplaceAllStringFunc(v, func(m string) string {
-			sub := re.FindStringSubmatch(m)
-			if host, ok := published[sub[2]][sub[3]]; ok {
-				changed = true
-				return sub[1] + "localhost:" + host
-			}
-			return m
-		})
-		if !changed {
-			return ""
-		}
-		return out
 	}
 }

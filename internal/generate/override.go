@@ -70,6 +70,10 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		if !hasExtraHost(s.Compose["extra_hosts"], hostName) {
 			o["extra_hosts"] = []string{hostGateway}
 		}
+		if ports := hostAccessPorts(c, s.Name); len(ports) > 0 {
+			// Compose adds them to the project's own.
+			o["ports"] = ports
+		}
 		if env := st.Env[s.Name]; len(env) > 0 {
 			o["environment"] = escapeDollars(stringMap(env))
 		}
@@ -284,4 +288,14 @@ func stringMap(m map[string]string) map[string]any {
 func mapOf(v any) map[string]any {
 	m, _ := v.(map[string]any)
 	return m
+}
+
+// hostAccessPorts: a service's ports published on 127.0.0.1 for the services run on the
+// developer's machine (config.HostAccess).
+func hostAccessPorts(c *config.Config, service string) []string {
+	var out []string
+	for _, a := range c.HostAccessOf(service) {
+		out = append(out, fmt.Sprintf("127.0.0.1:%d:%d", a.HostPort, a.Port))
+	}
+	return out
 }

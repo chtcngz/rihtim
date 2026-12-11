@@ -88,10 +88,19 @@ function switchHTML(s) {
       <td class="key">${e.inDocker ? esc(e.key) : `<input type="text" data-sw-key="${i}" value="${esc(e.key)}" spellcheck="false" placeholder="NAME">`}</td>
       <td class="docker" title="${esc(e.docker || "")}">${e.inDocker ? esc(e.docker) : `<span class="dim">not in Docker</span>`}</td>
       <td class="val"><input type="text" data-sw-env="${i}" value="${esc(e.value)}" class="${e.value !== "" ? "changed" : ""}" spellcheck="false" placeholder="${e.inDocker ? "same as in Docker" : "value"}"></td>
-      <td class="state">${suggest ? `<button class="link small" data-sw-suggest="${i}" title="Another service, on the port the stack publishes it on">${esc(e.suggest)}</button>` : ""}${!e.inDocker ? `<button class="link small" data-sw-remove="${i}" title="Take it out">remove</button>` : ""}</td>
+      <td class="state">${suggest ? `<button class="link small" data-sw-suggest="${i}" title="Another service, on localhost and the port your machine reaches it on">${esc(e.suggest)}</button>` : ""}${!e.inDocker ? `<button class="link small" data-sw-remove="${i}" title="Take it out">remove</button>` : ""}</td>
     </tr>`;
   }).join("");
   const suggestions = f.env.filter((e) => e.inDocker && e.suggest && e.value !== e.suggest).length;
+  const reach = (d.reach || []).map((r) => `<tr>
+      <td class="key">${esc(r.service)}:${r.port}</td>
+      <td>${r.hostPort ? `<b>localhost:${r.hostPort}</b>` : `<span class="warn-text">not reachable</span>`}</td>
+      <td class="small dim">${!r.hostPort ? `host_port: 0 on ${esc(r.service)} keeps it in Docker`
+        : r.published ? "published by the compose file"
+        : r.pending ? "Rıhtım publishes it on 127.0.0.1 once you save a port above"
+        : "published on 127.0.0.1 by Rıhtım"}</td>
+      <td class="small dim" title="${esc(r.keys.join(", "))}">${esc(r.keys.join(", "))}</td>
+    </tr>`).join("");
   return `
     ${SW.stale ? `<div class="note warn">rihtim.yaml changed meanwhile (the YAML tab, Configuration or an editor). <button class="link" data-sw="reload">Load it</button> (your changes here go) or save over it.</div>` : ""}
     ${where}
@@ -107,6 +116,11 @@ function switchHTML(s) {
     <div class="small dim" style="margin:6px 0 0 24px">${f.switch
       ? "Its container stops once your process is up, and starts again 20 seconds after it stops. For a Kafka consumer, scheduled jobs, an outbox relay: two copies would share the work."
       : "Off: its container keeps running beside your process; the gateway prefers yours. Other services calling it by its container name still reach the container."}</div>
+    ${reach ? `<h2>Services it calls <span class="hint">Your machine cannot resolve container names: it reaches them on localhost, on these ports. The values below suggest them.</span></h2>
+    <table class="env sw-env sw-reach">
+      <tr><th>In Docker</th><th>From your machine</th><th></th><th>Named in</th></tr>
+      ${reach}
+    </table>` : ""}
     <h2>Environment on your machine <span class="hint">host_env: what differs from its container's; empty is the container's value. Copy for IntelliJ gives all of it.</span></h2>
     ${suggestions ? `<div class="row" style="margin-bottom:8px"><button class="btn" data-sw="suggest-all">Use localhost for the ${suggestions} that name another service</button></div>` : ""}
     <table class="env sw-env">

@@ -55,7 +55,10 @@ type Config struct {
 	// Worth telling, not stopping for: a service of rihtim.yaml the project lacks; and what was
 	// made of the project's Traefik labels (a router kept as labels, and why).
 	Warnings []string `yaml:"-"`
-	Notes    []string `yaml:"-"`
+	// Ports of the stack's containers published on 127.0.0.1 for the services run on the
+	// developer's machine (a compose workspace's).
+	HostAccess []HostAccess `yaml:"-"`
+	Notes      []string     `yaml:"-"`
 	// The file it was read from (rihtim.yaml, or devenv.yaml in an older workspace).
 	File string `yaml:"-"`
 	// The variables rihtim.yaml was expanded with (process environment over .env over built-ins).
@@ -163,6 +166,8 @@ type Service struct {
 	Router *Router `yaml:"router"`
 	// The switch stops the container while the service runs on the developer's machine.
 	Switch bool `yaml:"switch"`
+	// A compose workspace: rihtim.yaml's host_port (HostAccess).
+	HostPort *int `yaml:"-"`
 	// Files of KEY=value lines (paths of the workspace) read into the container's environment, in
 	// order; env goes over them.
 	EnvFiles []string `yaml:"env_files"`
