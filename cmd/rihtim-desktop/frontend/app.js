@@ -907,7 +907,8 @@ async function renderConfig(main) {
         state.config["file:" + f.path] = f.content;
         state.configDraft["file:" + f.path] = f.content;
       }
-      if (!(state.configTab in state.configDraft) && state.configTab !== "example") state.configTab = "rihtim";
+      // .env.example is there only in a workspace unpacked from a bundle (export zip) that had one.
+      if (!(state.configTab in state.configDraft) && !(state.configTab === "example" && state.config.example)) state.configTab = "rihtim";
     } catch (e) {
       main.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`;
       return;
@@ -931,7 +932,7 @@ async function renderConfig(main) {
     <div class="tabs">
       <button class="tab ${state.configTab === "rihtim" ? "active" : ""}" data-config-tab="rihtim">${esc(state.config.file || "rihtim.yaml")}</button>
       <button class="tab ${state.configTab === "env" ? "active" : ""}" data-config-tab="env">.env</button>
-      <button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example">.env.example</button>
+      ${state.config.example ? `<button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example" title="From an exported bundle: .env with the values of keys that look secret emptied; read-only">.env.example</button>` : ""}
       ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="Read by ${esc(f.services.join(", "))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
     </div>
     <div class="editor">
