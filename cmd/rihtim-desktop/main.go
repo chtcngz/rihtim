@@ -6,12 +6,15 @@ import (
 	"embed"
 	"io/fs"
 	"log"
+	"net/http"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+
+	"github.com/chtcngz/rihtim/internal/docker"
 )
 
 //go:embed all:frontend
@@ -38,7 +41,12 @@ func main() {
 		MinWidth:         980,
 		MinHeight:        620,
 		BackgroundColour: &options.RGBA{R: 15, G: 17, B: 21, A: 255},
-		AssetServer:      &assetserver.Options{Assets: frontend},
+		AssetServer: &assetserver.Options{
+			Assets: frontend,
+			Middleware: func(next http.Handler) http.Handler {
+				return docker.StreamHandler(app.collector, next)
+			},
+		},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind:             []any{app},

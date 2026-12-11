@@ -19,7 +19,9 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -36,11 +38,19 @@ type App struct {
 	logs     map[string]context.CancelFunc
 	nextID   int
 
-	watcher *watcher
+	contexts  *docker.ContextManager
+	collector *docker.StatsCollector
+	watcher   *watcher
 }
 
 func NewApp() *App {
-	return &App{tasks: map[string]*task{}, logs: map[string]context.CancelFunc{}}
+	ctxMgr := docker.DefaultManager()
+	return &App{
+		tasks:     map[string]*task{},
+		logs:      map[string]context.CancelFunc{},
+		contexts:  ctxMgr,
+		collector: docker.NewStatsCollector(ctxMgr, 2500*time.Millisecond),
+	}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -49,6 +59,19 @@ func (a *App) startup(ctx context.Context) {
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
 	}
+	run.SetExtraEnv(func() []string {
+		if cl := a.contexts.ActiveClient(); cl != nil {
+			return cl.CLIEnv()
+		}
+		return nil
+	})
+	a.contexts.OnChange(func(docker.DockerContext) {
+		a.collector.ResetForContext()
+		a.watcher.poke()
+	})
+	go a.collector.Start(ctx)
+	go a.forwardSnapshots(ctx)
+
 	if root := a.initialWorkspace(); root != "" {
 		_ = a.open(root)
 	}
@@ -56,7 +79,29 @@ func (a *App) startup(ctx context.Context) {
 	go a.watcher.run(ctx)
 }
 
+func (a *App) forwardSnapshots(ctx context.Context) {
+	ch, unsub := a.collector.Subscribe()
+	defer unsub()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case snap, ok := <-ch:
+			if !ok {
+				return
+			}
+			runtime.EventsEmit(ctx, "docker:snapshot", snap)
+		}
+	}
+}
+
 func (a *App) shutdown(context.Context) {
+	if a.collector != nil {
+		a.collector.Stop()
+	}
+	if a.contexts != nil {
+		a.contexts.Close()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, cancel := range a.logs {

@@ -52,7 +52,12 @@ func (a *App) DockerNetworks() ([]docker.Network, error) {
 func (a *App) DockerContainerAction(action, id string) error {
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
-	defer a.watcher.poke()
+	defer func() {
+		a.watcher.poke()
+		if a.collector != nil {
+			a.collector.TriggerNow()
+		}
+	}()
 	return docker.ContainerAction(ctx, action, id)
 }
 
@@ -97,6 +102,11 @@ func (a *App) DockerPull(ref string) (string, error) {
 func (a *App) DockerPrune(what string) (string, error) {
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()
-	defer a.watcher.poke()
+	defer func() {
+		a.watcher.poke()
+		if a.collector != nil {
+			a.collector.InvalidateDiskCache()
+		}
+	}()
 	return docker.Prune(ctx, what)
 }

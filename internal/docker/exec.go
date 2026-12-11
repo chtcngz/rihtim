@@ -22,15 +22,17 @@ import (
 // Tty, started over a hijacked connection that then carries the terminal's bytes both ways, and
 // resized as the window is.
 
-// host is the engine's address, as the docker CLI would use it: DOCKER_HOST, else the current
-// context's endpoint.
+// host is the engine's address: active context if non-local, else DOCKER_HOST or current CLI context.
 func host(ctx context.Context) (string, error) {
+	if act := DefaultManager().Active(); act.Type != ContextLocal && act.Host != "" {
+		return act.Host, nil
+	}
 	if h := os.Getenv("DOCKER_HOST"); h != "" {
 		return h, nil
 	}
 	out, err := output(ctx, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
 	if err != nil {
-		return "", err
+		return defaultHost, nil
 	}
 	if h := strings.TrimSpace(out); h != "" {
 		return h, nil
@@ -60,35 +62,29 @@ func Socket(ctx context.Context) string {
 }
 
 func dial(ctx context.Context, h string) (net.Conn, error) {
-	u, err := url.Parse(h)
-	if err != nil {
-		return nil, fmt.Errorf("docker host %q: %w", h, err)
+	if cl := DefaultManager().ActiveClient(); cl != nil && cl.EffectiveHost() == h {
+		return cl.Dial(ctx)
 	}
-	var d net.Dialer
-	switch u.Scheme {
-	case "unix":
-		return d.DialContext(ctx, "unix", u.Path)
-	case "npipe":
-		return dialPipe(ctx, strings.ReplaceAll(u.Path, "/", `\`))
-	case "tcp", "http":
-		return d.DialContext(ctx, "tcp", u.Host)
-	}
-	return nil, fmt.Errorf("docker host %q: only unix, npipe and plain tcp are supported for terminals", h)
+	return NewClient(DockerContext{Host: h, Type: inferContextType(h, false)}).Dial(ctx)
 }
 
 // engine is an HTTP client of the engine's API.
 type engine struct {
 	host   string
 	client *http.Client
+	raw    *Client
 }
 
 func newEngine(ctx context.Context) (*engine, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil && cl.Context().Type != ContextLocal {
+		return &engine{host: cl.EffectiveHost(), client: cl.httpClient, raw: cl}, nil
+	}
 	h, err := host(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, h) }}
-	return &engine{host: h, client: &http.Client{Transport: tr}}, nil
+	cl := NewClient(DockerContext{Host: h, Type: inferContextType(h, false)})
+	return &engine{host: h, client: cl.httpClient, raw: cl}, nil
 }
 
 func (e *engine) post(ctx context.Context, path string, body, into any) error {
@@ -239,7 +235,12 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 	}
 
 	// Start, hijacking the connection: after 101 it carries the TTY's raw bytes.
-	conn, err := dial(ctx, e.host)
+	var conn net.Conn
+	if e.raw != nil {
+		conn, err = e.raw.Dial(ctx)
+	} else {
+		conn, err = dial(ctx, e.host)
+	}
 	if err != nil {
 		return nil, err
 	}

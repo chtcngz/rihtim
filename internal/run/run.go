@@ -6,14 +6,82 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
+
+var (
+	extraEnvMu sync.RWMutex
+	extraEnvFn func() []string
+)
+
+// SetExtraEnv registers a provider for extra environment variables injected into docker commands
+// (such as DOCKER_HOST and TLS settings for the active context).
+func SetExtraEnv(fn func() []string) {
+	extraEnvMu.Lock()
+	extraEnvFn = fn
+	extraEnvMu.Unlock()
+}
+
+// DockerEnv returns os.Environ() merged with any active Docker context environment variables.
+func DockerEnv() []string {
+	extraEnvMu.RLock()
+	fn := extraEnvFn
+	extraEnvMu.RUnlock()
+	base := os.Environ()
+	if fn == nil {
+		return base
+	}
+	extra := fn()
+	if len(extra) == 0 {
+		return base
+	}
+	return mergeEnv(base, extra)
+}
+
+func mergeEnv(base, extra []string) []string {
+	overrides := map[string]string{}
+	order := make([]string, 0, len(extra))
+	for _, kv := range extra {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			continue
+		}
+		if _, seen := overrides[k]; !seen {
+			order = append(order, k)
+		}
+		overrides[k] = kv
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok {
+			if _, over := overrides[k]; over {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	for _, k := range order {
+		out = append(out, overrides[k])
+	}
+	return out
+}
 
 // Command is exec.CommandContext with no console window of its own on Windows: the desktop app has
 // no console, and every docker call would flash one.
 func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if name == "docker" {
+		extraEnvMu.RLock()
+		hasExtra := extraEnvFn != nil
+		extraEnvMu.RUnlock()
+		if hasExtra {
+			cmd.Env = DockerEnv()
+		}
+	}
 	hideWindow(cmd)
 	return cmd
 }

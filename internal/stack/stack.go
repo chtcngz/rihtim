@@ -142,7 +142,7 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	cmd.Dir = s.Root
 	cmd.Stdout, cmd.Stderr = out, out
 	// Builds print line by line, readable in a log view.
-	cmd.Env = append(os.Environ(), "BUILDKIT_PROGRESS=plain")
+	cmd.Env = append(run.DockerEnv(), "BUILDKIT_PROGRESS=plain")
 	if err := cmd.Run(); err != nil {
 		return run.Error("docker compose", args, err, "")
 	}

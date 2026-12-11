@@ -1,0 +1,603 @@
+package docker
+
+import (
+	"context"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultCollectInterval = 2500 * time.Millisecond
+	maxHistorySamples      = 60
+	inspectCacheTTL        = 12 * time.Second
+	dfCacheTTL             = 25 * time.Second
+	maxStatWorkers         = 8
+)
+
+// ContainerAlert highlights an unhealthy, crash-looping, or OOM-killed container.
+type ContainerAlert struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Project      string `json:"project,omitempty"`
+	Service      string `json:"service,omitempty"`
+	Reason       string `json:"reason"` // unhealthy | crashloop | oom
+	Status       string `json:"status"`
+	RestartCount int    `json:"restartCount,omitempty"`
+	ExitCode     int    `json:"exitCode,omitempty"`
+}
+
+// ContainerHealthSummary groups abnormal container states for the Overview banner and summary tile.
+type ContainerHealthSummary struct {
+	Unhealthy   []ContainerAlert `json:"unhealthy"`
+	CrashLoop   []ContainerAlert `json:"crashLoop"`
+	OOMKilled   []ContainerAlert `json:"oomKilled"`
+	TotalAlerts int              `json:"totalAlerts"`
+}
+
+// DiskConsumer represents a top container + log disk consumer.
+type DiskConsumer struct {
+	Kind         string `json:"kind"` // container
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Project      string `json:"project,omitempty"`
+	Size         int64  `json:"size"`
+	WritableSize int64  `json:"writableSize"`
+	LogSize      int64  `json:"logSize"`
+	RootFsSize   int64  `json:"rootFsSize,omitempty"`
+}
+
+// SecurityFinding represents one container security audit issue.
+type SecurityFinding struct {
+	Severity      string `json:"severity"` // high | warn | info
+	Category      string `json:"category"` // root | privileged | public-port
+	ContainerID   string `json:"containerId"`
+	ContainerName string `json:"containerName"`
+	Project       string `json:"project,omitempty"`
+	Detail        string `json:"detail"`
+	Port          int    `json:"port,omitempty"`
+}
+
+// LogRotationStatus reports whether Docker daemon/container log rotation is configured.
+type LogRotationStatus struct {
+	Configured          bool   `json:"configured"`
+	Driver              string `json:"driver"`
+	MaxSize             string `json:"maxSize,omitempty"`
+	MaxFile             string `json:"maxFile,omitempty"`
+	UnboundedContainers int    `json:"unboundedContainers"`
+	Warning             string `json:"warning,omitempty"`
+	RecommendedSnippet  string `json:"recommendedSnippet,omitempty"`
+}
+
+// Snapshot is a single aggregated engine state pushed to the UI and SSE/WebSocket clients.
+type Snapshot struct {
+	Timestamp   time.Time              `json:"timestamp"`
+	ContextID   string                 `json:"contextId"`
+	ContextName string                 `json:"contextName"`
+	ContextEnv  string                 `json:"contextEnv"`
+	HostAddress string                 `json:"hostAddress"`
+	Info        *Info                  `json:"info,omitempty"`
+	Containers  []Container            `json:"containers"`
+	Stats       []Stat                 `json:"stats"`
+	DiskUsage   []Usage                `json:"diskUsage,omitempty"`
+	HistoryCPU  []float64              `json:"historyCpu"`
+	HistoryMem  []int64                `json:"historyMem"`
+	Health      ContainerHealthSummary `json:"health"`
+	TopDisk     []DiskConsumer         `json:"topDisk"`
+	Security    []SecurityFinding      `json:"security"`
+	LogRotation *LogRotationStatus     `json:"logRotation,omitempty"`
+	Error       string                 `json:"error,omitempty"`
+}
+
+type cachedInspect struct {
+	summary ContainerInspectSummary
+	state   string
+	status  string
+	at      time.Time
+}
+
+// EnrichFunc computes security findings and log rotation status from a collection cycle.
+type EnrichFunc func(ctx context.Context, cl *Client, inspects []ContainerInspectSummary, info *Info) ([]SecurityFinding, *LogRotationStatus)
+
+// StatsCollector polls the active Docker Engine on a steady cadence and caches + broadcasts snapshots.
+type StatsCollector struct {
+	mgr      *ContextManager
+	interval time.Duration
+
+	mu           sync.RWMutex
+	latest       Snapshot
+	historyCPU   []float64
+	historyMem   []int64
+	inspectCache map[string]cachedInspect
+	dfUsage      []Usage
+	dfAt         time.Time
+	subs         map[chan Snapshot]struct{}
+	enrichFn     EnrichFunc
+
+	triggerCh chan struct{}
+	stopOnce  sync.Once
+	stopCh    chan struct{}
+}
+
+// NewStatsCollector creates a StatsCollector bound to mgr.
+func NewStatsCollector(mgr *ContextManager, interval time.Duration) *StatsCollector {
+	if interval <= 0 {
+		interval = defaultCollectInterval
+	}
+	return &StatsCollector{
+		mgr:          mgr,
+		interval:     interval,
+		inspectCache: map[string]cachedInspect{},
+		subs:         map[chan Snapshot]struct{}{},
+		triggerCh:    make(chan struct{}, 1),
+		stopCh:       make(chan struct{}),
+	}
+}
+
+// SetEnricher sets an optional hook to compute security findings and log rotation status.
+func (sc *StatsCollector) SetEnricher(fn EnrichFunc) {
+	sc.mu.Lock()
+	sc.enrichFn = fn
+	sc.mu.Unlock()
+}
+
+// Start runs the collection loop until ctx is cancelled or Stop is called.
+func (sc *StatsCollector) Start(ctx context.Context) {
+	sc.collectOnce(ctx)
+	ticker := time.NewTicker(sc.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-sc.stopCh:
+			return
+		case <-ticker.C:
+			sc.collectOnce(ctx)
+		case <-sc.triggerCh:
+			sc.collectOnce(ctx)
+		}
+	}
+}
+
+// Stop stops the collector loop.
+func (sc *StatsCollector) Stop() {
+	sc.stopOnce.Do(func() {
+		close(sc.stopCh)
+	})
+}
+
+// TriggerNow schedules an immediate collection pass.
+func (sc *StatsCollector) TriggerNow() {
+	select {
+	case sc.triggerCh <- struct{}{}:
+	default:
+	}
+}
+
+// InvalidateDiskCache clears cached disk usage so the next tick refreshes it.
+func (sc *StatsCollector) InvalidateDiskCache() {
+	sc.mu.Lock()
+	sc.dfAt = time.Time{}
+	sc.mu.Unlock()
+	sc.TriggerNow()
+}
+
+// ResetForContext clears cached history and inspect entries after a context switch and triggers a refresh.
+func (sc *StatsCollector) ResetForContext() {
+	sc.mu.Lock()
+	sc.historyCPU = nil
+	sc.historyMem = nil
+	sc.inspectCache = map[string]cachedInspect{}
+	sc.dfUsage = nil
+	sc.dfAt = time.Time{}
+	act := sc.mgr.Active()
+	cl := sc.mgr.ActiveClient()
+	hostAddr := "localhost"
+	if cl != nil {
+		hostAddr = cl.HostAddress()
+	}
+	sc.latest = Snapshot{
+		Timestamp:   time.Now(),
+		ContextID:   act.ID,
+		ContextName: act.Name,
+		ContextEnv:  act.Environment,
+		HostAddress: hostAddr,
+		Containers:  []Container{},
+		Stats:       []Stat{},
+		HistoryCPU:  []float64{},
+		HistoryMem:  []int64{},
+		TopDisk:     []DiskConsumer{},
+		Security:    []SecurityFinding{},
+	}
+	sc.mu.Unlock()
+	sc.TriggerNow()
+}
+
+// Latest returns the most recently collected Snapshot.
+func (sc *StatsCollector) Latest() Snapshot {
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	return sc.latest
+}
+
+// Subscribe returns a buffered channel receiving snapshots and an unsubscribe function.
+func (sc *StatsCollector) Subscribe() (<-chan Snapshot, func()) {
+	ch := make(chan Snapshot, 4)
+	sc.mu.Lock()
+	sc.subs[ch] = struct{}{}
+	latest := sc.latest
+	sc.mu.Unlock()
+	if !latest.Timestamp.IsZero() {
+		select {
+		case ch <- latest:
+		default:
+		}
+	}
+	return ch, func() {
+		sc.mu.Lock()
+		if _, ok := sc.subs[ch]; ok {
+			delete(sc.subs, ch)
+			close(ch)
+		}
+		sc.mu.Unlock()
+	}
+}
+
+func (sc *StatsCollector) broadcast(snap Snapshot) {
+	sc.mu.RLock()
+	subs := make([]chan Snapshot, 0, len(sc.subs))
+	for ch := range sc.subs {
+		subs = append(subs, ch)
+	}
+	sc.mu.RUnlock()
+
+	for _, ch := range subs {
+		select {
+		case ch <- snap:
+		default:
+			// Drop oldest unread snapshot so slow subscribers never block the collector.
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- snap:
+			default:
+			}
+		}
+	}
+}
+
+func (sc *StatsCollector) collectOnce(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+
+	act := sc.mgr.Active()
+	cl := sc.mgr.ActiveClient()
+	hostAddr := "localhost"
+	if cl != nil {
+		hostAddr = cl.HostAddress()
+	}
+
+	snap := Snapshot{
+		Timestamp:   time.Now(),
+		ContextID:   act.ID,
+		ContextName: act.Name,
+		ContextEnv:  act.Environment,
+		HostAddress: hostAddr,
+		Containers:  []Container{},
+		Stats:       []Stat{},
+		HistoryCPU:  []float64{},
+		HistoryMem:  []int64{},
+		Health: ContainerHealthSummary{
+			Unhealthy: []ContainerAlert{},
+			CrashLoop: []ContainerAlert{},
+			OOMKilled: []ContainerAlert{},
+		},
+		TopDisk:  []DiskConsumer{},
+		Security: []SecurityFinding{},
+	}
+
+	if cl == nil {
+		snap.Error = "no active docker client"
+		sc.commitSnapshot(snap)
+		return
+	}
+
+	info, infoErr := cl.InfoAPI(ctx)
+	if infoErr == nil {
+		snap.Info = &info
+	}
+
+	containers, err := cl.ContainersAPI(ctx, true)
+	if err != nil {
+		if infoErr != nil {
+			snap.Error = infoErr.Error()
+		} else {
+			snap.Error = err.Error()
+		}
+		sc.commitSnapshot(snap)
+		return
+	}
+	sortContainers(containers)
+
+	// Refresh cached disk usage periodically.
+	sc.mu.RLock()
+	dfUsage := sc.dfUsage
+	dfFresh := !sc.dfAt.IsZero() && time.Since(sc.dfAt) < dfCacheTTL
+	sc.mu.RUnlock()
+	if !dfFresh {
+		if usage, _, dfErr := cl.DiskUsageAPI(ctx); dfErr == nil {
+			dfUsage = usage
+			sc.mu.Lock()
+			sc.dfUsage = usage
+			sc.dfAt = time.Now()
+			sc.mu.Unlock()
+		}
+	}
+	snap.DiskUsage = dfUsage
+
+	// Inspect containers (cached for inspectCacheTTL when State/Status unchanged).
+	inspects := sc.collectInspects(ctx, cl, containers)
+	inspectByID := make(map[string]ContainerInspectSummary, len(inspects))
+	for _, ins := range inspects {
+		inspectByID[ins.ID] = ins
+	}
+
+	// Collect stats concurrently across running containers.
+	stats := sc.collectStats(ctx, cl, containers)
+	snap.Stats = stats
+
+	// Enrich container structs, compute health alerts and top disk consumers.
+	var topDisk []DiskConsumer
+	isLocalHost := act.Type == ContextLocal || act.Type == ContextUnix || act.Type == ContextNpipe
+	for i := range containers {
+		c := &containers[i]
+		if ins, ok := inspectByID[c.ID]; ok {
+			c.RestartCount = ins.RestartCount
+			c.OOMKilled = ins.OOMKilled
+			c.ExitCode = ins.ExitCode
+			if ins.Health != "" {
+				c.Health = ins.Health
+			}
+			c.CrashLoop = isCrashLoop(c.State, ins)
+			if isLocalHost && ins.LogPath != "" {
+				if fi, statErr := os.Stat(ins.LogPath); statErr == nil {
+					c.LogSize = fi.Size()
+				}
+			}
+		} else {
+			c.CrashLoop = c.State == "restarting"
+		}
+
+		if c.Health == "unhealthy" {
+			snap.Health.Unhealthy = append(snap.Health.Unhealthy, ContainerAlert{
+				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
+				Reason: "unhealthy", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
+			})
+		}
+		if c.OOMKilled {
+			snap.Health.OOMKilled = append(snap.Health.OOMKilled, ContainerAlert{
+				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
+				Reason: "oom", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
+			})
+		}
+		if c.CrashLoop {
+			snap.Health.CrashLoop = append(snap.Health.CrashLoop, ContainerAlert{
+				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
+				Reason: "crashloop", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
+			})
+		}
+
+		bloat := c.SizeRw + c.LogSize
+		if bloat > 0 || c.SizeRootFs > 0 {
+			topDisk = append(topDisk, DiskConsumer{
+				Kind:         "container",
+				ID:           c.ID,
+				Name:         c.Name,
+				Project:      c.Project,
+				Size:         bloat,
+				WritableSize: c.SizeRw,
+				LogSize:      c.LogSize,
+				RootFsSize:   c.SizeRootFs,
+			})
+		}
+	}
+	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.OOMKilled)
+	snap.Containers = containers
+
+	sort.SliceStable(topDisk, func(i, j int) bool {
+		if topDisk[i].Size != topDisk[j].Size {
+			return topDisk[i].Size > topDisk[j].Size
+		}
+		return topDisk[i].RootFsSize > topDisk[j].RootFsSize
+	})
+	if len(topDisk) > 3 {
+		topDisk = topDisk[:3]
+	}
+	snap.TopDisk = topDisk
+
+	// Update CPU / Memory ring buffer.
+	cpus := 1
+	if snap.Info != nil && snap.Info.CPUs > 0 {
+		cpus = snap.Info.CPUs
+	}
+	var sumCPU float64
+	var sumMem int64
+	for _, s := range stats {
+		sumCPU += s.CPU
+		sumMem += s.Memory
+	}
+	sc.mu.Lock()
+	sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
+	sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
+	snap.HistoryCPU = append([]float64{}, sc.historyCPU...)
+	snap.HistoryMem = append([]int64{}, sc.historyMem...)
+	enrichFn := sc.enrichFn
+	sc.mu.Unlock()
+
+	if enrichFn != nil {
+		sec, rot := enrichFn(ctx, cl, inspects, snap.Info)
+		if sec != nil {
+			snap.Security = sec
+		}
+		snap.LogRotation = rot
+	}
+
+	sc.commitSnapshot(snap)
+}
+
+func (sc *StatsCollector) commitSnapshot(snap Snapshot) {
+	sc.mu.Lock()
+	sc.latest = snap
+	sc.mu.Unlock()
+	sc.broadcast(snap)
+}
+
+func (sc *StatsCollector) collectInspects(ctx context.Context, cl *Client, containers []Container) []ContainerInspectSummary {
+	now := time.Now()
+	var need []Container
+	out := make([]ContainerInspectSummary, 0, len(containers))
+
+	sc.mu.RLock()
+	for _, c := range containers {
+		if cached, ok := sc.inspectCache[c.ID]; ok &&
+			cached.state == c.State &&
+			cached.status == c.Status &&
+			now.Sub(cached.at) < inspectCacheTTL {
+			out = append(out, cached.summary)
+		} else {
+			need = append(need, c)
+		}
+	}
+	sc.mu.RUnlock()
+
+	if len(need) == 0 {
+		return out
+	}
+
+	type res struct {
+		c   Container
+		ins ContainerInspectSummary
+		ok  bool
+	}
+	jobs := make(chan Container, len(need))
+	results := make(chan res, len(need))
+	workers := min(maxStatWorkers, len(need))
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for c := range jobs {
+				ins, err := cl.ContainerInspectAPI(ctx, c.ID)
+				results <- res{c: c, ins: ins, ok: err == nil}
+			}
+		}()
+	}
+	for _, c := range need {
+		jobs <- c
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+
+	sc.mu.Lock()
+	for r := range results {
+		if r.ok {
+			sc.inspectCache[r.c.ID] = cachedInspect{
+				summary: r.ins,
+				state:   r.c.State,
+				status:  r.c.Status,
+				at:      now,
+			}
+			out = append(out, r.ins)
+		}
+	}
+	// Prune removed containers from cache.
+	live := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		live[c.ID] = true
+	}
+	for id := range sc.inspectCache {
+		if !live[id] {
+			delete(sc.inspectCache, id)
+		}
+	}
+	sc.mu.Unlock()
+	return out
+}
+
+func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containers []Container) []Stat {
+	var running []Container
+	for _, c := range containers {
+		if strings.EqualFold(c.State, "running") {
+			running = append(running, c)
+		}
+	}
+	if len(running) == 0 {
+		return []Stat{}
+	}
+
+	jobs := make(chan Container, len(running))
+	results := make(chan Stat, len(running))
+	workers := min(maxStatWorkers, len(running))
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for c := range jobs {
+				st, err := cl.ContainerStatsAPI(ctx, c.ID, c.Name)
+				if err == nil {
+					results <- st
+				}
+			}
+		}()
+	}
+	for _, c := range running {
+		jobs <- c
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+
+	stats := make([]Stat, 0, len(running))
+	for st := range results {
+		stats = append(stats, st)
+	}
+	sort.SliceStable(stats, func(i, j int) bool { return stats[i].Name < stats[j].Name })
+	return stats
+}
+
+func isCrashLoop(state string, ins ContainerInspectSummary) bool {
+	if strings.EqualFold(state, "restarting") || ins.Restarting {
+		return true
+	}
+	if ins.RestartCount >= 3 && (!ins.Running || time.Since(ins.StartedAt) < 10*time.Minute) {
+		return true
+	}
+	if !ins.Running && ins.ExitCode != 0 && ins.RestartCount > 0 {
+		return true
+	}
+	return false
+}
+
+func appendSampleFloat(buf []float64, v float64, limit int) []float64 {
+	buf = append(buf, v)
+	if len(buf) > limit {
+		buf = buf[len(buf)-limit:]
+	}
+	return buf
+}
+
+func appendSampleInt64(buf []int64, v int64, limit int) []int64 {
+	buf = append(buf, v)
+	if len(buf) > limit {
+		buf = buf[len(buf)-limit:]
+	}
+	return buf
+}

@@ -44,25 +44,37 @@ func jsonLines[T any](text string) ([]T, error) {
 // --- the engine ----------------------------------------------------------------------------------
 
 type Info struct {
-	Name       string   `json:"name"`
-	Version    string   `json:"version"`
-	OS         string   `json:"os"`
-	OSType     string   `json:"osType"`
-	Kernel     string   `json:"kernel"`
-	Arch       string   `json:"arch"`
-	RootDir    string   `json:"rootDir"`
-	Driver     string   `json:"driver"`
-	CPUs       int      `json:"cpus"`
-	Memory     int64    `json:"memory"`
-	Containers int      `json:"containers"`
-	Running    int      `json:"running"`
-	Paused     int      `json:"paused"`
-	Stopped    int      `json:"stopped"`
-	Images     int      `json:"images"`
-	Warnings   []string `json:"warnings"`
+	Name          string   `json:"name"`
+	Version       string   `json:"version"`
+	OS            string   `json:"os"`
+	OSType        string   `json:"osType"`
+	Kernel        string   `json:"kernel"`
+	Arch          string   `json:"arch"`
+	RootDir       string   `json:"rootDir"`
+	Driver        string   `json:"driver"`
+	CPUs          int      `json:"cpus"`
+	Memory        int64    `json:"memory"`
+	Containers    int      `json:"containers"`
+	Running       int      `json:"running"`
+	Paused        int      `json:"paused"`
+	Stopped       int      `json:"stopped"`
+	Images        int      `json:"images"`
+	Warnings      []string `json:"warnings"`
+	LoggingDriver string   `json:"loggingDriver,omitempty"`
+	ContextID     string   `json:"contextId,omitempty"`
+	ContextName   string   `json:"contextName,omitempty"`
+	ContextHost   string   `json:"contextHost,omitempty"`
+	ContextEnv    string   `json:"contextEnv,omitempty"`
 }
 
 func GetInfo(ctx context.Context) (Info, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if info, err := cl.InfoAPI(ctx); err == nil {
+			return info, nil
+		} else if cl.Context().Type != ContextLocal {
+			return Info{}, err
+		}
+	}
 	out, err := output(ctx, "info", "--format", "{{json .}}")
 	if err != nil {
 		return Info{}, err
@@ -84,15 +96,19 @@ func GetInfo(ctx context.Context) (Info, error) {
 		ContainersStopped int
 		Images            int
 		Warnings          []string
+		LoggingDriver     string
 	}
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		return Info{}, fmt.Errorf("docker info: %w", err)
 	}
+	act := DefaultManager().Active()
 	return Info{
 		Name: raw.Name, Version: raw.ServerVersion, OS: raw.OperatingSystem, OSType: raw.OSType,
 		Kernel: raw.KernelVersion, Arch: raw.Architecture, RootDir: raw.DockerRootDir, Driver: raw.Driver,
 		CPUs: raw.NCPU, Memory: raw.MemTotal, Containers: raw.Containers, Running: raw.ContainersRunning,
 		Paused: raw.ContainersPaused, Stopped: raw.ContainersStopped, Images: raw.Images, Warnings: raw.Warnings,
+		LoggingDriver: raw.LoggingDriver,
+		ContextID:     act.ID, ContextName: act.Name, ContextHost: act.Host, ContextEnv: act.Environment,
 	}, nil
 }
 
@@ -106,6 +122,13 @@ type Usage struct {
 }
 
 func DiskUsage(ctx context.Context) ([]Usage, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if usage, _, err := cl.DiskUsageAPI(ctx); err == nil {
+			return usage, nil
+		} else if cl.Context().Type != ContextLocal {
+			return nil, err
+		}
+	}
 	out, err := output(ctx, "system", "df", "--format", "{{json .}}")
 	if err != nil {
 		return nil, err
@@ -127,19 +150,27 @@ func DiskUsage(ctx context.Context) ([]Usage, error) {
 // --- containers ----------------------------------------------------------------------------------
 
 type Container struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Image    string            `json:"image"`
-	Command  string            `json:"command"`
-	State    string            `json:"state"`
-	Status   string            `json:"status"`
-	Created  string            `json:"created"`
-	Ports    []Port            `json:"ports"`
-	Networks []string          `json:"networks"`
-	Mounts   []string          `json:"mounts"`
-	Project  string            `json:"project"`
-	Service  string            `json:"service"`
-	Labels   map[string]string `json:"labels"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	Command      string            `json:"command"`
+	State        string            `json:"state"`
+	Status       string            `json:"status"`
+	Created      string            `json:"created"`
+	Ports        []Port            `json:"ports"`
+	Networks     []string          `json:"networks"`
+	Mounts       []string          `json:"mounts"`
+	Project      string            `json:"project"`
+	Service      string            `json:"service"`
+	Labels       map[string]string `json:"labels"`
+	Health       string            `json:"health,omitempty"`
+	RestartCount int               `json:"restartCount,omitempty"`
+	OOMKilled    bool              `json:"oomKilled,omitempty"`
+	ExitCode     int               `json:"exitCode,omitempty"`
+	CrashLoop    bool              `json:"crashLoop,omitempty"`
+	SizeRw       int64             `json:"sizeRw,omitempty"`
+	SizeRootFs   int64             `json:"sizeRootFs,omitempty"`
+	LogSize      int64             `json:"logSize,omitempty"`
 }
 
 // Port is one published port: HostPort on the host reaches Private in the container.
@@ -151,6 +182,14 @@ type Port struct {
 }
 
 func Containers(ctx context.Context) ([]Container, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if list, err := cl.ContainersAPI(ctx, false); err == nil {
+			sortContainers(list)
+			return list, nil
+		} else if cl.Context().Type != ContextLocal {
+			return nil, err
+		}
+	}
 	out, err := output(ctx, "ps", "-a", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
 		return nil, err
@@ -167,15 +206,20 @@ func Containers(ctx context.Context) ([]Container, error) {
 			State: r.State, Status: r.Status, Created: r.CreatedAt, Ports: parsePorts(r.Ports),
 			Networks: splitList(r.Networks), Mounts: splitList(r.Mounts),
 			Project: labels["com.docker.compose.project"], Service: labels["com.docker.compose.service"], Labels: labels,
+			Health: parseHealthFromStatus(r.Status),
 		})
 	}
+	sortContainers(list)
+	return list, nil
+}
+
+func sortContainers(list []Container) {
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].Project != list[j].Project {
 			return list[i].Project < list[j].Project
 		}
 		return list[i].Name < list[j].Name
 	})
-	return list, nil
 }
 
 // Stat is a running container's resource use at one moment.
@@ -218,6 +262,13 @@ func Stats(ctx context.Context) ([]Stat, error) {
 
 // ContainerAction is start, stop, restart, pause, unpause, kill or remove (forced: a running one too).
 func ContainerAction(ctx context.Context, action, id string) error {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if err := cl.ContainerActionAPI(ctx, action, id); err == nil {
+			return nil
+		} else if cl.Context().Type != ContextLocal {
+			return err
+		}
+	}
 	var args []string
 	switch action {
 	case "start", "stop", "restart", "pause", "unpause", "kill":
@@ -233,6 +284,13 @@ func ContainerAction(ctx context.Context, action, id string) error {
 
 // Logs are a container's last lines, with their timestamps.
 func Logs(ctx context.Context, id string, tail int) (string, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if out, err := cl.ContainerLogsAPI(ctx, id, tail); err == nil {
+			return out, nil
+		} else if cl.Context().Type != ContextLocal {
+			return "", err
+		}
+	}
 	cmd := run.Command(ctx, "docker", "logs", "--timestamps", "--tail", strconv.Itoa(tail), id)
 	var b strings.Builder
 	cmd.Stdout = &b
@@ -245,6 +303,13 @@ func Logs(ctx context.Context, id string, tail int) (string, error) {
 
 // Inspect is docker inspect's JSON of a container, image, volume or network.
 func Inspect(ctx context.Context, kind, id string) (string, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if out, err := cl.InspectAPI(ctx, kind, id); err == nil {
+			return out, nil
+		} else if cl.Context().Type != ContextLocal {
+			return "", err
+		}
+	}
 	switch kind {
 	case "container", "image", "volume", "network":
 	default:
@@ -294,6 +359,15 @@ type Objects struct {
 }
 
 func GetObjects(ctx context.Context) (Objects, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if _, obj, err := cl.DiskUsageAPI(ctx); err == nil {
+			sort.SliceStable(obj.Images, func(i, j int) bool { return obj.Images[i].Size > obj.Images[j].Size })
+			sort.SliceStable(obj.Volumes, func(i, j int) bool { return obj.Volumes[i].Size > obj.Volumes[j].Size })
+			return obj, nil
+		} else if cl.Context().Type != ContextLocal {
+			return Objects{}, err
+		}
+	}
 	out, err := output(ctx, "system", "df", "-v", "--format", "{{json .}}")
 	if err != nil {
 		return Objects{}, err
@@ -346,6 +420,13 @@ func GetObjects(ctx context.Context) (Objects, error) {
 // RemoveImage removes an image by its ID or reference; forced, it untags one that other tags or
 // stopped containers still use.
 func RemoveImage(ctx context.Context, ref string, force bool) error {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if err := cl.RemoveImageAPI(ctx, ref, force); err == nil {
+			return nil
+		} else if cl.Context().Type != ContextLocal {
+			return err
+		}
+	}
 	args := []string{"image", "rm"}
 	if force {
 		args = append(args, "-f")
@@ -355,6 +436,13 @@ func RemoveImage(ctx context.Context, ref string, force bool) error {
 }
 
 func RemoveVolume(ctx context.Context, name string) error {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if err := cl.RemoveVolumeAPI(ctx, name); err == nil {
+			return nil
+		} else if cl.Context().Type != ContextLocal {
+			return err
+		}
+	}
 	_, err := output(ctx, "volume", "rm", name)
 	return err
 }
@@ -379,6 +467,14 @@ type Network struct {
 }
 
 func Networks(ctx context.Context) ([]Network, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if list, err := cl.NetworksAPI(ctx); err == nil {
+			sort.SliceStable(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+			return list, nil
+		} else if cl.Context().Type != ContextLocal {
+			return nil, err
+		}
+	}
 	out, err := output(ctx, "network", "ls", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
 		return nil, err
@@ -400,6 +496,13 @@ func Networks(ctx context.Context) ([]Network, error) {
 }
 
 func RemoveNetwork(ctx context.Context, id string) error {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if err := cl.RemoveNetworkAPI(ctx, id); err == nil {
+			return nil
+		} else if cl.Context().Type != ContextLocal {
+			return err
+		}
+	}
 	_, err := output(ctx, "network", "rm", id)
 	return err
 }
@@ -416,6 +519,13 @@ func RemoveNetwork(ctx context.Context, id string) error {
 //	build-cache  the build cache
 //	system       all of the above but volumes and images in use
 func Prune(ctx context.Context, what string) (string, error) {
+	if cl := DefaultManager().ActiveClient(); cl != nil {
+		if reclaimed, err := cl.PruneAPI(ctx, what); err == nil {
+			return fmt.Sprintf("Total reclaimed space: %s\n", FormatBytes(reclaimed)), nil
+		} else if cl.Context().Type != ContextLocal {
+			return "", err
+		}
+	}
 	var args []string
 	switch what {
 	case "containers":
@@ -528,6 +638,24 @@ func parsePorts(s string) []Port {
 		ports = append(ports, port)
 	}
 	return ports
+}
+
+// FormatBytes renders byte counts in human-readable units.
+func FormatBytes(n int64) string {
+	if n <= 0 {
+		return "0B"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	v := float64(n)
+	i := 0
+	for v >= 1000 && i < len(units)-1 {
+		v /= 1000
+		i++
+	}
+	if i == 0 || v >= 100 {
+		return fmt.Sprintf("%.0f%s", v, units[i])
+	}
+	return fmt.Sprintf("%.2f%s", v, units[i])
 }
 
 func isHex(s string) bool {
