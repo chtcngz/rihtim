@@ -61,6 +61,8 @@ const state = {
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const svc = (name) => state.services.find((s) => s.name === name);
+// The gateway's service: the project's Traefik service, or Rıhtım's own.
+const gatewayName = () => (state.services.find((s) => s.gateway) || { name: "gateway" }).name;
 const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
 
 // Scopes busy spinners to the services an active task actually touches, leaving already-running
@@ -169,7 +171,8 @@ function renderSidebar() {
     ${activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${activeProfileTask.title.startsWith("Turn off") ? "Removing" : "Adding"} ${esc(activeProfileName)} services…</span></div>` : ""}
     ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}` : "";
   const folded = foldedGroups();
-  $("#services").innerHTML = profiles + groups.map((g) => {
+  const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.">Older workspace: let docker compose read the project →</button>` : "";
+  $("#services").innerHTML = migrate + profiles + groups.map((g) => {
     const closed = folded.includes(g.name);
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
     return `
@@ -259,9 +262,9 @@ function renderWelcome(main) {
   const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
   main.innerHTML = `<div class="welcome">
     <h1>${ws.root ? "The workspace does not load" : "Rıhtım'a hoş geldin"}</h1>
-    <p>A workspace is a folder with <b>rihtim.yaml</b>. Any docker compose project makes one: its
-    services, env files, mounts and Traefik come along, nothing of the project is changed. A folder that is a
-    workspace already just opens.</p>
+    <p>A workspace is a docker compose project with a small <b>rihtim.yaml</b> next to it: docker compose reads the
+    project as it is, and Rıhtım adds the gateway's routes, the switch to your IDE and what you choose in the app.
+    A folder that is a workspace already just opens.</p>
     ${problem}
     <div class="row" style="justify-content:center;margin-top:18px">
       <button class="btn primary" data-action="new-workspace">＋ New workspace…</button>
@@ -306,7 +309,7 @@ function serviceHeader(s) {
       <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span>
       <span class="spacer"></span>
       ${s.url ? `<button class="link" data-open="${esc(s.url)}">${esc(s.url)} ↗</button><button class="link small" data-trace-url="${esc(s.url)}" title="Follow a request through the route and its middlewares: the path the service gets">trace</button>` : ""}
-      ${s.name === "gateway" && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ↗</button>` : ""}
+      ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ↗</button>` : ""}
     </div>
     <div class="facts">
       ${s.where === "host" ? `<span>Your process on port <b>${s.localPort}</b>${s.switch ? "; its container is stopped" : ""}</span>` : ""}
@@ -326,8 +329,8 @@ function renderService(main) {
   if (!s) { state.view = "welcome"; return render(); }
   const tabs = [["logs", "Logs"]];
   if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
-  else if (s.name === "gateway") {
-    if (s.label === "traefik") tabs.unshift(["traefik", "Traefik"]);
+  else if (s.gateway) {
+    if (state.workspace && state.workspace.gatewayKind === "traefik") tabs.unshift(["traefik", "Traefik"]);
     tabs.push(["files", "Files"], ["yaml", "YAML"]);
   } else tabs.push(["yaml", "YAML"]);
   if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) {
@@ -648,7 +651,7 @@ async function renderEnv(body, s) {
   const dirty = Object.keys(e.edits).length > 0;
   const host = e.host || { vars: [] };
   body.innerHTML = `<div class="scroll">
-    <h2>In Docker <span class="hint">The container's environment. A change recreates the container; rihtim.yaml stays as it is.</span></h2>
+    <h2>In Docker <span class="hint">The container's environment. A change recreates the container; the project's files stay as they are.</span></h2>
     <table class="env">${e.docker.map((v) => {
       const edited = v.key in e.edits;
       const value = edited ? e.edits[v.key] : v.value;
@@ -712,7 +715,7 @@ function renderBuild(body, s) {
   if (!s.built) {
     body.innerHTML = `<div class="scroll">
       <div class="card"><div class="small" style="color:var(--muted)">Pulled image</div><div class="big selectable">${esc(s.imageName)}</div>
-      <div class="small" style="color:var(--faint);margin-top:6px">Its tag is in rihtim.yaml or .env (Configuration). Update pulls it again and restarts the service.</div></div>
+      <div class="small" style="color:var(--faint);margin-top:6px">Its tag is in its compose file or .env. Update pulls it again and restarts the service.</div></div>
       <h2>Last update</h2><pre class="output" id="build-output"></pre></div>`;
     return renderBuildOutput();
   }
@@ -921,7 +924,9 @@ async function renderConfig(main) {
         <button class="btn" data-action="export-compose" title="A plain docker compose project that runs without Rıhtım">Export compose…</button>
         <button class="btn" data-view="workspaces">Workspaces…</button>
         <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">Delete data…</button></div>
-      <div class="facts"><span>Services, builds, routes and environments: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span><span>Your values and keys: <b>.env</b> (yours)</span>${ws.gatewayKind ? `<span>Gateway: <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
+      <div class="facts">${(ws.composeFiles || []).length
+        ? `<span>Services: <b>${esc(ws.composeFiles.join(", "))}</b> (docker compose reads them as they are; each service's Files and YAML tabs edit them)</span><span>Rıhtım's settings: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`
+        : `<span>Services, builds, routes and environments: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`}<span>Your values and keys: <b>.env</b> (yours)</span>${ws.gatewayKind ? `<span>Gateway: <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
     </div>
     <div class="tabs">
       <button class="tab ${state.configTab === "rihtim" ? "active" : ""}" data-config-tab="rihtim">${esc(state.config.file || "rihtim.yaml")}</button>
@@ -930,7 +935,7 @@ async function renderConfig(main) {
       ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="Read by ${esc(f.services.join(", "))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
     </div>
     <div class="editor">
-      <div id="config-msg">${file ? `<div class="note info">An env file of <b>${esc(file.services.join(", "))}</b>: KEY=value lines, read into the container's environment (rihtim.yaml's env goes over it). Saved, it applies on the next start or restart.</div>` : ""}</div>
+      <div id="config-msg">${file ? `<div class="note info">An env file of <b>${esc(file.services.join(", "))}</b>: KEY=value lines, read into the container's environment (the service's environment: goes over it). Saved, it applies on the next start or restart.</div>` : ""}</div>
       ${codeEditor({ id: "config-text", text: state.configTab === "example" ? state.config.example : d[state.configTab], lang: state.configTab === "rihtim" ? "yaml" : "env", readonly: state.configTab === "example" })}
       <div class="row">
         <button class="btn primary" data-config="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
@@ -1053,6 +1058,7 @@ function fileTag(x) {
   if (x.missing) return `<span class="tag bad">missing</span>`;
   if (x.outside) return `outside · read-only`;
   if (m.kind === "env") return `env file`;
+  if (m.kind === "compose") return `compose file`;
   if (m.kind === "extends") return `extends ${esc(m.base)}`;
   if (m.kind === "static") return `static config${m.target ? ` → ${esc(m.target)}` : ""}`;
   if (m.kind === "generated") return `generated`;
@@ -1171,7 +1177,7 @@ function filePane(s, file) {
   if (f.content === null) return `${head}${f.msg || `<div class="note">Reading…</div>`}`;
   return `${head}
     ${f.msg || ""}
-    ${file.generated ? `<div class="note info">Rıhtım writes this from the project's configuration and rihtim.yaml: read-only here.</div>` : ""}
+    ${file.generated ? `<div class="note info">Rıhtım writes this from the project and rihtim.yaml: read-only here.</div>` : ""}
     ${file.outside ? `<div class="note info">Out of the workspace (<span class="mono selectable">${esc(file.path)}</span>): Rıhtım does not change files outside it, read-only here.
       To edit it, copy it into the workspace and point the mount there (YAML tab).</div>` : ""}
     ${codeEditor({ id: "file-text", text: f.draft, lang: langOf(file.rel), readonly: file.generated || file.outside })}
@@ -1183,7 +1189,8 @@ function filePane(s, file) {
 }
 
 function fileHint(s, m) {
-  if (s.name === "gateway") {
+  if (m.kind === "compose") return "The compose file the service is written in: saved once docker compose reads the project with it; the services take it on their next start or restart.";
+  if (s.gateway) {
     if (m.kind === "static") return "Static configuration: applies once the gateway is recreated (Traefik tab, Apply).";
     return "Dynamic configuration (middlewares, routers, TLS): Traefik reloads it by itself. Certificates and other mounts: Apply in the Traefik tab.";
   }
@@ -1205,7 +1212,7 @@ async function fileOp(kind) {
   try {
     await api().SaveFile(f.path, f.draft);
     f.content = f.draft;
-    const apply = s.name === "gateway" && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
+    const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
     f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
   } catch (e) {
     f.msg = `<div class="note error">${esc(e)}</div>`;
@@ -1276,7 +1283,7 @@ function paintModal() {
       <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path)}" placeholder="imports/${esc(s.name)}/app.properties" spellcheck="false"></div>
       <div class="field"><span>In the container</span><input type="text" id="nf-target" value="${esc(nf.target)}" spellcheck="false"></div>
       <label class="check"><input type="checkbox" id="nf-ro" ${nf.ro ? "checked" : ""}> read-only in the container</label>
-      <div class="small dim">Added to ${esc(s.label)}'s volumes in rihtim.yaml; mounted on its next start or restart.</div></div>` : ""}
+      <div class="small dim">Added to ${esc(s.label)}'s volumes in ${(state.workspace && (state.workspace.composeFiles || []).length) ? "its compose file" : "rihtim.yaml"}; mounted on its next start or restart.</div></div>` : ""}
     ${s.generated ? "" : `<label class="radio"><input type="radio" name="nf-kind" value="env" ${nf.kind === "env" ? "checked" : ""}> A new env file</label>
     ${nf.kind === "env" ? `<div class="sub">
       <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path || `envs/${s.name}.env`)}" spellcheck="false"></div>
@@ -1341,7 +1348,7 @@ async function nfCreate() {
     if (nf.kind !== "dir") {
       state.yaml = { service: null };
       state.config = null;
-      f.msg = `<div class="note info row">Made it, and added it to rihtim.yaml.${restartButton(s)}</div>`;
+      f.msg = `<div class="note info row">Made it, and added it to ${esc(s.label)}'s volumes.${restartButton(s)}</div>`;
     } else {
       f.msg = `<div class="note info">Made it: the container sees it already.</div>`;
     }
@@ -1360,18 +1367,38 @@ async function nfCreate() {
 async function renderYaml(body, s) {
   let y = state.yaml;
   if (y.service !== s.name || !y.data) {
-    if (y.service !== s.name) y = state.yaml = { service: s.name, data: null, draft: null, error: "", msg: "", view: "config" };
-    body.innerHTML = `<div class="scroll"><div class="note">Reading rihtim.yaml…</div></div>`;
+    if (y.service !== s.name) y = state.yaml = { service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
+    body.innerHTML = `<div class="scroll"><div class="note">Reading its configuration…</div></div>`;
     try {
-      y.data = await api().ServiceYAML(s.name);
-      y.draft = y.data.config;
-      y.error = "";
+      await loadYaml(y);
     } catch (e) {
       y.error = String(e);
     }
     if (state.selected !== s.name || state.tab !== "yaml") return;
   }
   paintYaml();
+}
+
+// loadYaml reads the service's entries afresh: drafts become what the files hold.
+async function loadYaml(y) {
+  y.data = await api().ServiceYAML(y.service);
+  y.drafts = {};
+  for (const sec of y.data.sections || []) y.drafts[sec.id] = sec.text;
+  if (!y.view || (y.view !== "compose" && !y.drafts.hasOwnProperty(y.view))) y.view = (y.data.sections || [])[0] ? y.data.sections[0].id : "compose";
+  y.error = "";
+}
+
+const yamlSection = (y) => ((y.data && y.data.sections) || []).find((x) => x.id === y.view);
+
+function yamlDirty(y) {
+  const sec = yamlSection(y);
+  return !!sec && y.drafts[sec.id] !== sec.text;
+}
+
+function yamlHint(sec) {
+  if (sec.missing) return `Not in ${esc(sec.file)} yet: the defaults apply. Saved, the entry is added.`;
+  if (sec.id === "compose") return `The service as the project's compose file has it; the rest of ${esc(sec.file)} stays as it is.`;
+  return "What only Rıhtım reads (route, group, build from a branch…); the rest of the file stays as it is.";
 }
 
 function paintYaml() {
@@ -1381,26 +1408,27 @@ function paintYaml() {
   if (!body || !s) return;
   if (y.error && !y.data) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(y.error)}</div></div>`; return; }
   const d = y.data;
-  const dirty = y.draft !== d.config;
+  const sec = yamlSection(y);
+  const dirty = yamlDirty(y);
+  const tabs = (d.sections || []).map((x) => `<button class="${y.view === x.id ? "on" : ""}" data-yaml-view="${esc(x.id)}">${esc(x.file)} › ${esc(x.path)}${y.drafts[x.id] !== x.text ? " •" : ""}</button>`).join("");
   body.innerHTML = `<div class="toolbar">
       <div class="seg">
-        <button class="${y.view === "config" ? "on" : ""}" data-yaml-view="config">${esc(d.file)} › ${esc(d.path)}</button>
-        <button class="${y.view === "compose" ? "on" : ""}" data-yaml-view="compose">docker compose (generated)</button>
+        ${tabs}
+        <button class="${y.view === "compose" ? "on" : ""}" data-yaml-view="compose">docker compose gets</button>
       </div>
       <span class="spacer"></span>
-      <span class="small dim">${y.view === "config"
-        ? (d.missing ? "Not in the file yet: the defaults apply. Saved, the entry is added." : "Only this part of the file; the rest stays as it is.")
-        : "What docker compose gets for it: env files read, paths absolute, gateway labels added. Read-only."}</span>
+      <span class="small dim">${sec ? yamlHint(sec)
+        : "The service with Rıhtım's override merged over it: variables and env files read, paths absolute. Read-only."}</span>
     </div>
     <div class="editor">
       <div id="yaml-msg">${y.msg || ""}</div>
-      ${y.view === "config"
-        ? `${codeEditor({ id: "yaml-text", text: y.draft, lang: "yaml" })}
+      ${sec
+        ? `${codeEditor({ id: "yaml-text", text: y.drafts[sec.id], lang: "yaml" })}
           <div class="row">
             <button class="btn primary" data-yaml="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
             <button class="btn" data-yaml="check">Check</button>
             <button class="btn" data-yaml="revert" ${dirty ? "" : "disabled"}>Revert</button>
-            <span class="small dim">${s.name === "gateway" ? "Applies once the gateway is recreated (Traefik tab, Apply)." : "Applies on the next start or restart; the running container is not touched."}</span>
+            <span class="small dim">${s.gateway ? "Applies once the gateway is recreated (Traefik tab, Apply)." : "Applies on the next start or restart; the running container is not touched."}</span>
           </div>`
         : codeEditor({ text: d.compose || "# Not generated yet: start the stack once.\n", lang: "yaml", readonly: true })}
     </div>`;
@@ -1409,23 +1437,26 @@ function paintYaml() {
 async function yamlAction(kind) {
   const y = state.yaml;
   const s = svc(state.selected);
-  if (!s) return;
+  const sec = yamlSection(y);
+  if (!s || !sec) return;
   try {
     if (kind === "revert") {
-      y.draft = y.data.config;
+      y.drafts[sec.id] = sec.text;
       y.msg = "";
     } else if (kind === "check") {
-      await api().CheckServiceYAML(s.name, y.draft);
-      y.msg = `<div class="note info">Valid: rihtim.yaml loads with it.</div>`;
+      await api().CheckServiceYAML(s.name, sec.id, y.drafts[sec.id]);
+      y.msg = `<div class="note info">Valid: the workspace loads with it.</div>`;
     } else if (kind === "save") {
-      await api().SaveServiceYAML(s.name, y.draft);
-      y.data = await api().ServiceYAML(s.name);
-      y.draft = y.data.config;
+      const others = Object.fromEntries(Object.entries(y.drafts).filter(([id]) => id !== sec.id));
+      await api().SaveServiceYAML(s.name, sec.id, y.drafts[sec.id]);
+      await loadYaml(y);
+      // Unsaved edits of the other entry stay.
+      for (const [id, text] of Object.entries(others)) if (y.drafts.hasOwnProperty(id)) y.drafts[id] = text;
       state.config = null;
       state.files = { service: null };
       const restart = !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
-      const apply = s.name === "gateway" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
-      y.msg = `<div class="note info row">Saved to ${esc(y.data.file)}.${restart}${apply}</div>`;
+      const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
+      y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
       await refreshWorkspace();
     }
   } catch (e) {
@@ -1476,7 +1507,7 @@ function traefikHTML(s) {
   };
   return `
     <div class="row" style="margin-bottom:14px">
-      <button class="btn primary" data-traefik="apply" ${busy("gateway") ? "disabled" : ""} title="Write traefik.yml afresh and start a new gateway container">Apply: recreate the gateway</button>
+      <button class="btn primary" data-traefik="apply" ${busy(s.name) ? "disabled" : ""} title="Write traefik.yml afresh and start a new gateway container">Apply: recreate the gateway</button>
       <button class="btn" data-traefik="reload">Reload</button>
       ${ws.dashboardUrl ? `<button class="btn" data-open="${esc(ws.dashboardUrl)}">Dashboard ↗</button>` : ""}
       <span class="spacer"></span>
@@ -1624,8 +1655,9 @@ async function renderWorkspaces(main) {
       <div class="note">
         <b>New workspace</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,
         and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder
-        and writes <b>rihtim.yaml</b> there: what you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.) A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to
-        your IDE instead of the container.<br><br>
+        and writes a small <b>rihtim.yaml</b> there that names the compose files: docker compose reads them as they are, and runs them with Rıhtım's override on top
+        (the gateway's routes, the switch, the services you turn off). What you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.)
+        A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to your IDE instead of the container.<br><br>
         <b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.
       </div>
     </div>`;
@@ -1644,7 +1676,7 @@ async function loadHome() {
 }
 
 function newImport() {
-  state.imp = { source: null, opts: { source: "", files: [], on: [], target: "", name: "", overwrite: false, inPlace: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
+  state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
 }
 
 async function pickImportSource(kind) {
@@ -1673,7 +1705,17 @@ async function isWorkspaceFolder(dir) {
   } catch (e) { return true; /* not a project */ }
 }
 
-async function inspectImport(path) {
+// startMigrate imports the open (older) workspace again in place.
+async function startMigrate() {
+  const ws = state.workspace;
+  if (!ws || !ws.root) return;
+  newImport();
+  state.view = "import";
+  render();
+  await inspectImport(ws.root, true);
+}
+
+async function inspectImport(path, migrate) {
   const imp = state.imp;
   imp.error = "";
   imp.plan = null;
@@ -1692,9 +1734,17 @@ async function inspectImport(path) {
   if (!src.zip) {
     const d = src.detection;
     o.name = d.name;
-    o.files = d.candidates.map((c) => c.path);
-    o.on = d.candidates.filter((c) => c.main).map((c) => c.path);
+    o.files = d.candidates.filter((c) => c.selected).map((c) => c.path);
+    o.off = [];
     imp.mode = "copy";
+    imp.migrate = !!(migrate && d.previous);
+    if (imp.migrate) {
+      // The older workspace's name and services off are kept (the plan gives them).
+      imp.mode = "inplace";
+      o.overwrite = true;
+      o.name = d.previous.project || d.name;
+      o.off = null;
+    }
   }
   render();
   if (!src.zip) replan();
@@ -1711,6 +1761,7 @@ function replan() {
     try {
       const o = { ...imp.opts, inPlace: imp.mode === "inplace" };
       imp.plan = await api().PlanImport(o);
+      if (imp.opts.off === null) imp.opts.off = imp.plan.options.off || [];
       imp.error = "";
     } catch (e) {
       imp.plan = null;
@@ -1743,15 +1794,20 @@ function renderImport(main) {
   } else {
     const d = src.detection;
     body = `<div class="field"><span>Project</span><span class="mono selectable">${esc(d.projectDir)}</span></div>
-      ${d.workspace && imp.mode === "inplace" ? `<div class="note warn">This folder is already a workspace (rihtim.yaml). <button class="link" data-imp-open="${esc(d.projectDir)}">Open it</button>, or import again to replace its rihtim.yaml:
+      ${imp.migrate && imp.mode === "inplace" ? `<div class="note info">An older workspace: its rihtim.yaml defines the services itself, translated from the compose files once.
+        Imported again in place, rihtim.yaml only names the compose files, and docker compose reads the project as it is. Kept: the project name, the services off,
+        the checkouts builds come from. What only the old rihtim.yaml said (env, volumes, routes it added) is not: it stays in <b>rihtim.yaml.bak</b>.</div>` : ""}
+      ${d.workspace && !imp.migrate && imp.mode === "inplace" ? `<div class="note warn">This folder is already a workspace (rihtim.yaml). <button class="link" data-imp-open="${esc(d.projectDir)}">Open it</button>, or import again to replace its rihtim.yaml:
         <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-overwrite" ${o.overwrite ? "checked" : ""}> replace</label></div>` : ""}
       ${d.workspace && imp.mode === "copy" ? `<div class="note info">This folder is already a workspace (rihtim.yaml): <button class="link" data-imp-open="${esc(d.projectDir)}">open it</button>, or copy the project into a new one below (its rihtim.yaml is not carried over).</div>` : ""}
-      <h2>Compose files <span class="hint">Read like docker compose -f a -f b; a service given twice is merged. Off: imported, turned on later one by one.</span></h2>
-      <table class="grid"><tr><th>File</th><th>Services</th><th style="width:70px">Import</th><th style="width:80px">Start on</th></tr>
-        ${d.candidates.map((c) => `<tr><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">main</span>` : ""}</td>
+      <h2>Compose files <span class="hint">What docker compose reads, as its -f: the project stays as it is, Rıhtım only adds its override on top.</span></h2>
+      <table class="grid"><tr><th>File</th><th>Services</th><th style="width:70px">-f</th></tr>
+        ${d.candidates.map((c) => {
+          const through = c.included && !c.main && d.candidates.some((m) => m.main && o.files.includes(m.path));
+          return `<tr class="${through ? "off" : ""}"><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">main</span>` : ""}${through ? `<span class="tag" title="The main file includes it, or a service of it extends one of its">read through the main file</span>` : ""}</td>
           <td class="dim">${esc((c.services || []).join(", "))}</td>
-          <td><input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}></td>
-          <td><input type="checkbox" data-imp-on="${esc(c.path)}" ${o.on.includes(c.path) ? "checked" : ""} ${o.files.includes(c.path) ? "" : "disabled"}></td></tr>`).join("")}
+          <td>${through ? "" : `<input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}>`}</td></tr>`;
+        }).join("")}
       </table>
       <h2>Workspace</h2>
       <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
@@ -1779,16 +1835,21 @@ function paintImportPreview() {
   const imp = state.imp;
   if (!el || !imp) return;
   const p = imp.plan;
-  if (imp.error) { el.innerHTML = `<h2>Preview</h2><div class="note error">${esc(imp.error)}</div>`; return; }
+  if (imp.error) {
+    el.innerHTML = `<h2>Preview</h2><div class="note error">${esc(imp.error)}</div>
+      <div class="small dim">Pick the compose files the project runs with (docker compose -f …) above: docker compose has to read them as they are.</div>`;
+    return;
+  }
   if (!p) { el.innerHTML = `<h2>Preview</h2><div class="note">${imp.planning ? "Reading the project…" : ""}</div>`; return; }
   el.innerHTML = `<h2>Preview ${imp.planning ? `<span class="hint">updating…</span>` : ""}</h2>
     <div class="note info"><b>Gateway:</b> ${esc(p.gateway)}<br><b>Workspace:</b> <span class="selectable">${esc(p.target)}</span>
       ${p.inPlace ? `<br><span class="dim">In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.</span>`
         : `<br><b>Copied:</b> ${p.copyFiles} files, ${KB(p.copySize)}: ${esc((p.copies || []).join(", "))}${(p.skipped || []).length ? `<span class="dim"> · left out: ${esc(p.skipped.join(", "))}</span>` : ""}
            <br><span class="dim">The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.</span>`}</div>
-    <table class="grid"><tr><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
+    <table class="grid"><tr><th style="width:44px" title="In the stack: Start all starts it. Off: turned on later in the app">On</th><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
       ${(p.services || []).map((s) => `<tr class="${s.enabled ? "" : "off"}">
-        <td><b>${esc(s.name)}</b> ${s.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}</td>
+        <td><input type="checkbox" data-imp-svc="${esc(s.name)}" ${(imp.opts.off || []).includes(s.name) ? "" : "checked"}></td>
+        <td><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="A profile: in the stack while it is on">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
         <td class="dim">${esc(s.group)}</td>
         <td class="mono">${esc(s.build ? "build: " + s.build : s.image)}</td>
         <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">IDE port ${s.localPort}</div>` : ""}` : ""}</td>
@@ -1796,7 +1857,7 @@ function paintImportPreview() {
         <td class="dim small">${esc((s.notes || []).join("; "))}</td></tr>`).join("")}
     </table>
     ${(p.warnings || []).length ? `<div class="note warn" style="margin-top:12px">${p.warnings.map(esc).join("<br>")}</div>` : ""}
-    <details class="yaml"><summary>rihtim.yaml to be written</summary><pre class="block">${esc(p.yaml)}</pre></details>`;
+    <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block">${esc(p.yaml)}</pre></details>`;
 }
 
 async function applyImport() {
@@ -2055,8 +2116,9 @@ document.addEventListener("click", async (ev) => {
   if (d.traefik) return traefikAction(d.traefik);
   if (d.traceUrl) {
     state.trace = { url: d.traceUrl, data: null, loading: false };
-    if (!(state.view === "service" && state.selected === "gateway" && state.tab === "traefik")) {
-      state.view = "service"; state.selected = "gateway"; state.tab = "traefik";
+    const gw = gatewayName();
+    if (!(state.view === "service" && state.selected === gw && state.tab === "traefik")) {
+      state.view = "service"; state.selected = gw; state.tab = "traefik";
       render();
     }
     return traceURL();
@@ -2127,6 +2189,7 @@ document.addEventListener("click", async (ev) => {
     case "down": return task("Down");
     case "update-all": return task("UpdateAll");
     case "new-workspace": newImport(); state.view = "import"; return render();
+    case "migrate": return startMigrate();
     case "export-zip": {
       try {
         const path = await api().ExportZip(false);
@@ -2228,8 +2291,10 @@ document.addEventListener("input", (ev) => {
     return;
   }
   if (t.id === "yaml-text") {
-    state.yaml.draft = t.value;
-    const dirty = state.yaml.draft !== state.yaml.data.config;
+    const sec = yamlSection(state.yaml);
+    if (!sec) return;
+    state.yaml.drafts[sec.id] = t.value;
+    const dirty = yamlDirty(state.yaml);
     document.querySelectorAll("[data-yaml=save],[data-yaml=revert]").forEach((b) => (b.disabled = !dirty));
     return;
   }
@@ -2252,13 +2317,13 @@ document.addEventListener("change", (ev) => {
   if (state.imp && t.dataset.impFile !== undefined) {
     const o = state.imp.opts, f = t.dataset.impFile;
     o.files = t.checked ? [...o.files, f] : o.files.filter((x) => x !== f);
-    if (!t.checked) o.on = o.on.filter((x) => x !== f);
     render();
     return replan();
   }
-  if (state.imp && t.dataset.impOn !== undefined) {
-    const o = state.imp.opts, f = t.dataset.impOn;
-    o.on = t.checked ? [...o.on, f] : o.on.filter((x) => x !== f);
+  if (state.imp && t.dataset.impSvc !== undefined) {
+    const o = state.imp.opts, n = t.dataset.impSvc;
+    const off = o.off || [];
+    o.off = t.checked ? off.filter((x) => x !== n) : [...off, n];
     return replan();
   }
   if (t.name === "imp-mode" && state.imp) {

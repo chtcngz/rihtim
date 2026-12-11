@@ -686,3 +686,6 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .audit-bar { flex-wrap: wrap; }
 .audit-table th, .audit-table td { vertical-align: middle; }
 .ok-text { color: var(--green); }
+
+.migrate-note { display: block; width: calc(100% - 16px); margin: 8px 8px 4px; padding: 7px 10px; border-radius: var(--radius); border: 1px solid rgba(240, 180, 80, .45); background: rgba(240, 180, 80, .08); color: var(--amber); text-align: left; font-size: 12px; cursor: pointer; }
+.migrate-note:hover { background: rgba(240, 180, 80, .16); }
