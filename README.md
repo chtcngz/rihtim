@@ -13,7 +13,7 @@ projesine çevirirsin.
 - **rihtim**: aynısının komut satırı.
 
 ```bash
-rihtim import ~/projects/golge-stack     # compose projesinden workspace (rihtim.yaml yanına yazılır)
+rihtim import ~/projects/golge-stack     # compose projesinden workspace (proje docker compose ile okunur)
 rihtim -C golge-stack up                 # her şey Docker'da, Traefik'in arkasında
 rihtim -C golge-stack export zip golge.zip   # başka makineye
 rihtim import golge.zip                  # ...orada
@@ -24,36 +24,51 @@ rihtim import golge.zip                  # ...orada
 `rihtim import <klasör | compose dosyası | bundle.zip>` ya da uygulamada
 **Workspaces → ＋ New workspace…**.
 
-Okunanlar, docker compose'un okuduğu gibi:
+Proje **çevrilmez**: compose dosyaları tek doğru kaynaktır. Rıhtım projeyi `docker compose config`
+ile docker compose'un kendisine okutur, çalıştırırken de
+`docker compose -f <projenin dosyaları> -f .rihtim/generated/override.yaml up -d` der. `rihtim.yaml`
+yalnızca compose dosyalarını adlandırır ve compose'un karşılığı olmayan birkaç ayarı tutar. Yani
+`include`, `extends`, anchor'lar, `env_file`, `.env`, profiller, göreli yollar tam docker compose'daki
+gibi çalışır; Rıhtım'da açılan proje `docker compose up -d` ile açılanın aynısıdır.
 
-- Klasördeki **bütün compose dosyaları** (`docker-compose.yml`, `ymls/*.yml`, ... iki seviye derine
-  kadar `services:` olan her YAML). Hangilerinin alınacağı ve hangilerinin servislerinin **açık**
-  başlayacağı seçilir (varsayılan: ana dosyanınkiler açık, diğerleri kapalı; uygulamadan tek tek açılır).
-  Birden fazla dosya `docker compose -f a -f b` gibi birleştirilir.
-- YAML anchor'ları ve merge key'leri (`<<: *infra-env`), `include:`, `extends:`.
-- `env_file` → `env_files` (uygulamada düzenlenir), `environment` → `env`.
-- Bind mount'lar (`./imports/initdb:/docker-entrypoint-initdb.d`), named volume'lar, network'ler,
-  `depends_on`, `healthcheck`, `command`... `compose:` altında olduğu gibi.
-- `profiles` olan servisler kapalı gelir. `build:` → klasör bir git reposundaysa `repos` altına
-  alınır (çalışma kopyası derlenir, uygulamadan branch seçilebilir), değilse klasörden düz build.
-- **Traefik:** projenin `traefik` servisi gateway'e dönüşür. Static config'i (command argümanları,
-  `TRAEFIK_*` env'leri ya da mount edilen `traefik.yml`), entry point'leri (`kafka :8098` gibi), port'ları,
-  mount'ları, dynamic config dosyaları ve dashboard'u korunur. Servislerin `traefik.*` label'ları
-  (TCP router'lar, Host kuralları, TLS) aynen çalışır. `:80` entry point'inde düz bir
-  `PathPrefix(`/x`)` router'ı (en fazla aynı prefix'in stripprefix'i ile) **route**'a çevrilir: o
-  servis artık IDE'ye yönlendirilebilir.
+- **Compose dosyaları:** varsayılan ana dosya (`compose.yaml`, `docker-compose.yml`...); onun
+  `include` ettiği ya da `extends` ile kullandığı dosyalar onun üzerinden okunur. Proje
+  `docker compose -f a.yml -f b.yml` ile çalışıyorsa `-f` ile (uygulamada tablodan) seçilir.
+- **Servisler:** hepsi açık gelir; `--off <servis>` (uygulamada servis tablosundaki kutu) bir servisi
+  sonradan açılmak üzere stack dışında bırakır. `profiles` olan servisler profili açıkken stack'tedir.
+- **Rıhtım'ın override'ı** (`.rihtim/generated/override.yaml`) yalnızca eklemeleri tutar: kapalı
+  servisler (`profiles: [rihtim-off]`), kapalı servise olan `depends_on`'ların düşürülmesi, gateway'in
+  static config'i ve port'ları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen
+  env'ler, başka bir image sürümü, branch'ten build. Compose ≥ 2.24.4 gerekir (`!override`/`!reset`).
+- `build:` → context bir git reposundaysa çalışma kopyası derlenir, uygulamadan (ya da
+  `rihtim ref`) branch seçilebilir; değilse klasörden düz build.
+- **Traefik:** projenin `traefik` servisi (ya da image'ı `traefik` olan ilk servis) gateway olur:
+  kendi entry point'leri, mount'ları, dynamic dosyaları ve label'larıyla çalışır, Rıhtım static
+  config'ini ve route'larını ekler. Projede Traefik yoksa Rıhtım kendi gateway'ini ekler.
+  `:80`/`:443` entry point'inde düz bir `PathPrefix(`/x`)` router'ı **route** olur: o servis IDE'ye
+  yönlendirilebilir.
 
 Nereye yazılır:
 
 - **Yeni workspace** (varsayılan): proje, workspaces klasöründe yeni bir klasöre kopyalanır
   (`Belgeler\Rihtim\<ad>`; doluysa `<ad>-2`; `--to <klasör>` ile başka yer). Kopyalanan: projenin
   tamamı; `.git`, `node_modules`, `.idea`, `.gradle`, `.venv`, eski `.rihtim/` ve `rihtim.yaml` hariç.
-  `rihtim.yaml` kopyaya yazılır. Uygulamadaki her düzenleme kopyaya gider, **asıl projeye dokunulmaz**.
-  Build klasörleri ve git repoları kopyalanmaz, oldukları yerden okunur.
+  Uygulamadaki her düzenleme kopyaya gider, **asıl projeye dokunulmaz**. Kopyada `.git` olmadığı için
+  build context'i bir git reposunda olan servisler o repodan derlenir (`build.repo`).
 - **Yerinde** (`--in-place`, uygulamada "This folder itself"): `rihtim.yaml` compose
   dosyasının yanına. Bundan sonra uygulamadaki düzenlemeler projenin kendi dosyalarını değiştirir.
 
 `--dry-run` yazılacak `rihtim.yaml`'ı gösterir, `--json` planı JSON olarak verir.
+
+### Eski workspace'ler: `rihtim migrate`
+
+Önceki sürümlerin import'u compose dosyalarını `rihtim.yaml`'a çeviriyordu (servisler `rihtim.yaml`'da
+tanımlı). Böyle bir workspace aynen çalışmaya devam eder; compose dosyalarına geçmek için
+`rihtim -C <workspace> migrate [-f <dosya>]... [--dry-run]` ya da uygulamada kenar çubuğundaki
+**Older workspace: let docker compose read the project →**. Workspace yerinde yeniden import edilir:
+proje adı, kapalı servisler ve build'lerin repo/branch'i korunur, eski dosya `rihtim.yaml.bak` olarak
+kalır. Yalnızca eski `rihtim.yaml`'da olan ayarlar (oraya elle eklenmiş env, volume...) taşınmaz:
+gerekiyorsa compose dosyalarına yazılır.
 
 ## Uygulamada bir servis
 
@@ -62,8 +77,8 @@ Servise tıklayınca sekmeler:
 | Sekme | Ne var |
 |---|---|
 | Logs, Environment, Build/Image | Loglar, env'ler (hangisi hangi dosyadan), derleme |
-| **Files** | IntelliJ'deki proje ağacı gibi: servisin okuduğu workspace dosyaları, yani `env_files` ve bind mount'lar (`./imports/jasper/jasper.sh → /jasper.sh`, mount edilen klasörlerin içi). Klasörler açılıp kapanır, tıklanan dosya açılır. Metin dosyaları (yml, properties, sh, conf, sql, env...) renkli ve satır numaralı bir editörde düzenlenir (Ctrl+S); dosya yerinde yazılır, container hemen görür. Zip gibi ikili dosyalar **Replace…** ile değiştirilir. **＋** yeni dosya ekler: mount edilen bir klasöre, yeni bir mount olarak ya da yeni env dosyası olarak. Workspace dışındaki dosyalar salt okunurdur |
-| **YAML** | Servisin `rihtim.yaml`'daki kendi bölümü, düzenlenebilir (dosyanın geri kalanına dokunulmaz; kaydetmeden önce bütün dosya doğrulanır). Yanında docker compose'a giden hâli (salt okunur) |
+| **Files** | IntelliJ'deki proje ağacı gibi: servisin okuduğu workspace dosyaları, yani tanımlandığı compose dosyası, `extends` tabanı, `env_file`'lar ve bind mount'lar (`./imports/jasper/jasper.sh → /jasper.sh`, mount edilen klasörlerin içi). Klasörler açılıp kapanır, tıklanan dosya açılır. Metin dosyaları (yml, properties, sh, conf, sql, env...) renkli ve satır numaralı bir editörde düzenlenir (Ctrl+S); dosya yerinde yazılır, container hemen görür. Zip gibi ikili dosyalar **Replace…** ile değiştirilir. **＋** yeni dosya ekler: mount edilen bir klasöre, yeni bir mount olarak ya da yeni env dosyası olarak (servisin compose dosyasına eklenir). Compose dosyası kaydedilmeden önce docker compose'a okutulur. Workspace dışındaki dosyalar salt okunurdur |
+| **YAML** | Servisin compose dosyasındaki bölümü ve `rihtim.yaml`'daki bölümü, ayrı ayrı düzenlenebilir (dosyaların geri kalanına dokunulmaz; kaydetmeden önce proje docker compose'a okutulur). Yanında docker compose'a giden hâli: override'la birleşmiş, salt okunur |
 
 Gateway servisinin (kenar çubuğunda **traefik**) ayrıca **Traefik** sekmesi var: neyin nereden
 ayarlandığı (static config, dynamic dosyalar, label'lar, route'lar, port/mount'lar), Rıhtım'ın route'ları
@@ -205,63 +220,55 @@ projesi, gateway'i, durumu (`.rihtim/`) ve env'leri var; aynı anda birden fazla
 
 ## `rihtim.yaml`
 
+Bir compose projesinin workspace'inde `rihtim.yaml` kısadır; servisler compose dosyalarındadır:
+
 ```yaml
 project: golge-stack
+compose:
+  files: [docker-compose.yml]       # docker compose -f ...; boşsa ana dosya
+  env_files: []                     # docker compose --env-file ...; boşsa .env
 gateway:
-  kind: traefik
-  port: ${GATEWAY_PORT:-80}
-  static_file: ./imports/traefik/traefik.yml   # projenin traefik.yml'ı (isteğe bağlı)
+  service: traefik                  # gateway olan servis (varsayılan: bulunur); none: Rıhtım'ın kendi gateway'i
+  port: 80                          # varsayılan: traefik servisinin :80'e yayınlanan portu
   dashboard_port: 8089
-  compose: {ports: ["8098:8098"], volumes: ["./imports/traefik/dynamic:/etc/traefik/dynamic:ro"]}
-services:
-  kafka:
-    group: core
-    image: confluentinc/cp-kafka:${KAFKA_VERSION}
-    env_files: [./envs/infra/.env.kafka]       # sırayla okunur, env üstüne yazar
-    compose:
-      labels: ["traefik.tcp.routers.kafka.rule=HostSNI(`*`)", "traefik.tcp.routers.kafka.entrypoints=kafka"]
-  train-service:
-    group: train
-    profiles: [train, all]   # compose'daki gibi: profillerinden biri açıkken stack'te
-    extends: {file: ./ymls/common.yml, service: golge-env}   # her seferinde oradan okunur
-    image: ${MIRSAD_REPO}/train-service/${BRANCH}:${MIDAS_SERVICE_VERSION}
-    port: 8080
-    route: /api/train
-    strip_prefix: false      # replace-path middleware'i yapıyor
-    router:
-      entrypoints: [websecure]
-      tls: true
-      middlewares: [simple-chain@file]
+services:                           # yalnızca compose'un karşılığı olmayanlar
   api:
-    group: common
-    image: registry.example.com/api:latest   # ya da build: {repo: ..., ...} / build: {context: ./api}
-    port: 8081           # container'daki port
     local_port: 8081     # IDE'den çalışınca dinlediği port; gateway önce onu dener
-    route: /api          # gateway öneki (strip_prefix: false ile silinmez)
     switch: true         # makinende koşarken container'ı durur
-    env: {DB_HOST: postgis}
     host_env: {DB_HOST: localhost}   # IDE'de çalıştırmak için env'ler
+  train-service:
+    route: /api/train    # varsayılan: servisin Traefik PathPrefix router'ı; none: route yok
+    strip_prefix: false
+    router: {entrypoints: [websecure], tls: true, middlewares: [simple-chain@file]}
+  backoffice:
+    enabled: false       # stack dışında, uygulamadan açılır
+    group: tools
+    build: {repo: ../backoffice, context: app, ref: develop}   # branch'ten build
 ```
 
-- **profiles**: compose'daki anlamıyla. Kenar çubuğundaki profil düğmeleri (ya da
-  `rihtim profile on train`) o profildeki servisleri stack'e katar/çıkarır; açılan profil servislerini
-  başlatmaz, **Start all** (ya da servisin kendi Start'ı) başlatır. Profili olan bir workspace'te
-  en az bir profil hep açıktır: sonuncusu kapatılamaz, hiçbiri açık değilse ilki açılır. Bir
-  servisin kendi aç/kapa ayarı profilden önce gelir.
+- **profiles**: compose'daki anlamıyla, compose dosyasında yazılır. Kenar çubuğundaki profil düğmeleri
+  (ya da `rihtim profile on train`) o profildeki servisleri stack'e katar/çıkarır; açılan profil
+  servislerini başlatmaz, **Start all** (ya da servisin kendi Start'ı) başlatır. Profili olan bir
+  workspace'te en az bir profil hep açıktır: sonuncusu kapatılamaz, hiçbiri açık değilse ilki açılır.
+  Bir servisin kendi aç/kapa ayarı profilden önce gelir. `COMPOSE_PROFILES` dikkate alınmaz: hangi
+  servisin koşacağına uygulama karar verir.
 - Workspace açmak hiçbir şeyi başlatmaz; stack çalışmıyorken yapılan değişiklikler (profil, servis
-  kapatma, env) yalnızca üretilen dosyalara yazılır.
-- **extends**: bağlantı korunur, taban servis (`golge-env`) her `generate`'te dosyasından okunup
-  birleştirilir (image, env_file, environment, labels, volumes...). Taban dosyası servisin Files
-  sekmesinde ilk sıradadır; düzenlediğinde onu kullanan bütün servisler bir sonraki restart'ta alır.
+  kapatma, env) yalnızca üretilen override'a yazılır.
+- Gruplar compose dosyasından gelir: ana dosyanın servisleri `core`, `ymls/train.yml`'dakiler `train`.
 
 Değerler compose gibi açılır: `${VAR}`, `${VAR:-varsayılan}`, `$$`. Değişkenler ortam değişkenlerinden,
-sonra `.env`'den gelir. Eski `devenv.yaml` workspace'leri de okunur.
+sonra `.env`'den gelir.
+
+Servisleri kendisi tanımlayan `rihtim.yaml` (compose dosyası olmayan elle yazılmış workspace'ler,
+`examples/microservices` gibi, ve eski import'lar) de okunur; o biçimde `services` altında `image`,
+`build`, `env_files`, `env`, `compose: {...}` yazılır. Eski `devenv.yaml` workspace'leri de okunur.
 
 ## Komutlar
 
 | Komut | Ne yapar |
 |---|---|
 | `rihtim import ...` / `export ...` / `workspaces [home <klasör>]` | Yukarıda |
+| `rihtim migrate [-f <dosya>]... [--dry-run]` | Eski workspace: servisler `rihtim.yaml` yerine compose dosyalarından okunur |
 | `rihtim up [servis...]` / `down` / `reset [-y]` | Başlat / durdur (veri kalır) / durdur ve volume'ları sil |
 | `rihtim status [--json]` | Ne nerede koşuyor |
 | `rihtim start\|stop\|restart <servis>` | |
@@ -274,12 +281,14 @@ sonra `.env`'den gelir. Eski `devenv.yaml` workspace'leri de okunur.
 | `rihtim logs [-n N] [--no-follow] [servis...]` | `switch`: neyi neden durdurdu, route'lar nereye gidiyor |
 | `rihtim env <servis> [--intellij]` | IDE için env'ler |
 | `rihtim local\|docker <servis>` | Container'ı kapalı tut (açılış debug'ı) / geri al |
-| `rihtim check` / `generate` | Doğrula / compose ve gateway config'ini yaz |
+| `rihtim check` / `generate` | Doğrula / override'ı ve gateway config'ini yaz |
+| `rihtim yaml <servis> [--compose]` / `files <servis>` | Servisin compose ve `rihtim.yaml` bölümleri (`--compose`: docker compose'a giden hâli) / okuduğu dosyalar |
 
 ## Örnekler
 
-- `examples/compose-sample`: Traefik'li, `envs/`, `imports/`, `ymls/` yapısında örnek bir compose
-  projesi ve import edilmiş `rihtim.yaml`'ı. `rihtim import examples/compose-sample --dry-run`.
+- `examples/compose-sample`: Traefik'li, `envs/`, `imports/`, `ymls/` (`include` ve `extends` ile)
+  yapısında örnek bir compose projesi ve yerinde import edilmiş `rihtim.yaml`'ı.
+  `rihtim import examples/compose-sample --dry-run`.
 - `examples/microservices`: bir repodan build edilen servisler, IDE'ye geçiş (switch), Kafka/Postgres
   ve kapalı başlayan örnek servislerle genel bir `rihtim.yaml`.
 

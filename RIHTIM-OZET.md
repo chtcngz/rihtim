@@ -18,21 +18,17 @@ yapıda bir örnek kuruldu: `examples/compose-sample`.
 
 ## Import nasıl çalışıyor
 
-1. Klasördeki bütün compose dosyalarını bulur (`docker-compose.yml`, `ymls/*.yml`; iki seviye).
-   Her dosya için "al" ve "açık başlasın" seçilir. Varsayılan: ana dosyadakiler açık, `ymls/` altındakiler
-   alınır ama kapalı gelir, uygulamadan tek tek açılır.
-2. docker compose gibi okur: anchor/merge key, `include`, `extends`, çoklu `-f` birleştirme, `.env`
-   değişkenleri (`${KAFKA_VERSION}`).
-3. Dönüştürür:
-   - `env_file` → `env_files` (uygulamadaki Configuration'da sekme olarak düzenlenir,
-     Environment tablosu her değişkenin hangi dosyadan geldiğini gösterir)
-   - mount'lar, volume'lar, network'ler, healthcheck, depends_on → aynen
-   - `build:` → klasör git reposundaysa repo olarak (branch seçilebilir), değilse düz klasör build'i
-   - `profiles` → kapalı servis
-   - **traefik servisi → gateway.** `command` argümanları, `TRAEFIK_*` env'leri ya da mount edilen
-     `traefik.yml` static config olur; `kafka :8098` gibi entry point'ler, port'lar, dashboard korunur
-   - **traefik label'ları:** TCP router'lar (`HostSNI(`*`)`), Host kuralları, TLS aynen çalışır.
-     `:80`'de düz `PathPrefix(`/x`)` router'ı **route**'a çevrilir; o servis artık IDE'ye yönlendirilebilir
+> Beşinci turda değişti (aşağıda): compose dosyaları artık `rihtim.yaml`'a **çevrilmiyor**,
+> docker compose'un kendisi okuyor ve çalıştırıyor.
+
+1. Klasördeki compose dosyalarını bulur (`docker-compose.yml`, `ymls/*.yml`; iki seviye). Varsayılan
+   ana dosyadır; onun `include` ettiği ve `extends` ile kullandığı dosyalar onun üzerinden okunur.
+   Proje `-f a -f b` ile çalışıyorsa dosyalar seçilir.
+2. Projeyi **docker compose'a okutur** (`docker compose config`): anchor, `include`, `extends`,
+   `env_file`, `.env`, profiller, göreli yollar tam compose'daki gibi.
+3. `rihtim.yaml`'a yalnızca compose dosyalarının adını ve compose'un karşılığı olmayan ayarları yazar
+   (kapalı servisler, kopyada build'in repo'su). Route'lar Traefik label'larından, gruplar dosya
+   adlarından, env'lerin kaynağı compose'un modelinden okunur.
 4. Projeyi **yeni bir workspace klasörüne kopyalar** ve `rihtim.yaml`'ı oraya yazar; asıl projeye
    dokunmaz. Ayrıntısı aşağıda, "Değişiklikler nereye yazılıyor". Workspace listeye eklenir.
 
@@ -138,6 +134,41 @@ kendinden imzalı `sample.crt`, `replace-path` / `block-swagger` / `redirect-to-
 Not: `redirectScheme`'de `port` yoksa Traefik https isteğini de 443'e yönlendirir. Örnek websecure'u
 8443'ten açtığı için orada `port: "8443"` verildi; trace bu durumu da gösteriyor.
 
+## Beşinci tur: rihtim.yaml'a çevirmek yerine doğrudan docker compose
+
+Sorun: import compose dosyalarını kendi `rihtim.yaml` biçimine çeviriyordu; her compose özelliği
+(`include`'un `project_directory`'si, `.env` ayrıştırma...) ayrıca taklit edilmek zorundaydı ve
+çeviriden hatalar çıkıyordu.
+
+Şimdi:
+
+| | |
+|---|---|
+| Servislerin kaynağı | Projenin compose dosyaları, olduğu gibi. Rıhtım onları `docker compose config --format json` ile okur (kendi YAML ayrıştırıcısı yok) |
+| Çalıştırma | `docker compose -p <proje> -f <projenin dosyaları> -f .rihtim/generated/override.yaml up -d` |
+| Override | Yalnızca Rıhtım'ın eklemeleri: kapalı servisler `profiles: !override [rihtim-off]`, kapalı servise olan `depends_on`'un düşürülmesi, projenin Traefik'ine Rıhtım'ın static config'i ve portları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen env'ler, varyantın image'ları, branch'ten build. Compose ≥ 2.24.4 |
+| `rihtim.yaml` | Birkaç satır: `project`, `compose.files`, gerekirse servis başına `route`, `local_port`, `switch`, `enabled: false`, `group`, `build: {repo, ref}` |
+| YAML sekmesi | İki bölüm: servisin compose dosyasındaki tanımı (düzenlenir, kaydetmeden önce docker compose'a okutulur) ve `rihtim.yaml`'daki bölümü; yanında docker compose'a giden birleşmiş hâli |
+| Files sekmesi | Servisin compose dosyası en üstte; ＋ ile eklenen mount/env dosyası compose dosyasına yazılır |
+| Gateway | Projenin `traefik` servisi kendi adıyla, kendi grubunda; projede Traefik yoksa Rıhtım'ın kendi gateway'i |
+| Eski workspace'ler | Aynen çalışır. `rihtim migrate` ya da uygulamadaki **Older workspace…** notu yerinde yeniden import eder: proje adı, kapalı servisler, build repo/branch'leri korunur; eski dosya `rihtim.yaml.bak` |
+| Export compose | Projenin dosyaları + override'ın birleşimi (`docker compose config`), yollar göreli |
+
+Denenenler (bu tur, Docker 29 / compose 5.7 ile):
+
+| Ne | Sonuç |
+|---|---|
+| `go test ./internal/...`, `go vet` | geçti |
+| `examples/compose-sample` import (kopya) + `up`, kafka/postgis kapalı | `/api/hello` → api (prefix silinmiş), `/` → web, `Host: train.localhost` → train (projenin label'ı), dashboard 200; api'nin postgis bağımlılığı düşürüldü |
+| `train` profili + `up` | `https://localhost:8443/api/train/x` → train-service, `simple-chain` (replace-path) uygulanmış |
+| Switch: makinede :8081 | `/api` makineye geçti, süreç kapanınca container'a döndü |
+| Servis kapat/aç | container silindi, açınca geri geldi |
+| Branch'ten build (`rihtim ref app feature`, `update`) | feature branch'i derlendi; `--reset` ile çalışma kopyasına döndü |
+| Varyant (başka proje adı, başka redis image'ı) | override'da image, `sample-v2-redis-1` redis:7.4 ile koştu |
+| `export compose` | `docker compose config -q` geçerli, mutlak yol yok |
+| Eski biçimde workspace → `rihtim migrate` | yeni `rihtim.yaml`, `.bak`, birleşmiş config geçerli |
+| Masaüstü arayüzü | gerçek Go verisiyle tarayıcıda: YAML sekmesi (iki bölüm + birleşmiş), gateway, Files, Configuration, import sihirbazı (dosya ve servis seçimi), migrate notu; JS hatası yok |
+
 ## Export
 
 - **Export bundle** (`rihtim export zip x.zip`): workspace + kullandığı dosyalar. `.env` girmez; yerine
@@ -165,21 +196,18 @@ Not: `redirectScheme`'de `port` yoksa Traefik https isteğini de 443'e yönlendi
 | | |
 |---|---|
 | `bin/rihtim-desktop.exe`, `bin/rihtim.exe` | Windows derlemeleri |
-| `internal/importer/` | compose okuma, dönüştürme, Traefik → gateway |
+| `internal/importer/` | compose dosyalarını bulma, `rihtim.yaml`'ı yazma, eski workspace'i taşıma (migrate) |
+| `internal/config/compose.go`, `gateway.go` | projeyi docker compose'a okutma, servisler, route'lar, gateway |
+| `internal/generate/override.go` | Rıhtım'ın compose override'ı |
 | `internal/generate/traefik.go`, `switch.sh` | Traefik config'i ve dinamik rotalar |
 | `internal/bundle/`, `internal/workspaces/` | export/import zip, workspace listesi |
 | `cmd/rihtim/workspace_cmds.go` | `import`, `export`, `workspaces` komutları |
-| `examples/compose-sample/` | ekran görüntüsündeki yapıda örnek proje + import edilmiş `rihtim.yaml` |
+| `examples/compose-sample/` | ekran görüntüsündeki yapıda örnek proje (`include`, `extends`) + yerinde import edilmiş `rihtim.yaml` |
 | `examples/microservices/` | kaynaktan build edilen servisler, switch ve örnek servislerle genel bir `rihtim.yaml` |
 
 ## Bilmen gerekenler
 
-- **Hiçbir şey commit edilmedi.** Değişiklikler `claude/hopeful-lamport-08nl6u` branch'inin çalışma
-  kopyasında.
-- **Çalışan stack'ler:** `sample-stack` hâlâ koşuyor (8088, 8089, 8098, 19092 port'ları);
-  durdurmak için `bin\rihtim.exe -C sample-stack down`.
-- Gerçek projen (ekran görüntüsündeki) üzerinde denenmedi; onu verdiğinde ilk iş
-  `rihtim import <klasör> --dry-run` ile ne çıkacağına bakmak olur. Dönüştürülemeyen şeyler
-  (configs/secrets, karmaşık router kuralları) uyarı olarak listelenir ve label olarak bırakılır.
-- Henüz yok: Traefik middleware'lerini route'a bağlayan arayüz, compose `configs`/`secrets`,
-  Linux/macOS'ta masaüstü testi.
+- Gerçek projen (ekran görüntüsündeki) üzerinde denenmedi. Proje `docker compose up -d` ile açılıyorsa
+  Rıhtım'da da aynı şekilde açılır; açılmıyorsa hata docker compose'un kendi mesajıdır
+  (`rihtim import <klasör> --dry-run` ile önce bakılabilir).
+- Henüz yok: Traefik middleware'lerini route'a bağlayan arayüz, Linux/macOS'ta masaüstü testi.
