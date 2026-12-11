@@ -325,6 +325,12 @@ svg.fo { flex: none; width: 16px; height: 16px; color: #8c8f96; }
 .code-area textarea.code-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 8px 14px 8px 12px; border: 0; border-radius: 0; background: transparent; color: transparent; caret-color: #ced0d6; white-space: pre; overflow: auto; resize: none; outline: none; }
 .code-area textarea.code-input::selection { background: rgba(46, 92, 184, .45); color: transparent; }
 .code-area textarea.code-input[readonly] { caret-color: transparent; }
+/* the syntax check: the line it found wrong, and its message at the bottom */
+.code-editor.has-problem { border-color: rgba(240, 98, 109, .55); }
+.code-editor .errline { display: none; position: absolute; left: 0; right: 0; top: 0; height: 19px; background: rgba(240, 98, 109, .13); box-shadow: inset 2px 0 0 #f0626d; pointer-events: none; }
+.code-editor .code-problem { position: absolute; left: 10px; right: 18px; bottom: 10px; z-index: 2; width: auto; max-width: max-content; margin-left: auto; padding: 4px 9px; border: 1px solid rgba(240, 98, 109, .5); border-radius: 4px; background: #3a2427; color: #f3a6ac; font: 12px/17px var(--mono); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.code-editor .code-problem[hidden] { display: none; }
+pre.code-block { color: #bcbec4; background: #1e1f22; }
 .t-key { color: #cf8e6d; }
 .t-comment { color: #7a7e85; font-style: italic; }
 .t-str { color: #6aab73; }

@@ -43,6 +43,12 @@ func (a *App) SaveFile(path, content string) error {
 	return nil
 }
 
+// CheckText tells whether a text is valid for its file (name: yml, yaml, json, .env...; env: an
+// env file whatever its name), without saving it: the editor checks as it is typed in.
+func (a *App) CheckText(name, content string, env bool) error {
+	return stack.CheckText(name, content, env)
+}
+
 // ReplaceFile asks for a file and copies it over a service's file (a new export.zip); false when
 // the developer picked none.
 func (a *App) ReplaceFile(path string) (bool, error) {

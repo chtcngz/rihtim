@@ -94,9 +94,16 @@ function langOf(name) {
 function highlight(text, lang) {
   if (text.length > ED_MAX_COLORED) return edEsc(text);
   const line = LANGS[lang] || LANGS.plain;
+  // A file written on Windows ends its lines with \r\n: the rules see the line without the \r (in
+  // JavaScript `.` and `$` stop before it, so no key of a CRLF file was colored).
+  const color = (l) => (l.endsWith("\r") ? line(l.slice(0, -1)) : line(l));
   // A last empty line still takes its height under the textarea.
-  return text.split("\n").map(line).join("\n") + (text.endsWith("\n") ? " " : "");
+  return text.split("\n").map(color).join("\n") + (text.endsWith("\n") ? " " : "");
 }
+
+// The languages the editor checks as they are typed (the same check a save does), by the name the
+// check goes by; a text of another language is not checked.
+const ED_CHECK = { yaml: "file.yml", json: "file.json", env: ".env" };
 
 function lineCount(text) {
   let n = 1;
@@ -111,15 +118,64 @@ function gutterText(n) {
 }
 
 // codeEditor is the editor's markup; the textarea keeps the id given (the app's handlers go by it).
-function codeEditor({ id = "", text = "", lang = "plain", readonly = false }) {
+// check: the file's name, for its syntax check (yml, json, .env...); by default the language's. env:
+// an env file whatever its name.
+function codeEditor({ id = "", text = "", lang = "plain", readonly = false, check = "", env = false }) {
   const n = lineCount(text);
-  return `<div class="code-editor" data-lang="${lang}" style="--digits:${String(n).length}">
+  env = env || lang === "env";
+  const name = readonly ? "" : check || ED_CHECK[lang] || (env ? ".env" : "");
+  return `<div class="code-editor" data-lang="${lang}" ${name ? `data-check="${edEsc(name)}" data-check-env="${env ? 1 : ""}"` : ""} style="--digits:${String(n).length}">
     <div class="gutter"><div class="gutter-inner">${gutterText(n)}</div></div>
     <div class="code-area">
       <div class="curline"></div>
+      <div class="errline"></div>
       <pre class="hl" aria-hidden="true"><code>${highlight(text, lang)}</code></pre>
       <textarea ${id ? `id="${id}"` : ""} class="code-input" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" ${readonly ? "readonly" : ""}>${edEsc(text)}</textarea>
+      <button class="code-problem" hidden title="Go to the line"></button>
     </div></div>`;
+}
+
+// --- the syntax check, as it is typed --------------------------------------------------------------------
+
+const checkTimers = new WeakMap();
+const checkSeq = new WeakMap();
+
+// codeCheck checks the editor's text (a moment after the last key) and shows what is wrong: the line,
+// marked, and the message at the bottom.
+function codeCheck(ta, delay = 350) {
+  const ed = ta.closest(".code-editor");
+  if (!ed || !ed.dataset.check) return;
+  clearTimeout(checkTimers.get(ta));
+  checkTimers.set(ta, setTimeout(async () => {
+    const app = window.go && window.go.main && window.go.main.App;
+    if (!app || !app.CheckText || !ta.isConnected) return;
+    const seq = (checkSeq.get(ta) || 0) + 1;
+    checkSeq.set(ta, seq);
+    let problem = "";
+    try {
+      await app.CheckText(ed.dataset.check, ta.value, !!ed.dataset.checkEnv);
+    } catch (e) {
+      problem = String(e && e.message ? e.message : e);
+    }
+    if (checkSeq.get(ta) !== seq || !ta.isConnected) return; // a newer check is on its way
+    codeProblem(ed, ta, problem);
+  }, delay));
+}
+
+// codeProblem shows what the check found ("" : nothing wrong).
+function codeProblem(ed, ta, problem) {
+  // "file.yml: yaml: line 3: mapping values...": the line, and the message without the file's name.
+  const msg = problem.replace(/^[^:\n]*\.(?:ya?ml|json|env)[^:\n]*:\s*/i, "").replace(/^\.env[^:\n]*:\s*/i, "").replace(/^yaml:\s*/, "");
+  const m = msg.match(/\bline (\d+)\b/);
+  ed.dataset.errLine = problem && m ? m[1] : "";
+  ed.classList.toggle("has-problem", !!problem);
+  const b = ed.querySelector(".code-problem");
+  if (b) {
+    b.hidden = !problem;
+    b.textContent = problem ? "⚠ " + msg : "";
+    b.title = problem ? (m ? `${problem}\nClick: go to line ${m[1]}` : problem) : "";
+  }
+  codeErrLine(ed, ta);
 }
 
 const pending = new WeakSet();
@@ -151,7 +207,17 @@ function codeSync(ta) {
   if (!ed) return;
   ed.querySelector("pre.hl code").style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   ed.querySelector(".gutter-inner").style.transform = `translateY(${-ta.scrollTop}px)`;
+  codeErrLine(ed, ta);
   codeCaret(ta);
+}
+
+// codeErrLine puts the mark of the line the check found wrong where that line is now.
+function codeErrLine(ed, ta) {
+  const mark = ed.querySelector(".errline");
+  if (!mark) return;
+  const line = parseInt(ed.dataset.errLine, 10);
+  mark.style.display = line > 0 ? "block" : "none";
+  if (line > 0) mark.style.transform = `translateY(${ED_PAD + (line - 1) * ED_LINE - ta.scrollTop}px)`;
 }
 
 // codeCaret marks the caret's line.
@@ -177,8 +243,36 @@ function codeEnter(ta, ev) {
 }
 
 document.addEventListener("input", (ev) => {
-  if (ev.target.classList && ev.target.classList.contains("code-input")) codeRefresh(ev.target);
+  if (ev.target.classList && ev.target.classList.contains("code-input")) {
+    codeRefresh(ev.target);
+    codeCheck(ev.target);
+  }
 }, true);
+
+// An editor put on the page is checked at once: a file opened shows what is wrong in it.
+new MutationObserver(() => {
+  document.querySelectorAll(".code-editor[data-check]:not([data-checked])").forEach((ed) => {
+    ed.dataset.checked = "1";
+    const ta = ed.querySelector("textarea.code-input");
+    if (ta) codeCheck(ta, 0);
+  });
+}).observe(document.documentElement, { childList: true, subtree: true });
+
+// The message goes to the line it names.
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest && ev.target.closest(".code-problem");
+  if (!b) return;
+  const ed = b.closest(".code-editor"), ta = ed && ed.querySelector("textarea.code-input");
+  const line = parseInt(ed && ed.dataset.errLine, 10);
+  if (!ta || !(line > 0)) return;
+  let at = 0;
+  for (let i = 1; i < line && at >= 0; i++) at = ta.value.indexOf("\n", at) + 1 || -1;
+  if (at < 0) return;
+  ta.focus();
+  ta.setSelectionRange(at, at);
+  ta.scrollTop = Math.max(0, (line - 1) * ED_LINE - ta.clientHeight / 3);
+  codeSync(ta);
+});
 document.addEventListener("scroll", (ev) => {
   if (ev.target.classList && ev.target.classList.contains("code-input")) codeSync(ev.target);
 }, true);

@@ -417,6 +417,11 @@ func CheckText(path, content string, env bool) error {
 		if !json.Valid([]byte(content)) {
 			var v any
 			err := json.Unmarshal([]byte(content), &v)
+			var se *json.SyntaxError
+			if errors.As(err, &se) {
+				at := min(max(int(se.Offset)-1, 0), len(content))
+				return fmt.Errorf("%s: line %d: %w", filepath.Base(path), 1+strings.Count(content[:at], "\n"), err)
+			}
 			return fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
 	}

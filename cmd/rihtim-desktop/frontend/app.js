@@ -1218,7 +1218,8 @@ function filePane(s, file) {
     ${file.generated ? `<div class="note info">Rıhtım writes this from the project and rihtim.yaml: read-only here.</div>` : ""}
     ${file.outside ? `<div class="note info">Out of the workspace (<span class="mono selectable">${esc(file.path)}</span>): Rıhtım does not change files outside it, read-only here.
       To edit it, copy it into the workspace and point the mount there (YAML tab).</div>` : ""}
-    ${codeEditor({ id: "file-text", text: f.draft, lang: langOf(file.rel), readonly: file.generated || file.outside })}
+    ${codeEditor({ id: "file-text", text: f.draft, lang: m.kind === "env" && langOf(file.rel) === "plain" ? "env" : langOf(file.rel), readonly: file.generated || file.outside,
+      check: /\.(ya?ml|json)$/i.test(file.rel) || m.kind === "env" || langOf(file.rel) === "env" ? baseName(file.rel) : "", env: m.kind === "env" })}
     ${file.generated || file.outside ? "" : `<div class="row">
       <button class="btn primary" data-file-op="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
       <button class="btn" data-file-op="revert" ${dirty ? "" : "disabled"}>Revert</button>
@@ -1904,7 +1905,7 @@ function paintImportPreview() {
       The project <b>${esc(p.name)}</b> has volumes in Docker from before: <span class="mono">${esc(p.volumes.join(", "))}</span>.
       ${imp.opts.keepVolumes ? "Kept: the workspace's first start uses them as they are." : "The workspace's first start deletes them, so it is installed afresh (an empty database, its init scripts run)."}
       <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-keep" ${imp.opts.keepVolumes ? "checked" : ""}> keep them</label></div>` : ""}
-    <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block">${esc(p.yaml)}</pre></details>`;
+    <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block code-block">${highlight(p.yaml || "", "yaml")}</pre></details>`;
 }
 
 async function applyImport() {

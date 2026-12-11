@@ -294,3 +294,20 @@ func TestTrace(t *testing.T) {
 		t.Errorf("warnings: %v", info.Warnings)
 	}
 }
+
+// The editor marks the line a check names: every kind of text it checks says which.
+func TestCheckTextNamesTheLine(t *testing.T) {
+	for _, c := range []struct{ name, text, line string }{
+		{"a.json", "{\n  \"a\": 1,\n}\n", "line 3"},
+		{"compose.yml", "services:\n  app: x: y\n", "line 2"},
+		{".env", "A=1\nnot a pair\n", "line 2"},
+	} {
+		err := CheckText(c.name, c.text, false)
+		if err == nil || !strings.Contains(err.Error(), c.line) {
+			t.Errorf("%s: %v, want an error naming %s", c.name, err, c.line)
+		}
+	}
+	if err := CheckText("ok.json", "{\"a\": 1}", false); err != nil {
+		t.Errorf("valid json: %v", err)
+	}
+}

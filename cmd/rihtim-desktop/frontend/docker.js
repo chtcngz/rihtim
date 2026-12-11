@@ -723,7 +723,7 @@ function paintModalDk() {
         <button class="btn" data-dk-reload title="Read again">↻</button>` : ""}
       <button class="btn" data-dk-copy>Copy</button>
       <button class="btn" data-dk-close>Close</button></div>
-    <pre class="dk-text ${m.kind === "logs" ? "logs" : ""}" id="dk-text">${m.loading ? "Loading…" : m.kind === "logs" ? (m.text ? logHTML(m.text) : "No output.") : esc(m.text)}</pre>
+    <pre class="dk-text ${m.kind === "logs" ? "logs" : ""}" id="dk-text">${m.loading ? "Loading…" : m.kind === "logs" ? (m.text ? logHTML(m.text) : "No output.") : highlight(m.text || "", /^\s*[[{]/.test(m.text || "") ? "json" : "yaml")}</pre>
   </div>`;
 }
 
