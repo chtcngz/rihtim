@@ -24,7 +24,8 @@ type watcher struct {
 	// rihtim.yaml as last seen (its stamp, the switch settings it gives), of the workspace root.
 	root     string
 	stamp    string
-	switches map[string]string
+	switches map[string]string // as last applied
+	pending  bool              // a change not applied yet: its task could not start
 }
 
 func newWatcher(a *App) *watcher {
@@ -150,20 +151,21 @@ func (w *watcher) configChanged(s *stack.Stack) {
 		}
 		return
 	}
-	if stamp == w.stamp {
+	if stamp != w.stamp {
+		w.stamp = stamp
+		runtime.EventsEmit(w.app.ctx, "config:changed", stamp)
+	} else if !w.pending {
 		return
 	}
-	w.stamp = stamp
-	runtime.EventsEmit(w.app.ctx, "config:changed", stamp)
 	c, _, err := s.Load()
 	if err != nil {
-		// Half-edited: the next good one is compared with the last good one.
+		// Half-edited: the next good one is compared with the last one applied.
 		return
 	}
 	now := stack.SwitchSettings(c)
 	before := w.switches
-	w.switches = now
 	if before == nil {
+		w.switches = now
 		return
 	}
 	var changed, unswitched []string
@@ -175,12 +177,24 @@ func (w *watcher) configChanged(s *stack.Stack) {
 			}
 		}
 	}
+	w.pending = false
 	if len(changed) == 0 {
 		return
 	}
 	sort.Strings(changed)
+	// The task is the changed service's, not the whole stack's: only the switch, the gateway and
+	// that service's container are touched; the others stay usable meanwhile.
+	scope := c.SwitchName()
+	if len(changed) == 1 {
+		scope = changed[0]
+	}
 	title := "Apply the switch settings of " + strings.Join(changed, ", ")
-	_, _ = w.app.start(title, "*", false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+	if _, err := w.app.start(title, scope, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.ApplyLocalRun(ctx, out, unswitched...)
-	})
+	}); err != nil {
+		// Busy (a start of the stack, an update of the service): tried again on the next round.
+		w.pending = true
+		return
+	}
+	w.switches = now
 }
