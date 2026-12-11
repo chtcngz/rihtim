@@ -160,15 +160,21 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	if err != nil {
 		return err
 	}
-	cmd := run.Command(ctx, "docker", full...)
-	cmd.Dir = s.Root
-	cmd.Stdout, cmd.Stderr = out, out
-	// Builds print line by line, readable in a log view.
-	cmd.Env = append(composeEnv(c), "BUILDKIT_PROGRESS=plain")
-	if err := cmd.Run(); err != nil {
-		return run.Error("docker compose", args, err, "")
+	once := func(out io.Writer, env []string) error {
+		cmd := run.Command(ctx, "docker", full...)
+		cmd.Dir = s.Root
+		cmd.Stdout, cmd.Stderr = out, out
+		// Builds print line by line, readable in a log view.
+		cmd.Env = append(append(composeEnv(c), "BUILDKIT_PROGRESS=plain"), env...)
+		if err := cmd.Run(); err != nil {
+			return run.Error("docker compose", args, err, "")
+		}
+		return nil
 	}
-	return nil
+	if len(args) > 0 && (args[0] == "up" || args[0] == "create" || args[0] == "start" || args[0] == "restart") {
+		return s.composeRetrying(ctx, c, out, once)
+	}
+	return once(out, nil)
 }
 
 // CheckDocker tells whether Docker answers, in words a developer can act on.

@@ -21,6 +21,9 @@ type watcher struct {
 	last  map[string]stack.ServiceStatus
 	// Status reads that failed in a row: one is Docker busy for a moment, not worth a banner.
 	failed int
+	// What ran in Docker when its status reads started failing (Docker Desktop restarting, after a
+	// file share was added, say): brought back once Docker answers again.
+	beforeOutage map[string]stack.ServiceStatus
 	// rihtim.yaml as last seen (its stamp, the switch settings it gives), of the workspace root.
 	root     string
 	stamp    string
@@ -67,6 +70,9 @@ func (w *watcher) tick() {
 	defer cancel()
 	services, err := s.Status(ctx)
 	if err != nil {
+		if w.failed == 0 && w.last != nil {
+			w.beforeOutage = w.last
+		}
 		if w.failed++; w.failed >= 2 {
 			runtime.EventsEmit(w.app.ctx, "status:error", err.Error())
 		}
@@ -82,12 +88,53 @@ func (w *watcher) tick() {
 	for _, ss := range services {
 		current[ss.Name] = ss
 	}
+	if w.beforeOutage != nil {
+		before := w.beforeOutage
+		w.beforeOutage = nil
+		if names := downSince(before, current); len(names) > 0 {
+			w.recover(names)
+			// Their going down is told by the recovery, not one notification each.
+			w.last = current
+			return
+		}
+	}
 	if w.last != nil {
 		for _, change := range changes(w.last, current) {
 			w.app.notify(change.id, change.title, change.body)
 		}
 	}
 	w.last = current
+}
+
+// downSince are the services that ran in Docker before Docker stopped answering and do not now,
+// though the developer did not stop them: Docker Desktop restarted under them.
+func downSince(before, after map[string]stack.ServiceStatus) []string {
+	var names []string
+	for name, was := range before {
+		now, ok := after[name]
+		if !ok || was.Where != stack.WhereDocker || now.Generated || !now.Enabled || now.Stopped {
+			continue
+		}
+		if now.Where == stack.WhereDown || now.Where == stack.WhereMissing || now.Where == stack.WhereStopped {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// recover starts again the services Docker Desktop's restart took down.
+func (w *watcher) recover(names []string) {
+	_, err := w.app.start("Start again after Docker restarted", "*", true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		fmt.Fprintf(out, "Docker stopped answering and came back; these were running and are down now: %s\n", strings.Join(names, ", "))
+		return s.Up(ctx, out, names...)
+	})
+	if err != nil {
+		// Something runs already (a start that waits for Docker itself): it brings them up.
+		return
+	}
+	w.app.notify(fmt.Sprintf("recover-%d", time.Now().UnixNano()), "Docker restarted",
+		"Starting again: "+strings.Join(names, ", "))
 }
 
 type change struct{ id, title, body string }
