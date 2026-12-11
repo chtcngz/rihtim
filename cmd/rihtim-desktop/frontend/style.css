@@ -217,7 +217,7 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .ws .p { color: var(--faint); font-size: 12px; font-family: var(--mono); word-break: break-all; }
 .ws .acts { grid-row: span 2; display: flex; gap: 6px; }
 .ws.missing .n { color: var(--faint); text-decoration: line-through; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 18px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 6px 0 18px; }
 .choice { text-align: left; padding: 16px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; }
 .choice:hover { border-color: var(--accent); background: var(--raised); }
 .choice b { display: block; font-size: 14px; margin-bottom: 4px; }
@@ -561,3 +561,22 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .vr-images input { width: 100%; min-width: 220px; }
 .vr-images tr.off td { opacity: .45; }
 .vr-ports { margin-top: 10px; }
+
+/* Docker's settings */
+.ds-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ds-cols .card { margin-bottom: 14px; }
+#dk-inner > .card, .ds-cols + .card { margin-bottom: 14px; }
+.ds-cols .card h2, #dk-inner > .card h2 { margin-top: 0; }
+@media (max-width: 1100px) { .ds-cols { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.ds-field { padding: 6px 0; line-height: 1.45; }
+.ds-check { color: var(--text); }
+.ds-row { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ds-row > span:first-child { min-width: 130px; }
+.ds-row.off { opacity: .5; }
+.ds-num { width: 90px; }
+.ds-text { width: 260px; }
+.ds-help { margin: 2px 0 0 20px; }
+.ds-row ~ .ds-help, .card > .ds-help, .ds-daemon + .ds-help { margin-left: 0; }
+.ds-warn { margin: 6px 0 0 20px; }
+.ds-daemon { height: 240px; display: flex; margin-bottom: 8px; }
+.ds-changes { max-height: 34vh; overflow: auto; }

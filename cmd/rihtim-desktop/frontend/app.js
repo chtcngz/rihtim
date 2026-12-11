@@ -120,7 +120,7 @@ function firstVisible() {
 function renderSidebar() {
   const ws = state.workspace;
   $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
-  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (variant of ${ws.baseProject})` : ""} · ${ws.root}` : "Import or open a workspace…";
+  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
   const groups = [];
   for (const s of state.services) {
     if (profileHidden(s)) continue;
@@ -221,12 +221,12 @@ function renderWelcome(main) {
   const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
   main.innerHTML = `<div class="welcome">
     <h1>${ws.root ? "The workspace does not load" : "Rıhtım'a hoş geldin"}</h1>
-    <p>A workspace is a folder with <b>rihtim.yaml</b>. Import any docker compose project to make one: its
-    services, env files, mounts and Traefik come along, nothing of the project is changed.</p>
+    <p>A workspace is a folder with <b>rihtim.yaml</b>. Any docker compose project makes one: its
+    services, env files, mounts and Traefik come along, nothing of the project is changed. A folder that is a
+    workspace already just opens.</p>
     ${problem}
     <div class="row" style="justify-content:center;margin-top:18px">
-      <button class="btn primary" data-action="import">Import a project…</button>
-      <button class="btn" data-action="choose-workspace">Open a workspace folder…</button>
+      <button class="btn primary" data-action="new-workspace">＋ New workspace…</button>
       <button class="btn" data-view="workspaces">Workspaces</button>
       <button class="btn" data-view="docker" title="Containers, images, volumes, disk and CPU of the whole engine">Docker</button>
       ${ws.root ? `<button class="btn" data-view="config">Open the configuration</button>` : ""}
@@ -1502,9 +1502,7 @@ async function renderWorkspaces(main) {
   main.innerHTML = `<div class="head"><div class="title-row"><h1>Workspaces</h1>
       <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
       <span class="spacer"></span>
-      <button class="btn primary" data-action="import">＋ Import a project…</button>
-      <button class="btn" data-action="choose-workspace">Open a folder…</button>
-      ${state.workspace && state.workspace.root && !state.workspace.error ? `<button class="btn" data-action="new-variant" title="A workspace made from ${esc(state.workspace.baseProject || state.workspace.project)}: other profiles, other image versions, its own data">＋ New variant…</button>` : ""}</div><div style="height:14px"></div></div>
+      <button class="btn primary" data-action="new-workspace" title="From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens">＋ New workspace…</button></div><div style="height:14px"></div></div>
     <div class="scroll" style="border-top:1px solid var(--border)">
       ${state.home ? `<div class="ws-home">
         <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
@@ -1518,17 +1516,17 @@ async function renderWorkspaces(main) {
       </div>` : ""}
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
-          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">variant of ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
+          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">from ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
           <div class="acts">
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
             <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
             <button class="btn danger" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
           </div>
           <div class="p selectable">${esc(w.root)}</div>
-        </div>`).join("")}</div>` : `<div class="note">No workspaces yet. Import a docker compose project to make the first one.</div>`}
+        </div>`).join("")}</div>` : `<div class="note">No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.</div>`}
       <h2 style="margin-top:26px">How it works</h2>
       <div class="note">
-        <b>Import</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,
+        <b>New workspace</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,
         and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder
         and writes <b>rihtim.yaml</b> there: what you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.) A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to
         your IDE instead of the container.<br><br>
@@ -1537,7 +1535,7 @@ async function renderWorkspaces(main) {
     </div>`;
 }
 
-// --- import ----------------------------------------------------------------------------------------
+// --- new workspace --------------------------------------------------------------------------------
 
 function homeLine(home) {
   const h = state.home || { dir: home || "" };
@@ -1557,10 +1555,29 @@ async function pickImportSource(kind) {
   let path;
   try { path = await api().ChooseImportSource(kind); } catch (e) { return toast("Could not open the dialog", String(e), "error"); }
   if (!path) return;
-  return inspectImport(path);
+  if (kind === "folder" && await isWorkspaceFolder(path)) return openWorkspace(path);
+  // rihtim.yaml itself picked: its workspace.
+  const own = path.match(/^(.*)[\\/](rihtim|devenv)\.yaml$/i);
+  if (own) return openWorkspace(own[1]);
+  await inspectImport(path);
+  const name = $("#imp-name");
+  if (name) { name.focus(); name.select(); }
 }
 
-async function inspectImport(path, mode = "copy") {
+// A folder opens as it is when rihtim.yaml is in it, or in a folder above it and this one is not a
+// compose project of its own.
+async function isWorkspaceFolder(dir) {
+  let chk;
+  try { chk = await api().CheckSwitch(dir); } catch (e) { return false; /* no rihtim.yaml here or above */ }
+  const norm = (p) => (p || "").replace(/[\\/]+$/, "").toLowerCase();
+  if (norm(chk.target) === norm(dir)) return true;
+  try {
+    const src = await api().InspectImport(dir);
+    return !((src.detection && src.detection.candidates) || []).length;
+  } catch (e) { return true; /* not a project */ }
+}
+
+async function inspectImport(path) {
   const imp = state.imp;
   imp.error = "";
   imp.plan = null;
@@ -1581,7 +1598,7 @@ async function inspectImport(path, mode = "copy") {
     o.name = d.name;
     o.files = d.candidates.map((c) => c.path);
     o.on = d.candidates.filter((c) => c.main).map((c) => c.path);
-    imp.mode = mode;
+    imp.mode = "copy";
   }
   render();
   if (!src.zip) replan();
@@ -1611,11 +1628,14 @@ function replan() {
 function renderImport(main) {
   if (!state.imp) newImport();
   const imp = state.imp, src = imp.source, o = imp.opts;
+  const ws = state.workspace;
+  const base = ws && ws.root && !ws.error ? ws.baseProject || ws.project : "";
   let body;
   if (!src) {
     body = `<div class="choices">
-        <button class="choice" data-imp-pick="folder"><b>📁 A project folder</b><span>The folder with docker-compose.yml (and ymls/, envs/, imports/…). Every compose file in it is found.</span></button>
+        <button class="choice" data-imp-pick="folder"><b>📁 A folder</b><span>A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.</span></button>
         <button class="choice" data-imp-pick="file"><b>📄 A compose file or a bundle</b><span>One docker-compose.yml, or a .zip exported by Rıhtım on another machine.</span></button>
+        ${base ? `<button class="choice" data-action="new-variant"><b>⚓ From ${esc(base)}</b><span>The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.</span></button>` : ""}
       </div>${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}`;
   } else if (src.zip) {
     body = `<div class="field"><span>Bundle</span><span class="mono selectable">${esc(src.path)}</span></div>
@@ -1652,8 +1672,8 @@ function renderImport(main) {
         <button class="btn" data-imp-reset>Back</button>
       </div>`;
   }
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Import a project</h1>
-      <span class="full-name">A docker compose project becomes a Rıhtım workspace</span></div><div style="height:14px"></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>New workspace</h1>
+      <span class="full-name">${src ? "A docker compose project becomes a Rıhtım workspace" : "What is it made from?"}</span></div><div style="height:14px"></div></div>
     <div class="scroll" style="border-top:1px solid var(--border)">${body}</div>`;
   paintImportPreview();
 }
@@ -1983,8 +2003,7 @@ document.addEventListener("click", async (ev) => {
     case "new-variant": return openVariantModal();
     case "down": return task("Down");
     case "update-all": return task("UpdateAll");
-    case "choose-workspace": return chooseWorkspace();
-    case "import": newImport(); state.view = "import"; return render();
+    case "new-workspace": newImport(); state.view = "import"; return render();
     case "export-zip": {
       try {
         const path = await api().ExportZip(false);
@@ -2174,34 +2193,6 @@ document.addEventListener("scroll", (ev) => {
 }, true);
 
 // --- startup -------------------------------------------------------------------------------------------
-
-// Open a folder: a workspace (rihtim.yaml in it or above it) opens; a project folder with compose files
-// becomes a workspace in place, in that same folder, with a project name to give.
-async function chooseWorkspace() {
-  let dir = "";
-  try { dir = await api().ChooseFolder("A workspace, or a project folder with docker-compose.yml"); } catch (e) { return toast("Could not choose", String(e), "error"); }
-  if (!dir) return;
-  let chk = null;
-  try { chk = await api().CheckSwitch(dir); } catch (e) { /* no rihtim.yaml here or above */ }
-  const norm = (p) => (p || "").replace(/[\\/]+$/, "").toLowerCase();
-  if (chk && norm(chk.target) === norm(dir)) return openWorkspace(dir);
-  if (chk) {
-    // rihtim.yaml is in a parent: this folder opens that workspace, unless it is a project of its own.
-    let own = null;
-    try { own = await api().InspectImport(dir); } catch (e) { /* not a project */ }
-    if (!own || !own.detection || !(own.detection.candidates || []).length) return openWorkspace(dir);
-  }
-  newImport();
-  state.view = "import";
-  await inspectImport(dir, "inplace");
-  if (!state.imp.source) {
-    state.view = state.workspace && state.workspace.root ? "service" : "welcome";
-    render();
-    return toast("Not a workspace", "No rihtim.yaml, and no docker-compose.yml to make one from, in " + dir, "error");
-  }
-  const name = $("#imp-name");
-  if (name) { name.focus(); name.select(); }
-}
 
 async function refreshWorkspace() {
   state.workspace = await api().Workspace();

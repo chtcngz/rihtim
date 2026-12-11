@@ -42,7 +42,7 @@ func ReadVariant(data []byte) (v Variant, ok bool, err error) {
 // WriteVariant writes a variant's rihtim.yaml into dir.
 func WriteVariant(dir string, v Variant) error {
 	var b strings.Builder
-	b.WriteString("# A variant of a base workspace: its services, files and gateway are the base's, read afresh\n")
+	b.WriteString("# A workspace made from another, its base: services, files and gateway are the base's, read afresh\n")
 	b.WriteString("# each time. This one has its own project (containers, volumes), its own profiles and\n")
 	b.WriteString("# environment (.rihtim/state.json), and the images below instead of the base's.\n")
 	fmt.Fprintf(&b, "base: %s\n", yamlString(v.Base))
@@ -99,7 +99,7 @@ func loadVariant(root string, v Variant, depth int) (*Config, error) {
 		return nil, fmt.Errorf("%s: project %q must be lower case letters, digits, - and _", root, v.Project)
 	}
 	if v.Project == c.Project {
-		return nil, fmt.Errorf("%s: project %q is the base's: a variant needs a name of its own", root, v.Project)
+		return nil, fmt.Errorf("%s: project %q is the base's: this workspace needs a name of its own", root, v.Project)
 	}
 	c.BaseProject = c.Project
 	c.Project = v.Project

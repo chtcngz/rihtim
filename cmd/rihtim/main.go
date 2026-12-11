@@ -382,7 +382,7 @@ func workspace(flagDir string) (string, error) {
 			return root, nil
 		}
 	}
-	return "", fmt.Errorf("no %s found: run rihtim in the dev-env checkout, or give it with -C", config.FileName)
+	return "", fmt.Errorf("no %s found: run rihtim in a workspace folder, or give one with -C", config.FileName)
 }
 
 func dockerCheck(ctx context.Context) error {
