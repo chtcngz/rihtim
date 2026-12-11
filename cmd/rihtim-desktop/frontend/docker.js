@@ -604,22 +604,22 @@ function imagesHTML() {
   const max = Math.max(1, ...list.map((im) => im.size));
   if (!list.length) return `<div class="note">No image${dk.filter || show !== "all" ? " matches" : ""}.</div>`;
   return `<table class="grid dk-table">
-    <tr><th>Image</th><th>ID</th><th style="width:22%">Size</th><th>Own</th><th>Created</th><th>Used by</th><th></th></tr>
+    <tr><th class="im-name">Image</th><th>ID</th><th style="width:18%">Size</th><th>Own</th><th>Created</th><th>Used by</th><th class="acts-h">Actions</th></tr>
     ${list.map((im) => {
       const ref = im.dangling ? im.id : imageName(im);
       const users = (dk.containers || []).filter((c) => c.image === ref || (im.tag === "latest" && c.image === im.repository));
       return `<tr class="${im.containers ? "" : "stopped-row"}">
-        <td><div class="cname mono">${im.dangling ? `<span class="dim">&lt;none&gt;</span>` : `${esc(im.repository)}<span class="dim">:${esc(im.tag)}</span>`}</div></td>
+        <td class="im-name"><div class="cname mono" data-pop-trunc="${esc(im.dangling ? `<none> · ${im.id}` : imageName(im))}">${im.dangling ? `<span class="dim">&lt;none&gt;</span>` : `${esc(im.repository)}<span class="dim">:${esc(im.tag)}</span>`}</div></td>
         <td class="mono small dim selectable">${shortId(im.id)}</td>
-        <td><div class="row" style="flex-wrap:nowrap">${meter(im.size, max)}<span class="mono small">${bytes(im.size)}</span></div></td>
+        <td><div class="row" style="flex-wrap:nowrap">${meter(im.size, max)}<span class="mono small" style="white-space:nowrap">${bytes(im.size)}</span></div></td>
         <td class="mono small dim" title="Not shared with other images: what removing it frees">${bytes(im.unique)}</td>
         <td class="small dim">${esc(im.since)}</td>
         <td class="small">${im.containers ? `<span class="tag on" title="${esc(users.map((c) => c.name).join(", "))}">${im.containers} container${im.containers > 1 ? "s" : ""}</span>` : im.dangling ? `<span class="tag warnt">dangling</span>` : `<span class="tag">unused</span>`}</td>
-        <td class="acts">
-          ${im.dangling ? "" : `<button class="icon-btn" data-dk-pull="${esc(ref)}" title="Pull it again: the latest of this tag">⤓</button>`}
-          <button class="icon-btn" data-dk-inspect="image" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" title="Inspect">{}</button>
-          <button class="icon-btn danger-hover" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" title="Remove">🗑</button>
-        </td></tr>`;
+        <td class="acts"><div class="act-group">
+          ${im.dangling ? "" : `<button class="act-btn pull" data-dk-pull="${esc(ref)}" data-pop="Pull ${esc(ref)} again: downloads the latest image of this tag. Containers keep the old one until they are recreated."><span class="ai">⤓</span>Pull</button>`}
+          <button class="act-btn inspect" data-dk-inspect="image" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" data-pop="Inspect: the image's full JSON (layers, env, entrypoint, labels)."><span class="ai">{}</span>Inspect</button>
+          <button class="act-btn remove" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" data-pop="${im.containers ? `Remove: used by ${im.containers} container${im.containers > 1 ? "s" : ""}; they keep running but cannot be recreated without it.` : `Remove: frees ${bytes(im.unique)}; it is pulled or built again when needed.`}"><span class="ai">🗑</span>Remove</button>
+        </div></td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -855,3 +855,36 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
+
+// --- popovers -----------------------------------------------------------------------------------------
+// [data-pop] shows its text on hover; [data-pop-trunc] only when the element's text is cut off.
+
+const dkPop = (() => {
+  let el = null, owner = null;
+  const hide = () => { if (el) el.remove(); el = null; owner = null; };
+  const show = (target, text, prose) => {
+    hide();
+    owner = target;
+    el = document.createElement("div");
+    el.className = prose ? "popover prose" : "popover";
+    el.textContent = text;
+    document.body.appendChild(el);
+    const r = target.getBoundingClientRect(), p = el.getBoundingClientRect();
+    let top = r.bottom + 6;
+    if (top + p.height > window.innerHeight - 8) top = r.top - p.height - 6;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - p.width - 8));
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
+  };
+  document.addEventListener("mouseover", (ev) => {
+    const t = ev.target.closest && ev.target.closest("[data-pop],[data-pop-trunc]");
+    if (t === owner) return;
+    if (!t) return hide();
+    if (t.dataset.pop) return show(t, t.dataset.pop, true);
+    if (t.scrollWidth > t.clientWidth + 1) return show(t, t.dataset.popTrunc);
+    hide();
+  });
+  document.addEventListener("mousedown", hide, true);
+  document.addEventListener("scroll", hide, true);
+  return { hide };
+})();
