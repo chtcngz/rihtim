@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/chtcngz/rihtim/internal/audit"
 	"github.com/chtcngz/rihtim/internal/backup"
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
@@ -44,6 +45,7 @@ type App struct {
 	collector  *docker.StatsCollector
 	guardrails *guardrails.Manager
 	backups    *backup.Manager
+	audit      *audit.Logger
 	watcher    *watcher
 }
 
@@ -57,6 +59,7 @@ func NewApp() *App {
 		collector:  col,
 		guardrails: guardrails.NewManager(guardrails.DefaultConfigPath(), ctxMgr, col),
 		backups:    backup.NewManager(backup.DefaultConfigPath(), ctxMgr),
+		audit:      audit.NewLogger(audit.DefaultPath()),
 	}
 }
 
@@ -90,16 +93,22 @@ func (a *App) startup(ctx context.Context) {
 		DaemonPath: func() string {
 			return engineManager().Paths.Daemon
 		},
+		OnAudit: func(action, target, status, detail string) {
+			a.recordAudit(action, target, status, 0, detail)
+		},
 		OnNotify: func(id, title, body string) {
 			a.notify(id, title, body)
 		},
 	})
-	a.backups.SetHooks(nil, func(id, title, body string) {
+	a.backups.SetHooks(func(action, target, status, detail string) {
+		a.recordAudit(action, target, status, 0, detail)
+	}, func(id, title, body string) {
 		a.notify(id, title, body)
 	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
-		return []docker.SecurityFinding{}, &rot
+		sec := docker.AuditContainerSecurity(inspects)
+		return sec, &rot
 	})
 	a.contexts.OnChange(func(docker.DockerContext) {
 		a.collector.ResetForContext()
@@ -410,6 +419,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 		done := *t
 		a.mu.Unlock()
 		runtime.EventsEmit(a.ctx, "task:done", done)
+		a.auditTask(done)
 		if done.Notify || done.Error != "" {
 			body := "Done in " + done.Ended.Sub(done.Started).Round(time.Second).String()
 			if done.Error != "" {
@@ -425,6 +435,82 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
+}
+
+func (a *App) recordAudit(action, target, status string, duration time.Duration, detail string) {
+	if a.audit == nil {
+		return
+	}
+	act := a.contexts.Active()
+	entry := a.audit.Record(audit.Entry{
+		ContextID:   act.ID,
+		ContextName: act.Name,
+		Action:      action,
+		Target:      target,
+		Status:      status,
+		DurationMs:  duration.Milliseconds(),
+		Detail:      detail,
+	})
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "audit:entry", entry)
+	}
+}
+
+func (a *App) auditTask(t task) {
+	action := auditActionFromTask(t.Title)
+	if action == "" {
+		return
+	}
+	target := t.Service
+	if target == "" || target == "*" {
+		if s, err := a.current(); err == nil {
+			if c, _, err := s.Load(); err == nil && c.Project != "" {
+				target = c.Project
+			}
+		}
+	}
+	status := "ok"
+	detail := t.Title
+	if t.Error != "" {
+		status = "error"
+		detail = firstLine(t.Error)
+	}
+	a.recordAudit(action, target, status, t.Ended.Sub(t.Started), detail)
+}
+
+func auditActionFromTask(title string) string {
+	switch {
+	case title == "Start the stack":
+		return "start_all"
+	case title == "Stop the stack":
+		return "stop_all"
+	case strings.HasPrefix(title, "Reset the stack"):
+		return "reset"
+	case title == "Update the built services":
+		return "update_all"
+	case strings.HasPrefix(title, "Update "):
+		return "update"
+	case strings.HasPrefix(title, "Start "):
+		return "start"
+	case strings.HasPrefix(title, "Stop "):
+		return "stop"
+	case strings.HasPrefix(title, "Restart "):
+		return "restart"
+	case strings.HasPrefix(title, "Pull "):
+		return "pull"
+	case strings.HasPrefix(title, "Turn on the profile "), strings.HasPrefix(title, "Turn off the profile "):
+		return "profile"
+	case strings.HasPrefix(title, "Turn on "):
+		return "enable"
+	case strings.HasPrefix(title, "Turn off "):
+		return "disable"
+	case title == "Change Docker's settings":
+		return "settings_apply"
+	case title == "Start Docker" || title == "Stop Docker" || title == "Restart Docker":
+		return "engine"
+	default:
+		return "task"
+	}
 }
 
 func (a *App) Up() (string, error) {

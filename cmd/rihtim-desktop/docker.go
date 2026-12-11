@@ -53,6 +53,7 @@ func (a *App) DockerContainerAction(action, id string) error {
 	if a.guardrails != nil && (action == "stop" || action == "restart" || action == "kill" || action == "remove") {
 		a.guardrails.MarkUserAction(id)
 	}
+	started := time.Now()
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
 	defer func() {
@@ -61,7 +62,13 @@ func (a *App) DockerContainerAction(action, id string) error {
 			a.collector.TriggerNow()
 		}
 	}()
-	return docker.ContainerAction(ctx, action, id)
+	err := docker.ContainerAction(ctx, action, id)
+	status, detail := "ok", ""
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit(action, shortID(id), status, time.Since(started), detail)
+	return err
 }
 
 func (a *App) DockerLogs(id string, tail int) (string, error) {
@@ -77,21 +84,42 @@ func (a *App) DockerInspect(kind, id string) (string, error) {
 }
 
 func (a *App) DockerRemoveImage(ref string, force bool) error {
+	started := time.Now()
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
-	return docker.RemoveImage(ctx, ref, force)
+	err := docker.RemoveImage(ctx, ref, force)
+	status, detail := "ok", ""
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("remove", "image:"+ref, status, time.Since(started), detail)
+	return err
 }
 
 func (a *App) DockerRemoveVolume(name string) error {
+	started := time.Now()
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
-	return docker.RemoveVolume(ctx, name)
+	err := docker.RemoveVolume(ctx, name)
+	status, detail := "ok", ""
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("remove", "volume:"+name, status, time.Since(started), detail)
+	return err
 }
 
 func (a *App) DockerRemoveNetwork(id string) error {
+	started := time.Now()
 	ctx, cancel := a.withTimeout(time.Minute)
 	defer cancel()
-	return docker.RemoveNetwork(ctx, id)
+	err := docker.RemoveNetwork(ctx, id)
+	status, detail := "ok", ""
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("remove", "network:"+shortID(id), status, time.Since(started), detail)
+	return err
 }
 
 // DockerPull pulls an image again as a task: the Activity view shows its progress.
@@ -103,6 +131,7 @@ func (a *App) DockerPull(ref string) (string, error) {
 
 // DockerPrune removes what nothing uses (docker.Prune's kinds) and returns docker's report.
 func (a *App) DockerPrune(what string) (string, error) {
+	started := time.Now()
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()
 	defer func() {
@@ -111,5 +140,11 @@ func (a *App) DockerPrune(what string) (string, error) {
 			a.collector.InvalidateDiskCache()
 		}
 	}()
-	return docker.Prune(ctx, what)
+	out, err := docker.Prune(ctx, what)
+	if err != nil {
+		a.recordAudit("prune", what, "error", time.Since(started), err.Error())
+		return out, err
+	}
+	a.recordAudit("prune", what, "ok", time.Since(started), firstLine(out))
+	return out, nil
 }
