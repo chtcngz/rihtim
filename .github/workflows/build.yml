@@ -1,7 +1,7 @@
 # Tests and builds on every push. Every push to main (a merge included) is a release once its tests
 # and builds pass: the next version after the last vX.Y.Z tag, the minor one when a commit since
-# then is a feat (feat: or feat(scope):), the patch one otherwise; "[skip release]" in the pushed
-# commit's message skips it. A v* tag pushed by hand is released as it is (a major version, say:
+# then is a feat (feat: or feat(scope):), the patch one otherwise; "[skip release]" in the title (first
+# line) of the pushed commit skips it. A v* tag pushed by hand is released as it is (a major version, say:
 # git tag v1.0.0 && git push origin v1.0.0). Binaries for Windows, macOS and Linux: a release's
 # assets, artifacts of a run started by hand.
 name: build
@@ -46,7 +46,7 @@ jobs:
           if [[ "$REF_TYPE" == tag ]]; then out "$REF_NAME" true; exit 0; fi
           if [[ "$EVENT" != push || "$REF" != refs/heads/main ]]; then out "$SHA" false; exit 0; fi
           if tagged=$(git tag --points-at HEAD | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); then out "$tagged" false; exit 0; fi
-          if git log -1 --format=%B | grep -qiF '[skip release]'; then out "$SHA" false; exit 0; fi
+          if git log -1 --format=%s | grep -qiF '[skip release]'; then out "$SHA" false; exit 0; fi
           last=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
           if [[ -z "$last" ]]; then out v0.1.0 true; exit 0; fi
           IFS=. read -r major minor patch <<< "${last#v}"
