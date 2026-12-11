@@ -6,11 +6,14 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
 )
 
 // ReadDotenv parses a .env file: KEY=value lines, # comments, an optional "export " prefix, and
-// values in single quotes (literal) or double quotes (\n, \" and \\ escapes). A missing file is an
-// empty one.
+// values in single quotes (literal) or double quotes (\n, \" and \\ escapes). Keys are what docker
+// compose takes: letters, digits, _ . - [ ] (my-key=1). In an unquoted value a # after a
+// space or tab starts a comment (KEY=a # note, KEY= # note); one right after = is the value's
+// (KEY=#fff). A missing file is an empty one.
 func ReadDotenv(path string) (map[string]string, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
@@ -53,13 +56,18 @@ func ParseDotenvPairs(r io.Reader) (Pairs, error) {
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		text = strings.TrimPrefix(text, "export ")
+		if rest, ok := strings.CutPrefix(text, "export"); ok && rest != "" && isBlank(rest[0]) {
+			text = strings.TrimLeft(rest, " \t")
+		}
 		key, value, found := strings.Cut(text, "=")
 		key = strings.TrimSpace(key)
-		if !found || !validName(key) {
+		if !found {
 			return nil, fmt.Errorf("line %d: expected KEY=value", line)
 		}
-		value, err := dotenvValue(strings.TrimSpace(value))
+		if !dotenvKey(key) {
+			return nil, fmt.Errorf("line %d: %q is not a variable name (letters, digits and _ . - [ ])", line, key)
+		}
+		value, err := dotenvValue(value)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
@@ -73,7 +81,27 @@ func ParseDotenvPairs(r io.Reader) (Pairs, error) {
 	return values, scanner.Err()
 }
 
-func dotenvValue(v string) (string, error) {
+// dotenvKey tells whether key is a name docker compose takes in an env file.
+func dotenvKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, r := range key {
+		switch {
+		case r == '_' || r == '.' || r == '-' || r == '[' || r == ']':
+		case unicode.IsLetter(r) || unicode.IsNumber(r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isBlank(c byte) bool { return c == ' ' || c == '\t' }
+
+// dotenvValue is the value of a line: raw is what follows its =, the line already trimmed.
+func dotenvValue(raw string) (string, error) {
+	v := strings.TrimLeft(raw, " \t")
 	if v == "" {
 		return "", nil
 	}
@@ -106,9 +134,15 @@ func dotenvValue(v string) (string, error) {
 		}
 		return "", fmt.Errorf("unclosed double quote")
 	}
-	// Unquoted: an inline comment starts at " #".
-	if k := strings.Index(v, " #"); k >= 0 {
-		v = strings.TrimSpace(v[:k])
+	// Unquoted: a # after a space or tab starts a comment, KEY= # note included.
+	if v[0] == '#' && len(v) < len(raw) {
+		return "", nil
 	}
-	return v, nil
+	for i := 1; i < len(v); i++ {
+		if v[i] == '#' && isBlank(v[i-1]) {
+			v = v[:i]
+			break
+		}
+	}
+	return strings.TrimRight(v, " \t"), nil
 }

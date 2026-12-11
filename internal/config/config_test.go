@@ -63,6 +63,50 @@ func TestParseDotenv(t *testing.T) {
 	}
 }
 
+// Keys docker compose takes (- . [ ]) and comments wherever they may stand.
+func TestParseDotenvComposeKeysAndComments(t *testing.T) {
+	src := `# profiles
+CONFIG_PROFILE=foas
+REALM=foas   # the realm
+GOLGE_HOST=local.example.com
+  # indented comment
+#ikas=off
+core=infra,golge
+ikas=announce
+ikas-tkm=announce	# tab, then a comment
+ikas-say=announce
+foas=midas,user-sync
+COMPOSE_PROFILES="core,{foas}" # quoted, then a comment
+COLOR=#fff
+EMPTY= # nothing but a comment
+app.name[0]=x
+export   SPACED=1
+`
+	values, err := ParseDotenv(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"CONFIG_PROFILE": "foas", "REALM": "foas", "GOLGE_HOST": "local.example.com",
+		"core": "infra,golge", "ikas": "announce", "ikas-tkm": "announce", "ikas-say": "announce",
+		"foas": "midas,user-sync", "COMPOSE_PROFILES": "core,{foas}", "COLOR": "#fff", "EMPTY": "",
+		"app.name[0]": "x", "SPACED": "1",
+	}
+	for k, v := range want {
+		if got, ok := values[k]; !ok || got != v {
+			t.Errorf("%s = %q (set %v), want %q", k, got, ok, v)
+		}
+	}
+	if len(values) != len(want) {
+		t.Errorf("got %d keys, want %d: %v", len(values), len(want), values)
+	}
+	for _, bad := range []string{"two words=1\n", "a$b=1\n", "=1\n"} {
+		if _, err := ParseDotenv(strings.NewReader(bad)); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+}
+
 func TestVarsPrecedence(t *testing.T) {
 	vars := Vars(map[string]string{"X": "dotenv", "Y": "dotenv"}, []string{"X=process", "BAD-NAME=1"})
 	if vars["X"] != "process" || vars["Y"] != "dotenv" {
