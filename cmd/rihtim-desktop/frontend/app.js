@@ -63,6 +63,30 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const svc = (name) => state.services.find((s) => s.name === name);
 const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
 
+// Scopes busy spinners to the services an active task actually touches, leaving already-running
+// services calm during "Start the stack" and unaffected operations.
+function serviceBusy(s) {
+  if (!s) return false;
+  for (const t of state.tasks) {
+    if (!t.running) continue;
+    if (t.service === s.name) return true;
+    if (t.service !== "*") continue;
+    if (t.title === "Start the stack") {
+      if (s.enabled && !["docker", "host", "pinned", "done"].includes(displayWhere(s))) return true;
+    } else if (t.title === "Stop the stack") {
+      if (s.container && (s.container.state === "running" || s.container.state === "restarting")) return true;
+    } else if (t.title === "Update the built services") {
+      if (s.enabled && s.built) return true;
+    } else if (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")) {
+      const pName = t.title.replace(/^Turn (on|off) the profile /, "");
+      if ((s.profiles || []).includes(pName)) return true;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
 function ago(iso) {
   const t = Date.parse(iso);
   if (!t) return "";
@@ -132,15 +156,18 @@ function renderSidebar() {
     if (!g) groups.push((g = { name: s.group, items: [] }));
     g.items.push(s);
   }
-  const hidden = state.services.filter(profileHidden).length;
-  const onCount = state.profiles.filter((p) => p.on).length;
+  const hiddenSvcs = state.services.filter(profileHidden);
+  const hidden = hiddenSvcs.length;
+  const activeProfileTask = state.tasks.find((t) => t.running && (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")));
+  const activeProfileName = activeProfileTask ? activeProfileTask.title.replace(/^Turn (on|off) the profile /, "") : "";
   const profiles = state.profiles.length ? `<div class="group-title">Profiles</div>
     <div class="profiles">${state.profiles.map((p) => {
-      const last = p.on && onCount === 1;
-      return `<button class="chip ${p.on ? "on" : ""} ${last ? "locked" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
-      title="${last ? "The only profile on: turn another one on first" : p.on ? "On: click to turn it off, removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${p.on ? "✓ " : ""}${esc(p.name)}</button>`;
+      const runningThis = activeProfileName === p.name;
+      return `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
+      title="${p.on ? "On: click to turn it off, stopping and removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${runningThis ? `<span class="spinner"></span> ` : (p.on ? "✓ " : "")}${esc(p.name)}<span class="chip-count">${p.services.length}</span></button>`;
     }).join("")}</div>
-    ${hidden ? `<div class="profiles-note">${hidden} more in profiles that are off</div>` : ""}` : "";
+    ${activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${activeProfileTask.title.startsWith("Turn off") ? "Removing" : "Adding"} ${esc(activeProfileName)} services…</span></div>` : ""}
+    ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}` : "";
   const folded = foldedGroups();
   $("#services").innerHTML = profiles + groups.map((g) => {
     const closed = folded.includes(g.name);
@@ -153,7 +180,8 @@ function renderSidebar() {
     ${closed ? "" : g.items.map((s) => {
       const st = state.stats[s.name];
       const w = displayWhere(s);
-      const meta = busy(s.name) ? `<span class="spin">●●●</span>`
+      const isSvcBusy = serviceBusy(s);
+      const meta = isSvcBusy ? `<span class="spinner"></span>`
         : w === "host" ? `:${s.localPort}`
         : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
       return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
@@ -170,12 +198,18 @@ function renderSidebar() {
   // Everything that is on answers (in Docker, or on the developer's machine): nothing to start.
   const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done"].includes(s.where));
   const anyRunning = state.services.some((s) => s.container && (s.container.state === "running" || s.container.state === "restarting"));
-  const up = $("[data-action=up]"), down = $("[data-action=down]");
+  const up = $("[data-action=up]"), upd = $("[data-action=update-all]"), down = $("[data-action=down]");
+  const startingStack = state.tasks.some((t) => t.running && t.title === "Start the stack");
+  const updatingStack = state.tasks.some((t) => t.running && t.title === "Update the built services");
+  const stoppingStack = state.tasks.some((t) => t.running && t.title === "Stop the stack");
   up.disabled = blocked || allUp;
+  up.innerHTML = startingStack ? `<span class="spinner"></span> Starting…` : `▶ Start all`;
   up.title = allUp ? "Everything that is on runs" : "Start every service that is on; builds images it lacks";
+  upd.disabled = blocked;
+  upd.innerHTML = updatingStack ? `<span class="spinner"></span> Updating…` : `⟳ Update`;
   down.disabled = blocked || !anyRunning;
+  down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : `■`;
   down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
-  $("[data-action=update-all]").disabled = blocked;
 }
 
 // The sidebar's groups the developer folded, per workspace; kept in the browser storage.
@@ -292,11 +326,14 @@ function renderService(main) {
   if (!s) { state.view = "welcome"; return render(); }
   const tabs = [["logs", "Logs"]];
   if (!s.generated) tabs.push(["env", "Environment"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
-  if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) tabs.splice(1, 0, ["terminal", "Terminal"]);
   else if (s.name === "gateway") {
     if (s.label === "traefik") tabs.unshift(["traefik", "Traefik"]);
     tabs.push(["files", "Files"], ["yaml", "YAML"]);
   } else tabs.push(["yaml", "YAML"]);
+  if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) {
+    const li = tabs.findIndex(([k]) => k === "logs");
+    tabs.splice(li + 1, 0, ["terminal", "Terminal"]);
+  }
   if (!tabs.some((t) => t[0] === state.tab)) state.tab = tabs[0][0];
   main.innerHTML = `${serviceHeader(s)}
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
@@ -2029,8 +2066,24 @@ document.addEventListener("click", async (ev) => {
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
     const on = !(p && p.on);
-    if (!on && state.profiles.filter((x) => x.on).length === 1) return toast("One profile stays on", "Turn another profile on first, then this one off.");
-    if (p) { p.on = on; renderSidebar(); } // at once; the next status corrects it if the task fails
+    if (p) {
+      p.on = on;
+      const otherOn = state.profiles.filter((x) => x.on && x.name !== d.profile);
+      if (on) {
+        toast(`Profile "${d.profile}" enabled`, `Added to stack: ${p.services.join(", ") || "none"} — click Start all or Start to run.`);
+      } else {
+        const removed = [], kept = [];
+        for (const name of p.services || []) {
+          if (otherOn.some((o) => (o.services || []).includes(name))) kept.push(name);
+          else removed.push(name);
+        }
+        const parts = [];
+        if (removed.length) parts.push(`Stopping & removing: ${removed.join(", ")}`);
+        if (kept.length) parts.push(`Kept on by active profile (${otherOn.map((o) => o.name).join(", ")}): ${kept.join(", ")}`);
+        toast(`Profile "${d.profile}" turned off`, parts.join(" · ") || "No services affected");
+      }
+      renderSidebar();
+    }
     return task("SetProfile", d.profile, on);
   }
   if (d.home) {

@@ -130,9 +130,48 @@ type Router struct {
 	Middlewares []string `json:"middlewares"`
 	Status      string   `json:"status"`
 	Provider    string   `json:"provider"`
-	Priority    int      `json:"priority"`
+	Priority    int64    `json:"priority"`
 	TLS         bool     `json:"tls"`
 	Error       []string `json:"error"`
+}
+
+type rawRouter struct {
+	Name        string          `json:"name"`
+	Rule        string          `json:"rule"`
+	Service     string          `json:"service"`
+	EntryPoints []string        `json:"entryPoints"`
+	Middlewares []string        `json:"middlewares"`
+	Status      string          `json:"status"`
+	Provider    string          `json:"provider"`
+	Priority    int64           `json:"priority"`
+	TLS         json.RawMessage `json:"tls"`
+	Error       []string        `json:"error"`
+}
+
+func decodeRouters(proto string, r io.Reader) ([]Router, error) {
+	var raw []rawRouter
+	if err := json.NewDecoder(r).Decode(&raw); err != nil {
+		return nil, err
+	}
+	out := make([]Router, 0, len(raw))
+	for _, x := range raw {
+		tlsRaw := strings.TrimSpace(string(x.TLS))
+		hasTLS := tlsRaw != "" && tlsRaw != "null" && tlsRaw != "false"
+		out = append(out, Router{
+			Protocol:    proto,
+			Name:        x.Name,
+			Rule:        x.Rule,
+			Service:     x.Service,
+			EntryPoints: x.EntryPoints,
+			Middlewares: x.Middlewares,
+			Status:      x.Status,
+			Provider:    x.Provider,
+			Priority:    x.Priority,
+			TLS:         hasTLS,
+			Error:       x.Error,
+		})
+	}
+	return out, nil
 }
 
 type EntryPoint struct {
@@ -200,14 +239,17 @@ func (s *Stack) traefik(ctx context.Context) (TraefikInfo, error) {
 	}
 	info.Version = version.Version
 	for _, proto := range []string{"http", "tcp", "udp"} {
-		var routers []Router
-		if err := get(proto+"/routers", &routers); err != nil {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+proto+"/routers", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
 			continue
 		}
-		for i := range routers {
-			routers[i].Protocol = proto
+		if resp.StatusCode == http.StatusOK {
+			if routers, err := decodeRouters(proto, resp.Body); err == nil {
+				info.Routers = append(info.Routers, routers...)
+			}
 		}
-		info.Routers = append(info.Routers, routers...)
+		_ = resp.Body.Close()
 	}
 	sort.SliceStable(info.Routers, func(i, j int) bool {
 		if info.Routers[i].Protocol != info.Routers[j].Protocol {

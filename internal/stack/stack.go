@@ -756,24 +756,12 @@ func (s *Stack) Profiles() ([]Profile, error) {
 }
 
 // SetProfile turns a compose profile on (its services join the stack, not started: Start all, or
-// each one's Start, starts them) or off (the services it alone kept in the stack are removed). A
-// service turned on or off by hand follows the profile again. The last profile on stays on: a
-// workspace with profiles always has one.
+// each one's Start, starts them) or off (the services it alone kept in the stack are stopped and
+// removed). A service turned on or off by hand follows the profile again.
 func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on bool) error {
 	c, st, err := s.Load()
 	if err != nil {
 		return err
-	}
-	if !on && st.ProfileOn(name) {
-		others := false
-		for _, p := range st.Profiles {
-			if p != name && profileExists(c, p) {
-				others = true
-			}
-		}
-		if !others {
-			return fmt.Errorf("%s is the only profile on: turn another one on first", name)
-		}
 	}
 	var members []*config.Service
 	before := map[string]bool{}
@@ -812,7 +800,7 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 	}
 	next.Profiles = append([]string(nil), st.Profiles...)
 	change(&next)
-	var gone, up []string
+	var gone, up, keptByOther []string
 	for _, m := range members {
 		now := generate.Enabled(m, next)
 		if before[m.Name] && !now {
@@ -820,6 +808,9 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 		}
 		if now {
 			up = append(up, m.Name)
+			if !on {
+				keptByOther = append(keptByOther, m.Name)
+			}
 		}
 	}
 	if len(gone) > 0 {
@@ -831,7 +822,14 @@ func (s *Stack) SetProfile(ctx context.Context, out io.Writer, name string, on b
 		return err
 	}
 	if on && len(up) > 0 {
-		fmt.Fprintf(out, "In the stack, not started: %s. Start all starts them.\n", strings.Join(up, ", "))
+		fmt.Fprintf(out, "Added to stack (not started): %s. Start all starts them.\n", strings.Join(up, ", "))
+	} else if !on {
+		if len(gone) > 0 {
+			fmt.Fprintf(out, "Removed from stack: %s.\n", strings.Join(gone, ", "))
+		}
+		if len(keptByOther) > 0 {
+			fmt.Fprintf(out, "Still kept on by other active profile(s): %s.\n", strings.Join(keptByOther, ", "))
+		}
 	}
 	// The gateway's routes changed.
 	return s.refreshGenerated(ctx, c, st, out)

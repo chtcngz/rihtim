@@ -209,8 +209,6 @@ func (a *App) open(root string) error {
 	if err != nil {
 		return err
 	}
-	// Opening a workspace starts nothing; it only makes sure one of its profiles is on.
-	_ = s.EnsureProfile()
 	a.mu.Lock()
 	a.stack = s
 	a.settings.Workspace = s.Root
