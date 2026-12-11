@@ -151,6 +151,11 @@ func composeEnv(c *config.Config) []string {
 }
 
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	if len(args) > 0 && (args[0] == "up" || args[0] == "create") {
+		if err := s.installFresh(ctx, c, st, out); err != nil {
+			return err
+		}
+	}
 	full, err := s.composeArgs(c, st, out, args...)
 	if err != nil {
 		return err
@@ -439,6 +444,36 @@ func (s *Stack) Down(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	return s.compose(ctx, c, st, out, "down", "--remove-orphans")
+}
+
+// installFresh: before a new workspace's first container, the volumes its compose project has
+// from before (an earlier run of the project, a workspace of the same name) are deleted with the
+// project's containers, so it is installed afresh, as a database's init scripts expect. Done once:
+// a workspace marked fresh when it was made (state.MarkFresh), never one in use.
+func (s *Stack) installFresh(ctx context.Context, c *config.Config, st state.State, out io.Writer) error {
+	if cur, err := s.Store.Load(); err != nil || !cur.Fresh {
+		return err
+	}
+	before, err := docker.ProjectVolumes(ctx, c.Project)
+	if err != nil {
+		return fmt.Errorf("the volumes of %s: %w", c.Project, err)
+	}
+	if len(before) > 0 {
+		fmt.Fprintf(out, "First start of the workspace: the volumes the project %s has from before are deleted, so it is installed afresh: %s\n",
+			c.Project, strings.Join(before, ", "))
+		if err := s.compose(ctx, c, st, io.Discard, "down", "-v", "--remove-orphans"); err != nil {
+			return err
+		}
+		// Those its compose files no longer declare.
+		left, _ := docker.ProjectVolumes(ctx, c.Project)
+		for _, v := range left {
+			if err := docker.RemoveVolume(ctx, v); err != nil {
+				fmt.Fprintf(out, "warning: %s is kept: %v\n", v, err)
+			}
+		}
+	}
+	_, err = s.Store.Update(func(st *state.State) { st.Fresh = false })
+	return err
 }
 
 // Reset removes the stack with its volumes: the database is installed afresh on the next up.

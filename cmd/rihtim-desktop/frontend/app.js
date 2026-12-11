@@ -1676,7 +1676,7 @@ async function loadHome() {
 }
 
 function newImport() {
-  state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
+  state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false, keepVolumes: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
 }
 
 async function pickImportSource(kind) {
@@ -1857,6 +1857,10 @@ function paintImportPreview() {
         <td class="dim small">${esc((s.notes || []).join("; "))}</td></tr>`).join("")}
     </table>
     ${(p.warnings || []).length ? `<div class="note warn" style="margin-top:12px">${p.warnings.map(esc).join("<br>")}</div>` : ""}
+    ${(p.volumes || []).length && (p.fresh || imp.opts.keepVolumes) ? `<div class="note ${imp.opts.keepVolumes ? "info" : "warn"}" style="margin-top:12px">
+      The project <b>${esc(p.name)}</b> has volumes in Docker from before: <span class="mono">${esc(p.volumes.join(", "))}</span>.
+      ${imp.opts.keepVolumes ? "Kept: the workspace's first start uses them as they are." : "The workspace's first start deletes them, so it is installed afresh (an empty database, its init scripts run)."}
+      <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-keep" ${imp.opts.keepVolumes ? "checked" : ""}> keep them</label></div>` : ""}
     <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block">${esc(p.yaml)}</pre></details>`;
 }
 
@@ -2332,6 +2336,7 @@ document.addEventListener("change", (ev) => {
     render();
     return replan();
   }
+  if (t.id === "imp-keep" && state.imp) { state.imp.opts.keepVolumes = t.checked; return replan(); }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
 });

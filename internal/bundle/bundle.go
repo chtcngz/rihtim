@@ -217,7 +217,11 @@ func Extract(zipPath, target string) (*Manifest, error) {
 			_ = json.Unmarshal(data, manifest)
 		}
 	}
-	// A bundle's .env.example becomes its .env on first open (stack.Open).
+	// A bundle's .env.example becomes its .env on first open (stack.Open). A workspace new on this
+	// machine: its first start installs it afresh.
+	if err := state.MarkFresh(target); err != nil {
+		return manifest, err
+	}
 	return manifest, nil
 }
 

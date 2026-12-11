@@ -60,6 +60,15 @@ Nereye yazılır:
 
 `--dry-run` yazılacak `rihtim.yaml`'ı gösterir, `--json` planı JSON olarak verir.
 
+**İlk başlatma temiz kurulumdur.** Yeni bir workspace'in (import, bundle, başka bir workspace'ten
+türetilen) ilk başlatılışında, compose projesinin Docker'da önceden kalmış volume'ları
+(`<proje>_pgdata` gibi: projenin daha önce `docker compose` ile çalıştırılmasından ya da aynı adlı
+başka bir workspace'ten) container'larıyla birlikte silinir; veritabanı boş açılır, init script'leri
+çalışır. Bu bir kez olur: sonraki başlatmalarda veri kalır. Import ekranı ve `rihtim import` hangi
+volume'ların silineceğini önceden gösterir; **keep them** / `--keep-volumes` onları olduğu gibi bırakır.
+Yerinde yeniden import (`migrate`) bir workspace'in verisine dokunmaz. Sonradan sıfırlamak için
+**Delete data…** / `rihtim reset`.
+
 ### Eski workspace'ler: `rihtim migrate`
 
 Önceki sürümlerin import'u compose dosyalarını `rihtim.yaml`'a çeviriyordu (servisler `rihtim.yaml`'da

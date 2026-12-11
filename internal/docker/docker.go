@@ -435,6 +435,17 @@ func RemoveImage(ctx context.Context, ref string, force bool) error {
 	return err
 }
 
+// ProjectVolumes are the volumes docker compose made for a compose project (by its label).
+func ProjectVolumes(ctx context.Context, project string) ([]string, error) {
+	out, err := output(ctx, "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+project)
+	if err != nil {
+		return nil, err
+	}
+	names := strings.Fields(out)
+	sort.Strings(names)
+	return names, nil
+}
+
 func RemoveVolume(ctx context.Context, name string) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if err := cl.RemoveVolumeAPI(ctx, name); err == nil {

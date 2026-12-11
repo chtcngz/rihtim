@@ -155,7 +155,8 @@ func (a *App) CreateVariant(o VariantOptions) (string, error) {
 	}
 	profiles := append([]string(nil), o.Profiles...)
 	sort.Strings(profiles)
-	if _, err := state.NewStore(folder).Update(func(st *state.State) { st.Profiles = profiles }); err != nil {
+	// Its own data: the first start installs it afresh.
+	if _, err := state.NewStore(folder).Update(func(st *state.State) { st.Profiles, st.Fresh = profiles, true }); err != nil {
 		return "", err
 	}
 	_ = workspaces.Add("", folder, false)

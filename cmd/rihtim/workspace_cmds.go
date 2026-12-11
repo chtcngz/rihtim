@@ -29,6 +29,7 @@ func importCmd(args []string) error {
 	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
 	force := fs.Bool("force", false, "replace a rihtim.yaml already there")
 	asJSON := fs.Bool("json", false, "print the plan as JSON, write nothing")
+	keep := fs.Bool("keep-volumes", false, "keep the volumes the compose project has from before: no fresh install on the first start")
 	var files, off list
 	fs.Var(&files, "f", "a compose file docker compose reads, as its -f (repeatable; default: the main one)")
 	fs.Var(&off, "off", "a service kept out of the stack until turned on (repeatable)")
@@ -68,7 +69,7 @@ func importCmd(args []string) error {
 		source, *to, *inPlace = target, "", true
 	}
 
-	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force})
+	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force, KeepVolumes: *keep})
 	if err != nil {
 		return err
 	}
@@ -136,7 +137,7 @@ func migrateCmd(root string, args []string) error {
 	return nil
 }
 
-var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true}
+var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true, "keep-volumes": true}
 
 // reorder puts flags before the positional argument: rihtim import ./project --to x.
 func reorder(args []string) []string {
@@ -190,6 +191,13 @@ func printPlan(p *importer.Plan) {
 	w.Flush()
 	for _, warning := range p.Warnings {
 		fmt.Println("warning:", warning)
+	}
+	switch {
+	case p.Fresh && len(p.Volumes) > 0:
+		fmt.Printf("\nThe project %s has volumes in Docker from before: %s.\nThe workspace's first start deletes them, so it is installed afresh (--keep-volumes keeps them).\n",
+			p.Name, strings.Join(p.Volumes, ", "))
+	case p.Fresh:
+		fmt.Println("\nThe first start installs the workspace afresh: volumes the project gets in Docker meanwhile are deleted then.")
 	}
 }
 

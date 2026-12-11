@@ -30,15 +30,17 @@ const usage = `Usage: rihtim [-C <workspace>] <command> [arguments]
 
 Workspaces
   import <folder | compose file | bundle.zip> [--to <folder> | --in-place] [--name <project>]
-         [-f <compose file>]... [--off <service>]... [--dry-run | --json] [--force]
+         [-f <compose file>]... [--off <service>]... [--keep-volumes] [--dry-run | --json] [--force]
                            make a workspace of a docker compose project: the project is copied
                            into a new folder (default: <workspaces folder>/<name>), the original
                            is not touched; --in-place: rihtim.yaml next to its compose file, edits
                            go to the project's own files. docker compose reads the project as it
                            is (-f: its compose files, default the main one); rihtim.yaml only
                            names them and holds what compose has no word for. --off keeps a
-                           service out of the stack until it is turned on. A bundle (export zip)
-                           is unpacked the same way
+                           service out of the stack until it is turned on. The first start of a
+                           new workspace deletes the volumes its compose project has from before
+                           (an earlier run, a workspace of the same name): a fresh install;
+                           --keep-volumes keeps them. A bundle (export zip) is unpacked the same way
   migrate [-f <compose file>]... [--dry-run]
                            an older workspace, whose rihtim.yaml defines the services itself:
                            rihtim.yaml names the compose files instead (kept: the project name,

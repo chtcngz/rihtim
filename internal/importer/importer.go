@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,10 +10,13 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/state"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
 
@@ -37,6 +41,9 @@ type Options struct {
 	Name string `json:"name"`
 	// Replace a rihtim.yaml already in the target.
 	Overwrite bool `json:"overwrite"`
+	// The volumes the compose project has from before stay: the new workspace's first start uses
+	// them instead of installing afresh.
+	KeepVolumes bool `json:"keepVolumes"`
 }
 
 // ServicePlan is one service as the workspace will have it.
@@ -74,6 +81,11 @@ type Plan struct {
 	Skipped  []string `json:"skipped"`
 	Warnings []string `json:"warnings"`
 	YAML     string   `json:"yaml"`
+	// A new workspace: its first start installs it afresh, deleting the volumes the compose project
+	// has from before (Volumes), unless they are kept. Not so for a workspace imported again in
+	// place: its data stays.
+	Fresh   bool     `json:"fresh"`
+	Volumes []string `json:"volumes"`
 }
 
 // Make works out the import of opts: the project is read by docker compose itself, as it is; only
@@ -124,7 +136,11 @@ func Make(opts Options) (*Plan, error) {
 	}
 	for _, w := range workspaces.List() {
 		if w.Name == p.Name && !w.Missing && !samePath(w.Root, p.Target) {
-			p.Warnings = append(p.Warnings, fmt.Sprintf("The workspace %s has the same project name, %s: both would share containers and volumes. Give this one another name to run them side by side.", w.Root, p.Name))
+			deletes := ", and this one's first start deletes the volumes"
+			if opts.KeepVolumes {
+				deletes = ""
+			}
+			p.Warnings = append(p.Warnings, fmt.Sprintf("The workspace %s has the same project name, %s: both would share containers and volumes%s. Give this one another name to run them side by side.", w.Root, p.Name, deletes))
 			break
 		}
 	}
@@ -223,7 +239,21 @@ func Make(opts Options) (*Plan, error) {
 			return nil, err
 		}
 	}
+	// What the first start deletes, as Docker has it now (nothing when Docker does not answer).
+	p.Fresh = !opts.KeepVolumes && !isWorkspace(p.Target)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p.Volumes, _ = docker.ProjectVolumes(ctx, p.Name)
 	return p, nil
+}
+
+func isWorkspace(dir string) bool {
+	for _, n := range []string{"rihtim.yaml", "devenv.yaml"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // vars are what rihtim.yaml is expanded with in the project's folder.
@@ -335,6 +365,11 @@ func Apply(p *Plan) (string, error) {
 	}
 	if err := os.WriteFile(path, []byte(p.YAML), 0o644); err != nil {
 		return "", err
+	}
+	if p.Fresh {
+		if err := state.MarkFresh(p.Target); err != nil {
+			return "", err
+		}
 	}
 	return p.Target, nil
 }

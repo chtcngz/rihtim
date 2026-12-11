@@ -169,6 +169,16 @@ Denenenler (bu tur, Docker 29 / compose 5.7 ile):
 | Eski biçimde workspace → `rihtim migrate` | yeni `rihtim.yaml`, `.bak`, birleşmiş config geçerli |
 | Masaüstü arayüzü | gerçek Go verisiyle tarayıcıda: YAML sekmesi (iki bölüm + birleşmiş), gateway, Files, Configuration, import sihirbazı (dosya ve servis seçimi), migrate notu; JS hatası yok |
 
+## Altıncı tur: ilk başlatmada temiz kurulum
+
+Yeni bir workspace'in ilk başlatılışında compose projesinin Docker'da önceden kalmış volume'ları
+silinir (örneğin projenin `docker compose` ile çalıştırılmasından kalan `sample-stack_pgdata`):
+veritabanı boş açılır, init script'leri çalışır. Bir kez olur; sonraki başlatmalarda veri kalır.
+Import ekranı silinecek volume'ları önceden gösterir, **keep them** (CLI'da `--keep-volumes`) onları
+bırakır. `migrate` bir workspace'in verisine dokunmaz. Denendi: projede `docker compose` ile redis'e
+yazılan veri workspace'in ilk başlatılışında gitti, workspace'te yazılan veri ikinci başlatmada kaldı;
+`--keep-volumes` ile eski veri kaldı.
+
 ## Export
 
 - **Export bundle** (`rihtim export zip x.zip`): workspace + kullandığı dosyalar. `.env` girmez; yerine

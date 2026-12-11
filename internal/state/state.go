@@ -36,6 +36,16 @@ type State struct {
 	Enabled map[string]bool `json:"enabled,omitempty"`
 	// The compose profiles turned on: their services are in the stack.
 	Profiles []string `json:"profiles,omitempty"`
+	// A new workspace not started yet: its first start deletes the volumes its compose project has
+	// from before (an earlier run of the project, or a workspace of the same name), so it is
+	// installed afresh.
+	Fresh bool `json:"fresh,omitempty"`
+}
+
+// MarkFresh marks the workspace at root as new: its first start installs it afresh.
+func MarkFresh(root string) error {
+	_, err := NewStore(root).Update(func(st *State) { st.Fresh = true })
+	return err
 }
 
 // Store reads and writes the state of one workspace. Its methods are safe for concurrent use;

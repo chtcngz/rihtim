@@ -103,6 +103,9 @@ func TestImportSampleElsewhere(t *testing.T) {
 	if copied, _ := os.ReadFile(filepath.Join(root, "docker-compose.yml")); string(copied) != string(original) {
 		t.Error("the copy's compose file is the project's, as it is")
 	}
+	if st, _ := state.NewStore(root).Load(); !p.Fresh || !st.Fresh {
+		t.Errorf("a new workspace is installed afresh on its first start: plan %v, state %v", p.Fresh, st.Fresh)
+	}
 	c, err := config.Load(root)
 	if err != nil {
 		t.Fatalf("the written workspace does not load: %v\n%s", err, p.YAML)
@@ -139,6 +142,26 @@ func TestImportSampleElsewhere(t *testing.T) {
 	// The same folder again: not over a workspace.
 	if _, err := Apply(p); err == nil {
 		t.Error("a folder that is not empty must not be imported into")
+	}
+}
+
+// Volumes kept: the first start uses them.
+func TestImportKeepVolumes(t *testing.T) {
+	needCompose(t)
+	src := t.TempDir()
+	write(t, src, "docker-compose.yml", "services:\n  db:\n    image: postgres:16\n")
+	p, err := Make(Options{Source: src, InPlace: true, KeepVolumes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Fresh {
+		t.Error("kept volumes: not fresh")
+	}
+	if _, err := Apply(p); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := state.NewStore(src).Load(); st.Fresh {
+		t.Error("kept volumes: not marked fresh")
 	}
 }
 
@@ -353,8 +376,14 @@ services:
 	if strings.Contains(p.YAML, "gone") {
 		t.Errorf("a service the compose files do not have is left out:\n%s", p.YAML)
 	}
+	if p.Fresh {
+		t.Error("a workspace imported again keeps its data")
+	}
 	if _, err := Apply(p); err != nil {
 		t.Fatal(err)
+	}
+	if st, _ := state.NewStore(root).Load(); st.Fresh {
+		t.Error("a workspace imported again is not marked fresh")
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "rihtim.yaml.bak")); string(data) != old {
 		t.Errorf("the older rihtim.yaml is kept as rihtim.yaml.bak: %q", data)
