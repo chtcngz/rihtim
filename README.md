@@ -146,6 +146,18 @@ gerek bırakmaz:
   arasında gezer. Her servisin kendi sayfasında da bir **Terminal** sekmesi var. Terminal, Docker
   Engine API'sine doğrudan bağlanır (Windows'ta named pipe, diğerlerinde unix socket; `DOCKER_HOST`
   ya da aktif `docker context`).
+- **Settings:** Docker Desktop'ın ayar penceresindekiler: oturum açılınca başlama, kendi penceresini açma,
+  containerd image store, TCP 2375, Resource Saver, alt ağ, proxy, host networking, WSL entegrasyonu,
+  Kubernetes, bildirimler, kullanım istatistiği; WSL'in CPU/bellek/swap'ı (`.wslconfig`) ve engine'in
+  `daemon.json`'ı. Docker'ı başlatma, durdurma, yeniden başlatma da burada.
+  - Değişiklikler toplanır, **Apply and restart…** hepsini bir kerede uygular: neyin değişeceğini ve kaç
+    container'ın duracağını gösterip sorar; Docker'ı kapatır, dosyaları yazar, geri açar ve istenirse
+    çalışan container'ları yeniden başlatır. Docker çalışırken yazılmaz: kendi ayar dosyasını ezer.
+  - CPU/bellek/swap değişikliği bütün WSL'i durdurur (diğer Linux dağıtımları dahil); önce söylenir.
+  - Dosyaların önceki hâli `%APPDATA%\rihtim\docker-backups` altında kalır (son 10 değişiklik).
+  - Docker Desktop kurulu kalmalı; engine'i o çalıştırır. Yalnızca onun penceresinde kalanlar: oturum
+    açma, disk imajını taşıma, builder'lar, eklenti kurma, güncelleme, fabrika ayarları.
+  - Docker Desktop'sız Linux'ta yalnızca `daemon.json` ve servisin başlatılıp durdurulması vardır.
 
 ## Export
 

@@ -6,7 +6,7 @@
 const HISTORY = 60; // samples kept for the sparklines (one every 3 s: the last 3 minutes)
 
 const dk = {
-  tab: "overview",          // overview | containers | images | volumes | networks
+  tab: "overview",          // DK_TABS
   info: null, infoError: "",
   df: null, dfAt: 0,
   containers: null, error: "",
@@ -111,7 +111,7 @@ setInterval(dkPoll, 3000);
 
 // --- the view ----------------------------------------------------------------------------------------
 
-const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["containers", "Containers"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Networks"], ["terminal", "Terminal"]];
+const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["containers", "Containers"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Networks"], ["terminal", "Terminal"], ["settings", "Settings"]];
 
 function renderDocker(main) {
   main.innerHTML = `<div class="head">
@@ -126,6 +126,7 @@ function renderDocker(main) {
     <div class="body">${dk.tab === "terminal" ? terminalBodyHTML() : `<div class="scroll dk-scroll" id="dk-body"><div id="dk-inner"></div></div>`}</div>`;
   renderToolbar();
   if (dk.tab === "terminal") renderTerminalTab();
+  if (dk.tab === "settings") { paintSettings(); dsLoad(); }
   paintDocker();
   if (!dk.info) dkLoadInfo().then(() => { const s = $("#dk-sub"); if (s && dk.info) s.textContent = `${dk.info.os} · Engine ${dk.info.version}`; paintDocker(); });
   if (dk.tab === "overview") dkLoadDf(true).then(paintDocker);
@@ -157,6 +158,8 @@ function renderToolbar() {
   } else if (dk.tab === "networks") {
     html = `${search}<span class="spacer"></span><span class="dim small" id="dk-summary"></span>
       <button class="btn" data-dk-prune="networks" title="Every network no container uses">Remove unused</button>`;
+  } else if (dk.tab === "settings") {
+    html = settingsToolbarHTML();
   }
   bar.className = html ? "toolbar" : "";
   bar.innerHTML = html;
@@ -183,7 +186,8 @@ function paintDocker() {
     }
     return;
   }
-  if (!inner) return;
+  // Painted by itself, when its data changes: it is a form.
+  if (!inner || dk.tab === "settings") return;
   const html = {
     overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
   }[dk.tab]();
