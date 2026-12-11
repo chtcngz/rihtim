@@ -57,6 +57,7 @@ button { font: inherit; color: inherit; }
 .nav-icon { width: 14px; text-align: center; color: var(--muted); }
 .workspace { font-size: 11px; color: var(--faint); padding: 6px 8px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .workspace:hover { color: var(--muted); }
+.app-version { font-size: 10.5px; color: var(--faint); padding: 0 8px 2px; user-select: text; }
 
 /* --- status dots and pills ------------------------------------------------------------------- */
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); justify-self: center; }

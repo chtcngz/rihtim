@@ -150,6 +150,10 @@ function firstVisible() {
 function renderSidebar() {
   const ws = state.workspace;
   $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
+  const v = ws && ws.version ? ws.version : "";
+  // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
+  $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
+    : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
   $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
   const groups = [];
   for (const s of state.services) {
