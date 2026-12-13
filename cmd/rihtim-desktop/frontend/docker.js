@@ -32,6 +32,7 @@ const dk = {
   modal: null,              // {kind, id, name, text, loading}; kind logs: dk.log's dialog
   log: null,                // the log in the dialog (a log view, app.js): a container's or a project's
   logSeq: 0,
+  files: null,              // the files of a container in the dialog (cfiles.js)
 };
 
 // --- formatting ------------------------------------------------------------------------------------
@@ -581,6 +582,7 @@ function containerRow(c) {
       ${on ? `<button class="icon-btn" data-dk-act="pause" data-id="${c.id}" title="Pause">⏸</button>` : ""}
       ${on ? `<button class="icon-btn term-btn" data-term-open="${c.id}" data-name="${esc(c.service || c.name)}" title="Open a terminal in it">&gt;_</button>` : ""}
       <button class="icon-btn" data-dk-logs="${c.id}" data-name="${esc(c.name)}" title="Logs">≡</button>
+      <button class="icon-btn fo-btn" data-dk-files="${c.id}" data-name="${esc(c.service || c.name)}" title="Its files: browse, edit, download, upload">${SVG_FOLDER}</button>
       <button class="icon-btn" data-dk-inspect="container" data-id="${c.id}" data-name="${esc(c.name)}" title="Inspect">{}</button>
       <button class="icon-btn danger-hover" data-dk-act="remove" data-id="${c.id}" data-name="${esc(c.name)}" title="Remove the container (and its anonymous volumes)">🗑</button>`}
     </td></tr>`;
@@ -715,7 +717,14 @@ function stopDkLog() {
 function closeModalDk() {
   stopDkLog();
   dk.modal = null;
+  dk.files = null;
   paintModalDk();
+}
+
+// Closing the dialog by hand asks first when a file in it was changed and not saved.
+async function askCloseModalDk() {
+  if (dk.modal && dk.modal.kind === "files" && cfDirty() && !(await api().Confirm("Discard the changes?", `${dk.files.file.path} was changed and not saved.`))) return;
+  closeModalDk();
 }
 
 // A batch of the log: its lines ({src, line} or a note {src, note, error}), its containers when they
@@ -822,6 +831,7 @@ function paintModalDk() {
     document.body.appendChild(host);
   }
   if (m.kind === "logs") return paintLogModal(host);
+  if (m.kind === "files") return paintFilesModal(host);
   host.innerHTML = `<div class="modal dk-modal">
     <div class="row"><h2 style="margin:0">${esc(`${m.kind} · ${m.name}`)}</h2><span class="spacer" style="flex:1"></span>
       <button class="btn" data-dk-copy>Copy</button>
@@ -862,8 +872,8 @@ async function prune(what) {
 }
 
 document.addEventListener("click", async (ev) => {
-  if (ev.target.id === "dk-modal") return closeModalDk();
-  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-plogs],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack]");
+  if (ev.target.id === "dk-modal") return askCloseModalDk();
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-plogs],[data-dk-files],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack]");
   if (!el || el.disabled) return;
   const d = el.dataset;
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
@@ -908,6 +918,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.dkLogs) return openLogs({ id: d.dkLogs, name: d.name });
   if (d.dkPlogs) return openLogs({ project: d.dkPlogs });
+  if (d.dkFiles) return openFiles(d.dkFiles, d.name);
   if (d.dkSrc !== undefined) {
     const l = dk.log;
     l.hidden[d.dkSrc] = !l.hidden[d.dkSrc];
@@ -916,7 +927,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.dkInspect) return openText(d.dkInspect, d.id, d.name);
   if (d.dkTail) return openLogs(dk.log.target, Number(d.dkTail));
-  if (d.dkClose !== undefined) return closeModalDk();
+  if (d.dkClose !== undefined) return askCloseModalDk();
   if (d.dkCopy !== undefined) {
     const l = dk.log;
     await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.lines.filter((line) => lineVisible(l, line))) : dk.modal.text);
@@ -960,7 +971,7 @@ document.addEventListener("keydown", (ev) => {
     dk.log.filter = "";
     return paintLog(dk.log);
   }
-  closeModalDk();
+  askCloseModalDk();
 });
 
 // A double click on a container's chip: its lines alone, or all of them again when they were.

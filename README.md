@@ -169,6 +169,17 @@ gerek bırakmaz:
   servis çipleri o servisin satırlarını gizler/gösterir, çift tık yalnız onu gösterir. Bir container
   durup yeniden başlayınca ya da `compose up` onu yeniden yaratınca log kesilmez: "durdu" ve
   "başladı" notu düşer, kalan yerden devam eder. Açılışta son 1000, 5000 ya da 20000 satır okunur.
+- **Dosyalar:** container'ın 📁 düğmesi içindeki dosyaları açar: solda klasör (ad, boyut, değişme
+  zamanı, izinler; ada, boyuta ya da zamana göre sıralanır, filtrelenir), üstte yol çubuğu (parçalarına
+  tıklanır, Ctrl+L ile yol yazılır, Alt+↑ bir üst klasör). Bir dosya sağda açılır: metinse renkli
+  düzenleyicide düzenlenir, Ctrl+S ile kaydedilir (dosyanın sahibi ve izinleri korunur); ikili ya da
+  2 MB'tan büyükse indirilir. Linkler izlenir, klasöre giden link klasör gibi açılır. Yeni dosya ya da
+  klasör, bilgisayardan dosya yükleme, dosya ya da klasör indirme (klasör `.tar` olarak) ve silme de
+  buradan yapılır; yazma, yükleme ve silme denetim kaydına geçer. Dosyanın nerede durduğu da yazar:
+  container'ın kendi katmanında (container yeniden yaratılınca gider), bir volume'da, bilgisayardan
+  bağlanmış bir klasörde ya da tmpfs'te. Durmuş container'ın, kabuğu olmayan imajların dosyaları da
+  Engine'in arşiv API'siyle okunur ve yazılır; yalnız silmek için kabuğu olan, çalışan bir container
+  gerekir.
 - **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve
   kullanılmayanları temizleme.
 - **Volumes:** boyut, hangi container'ın kullandığı, compose projesi; kullanılmayanları silme.
