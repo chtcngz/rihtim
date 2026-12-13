@@ -34,13 +34,21 @@ func main() {
 		log.Fatal(err)
 	}
 	app := NewApp()
+	// The theme the window opens with, as last chosen (appearance.js): no flash of the other one.
+	theme, background := windows.Dark, &options.RGBA{R: 15, G: 17, B: 21, A: 255}
+	switch loadSettings().Theme {
+	case "light":
+		theme, background = windows.Light, &options.RGBA{R: 245, G: 246, B: 248, A: 255}
+	case "system":
+		theme = windows.SystemDefault
+	}
 	err = wails.Run(&options.App{
 		Title:            "Rıhtım",
 		Width:            1320,
 		Height:           840,
 		MinWidth:         980,
 		MinHeight:        620,
-		BackgroundColour: &options.RGBA{R: 15, G: 17, B: 21, A: 255},
+		BackgroundColour: background,
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 			Middleware: func(next http.Handler) http.Handler {
@@ -57,7 +65,7 @@ func main() {
 			UniqueId:               "rihtim-desktop-7a3d91c2",
 			OnSecondInstanceLaunch: app.secondInstance,
 		},
-		Windows: &windows.Options{Theme: windows.Dark},
+		Windows: &windows.Options{Theme: theme},
 		Linux:   &linux.Options{ProgramName: "rihtim", Icon: icon},
 	})
 	if err != nil {

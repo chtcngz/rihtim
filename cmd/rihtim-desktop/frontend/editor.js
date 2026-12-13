@@ -3,7 +3,8 @@
 // files. The textarea keeps the editing (caret, selection, undo); the copy under it only shows.
 "use strict";
 
-const ED_LINE = 19;           // px: the line height of the editor's CSS
+// px: the line height of the editor's CSS (--ed-line), as the text size has it (appearance.js)
+const edLine = () => (typeof lookEdLine === "function" ? lookEdLine() : 19);
 const ED_PAD = 8;             // px: its top padding
 const ED_MAX_COLORED = 300000; // characters: a longer text shows plain
 
@@ -217,7 +218,7 @@ function codeErrLine(ed, ta) {
   if (!mark) return;
   const line = parseInt(ed.dataset.errLine, 10);
   mark.style.display = line > 0 ? "block" : "none";
-  if (line > 0) mark.style.transform = `translateY(${ED_PAD + (line - 1) * ED_LINE - ta.scrollTop}px)`;
+  if (line > 0) mark.style.transform = `translateY(${ED_PAD + (line - 1) * edLine() - ta.scrollTop}px)`;
 }
 
 // codeCaret marks the caret's line.
@@ -225,7 +226,7 @@ function codeCaret(ta) {
   const ed = ta.closest(".code-editor");
   if (!ed) return;
   const line = lineCount(ta.value.slice(0, ta.selectionStart)) - 1;
-  ed.querySelector(".curline").style.transform = `translateY(${ED_PAD + line * ED_LINE - ta.scrollTop}px)`;
+  ed.querySelector(".curline").style.transform = `translateY(${ED_PAD + line * edLine() - ta.scrollTop}px)`;
 }
 
 // codeEnter keeps the line's indentation on Enter (and indents after a YAML key that opens a block).
@@ -270,7 +271,7 @@ document.addEventListener("click", (ev) => {
   if (at < 0) return;
   ta.focus();
   ta.setSelectionRange(at, at);
-  ta.scrollTop = Math.max(0, (line - 1) * ED_LINE - ta.clientHeight / 3);
+  ta.scrollTop = Math.max(0, (line - 1) * edLine() - ta.clientHeight / 3);
   codeSync(ta);
 });
 document.addEventListener("scroll", (ev) => {

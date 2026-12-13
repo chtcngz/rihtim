@@ -10,6 +10,20 @@ const TERM_THEME = {
   black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
   brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
 };
+// The light theme's: dark ink on near-white; "white" is a gray there, or it would not show.
+const TERM_THEME_LIGHT = {
+  background: "#fbfbfc", foreground: "#2b313b", cursor: "#2f6fdb", cursorAccent: "#fbfbfc",
+  selectionBackground: "rgba(47, 111, 219, .20)", selectionInactiveBackground: "rgba(47, 111, 219, .10)",
+  black: "#2b313b", red: "#c4314b", green: "#1d7a3e", yellow: "#8a6100", blue: "#2160c4", magenta: "#8a3fb5", cyan: "#13707c", white: "#8a919c",
+  brightBlack: "#6e7581", brightRed: "#d6455e", brightGreen: "#26914c", brightYellow: "#a07400", brightBlue: "#3274db", brightMagenta: "#9c52c7", brightCyan: "#1a8592", brightWhite: "#a3a9b3",
+};
+const termTheme = () => (document.documentElement.dataset.theme === "light" ? TERM_THEME_LIGHT : TERM_THEME);
+
+// The theme changed (appearance.js): the open terminals take its colors.
+function termRetheme() {
+  if (typeof T === "undefined") return;
+  for (const s of T.sessions) s.term.options.theme = termTheme();
+}
 
 const termPrefs = (() => {
   const d = { font: 13, shell: "auto", user: "", copyOnSelect: true, colors: true };
@@ -38,7 +52,7 @@ function newSession(container, name, service) {
   s.el = document.createElement("div");
   s.el.className = "term-host";
   s.term = new Terminal({
-    theme: TERM_THEME, fontFamily: '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace',
+    theme: termTheme(), fontFamily: '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace',
     fontSize: termPrefs.font, lineHeight: 1.22, letterSpacing: 0, cursorBlink: true, cursorStyle: "bar", cursorWidth: 2,
     scrollback: 10000, smoothScrollDuration: 80, drawBoldTextInBrightColors: false, minimumContrastRatio: 1,
     allowProposedApi: false, rightClickSelectsWord: false,

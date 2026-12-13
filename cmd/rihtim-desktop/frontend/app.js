@@ -751,7 +751,7 @@ async function renderEnv(body, s) {
         <td class="state">${v.overridden ? `changed <button class="link small" data-env-reset="${esc(v.key)}" title="Back to its value from ${esc(v.source || "rihtim.yaml")}: ${esc(v.base)}">reset</button>` : v.inBase ? `<span title="Where the value comes from">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
       </tr>`;
     }).join("")}
-      <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:12px" spellcheck="false"></td>
+      <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:calc(12px * var(--fs))" spellcheck="false"></td>
       <td class="val"><input type="text" id="env-new-value" placeholder="value" spellcheck="false"></td>
       <td class="state"><button class="btn small" data-env-add>Add</button></td></tr>
     </table>

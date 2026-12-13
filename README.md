@@ -239,6 +239,18 @@ vermiyor. Üstüne gelince aynısı yazıyla görünür.
 - macOS'ta tray yok (kullanılan kütüphane Wails'in uygulama delegate'ini ezer); pencereyi kapatmak
   çıkar. Durum alanı olmayan bir Linux masaüstünde de öyle.
 
+## Görünüm
+
+Kenar çubuğunun altındaki **◐** düğmesi temayı ve yazı boyutunu seçer; seçim bu bilgisayarda kalır.
+
+- **Tema:** koyu (varsayılan), açık ya da **System** (bilgisayarınki; o değişince Rıhtım da değişir).
+  Her ekran, kod düzenleyicinin renkleri (açıkta IntelliJ Light'ınkiler), loglar ve terminal birlikte
+  değişir; açık terminaller de yeni renkleri hemen alır. Windows'ta pencerenin başlık çubuğu da temayı
+  izler ve pencere seçilen temayla açılır (öbürünün bir anlık görüntüsü olmadan).
+- **Yazı boyutu:** 12'den 16 px'e (varsayılan 13); her ekrandaki yazı ve kod düzenleyicinin satırları
+  birlikte büyür. **Ctrl +**, **Ctrl −** ve **Ctrl 0** her yerde çalışır; terminalin içinde ise
+  terminalin kendi yazı boyutunu değiştirir.
+
 ## Export
 
 | | |

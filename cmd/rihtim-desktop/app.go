@@ -325,6 +325,29 @@ func (a *App) ChooseWorkspace() (WorkspaceInfo, error) {
 	return a.Workspace(), nil
 }
 
+// SetAppearance keeps the theme for the window's own parts (the title bar, on Windows) and sets them now.
+func (a *App) SetAppearance(theme string) {
+	if theme != "light" && theme != "system" {
+		theme = ""
+	}
+	a.mu.Lock()
+	changed := a.settings.Theme != theme
+	a.settings.Theme = theme
+	settings := a.settings
+	a.mu.Unlock()
+	if changed {
+		saveSettings(settings)
+	}
+	switch theme {
+	case "light":
+		runtime.WindowSetLightTheme(a.ctx)
+	case "system":
+		runtime.WindowSetSystemDefaultTheme(a.ctx)
+	default:
+		runtime.WindowSetDarkTheme(a.ctx)
+	}
+}
+
 func (a *App) SetNotifications(on bool) {
 	a.mu.Lock()
 	a.settings.Notifications = on
@@ -1052,6 +1075,8 @@ type Settings struct {
 	// Local domains (*.localhost for each running container): off, and their port (0: 7080).
 	DomainsOff  bool `json:"domainsOff,omitempty"`
 	DomainsPort int  `json:"domainsPort,omitempty"`
+	// The window's theme (appearance.js): dark (""), light or system; the page keeps its own copy.
+	Theme string `json:"theme,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
