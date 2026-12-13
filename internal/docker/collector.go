@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -89,6 +90,10 @@ type Snapshot struct {
 	Security    []SecurityFinding      `json:"security"`
 	LogRotation *LogRotationStatus     `json:"logRotation,omitempty"`
 	Error       string                 `json:"error,omitempty"`
+	// The running containers' local domains (DomainTable); DomainsDirect: a port that is not
+	// published gets one too.
+	Domains       []Domain `json:"domains"`
+	DomainsDirect bool     `json:"domainsDirect"`
 }
 
 type cachedInspect struct {
@@ -211,6 +216,7 @@ func (sc *StatsCollector) ResetForContext() {
 		HistoryMem:  []int64{},
 		TopDisk:     []DiskConsumer{},
 		Security:    []SecurityFinding{},
+		Domains:     []Domain{},
 	}
 	sc.mu.Unlock()
 	sc.TriggerNow()
@@ -299,6 +305,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		},
 		TopDisk:  []DiskConsumer{},
 		Security: []SecurityFinding{},
+		Domains:  []Domain{},
 	}
 
 	if cl == nil {
@@ -408,6 +415,8 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	}
 	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.OOMKilled)
 	snap.Containers = containers
+	snap.DomainsDirect = reachesContainers(isLocalHost, hostAddr, snap.Info)
+	snap.Domains = DomainTable(containers, hostAddr, snap.DomainsDirect)
 
 	sort.SliceStable(topDisk, func(i, j int) bool {
 		if topDisk[i].Size != topDisk[j].Size {
@@ -600,4 +609,11 @@ func appendSampleInt64(buf []int64, v int64, limit int) []int64 {
 		buf = buf[len(buf)-limit:]
 	}
 	return buf
+}
+
+// reachesContainers: the containers' own addresses are reached from here, the engine running on this
+// machine's Linux kernel. Not with Docker Desktop (its VM), nor a rootless engine (a namespace of its own).
+func reachesContainers(local bool, hostAddr string, info *Info) bool {
+	return runtime.GOOS == "linux" && local && hostAddr == "localhost" && info != nil &&
+		!info.Rootless && !strings.Contains(info.OS, "Docker Desktop")
 }

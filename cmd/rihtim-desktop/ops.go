@@ -207,7 +207,7 @@ func (a *App) ClearAuditLog() error {
 type QuickLink struct {
 	Label   string `json:"label"`
 	URL     string `json:"url"`
-	Kind    string `json:"kind"` // route | dashboard | port
+	Kind    string `json:"kind"` // route | dashboard | domain | port
 	Project string `json:"project,omitempty"`
 	Service string `json:"service,omitempty"`
 	Detail  string `json:"detail,omitempty"`
@@ -340,7 +340,30 @@ func (a *App) DockerQuickLinks() []QuickLink {
 		}
 	}
 
-	rank := map[string]int{"dashboard": 0, "route": 1, "port": 2}
+	// 3. Local domains: a container's first name (the one its row shows).
+	if di := a.DomainsState(); di.Listening {
+		shown := map[string]bool{}
+		for _, d := range a.collector.Latest().Domains {
+			if shown[d.ID] {
+				continue
+			}
+			shown[d.ID] = true
+			label := d.Service
+			if label == "" {
+				label = d.Name
+			}
+			add(QuickLink{
+				Label:   label,
+				URL:     docker.DomainURL(d.Host, di.Port),
+				Kind:    "domain",
+				Project: d.Project,
+				Service: d.Service,
+				Detail:  d.Host,
+			})
+		}
+	}
+
+	rank := map[string]int{"dashboard": 0, "route": 1, "domain": 2, "port": 3}
 	sort.SliceStable(links, func(i, j int) bool {
 		if rank[links[i].Kind] != rank[links[j].Kind] {
 			return rank[links[i].Kind] < rank[links[j].Kind]

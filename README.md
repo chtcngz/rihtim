@@ -184,6 +184,18 @@ gerek bırakmaz:
   bağlanmış bir klasörde ya da tmpfs'te. Durmuş container'ın, kabuğu olmayan imajların dosyaları da
   Engine'in arşiv API'siyle okunur ve yazılır; yalnız silmek için kabuğu olan, çalışan bir container
   gerekir.
+- **Yerel alan adları:** HTTP sunan her çalışan container'a `.localhost` altında bir ad verilir:
+  compose servisine `servis.proje.localhost` (ör. `http://api.shop.localhost:7080/`), her container'a
+  kendi adıyla `container.localhost`. Tarayıcılar `.localhost` altındaki her adı kendiliğinden bu
+  bilgisayara gönderir; `hosts` dosyasına bir şey yazılmaz. İsteği Rıhtım'ın içindeki küçük bir proxy
+  (yalnız `127.0.0.1`'de, varsayılan port 7080) container'ın yayınladığı porta iletir; Host başlığı
+  ve WebSocket olduğu gibi geçer. Engine bu bilgisayarın Linux çekirdeğinde çalışıyorsa (Docker
+  Desktop'ın VM'i değil, rootless değil) yayınlanmamış port da container'ın kendi adresinden
+  ulaşılır. Port birden çoksa web'e benzeyeni seçilir (80, 8080, 3000…; veritabanı portları hiç),
+  `rihtim.domain.port=8080` etiketi seçer; `rihtim.domain=shop` etiketi `shop.localhost` adını da
+  ekler. Adlar container satırında ve Overview'un Quick Links'inde tıklanır; `http://localhost:7080/`
+  hepsini listeler. **Settings**'te kapatılır ya da portu değiştirilir (80 en kısa bağlantıyı verir,
+  workspace gateway'i 80'i kullanmıyorsa).
 - **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve
   kullanılmayanları temizleme.
 - **Volumes:** boyut, hangi container'ın kullandığı, compose projesi; kullanılmayanları silme.

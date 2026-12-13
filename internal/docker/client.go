@@ -17,6 +17,8 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -502,6 +504,7 @@ func (c *Client) InfoAPI(ctx context.Context) (Info, error) {
 		Images            int      `json:"Images"`
 		Warnings          []string `json:"Warnings"`
 		LoggingDriver     string   `json:"LoggingDriver"`
+		SecurityOptions   []string `json:"SecurityOptions"`
 	}
 	if err := c.DoJSON(ctx, http.MethodGet, "/info", nil, &raw); err != nil {
 		return Info{}, err
@@ -524,6 +527,7 @@ func (c *Client) InfoAPI(ctx context.Context) (Info, error) {
 		Images:        raw.Images,
 		Warnings:      raw.Warnings,
 		LoggingDriver: raw.LoggingDriver,
+		Rootless:      slices.Contains(raw.SecurityOptions, "name=rootless"),
 		ContextID:     c.cfg.ID,
 		ContextName:   c.cfg.Name,
 		ContextHost:   c.EffectiveHost(),
@@ -553,7 +557,9 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 			Type        string `json:"Type"`
 		} `json:"Ports"`
 		NetworkSettings struct {
-			Networks map[string]any `json:"Networks"`
+			Networks map[string]struct {
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
 		} `json:"NetworkSettings"`
 		Mounts []struct {
 			Name        string `json:"Name"`
@@ -591,10 +597,14 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 				Protocol: p.Type,
 			})
 		}
-		var networks []string
-		for n := range r.NetworkSettings.Networks {
+		var networks, ips []string
+		for n, ep := range r.NetworkSettings.Networks {
 			networks = append(networks, n)
+			if ep.IPAddress != "" {
+				ips = append(ips, ep.IPAddress)
+			}
 		}
+		sort.Strings(ips)
 		var mounts []string
 		for _, m := range r.Mounts {
 			if m.Name != "" {
@@ -622,6 +632,7 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 			Created:    created,
 			Ports:      ports,
 			Networks:   networks,
+			IPs:        ips,
 			Mounts:     mounts,
 			Project:    labels["com.docker.compose.project"],
 			Service:    labels["com.docker.compose.service"],

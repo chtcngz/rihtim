@@ -48,6 +48,7 @@ type App struct {
 	audit      *audit.Logger
 	watcher    *watcher
 	tray       trayParts
+	domains    domainServer
 }
 
 func NewApp() *App {
@@ -118,6 +119,7 @@ func (a *App) startup(ctx context.Context) {
 		a.watcher.poke()
 	})
 	go a.collector.Start(ctx)
+	a.startDomains()
 	go a.guardrails.Start(ctx)
 	go a.backups.Start(ctx)
 	go a.forwardSnapshots(ctx)
@@ -159,6 +161,7 @@ func (a *App) shutdown(context.Context) {
 	if a.collector != nil {
 		a.collector.Stop()
 	}
+	a.domains.stop()
 	if a.contexts != nil {
 		a.contexts.Close()
 	}
@@ -1046,6 +1049,9 @@ type Settings struct {
 	KeepInTray bool `json:"keepInTray"`
 	// The notification telling where the hidden window went was sent once.
 	TrayHinted bool `json:"trayHinted,omitempty"`
+	// Local domains (*.localhost for each running container): off, and their port (0: 7080).
+	DomainsOff  bool `json:"domainsOff,omitempty"`
+	DomainsPort int  `json:"domainsPort,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:

@@ -33,6 +33,9 @@ const dk = {
   log: null,                // the log in the dialog (a log view, app.js): a container's or a project's
   logSeq: 0,
   files: null,              // the files of a container in the dialog (cfiles.js)
+  domains: [],              // [{host, id, name, project, service, port, target, https, direct}]: the running containers' names
+  domainsDirect: false,     // a port that is not published gets a name too
+  dom: null,                // the local domains' proxy: {on, port, listening, error}
 };
 
 // --- formatting ------------------------------------------------------------------------------------
@@ -90,6 +93,16 @@ async function dkLoadNetworks() {
   paintDocker();
 }
 
+async function dkLoadDomains() {
+  try { dk.dom = await api().DomainsState(); } catch (e) { dk.dom = null; }
+}
+
+// The link to a container's name: through the proxy, on its port.
+function domainURL(host) {
+  const p = dk.dom ? dk.dom.port : 80;
+  return `http://${host}${p === 80 ? "" : ":" + p}/`;
+}
+
 async function dkLoadQuickLinks() {
   try { dk.quickLinks = (await api().DockerQuickLinks()) || []; } catch (e) { dk.quickLinks = []; }
   if (state.view === "docker" && dk.tab === "overview") paintDocker();
@@ -117,6 +130,7 @@ function applyDockerSnapshot(snap) {
   if (snap.security) dk.security = snap.security;
   if (snap.logRotation) dk.logRotation = snap.logRotation;
   if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
+  if (snap.domains) { dk.domains = snap.domains; dk.domainsDirect = !!snap.domainsDirect; }
   if (typeof paintContextSwitcher === "function") paintContextSwitcher();
   if (state.view === "docker") paintDocker(true);
 }
@@ -162,6 +176,7 @@ function renderDocker(main) {
   if (dk.tab === "settings") { paintSettings(); dsLoad(); }
   paintDocker();
   if (typeof ctxLoad === "function") ctxLoad();
+  if (!dk.dom) dkLoadDomains().then(() => paintDocker());
   if (!dk.info) dkLoadInfo().then(() => { if (typeof paintContextSwitcher === "function") paintContextSwitcher(); paintDocker(); });
   if (dk.tab === "overview") { dkLoadDf(true).then(paintDocker); dkLoadQuickLinks(); }
   if ((dk.tab === "images" || dk.tab === "volumes") && !dk.objects) dkLoadObjects();
@@ -348,9 +363,9 @@ function quickLinksHTML() {
   const links = dk.quickLinks || [];
   if (!links.length) return "";
   return `<div class="card quick-links">
-    <h2>Quick Links / Routes <span class="hint">Traefik routes and exposed ports</span></h2>
+    <h2>Quick Links / Routes <span class="hint">Traefik routes, containers' local names and exposed ports</span></h2>
     <div class="ql-list">${links.map((l) => `<button class="ql-item" data-open="${esc(l.url)}" title="Open ${esc(l.url)} in browser">
-      <span class="ql-kind ${esc(l.kind)}">${l.kind === "dashboard" ? "UI" : l.kind === "route" ? "ROUTE" : "PORT"}</span>
+      <span class="ql-kind ${esc(l.kind)}">${{ dashboard: "UI", route: "ROUTE", domain: "NAME" }[l.kind] || "PORT"}</span>
       <span class="ql-label">${esc(l.label)}</span>
       ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}
       <span class="ql-arrow">↗</span>
@@ -524,6 +539,18 @@ function portLinks(c) {
     : `<span class="mono small dim">${p.public}/${esc(p.protocol)}</span>`).join(" ");
 }
 
+// A running container's name under .localhost, when the proxy listens: its first one (a label's,
+// its compose service's, its own); the others in the tooltip.
+function domainLink(c) {
+  if (!dk.dom || !dk.dom.listening || c.state !== "running") return "";
+  const names = dk.domains.filter((d) => d.id === c.id);
+  if (!names.length) return "";
+  const d = names[0];
+  const how = d.direct ? `its address ${d.target}` : `${d.target}`;
+  const tip = `${names.map((x) => domainURL(x.host)).join("\n")}\n→ port ${d.port} of the container, through ${how}`;
+  return `<div class="dom"><button class="link small mono dom-link" data-open="${esc(domainURL(d.host))}" title="${esc(tip)}">${esc(d.host)}↗</button></div>`;
+}
+
 function containersHTML() {
   if (!dk.containers) return down() || `<div class="note">Loading…</div>`;
   const show = dk.show.containers;
@@ -573,7 +600,7 @@ function containerRow(c) {
     <td><span class="dot ${failed ? "down" : dot}"></span></td>
     <td><div class="cname">${esc(c.service || c.name)}</div>${c.service ? `<div class="sub mono">${esc(c.name)}</div>` : ""}</td>
     <td class="mono small"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
-    <td>${portLinks(c)}</td>
+    <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
     <td class="small ${failed ? "bad-text" : "dim"}">${esc(c.status)}</td>

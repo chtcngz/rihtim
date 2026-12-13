@@ -62,6 +62,7 @@ type Info struct {
 	Images        int      `json:"images"`
 	Warnings      []string `json:"warnings"`
 	LoggingDriver string   `json:"loggingDriver,omitempty"`
+	Rootless      bool     `json:"rootless,omitempty"` // containers' addresses: in a namespace of their own
 	ContextID     string   `json:"contextId,omitempty"`
 	ContextName   string   `json:"contextName,omitempty"`
 	ContextHost   string   `json:"contextHost,omitempty"`
@@ -160,6 +161,7 @@ type Container struct {
 	Created      string            `json:"created"`
 	Ports        []Port            `json:"ports"`
 	Networks     []string          `json:"networks"`
+	IPs          []string          `json:"-"` // on Docker's networks; see DomainTable
 	Mounts       []string          `json:"mounts"`
 	Project      string            `json:"project"`
 	Service      string            `json:"service"`

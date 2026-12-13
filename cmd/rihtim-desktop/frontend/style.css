@@ -419,6 +419,8 @@ table.dk-table td { vertical-align: middle; }
 table.dk-table tr:hover td { background: rgba(255, 255, 255, .015); }
 table.dk-table .cname { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
 table.dk-table .sub { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+table.dk-table .dom { margin-bottom: 2px; }
+table.dk-table .dom-link { display: inline-block; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 table.dk-table .clip { display: inline-block; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 table.dk-table td.acts { text-align: right; white-space: nowrap; width: 1%; }
 table.dk-table th.acts-h { text-align: right; }
@@ -732,6 +734,7 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .ql-kind { font: 700 9.5px var(--mono); padding: 1px 5px; border-radius: 4px; background: rgba(106, 166, 255, .14); color: var(--accent); }
 .ql-kind.dashboard { background: rgba(62, 207, 142, .14); color: var(--green); }
 .ql-kind.port { background: rgba(255, 255, 255, .08); color: var(--muted); }
+.ql-kind.domain { background: rgba(190, 140, 255, .15); color: #c49bff; }
 .ql-label { font-weight: 500; }
 .ql-detail { font-size: 11px; color: var(--faint); }
 .ql-arrow { color: var(--accent); font-size: 11px; }

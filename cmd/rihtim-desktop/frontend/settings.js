@@ -23,6 +23,7 @@ const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.
 const dsEngineLabel = (d) => (!d ? "Docker Engine" : d.kind === "desktop" ? "Docker Desktop" : d.kind === "wsl" ? "WSL 2 Engine" : "Docker Engine");
 
 async function dsLoad() {
+  if (typeof dkLoadDomains === "function") await dkLoadDomains();
   try {
     ds.data = await api().DockerSettings();
     ds.error = "";
@@ -92,12 +93,55 @@ function dsWSLHTML(d) {
     <div class="small dim ds-help" style="margin-left:0">Kept in <span class="mono">${esc(d.paths.wsl)}</span>. Saving shuts down WSL${others.length ? ` (including <b>${esc(others.join(", "))}</b>)` : ""} so the limits take effect.</div></div>`;
 }
 
+// Local domains: the proxy giving each running container a name under .localhost (domains.go).
+function domainsHTML() {
+  const s = dk.dom;
+  if (!s) return "";
+  const n = new Set((dk.domains || []).map((d) => d.id)).size;
+  const state = !s.on ? `<span class="tag">off</span>`
+    : s.listening ? `<span class="tag on">127.0.0.1:${s.port}</span>` : `<span class="tag warnt">not listening</span>`;
+  return `<div class="card" id="dom-card"><h2>Local domains <span class="hint">a name under .localhost for each running container</span> ${state}</h2>
+    ${s.error ? `<div class="note error small" style="margin-bottom:10px">${esc(s.error)}</div>` : ""}
+    <div class="ds-field"><label class="check"><input type="checkbox" id="dom-on" ${s.on ? "checked" : ""}> Give running containers a name</label></div>
+    <div class="ds-field"><label class="ds-row"><span>Port</span><input type="text" class="ds-num" id="dom-port" value="${s.port}" spellcheck="false" ${s.on ? "" : "disabled"}><span class="dim small">of this computer's loopback · 80 makes the links shortest, if no workspace gateway uses it</span></label>
+      <button class="btn small-btn" data-dom-apply ${s.on ? "" : "disabled"}>Apply</button></div>
+    <div class="small dim ds-help" style="margin-left:0">
+      <span class="mono">service.project.localhost</span> and <span class="mono">container.localhost</span> lead to the container's HTTP port: the port it publishes${dk.domainsDirect ? ", or its own address when it publishes none" : " (the engine runs in a VM or elsewhere: a container gets a name once it publishes a port)"}.
+      Browsers send every name under .localhost to this computer by themselves. The label <span class="mono">rihtim.domain=shop</span> adds shop.localhost, <span class="mono">rihtim.domain.port=8080</span> picks the port.
+      ${s.listening ? `<button class="link small" data-open="http://localhost:${s.port}/">Every name (${n} container${n === 1 ? "" : "s"}) ↗</button>` : ""}</div></div>`;
+}
+
+async function domSet(on, port) {
+  try {
+    dk.dom = await api().SetDomains(on, port);
+    if (dk.dom.error) toast("Local domains", dk.dom.error, "error");
+    else toast(on ? `Local domains on port ${dk.dom.port}` : "Local domains off", on ? `Such as http://name.localhost${dk.dom.port === 80 ? "" : ":" + dk.dom.port}/` : "");
+  } catch (e) {
+    toast("Not changed", String(e), "error");
+  }
+  paintSettings();
+}
+
+function domApply() {
+  const el = $("#dom-port");
+  const port = Number((el && el.value.trim()) || 0);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return toast("Not changed", "A port is a number from 1 to 65535.", "error");
+  return domSet(true, port);
+}
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "dom-on") domSet(ev.target.checked, dk.dom ? dk.dom.port : 0);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.id === "dom-port" && ev.key === "Enter") { ev.preventDefault(); domApply(); }
+});
+
 function settingsHTML() {
   const d = ds.data;
   const remote = dsIsRemote();
   const gr = typeof guardrailsHTML === "function" ? guardrailsHTML() : "";
   if (remote) {
-    return `<div class="note info">Connected to remote environment <b>${esc(CTX.active.name)}</b> (<span class="mono">${esc(CTX.active.host)}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.</div>${gr}`;
+    return `<div class="note info">Connected to remote environment <b>${esc(CTX.active.name)}</b> (<span class="mono">${esc(CTX.active.host)}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.</div>${domainsHTML()}${gr}`;
   }
   if (!d) return ds.error ? `<div class="note error">${esc(ds.error)}</div>` : `<div class="note">Reading engine configuration…</div>`;
 
@@ -116,6 +160,7 @@ function settingsHTML() {
       <div class="ds-daemon">${codeEditor({ id: "ds-daemon", text: daemon, lang: "json", readonly: !d.daemonWritable })}</div>
       <div class="small dim ds-help"><span class="mono">${esc(d.paths.daemon)}</span>${d.daemonWritable ? " · validated JSON; previous file is backed up before applying" : " · administrator permission required; edit with sudo and restart Docker"}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">backups</button>` : ""}</div></div>` : ""}
     ${d.wsl ? dsWSLHTML(d) : ""}
+    ${domainsHTML()}
     ${gr}`;
 }
 
@@ -172,8 +217,9 @@ document.addEventListener("input", (ev) => {
 });
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-ds-engine],[data-ds-discard],[data-ds-apply],[data-ds-add-logrot]");
+  const el = ev.target.closest("[data-ds-engine],[data-ds-discard],[data-ds-apply],[data-ds-add-logrot],[data-dom-apply]");
   if (!el || el.disabled) return;
+  if (el.dataset.domApply !== undefined) return domApply();
   if (el.dataset.dsAddLogrot !== undefined) return applyLogRotationDefaults();
   if (el.dataset.dsDiscard !== undefined) { dsReset(); ds.failed = ""; return paintSettings(); }
   if (el.dataset.dsApply !== undefined) return dsApply();
