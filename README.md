@@ -160,7 +160,11 @@ gerek bırakmaz:
   ve GB) "⚙ Warnings" ile ayarlanır, 0 o kontrolü kapatır. Bir uyarı × ile gizlenir, kötüleşirse
   geri gelir. Docker menüsünün yanındaki nokta her zaman durumu gösterir: yeşil ✓, amber ya da kırmızı.
 - **Containers:** her container, compose projesine göre gruplu; durdur/başlat/yeniden başlat/duraklat/
-  sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`.
+  sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`. Proje satırı projenin bütün
+  container'larını birlikte başlatır, durdurur, yeniden başlatır (`compose restart` gibi, durmuş
+  olanları da) ya da onaydan sonra siler: `compose down` gibi, compose dosyası olmadan da; container'lar
+  önce durdurulur, anonim volume'larıyla silinir, sonra projenin ağları silinir. İsimli volume'lar ve
+  image'lar kalır, `docker compose up` projeyi yeniden kurar. Silme denetim kaydına geçer.
 - **Loglar:** container'ın ≡ düğmesi canlı logunu açar; proje satırındaki ≡ projenin bütün
   container'larının logunu tek akışta, zaman sırasıyla birleştirir (her satırın başında renkli servis
   adı). Servis ekranındaki log gibi: Ctrl+F filtresi (eşleşen yer işaretlenir), seviye filtresi

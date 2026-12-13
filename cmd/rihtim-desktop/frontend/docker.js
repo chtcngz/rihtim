@@ -546,13 +546,16 @@ function containersHTML() {
     const mem = g.items.reduce((a, c) => a + (dk.stats[c.id] ? dk.stats[c.id].memory : 0), 0);
     const closed = dk.collapsed[g.key];
     const ids = g.items.map((c) => c.id).join(",");
+    const all = g.key ? dk.containers.filter((c) => c.project === g.key).length : 0;
     return `<tr class="grp"><td colspan="7">
         <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : "Standalone containers"}</b></button>
         <span class="dim small">${run}/${g.items.length} running${run ? ` · CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
-      </td><td class="acts">
+      </td><td class="acts">${dk.busy["project:" + g.key] ? `<span class="spin">●</span>` : `
         ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="Their logs together, live">≡</button>` : ""}
         ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">▶</button>` : ""}
         ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="Stop them all">■</button>` : ""}
+        ${g.key ? `<button class="icon-btn" data-dk-group="restart" data-ids="${esc(ids)}" title="Restart them all${run < g.items.length ? ", the stopped ones too" : ""}">↻</button>
+          <button class="icon-btn danger-hover" data-dk-prm="${esc(g.key)}" data-count="${all}" title="Remove the project, as compose down: its ${all} container${all === 1 ? "" : "s"} and its networks. Named volumes and images are kept.">🗑</button>` : ""}`}
       </td></tr>
       ${closed ? "" : g.items.map(containerRow).join("")}`;
   }).join("");
@@ -846,6 +849,26 @@ async function dkAction(fn, ...args) {
   try { await api()[fn](...args); return true; } catch (e) { toast("Docker refused it", String(e), "error"); return false; }
 }
 
+// removeProject removes a compose project as docker compose down does.
+async function removeProject(project, count) {
+  if (!(await api().Confirm(`Remove ${project}?`, `Its ${count} container${count === 1 ? " is" : "s are"} stopped and removed, with their anonymous volumes, and its networks. Named volumes and images are kept: docker compose up makes it again.`))) return;
+  const key = "project:" + project;
+  dk.busy[key] = true;
+  paintDocker();
+  try {
+    const res = await api().DockerRemoveProject(project);
+    const n = (res.containers || []).length, nets = (res.networks || []).length;
+    toast(`${project} removed`, `${n} container${n === 1 ? "" : "s"}${nets ? `, ${nets} network${nets === 1 ? "" : "s"}` : ""}`);
+  } catch (e) {
+    toast(`Could not remove all of ${project}`, String(e), "error");
+  }
+  delete dk.busy[key];
+  delete dk.collapsed[project];
+  dk.df = null;
+  if (dk.networks) dkLoadNetworks();
+  return dkPoll();
+}
+
 async function prune(what) {
   const text = {
     containers: ["Remove stopped containers?", "Every container that is not running is removed, with its anonymous volumes' links."],
@@ -873,7 +896,7 @@ async function prune(what) {
 
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "dk-modal") return askCloseModalDk();
-  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-plogs],[data-dk-files],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack]");
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-prm],[data-dk-logs],[data-dk-plogs],[data-dk-files],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack]");
   if (!el || el.disabled) return;
   const d = el.dataset;
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
@@ -909,13 +932,14 @@ document.addEventListener("click", async (ev) => {
   if (d.dkGroup) {
     const ids = d.ids.split(",").filter((id) => {
       const c = dk.containers.find((x) => x.id === id);
-      return c && (d.dkGroup === "stop" ? c.state === "running" : c.state !== "running");
+      return c && (d.dkGroup === "restart" || (d.dkGroup === "stop" ? c.state === "running" : c.state !== "running"));
     });
     for (const id of ids) dk.busy[id] = true;
     paintDocker();
     await Promise.all(ids.map((id) => dkAction("DockerContainerAction", d.dkGroup, id).then(() => delete dk.busy[id])));
     return dkPoll();
   }
+  if (d.dkPrm) return removeProject(d.dkPrm, Number(d.count));
   if (d.dkLogs) return openLogs({ id: d.dkLogs, name: d.name });
   if (d.dkPlogs) return openLogs({ project: d.dkPlogs });
   if (d.dkFiles) return openFiles(d.dkFiles, d.name);

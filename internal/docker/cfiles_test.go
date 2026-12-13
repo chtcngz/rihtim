@@ -233,7 +233,14 @@ func fakeEngine(t *testing.T) *fakeFS {
 		"/var":                   {mode: fs.ModeDir | 0o755},
 		"/var/big.bin":           {mode: 0o644, data: bytes.Repeat([]byte("x"), 5000)},
 	}}
-	srv := httptest.NewServer(f)
+	useEngine(t, f)
+	return f
+}
+
+// useEngine makes h the engine this test's calls reach.
+func useEngine(t *testing.T, h http.Handler) {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	mgr := NewContextManager(filepath.Join(t.TempDir(), "contexts.json"))
 	c, err := mgr.Upsert(DockerContext{Name: "fake", Host: "tcp://" + strings.TrimPrefix(srv.URL, "http://"), Type: ContextTCP})
@@ -246,7 +253,6 @@ func fakeEngine(t *testing.T) *fakeFS {
 	old := DefaultManager()
 	SetDefaultManager(mgr)
 	t.Cleanup(func() { SetDefaultManager(old) })
-	return f
 }
 
 func TestContainerFilesThroughTheArchive(t *testing.T) {

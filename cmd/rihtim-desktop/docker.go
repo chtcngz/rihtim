@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
@@ -70,6 +71,31 @@ func (a *App) DockerContainerAction(action, id string) error {
 	}
 	a.recordAudit(action, shortID(id), status, time.Since(started), detail)
 	return err
+}
+
+// DockerRemoveProject removes a compose project as docker compose down does: its containers (stopped
+// first) with their anonymous volumes, then its networks. Named volumes and images are kept.
+func (a *App) DockerRemoveProject(project string) (docker.ProjectRemoved, error) {
+	started := time.Now()
+	ctx, cancel := a.withTimeout(5 * time.Minute)
+	defer cancel()
+	defer func() {
+		a.watcher.poke()
+		if a.collector != nil {
+			a.collector.TriggerNow()
+		}
+	}()
+	res, err := docker.RemoveProject(ctx, project, func(id string) {
+		if a.guardrails != nil {
+			a.guardrails.MarkUserAction(id)
+		}
+	})
+	status, detail := "ok", fmt.Sprintf("%d containers, %d networks", len(res.Containers), len(res.Networks))
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("remove", "project:"+project, status, time.Since(started), detail)
+	return res, err
 }
 
 // DockerFollowLogs follows the log of a container, or of a compose project's containers together
