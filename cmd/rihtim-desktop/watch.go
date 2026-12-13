@@ -84,6 +84,7 @@ func (w *watcher) tick() {
 	}
 	w.failed = 0
 	runtime.EventsEmit(w.app.ctx, "status", services)
+	w.app.trayServices(s.Root, services)
 	current := map[string]stack.ServiceStatus{}
 	for _, ss := range services {
 		current[ss.Name] = ss

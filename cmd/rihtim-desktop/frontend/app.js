@@ -23,6 +23,8 @@ const state = {
   workspace: null,
   services: [],
   stats: {},
+  hidden: false,          // the window is hidden in the tray: no stats are read meanwhile
+  trayReady: false,       // the tray's icon is there (its event; the workspace's read says so too)
   view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js)
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
@@ -958,6 +960,7 @@ async function renderConfig(main) {
   main.innerHTML = `<div class="head">
       <div class="title-row"><h1>Configuration</h1><span class="full-name selectable">${esc(state.config.root)}</span><span class="spacer"></span>
         <label class="check"><input type="checkbox" id="notif" ${ws.notifications ? "checked" : ""}> Notifications</label>
+        ${ws.tray || state.trayReady ? `<label class="check" title="Closing the window hides it in the tray: the stack stays watched, auto-prune and backups go on. Quit Rıhtım is in the tray icon's menu."><input type="checkbox" id="keep-tray" ${ws.keepInTray ? "checked" : ""}> Keep in tray</label>` : ""}
         <button class="btn" data-action="export-zip" title="The workspace with every file it uses, for another machine (.env left out)">Export bundle…</button>
         <button class="btn" data-action="export-compose" title="A plain docker compose project that runs without Rıhtım">Export compose…</button>
         <button class="btn" data-view="workspaces">Workspaces…</button>
@@ -2400,6 +2403,7 @@ document.addEventListener("change", (ev) => {
   if (t.id === "imp-keep" && state.imp) { state.imp.opts.keepVolumes = t.checked; return replan(); }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
+  if (t.id === "keep-tray") { api().SetKeepInTray(t.checked); state.workspace.keepInTray = t.checked; }
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -2496,6 +2500,25 @@ async function boot() {
     }, 2000);
   });
   on("notice", ({ title, body }) => toast(title, body));
+  // The tray: its Start all when ports are held (the question is the window's), its checkbox, the
+  // window hidden in it and back.
+  on("tray:start", () => startAll());
+  // The icon can come after the workspace was read: the flag outlives a workspace read without it.
+  on("tray:ready", () => {
+    state.trayReady = true;
+    if (state.view === "config") render();
+  });
+  on("tray:keep", (keep) => {
+    if (state.workspace) state.workspace.keepInTray = keep;
+    const box = $("#keep-tray");
+    if (box) box.checked = keep;
+  });
+  on("window:hidden", () => { state.hidden = true; });
+  on("window:shown", () => {
+    if (!state.hidden) return;
+    state.hidden = false;
+    refreshStats();
+  });
   on("audit:entry", () => {
     if (state.view === "activity" && state.activityTab === "audit") loadAudit();
   });
@@ -2508,18 +2531,21 @@ async function boot() {
   leaveWelcome();
   render();
   try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
-  setInterval(async () => {
-    if (!state.workspace || state.workspace.error) return;
-    try {
-      state.stats = (await api().Stats()) || {};
-      renderSidebar();
-      if (state.view === "service") refreshService();
-    } catch (e) { /* stats are a nicety */ }
-  }, 5000);
+  setInterval(refreshStats, 5000);
   setInterval(async () => {
     if (!state.workspace || !state.workspace.dockerError) return;
     await refreshWorkspace();
   }, 5000);
+}
+
+// The services' CPU and memory: docker stats, every 5 s while the window is there.
+async function refreshStats() {
+  if (state.hidden || !state.workspace || state.workspace.error) return;
+  try {
+    state.stats = (await api().Stats()) || {};
+    renderSidebar();
+    if (state.view === "service") refreshService();
+  } catch (e) { /* stats are a nicety */ }
 }
 
 window.addEventListener("DOMContentLoaded", boot);

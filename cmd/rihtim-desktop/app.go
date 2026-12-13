@@ -47,6 +47,7 @@ type App struct {
 	backups    *backup.Manager
 	audit      *audit.Logger
 	watcher    *watcher
+	tray       trayParts
 }
 
 func NewApp() *App {
@@ -69,6 +70,7 @@ func (a *App) startup(ctx context.Context) {
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
 	}
+	a.startTray()
 	run.SetExtraEnv(func() []string {
 		if cl := a.contexts.ActiveClient(); cl != nil {
 			return cl.CLIEnv()
@@ -139,11 +141,15 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 				return
 			}
 			runtime.EventsEmit(ctx, "docker:snapshot", snap)
+			a.trayDocker(snap)
 		}
 	}
 }
 
 func (a *App) shutdown(context.Context) {
+	if icon := a.notificationIcon(); icon != nil {
+		icon.quit()
+	}
 	if a.guardrails != nil {
 		a.guardrails.Stop()
 	}
@@ -168,9 +174,9 @@ func (a *App) shutdown(context.Context) {
 	}
 }
 
+// secondInstance: starting Rıhtım again brings its window back, hidden in the tray or not.
 func (a *App) secondInstance(options.SecondInstanceData) {
-	runtime.WindowUnminimise(a.ctx)
-	runtime.Show(a.ctx)
+	a.showWindow()
 }
 
 // The workspace last used, else the one around the program or the current directory, else the
@@ -217,6 +223,7 @@ func (a *App) open(root string) error {
 	saveSettings(settings)
 	_ = workspaces.Add("", s.Root, true)
 	runtime.WindowSetTitle(a.ctx, "Rıhtım — "+s.Root)
+	a.trayWorkspace(s.Root)
 	return nil
 }
 
@@ -247,6 +254,10 @@ type WorkspaceInfo struct {
 	Base          string `json:"base"`
 	BaseProject   string `json:"baseProject"`
 	Notifications bool   `json:"notifications"`
+	// The icon in the notification area is there (Windows; Linux with a status area), and whether
+	// closing the window hides it there.
+	Tray       bool `json:"tray"`
+	KeepInTray bool `json:"keepInTray"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
@@ -255,7 +266,10 @@ type WorkspaceInfo struct {
 }
 
 func (a *App) Workspace() WorkspaceInfo {
-	info := WorkspaceInfo{Version: version, Notifications: a.settings.Notifications}
+	info := WorkspaceInfo{Version: version, Notifications: a.settings.Notifications, KeepInTray: a.keepInTray()}
+	if icon := a.notificationIcon(); icon != nil {
+		info.Tray = icon.ready()
+	}
 	s, err := a.current()
 	if err != nil {
 		info.Error = err.Error()
@@ -412,6 +426,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 	a.mu.Unlock()
 
 	runtime.EventsEmit(a.ctx, "task:start", *t)
+	a.trayRefresh()
 	go func() {
 		err := op(ctx, t.out)
 		cancelled := ctx.Err() != nil
@@ -429,6 +444,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 		done := *t
 		a.mu.Unlock()
 		runtime.EventsEmit(a.ctx, "task:done", done)
+		a.trayRefresh()
 		a.auditTask(done)
 		if done.Notify || done.Error != "" {
 			body := "Done in " + done.Ended.Sub(done.Started).Round(time.Second).String()
@@ -1026,6 +1042,10 @@ func (w *eventWriter) String() string {
 type Settings struct {
 	Workspace     string `json:"workspace"`
 	Notifications bool   `json:"notifications"`
+	// Closing the window hides it in the tray (where there is one); on unless turned off.
+	KeepInTray bool `json:"keepInTray"`
+	// The notification telling where the hidden window went was sent once.
+	TrayHinted bool `json:"trayHinted,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
@@ -1212,7 +1232,7 @@ func settingsPath() string {
 }
 
 func loadSettings() Settings {
-	s := Settings{Notifications: true}
+	s := Settings{Notifications: true, KeepInTray: true}
 	if data, err := os.ReadFile(settingsPath()); err == nil {
 		_ = json.Unmarshal(data, &s)
 	}

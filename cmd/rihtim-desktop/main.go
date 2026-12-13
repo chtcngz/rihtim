@@ -47,9 +47,11 @@ func main() {
 				return docker.StreamHandler(app.collector, next)
 			},
 		},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind:             []any{app},
+		OnStartup:  app.startup,
+		OnShutdown: app.shutdown,
+		// With the tray's icon there, closing the window hides it (tray.go).
+		OnBeforeClose: app.beforeClose,
+		Bind:          []any{app},
 		// A second start brings the open window forward instead of a second app on the same stack.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               "rihtim-desktop-7a3d91c2",

@@ -9,7 +9,7 @@ projesine çevirirsin.
 İki araç, aynı işi yapar:
 
 - **rihtim-desktop**: masaüstü uygulaması. Workspace listesi, import sihirbazı, servisler, loglar,
-  env'ler ve env dosyaları, build'ler, export.
+  env'ler ve env dosyaları, build'ler, export; kapatınca tray'de çalışmaya devam eder.
 - **rihtim**: aynısının komut satırı.
 
 ```bash
@@ -182,6 +182,27 @@ gerek bırakmaz:
   - Docker Desktop kurulu kalmalı; engine'i o çalıştırır. Yalnızca onun penceresinde kalanlar: oturum
     açma, disk imajını taşıma, builder'lar, eklenti kurma, güncelleme, fabrika ayarları.
   - Docker Desktop'sız Linux'ta yalnızca `daemon.json` ve servisin başlatılıp durdurulması vardır.
+
+## Tray
+
+Windows'ta (ve durum alanı olan Linux masaüstlerinde: KDE, Xfce, Cinnamon, AppIndicator eklentili
+GNOME) Rıhtım'ın bildirim alanında bir ikonu var. İkonun noktası durumu söyler: mavi hiçbir şey
+çalışmıyor, yeşil workspace çalışıyor, amber bir container kendiliğinden durdu, kırmızı Docker cevap
+vermiyor. Üstüne gelince aynısı yazıyla görünür.
+
+- **Pencereyi kapatmak uygulamayı kapatmaz**, tray'e gizler: watcher (ölen container bildirimi,
+  Docker yeniden başlayınca stack'i geri kaldırma), auto-prune, zamanlanmış yedekler ve crash
+  webhook'ları çalışmaya devam eder. İkona tıklamak (ya da Rıhtım'ı yeniden başlatmak) pencereyi geri
+  getirir. İlk gizlemede bunu söyleyen bir bildirim çıkar.
+- **Menü:** Open Rıhtım; açık workspace'in durumu (`shop: 5 of 7 up, 1 stopped on its own`);
+  **Start all** / **Stop all**; Docker'ın durumu (aktif context yerel değilse adıyla); **Keep running
+  when the window closes**; **Quit Rıhtım**. Start all, portları başka container'lar tutuyorsa
+  pencereyi açıp uygulamadaki gibi sorar.
+- Gizlemeyi kapatmak için menüdeki kutu ya da **Configuration**'daki **Keep in tray**; kapalıyken
+  pencereyi kapatmak eskisi gibi çıkar. SIGTERM / Ctrl+C her zaman çıkar.
+- Pencere gizliyken servislerin CPU/bellek ölçümü (`docker stats`) durur, pencere gelince sürer.
+- macOS'ta tray yok (kullanılan kütüphane Wails'in uygulama delegate'ini ezer); pencereyi kapatmak
+  çıkar. Durum alanı olmayan bir Linux masaüstünde de öyle.
 
 ## Export
 
