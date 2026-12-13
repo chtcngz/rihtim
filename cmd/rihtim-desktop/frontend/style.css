@@ -130,7 +130,7 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: 12px; }
 .toolbar input[type=search] { width: 280px; }
 .toolbar .spacer { flex: 1; }
 /* Its scroll position is kept by app.js as lines come and go above. */
-.log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: 12px/1.6 var(--mono); background: var(--bg); }
+.log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: 12px/1.6 var(--mono); background: var(--bg); user-select: text; }
 .log .line { width: max-content; min-width: 100%; padding: 0 24px 0 21px; border-left: 3px solid transparent; white-space: pre; }
 .log.wrap .line { width: auto; white-space: pre-wrap; word-break: break-all; }
 .log .line.error { border-left-color: var(--red); background: rgba(240, 98, 109, .09); }
@@ -155,6 +155,15 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: 12px; }
 .log .empty { padding: 24px; color: var(--faint); font-family: var(--sans); }
 .log .marker { padding: 4px 24px; color: var(--muted); font-family: var(--sans); font-size: 12px; }
 .log .marker:empty { display: none; }
+/* Docker's time of a line, and its container in a project's log (colored as its chip). */
+.log .l-at { display: inline-block; width: 13.5ch; color: var(--faint); user-select: none; }
+.log .l-src { display: inline-block; min-width: var(--src-w, 8ch); margin-right: 1.5ch; font-weight: 600; }
+.log .line.l-note { color: var(--muted); font-family: var(--sans); font-size: 11.5px; }
+.log .line.l-note .l-src { font-family: var(--mono); font-size: 12px; }
+.log .line.n-error { color: #ff8f98; }
+.src0 { --src: #6aa6ff; } .src1 { --src: #3ecf8e; } .src2 { --src: #f5b84b; } .src3 { --src: #c792ea; }
+.src4 { --src: #56c8d8; } .src5 { --src: #ff9b73; } .src6 { --src: #d4d77a; } .src7 { --src: #f78fb3; }
+.log .l-src { color: var(--src); }
 
 /* --- tables ---------------------------------------------------------------------------------- */
 table.env { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -438,10 +447,17 @@ table.dk-table tr.grp .grp-toggle:hover { text-decoration: none; }
 .modal.dk-modal { width: 980px; max-width: calc(100vw - 60px); display: flex; flex-direction: column; gap: 12px; }
 .modal-back:has(.dk-modal) { padding-top: 6vh; }
 pre.dk-text { margin: 0; height: 64vh; overflow: auto; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); font: 11.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; color: #c3c8d4; user-select: text; }
-pre.dk-text.logs > div { padding-left: 6px; border-left: 2px solid transparent; }
-pre.dk-text.logs > div.e { color: #ff8f98; border-left-color: var(--red); }
-pre.dk-text.logs > div.w { color: #f3c676; border-left-color: var(--amber); }
-pre.dk-text .ts { color: var(--faint); }
+/* The live log of a container or of a compose project. */
+.modal.dk-modal.dk-logs { width: 1240px; height: 86vh; }
+.modal-back:has(.dk-logs) { padding-top: 5vh; }
+.dk-logbox { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.dk-logbox .toolbar { padding: 8px 12px; flex-wrap: wrap; }
+.dk-logbox .log .line { padding: 0 12px 0 9px; }
+.dk-logbox .log .marker, .dk-logbox .log .empty { padding-left: 12px; padding-right: 12px; }
+.log-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip.src-chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); }
+.chip.src-chip.on { color: var(--src); border-color: var(--src); background: rgba(255, 255, 255, .03); }
+.chip.src-chip:not(.on) { color: var(--faint); text-decoration: line-through; }
 @media (max-width: 1180px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dk-grid { grid-template-columns: 1fr; } }
 
 /* --- terminals (terminal.js) ------------------------------------------------------------------- */

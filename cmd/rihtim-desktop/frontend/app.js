@@ -42,8 +42,9 @@ const state = {
   audit: [],
   auditFilter: { action: "", search: "" },
   auditLoaded: false,
-  // older: more | loading | start (of the log) | limit | failed | cleared; stream counts the logs opened
-  logs: { id: null, service: null, stream: 0, settled: false, lines: [], rest: "", older: "more", filter: "", follow: true, wrap: false, errorsOnly: false, ended: false },
+  // The service's log (a log view: see logs below). older: more | loading | start (of the log) | limit |
+  // failed | cleared; stream counts the logs opened; next: the level a source's lines go on with.
+  logs: { box: "log", id: null, service: null, stream: 0, settled: false, lines: [], next: {}, rest: "", older: "more", filter: "", level: "", follow: true, wrap: false, time: false, ended: false },
   branches: {},           // service -> [branches]
   branchMenu: { service: null, filter: "", active: -1, loading: false }, // service: whose menu is open
   env: { service: null, docker: [], edits: {}, host: null },
@@ -395,23 +396,45 @@ function renderTab() {
 }
 
 // --- logs ------------------------------------------------------------------------------------------
+// A log view: state.logs (a service's, on its Logs tab) or dk.log (a container's or a compose
+// project's, on the Docker screen). Its elements' ids start with its box: #log, #log-filter, …
+// A line is {text, level, next, parts, at (Docker's time), src (its container, in a project's log)},
+// or a note about its container: {note: started | stopped | error, src, error}.
+
+// The levels a view can be cut to; a line without one counts as info.
+const LEVEL_RANK = { trace: 0, debug: 1, "": 2, info: 2, warn: 3, error: 4 };
+const LEVEL_CHOICES = [["", "All levels"], ["info", "Info and above"], ["warn", "Warnings and errors"], ["error", "Errors"]];
+
+function logViews() {
+  return [state.logs, typeof dk === "object" && dk.log].filter(Boolean);
+}
+
+// The view an element belongs to, by its id (or a button's data-box).
+function logOf(id) {
+  return id ? logViews().find((l) => id === l.box || id.startsWith(l.box + "-")) : null;
+}
+
+function logToolbar(l) {
+  const b = l.box;
+  return `<div class="toolbar">
+      <input type="search" id="${b}-filter" placeholder="Filter (Ctrl+F)" value="${esc(l.filter)}">
+      <select id="${b}-level" title="The lines shown, by their level">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <span class="spacer"></span>
+      <label class="check" title="When Docker got each line, in your time"><input type="checkbox" id="${b}-time" ${l.time ? "checked" : ""}> Time</label>
+      <label class="check"><input type="checkbox" id="${b}-follow" ${l.follow ? "checked" : ""}> Follow</label>
+      <label class="check"><input type="checkbox" id="${b}-wrap" ${l.wrap ? "checked" : ""}> Wrap</label>
+      <button class="btn" data-log="clear" data-box="${b}">Clear</button>
+      <button class="btn" data-log="save" data-box="${b}">Save…</button>
+    </div>`;
+}
 
 function renderLogs(body, s) {
   const l = state.logs;
-  body.innerHTML = `
-    <div class="toolbar">
-      <input type="search" id="log-filter" placeholder="Filter (Ctrl+F)" value="${esc(l.filter)}">
-      <label class="check"><input type="checkbox" id="log-errors" ${l.errorsOnly ? "checked" : ""}> Errors and warnings</label>
-      <span class="spacer"></span>
-      <label class="check"><input type="checkbox" id="log-follow" ${l.follow ? "checked" : ""}> Follow</label>
-      <label class="check"><input type="checkbox" id="log-wrap" ${l.wrap ? "checked" : ""}> Wrap</label>
-      <button class="btn" data-log="clear">Clear</button>
-      <button class="btn" data-log="save">Save…</button>
-    </div>
+  body.innerHTML = `${logToolbar(l)}
     <div id="log-note">${logNote(s)}</div>
     <div class="log ${l.wrap ? "wrap" : ""}" id="log"></div>`;
   if (l.service !== s.name) startLogs(s.name);
-  else paintLog();
+  else paintLog(l);
 }
 
 function logNote(s) {
@@ -424,19 +447,19 @@ async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
   const stream = l.stream + 1;
-  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], rest: "", older: "more", ended: false });
-  paintLog();
+  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], next: {}, rest: "", older: "more", ended: false });
+  paintLog(l);
   try {
     l.id = await api().StartLogs(name, 1000);
     // The first lines come in batches: until they are there, the view is not short of older ones.
     setTimeout(() => {
       if (l.stream !== stream) return;
       l.settled = true;
-      fillLog();
+      fillLog(l);
     }, 500);
   } catch (e) {
-    addLines([`(${e})`]);
-    paintLog();
+    addLines(l, [`(${e})`]);
+    paintLog(l);
   }
 }
 
@@ -505,21 +528,35 @@ function parseLines(raws, before) {
   });
 }
 
-function addLines(raws) {
-  const l = state.logs;
-  const added = parseLines(raws, l.lines.length ? l.lines[l.lines.length - 1].next : "");
+// Adds lines of a source ("" in a service's log) to the end of l and returns them. A source's lines
+// go on from its own last one: a stack trace is not another container's.
+function addLines(l, raws, src = "") {
+  const added = parseLines(raws, l.next[src] || "");
+  if (added.length) l.next[src] = added[added.length - 1].next;
+  for (const line of added) line.src = src;
   l.lines.push(...added);
   return added;
 }
 
-function lineVisible(line) {
-  const l = state.logs;
-  if (l.errorsOnly && line.level !== "error" && line.level !== "warn") return false;
+function lineVisible(l, line) {
+  if (l.hidden && l.hidden[line.src]) return false;
+  if (line.note) return true;
+  if (l.level && (LEVEL_RANK[line.level] ?? 2) < LEVEL_RANK[l.level]) return false;
   return !l.filter || line.text.toLowerCase().includes(l.filter.toLowerCase());
 }
 
-function lineHTML(line) {
-  const filter = state.logs.filter;
+// Docker's time of a line, in the developer's: 14:03:07.215.
+function clock(at) {
+  const d = new Date(at.replace(/(\.\d{3})\d*/, "$1"));
+  if (isNaN(d)) return "";
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
+function lineHTML(l, line) {
+  const src = l.multi ? `<span class="l-src src${(l.colors[line.src] || 0) % 8}">${esc(line.src)}</span>` : "";
+  if (line.note) return noteHTML(l, line, src);
+  const filter = l.filter;
   const hits = filter
     ? [...line.text.matchAll(new RegExp(filter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"))].map((m) => [m.index, m.index + m[0].length])
     : [];
@@ -537,20 +574,38 @@ function lineHTML(line) {
     start += text.length;
     return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
   }).join("");
-  return `<div class="line ${line.level}">${html || " "}</div>`;
+  const time = l.time ? `<span class="l-at">${line.at ? clock(line.at) : ""}</span>` : "";
+  return `<div class="line ${line.level}">${time}${src}${html || " "}</div>`;
 }
 
-function paintLog() {
-  const el = $("#log");
+// A note is a line too: lines are dropped and added by their count.
+function noteHTML(l, line, src) {
+  const it = l.multi ? "" : "the container ";
+  const text = line.note === "started" ? `${it}started`
+    : line.note === "stopped" ? `${it}stopped: its lines go on here when it runs again`
+    : line.src ? `its log cannot be read: ${line.error}` : line.error;
+  const time = l.time ? `<span class="l-at"></span>` : "";
+  return `<div class="line l-note n-${line.note}">${time}${src}— ${esc(text)} —</div>`;
+}
+
+// The empty view's text.
+function emptyLog(l) {
+  if (l.error) return esc(l.error);
+  if (l.lines.length) return "No line matches.";
+  if (l.ended) return "No log: the container is not running.";
+  return l.loaded ? "Nothing in the log yet." : "Waiting for the log…";
+}
+
+function paintLog(l = state.logs) {
+  const el = $("#" + l.box);
   if (!el) return;
-  const l = state.logs;
-  const visible = l.lines.filter(lineVisible);
-  el.innerHTML = `<div class="marker" id="log-older"></div>` + (visible.length
-    ? visible.map(lineHTML).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
-    : `<div class="empty">${l.lines.length ? "No line matches." : l.ended ? "No log: the container is not running." : "Waiting for the log…"}</div>`);
-  paintOlder();
+  const visible = l.lines.filter((line) => lineVisible(l, line));
+  el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (visible.length
+    ? visible.map((line) => lineHTML(l, line)).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+    : `<div class="empty">${emptyLog(l)}</div>`);
+  paintOlder(l);
   if (l.follow) el.scrollTop = el.scrollHeight;
-  fillLog();
+  fillLog(l);
 }
 
 function appendLog(text) {
@@ -558,50 +613,63 @@ function appendLog(text) {
   // The text comes in batches that can end inside a line: its start waits for the rest.
   const raws = (l.rest + text).split("\n");
   l.rest = raws.pop();
-  const lines = addLines(raws);
-  const el = $("#log");
-  if (el && el.querySelector(".empty")) paintLog();
-  else if (el) el.insertAdjacentHTML("beforeend", lines.filter(lineVisible).map(lineHTML).join(""));
-  const max = l.follow && !l.filter && !l.errorsOnly ? MAX_LOG_LINES : MAX_OLDER_LINES;
+  showAdded(l, addLines(l, raws));
+}
+
+// Shows the lines just added to the end of l, and keeps it to its size.
+function showAdded(l, lines) {
+  const el = $("#" + l.box);
+  if (el && el.querySelector(".empty")) paintLog(l);
+  else if (el) el.insertAdjacentHTML("beforeend", lines.filter((line) => lineVisible(l, line)).map((line) => lineHTML(l, line)).join(""));
+  // A log read back from further (a Docker log's first lines) keeps them all.
+  const max = Math.max(l.tail || 0, l.follow && !l.filter && !l.level ? MAX_LOG_LINES : MAX_OLDER_LINES);
   // In bulk: dropping lines one by one would lay the log out again for each.
   if (l.lines.length > max + 1000) {
-    dropOldest(l.lines.length - max);
-    if (l.older !== "cleared") l.older = max === MAX_LOG_LINES ? "more" : "limit";
-    paintOlder();
+    dropOldest(l, l.lines.length - max);
+    if (l.older !== "cleared") l.older = l.tail ? "dropped" : max === MAX_LOG_LINES ? "more" : "limit";
+    paintOlder(l);
   }
   if (el && l.follow) el.scrollTop = el.scrollHeight;
 }
 
 // Drops the first lines; the ones in view stay where they are.
-function dropOldest(count) {
-  const gone = state.logs.lines.splice(0, count).filter(lineVisible).length;
-  const el = $("#log");
+function dropOldest(l, count) {
+  const gone = l.lines.splice(0, count).filter((line) => lineVisible(l, line)).length;
+  const el = $("#" + l.box);
   if (!el || !gone) return;
   const rows = el.querySelectorAll(".line"), height = el.scrollHeight;
   for (let i = 0; i < gone; i++) rows[i].remove();
   el.scrollTop -= height - el.scrollHeight;
 }
 
-// --- older log lines: they come as the log is scrolled up
+// The lines as text: of the view to save, or the ones shown to copy.
+function logText(l, lines) {
+  return lines.filter((line) => !line.note)
+    .map((line) => (l.time && line.at ? line.at + " " : "") + (l.multi ? `${line.src} | ` : "") + line.text).join("\n") + "\n";
+}
 
-function paintOlder() {
-  const el = $("#log-older"), l = state.logs;
+// --- older log lines: they come as a service's log is scrolled up
+
+function paintOlder(l) {
+  const el = $(`#${l.box}-older`);
   if (!el) return;
   el.innerHTML = !l.lines.length ? "" : {
-    more: `<button class="link" data-log="older">Load older lines</button>`,
+    more: `<button class="link" data-log="older" data-box="${l.box}">Load older lines</button>`,
     loading: "Loading older lines…",
-    failed: `Could not load older lines. <button class="link" data-log="older">Try again</button>`,
+    failed: `Could not load older lines. <button class="link" data-log="older" data-box="${l.box}">Try again</button>`,
     start: "— the log starts here —",
     limit: `— the last ${MAX_OLDER_LINES} lines; rihtim logs has the older ones —`,
-    cleared: "",
-  }[l.older];
+    // A Docker log: the last lines it was opened with, or what is kept of it since.
+    tail: `— the last ${l.tail} lines${l.multi ? " of them all" : ""}: read back further with the numbers above —`,
+    dropped: `— older lines are left out as new ones come —`,
+  }[l.older] || "";
 }
 
 // Loads older lines while the top of the log is in view: it was scrolled to, or the lines (the ones
 // that match, in a search) do not fill the view.
-function fillLog() {
-  const el = $("#log");
-  if (el && el.scrollTop < 300 && state.logs.older === "more") loadOlder();
+function fillLog(l) {
+  const el = $("#" + l.box);
+  if (el && el.scrollTop < 300 && l.older === "more") loadOlder();
 }
 
 async function loadOlder() {
@@ -610,23 +678,23 @@ async function loadOlder() {
   const before = oldest();
   if (!l.settled || !before || l.older === "loading") return;
   l.older = "loading";
-  paintOlder();
+  paintOlder(l);
   let page;
   try {
     // A search can need many pages to fill the view, and reading one reads all that is after it.
-    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.errorsOnly ? 5000 : 1000);
+    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.level ? 5000 : 1000);
   } catch (e) {
     if (l.stream !== stream || l.older !== "loading") return;
     l.older = "failed";
-    paintOlder();
+    paintOlder(l);
     return toast("Could not load older lines", String(e), "error");
   }
   // Not the lines before the oldest one anymore: another log, or this one cleared or cut meanwhile.
   if (l.stream !== stream || l.older !== "loading" || oldest() !== before) return;
   prependLog(page.lines || []);
   l.older = page.start ? "start" : l.lines.length >= MAX_OLDER_LINES ? "limit" : "more";
-  paintOlder();
-  fillLog();
+  paintOlder(l);
+  fillLog(l);
 }
 
 function prependLog(raws) {
@@ -636,21 +704,23 @@ function prependLog(raws) {
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
   const changed = [];
   for (const line of l.lines) {
-    const now = { ...parseLine(line.text, before), at: line.at };
+    const now = { ...parseLine(line.text, before), at: line.at, src: line.src };
     if (now.level === line.level && now.next === line.next) break;
     changed.push(now);
     before = now.next;
   }
-  const gone = l.lines.splice(0, changed.length).filter(lineVisible).length;
+  const visible = (line) => lineVisible(l, line);
+  const gone = l.lines.splice(0, changed.length).filter(visible).length;
   added.push(...changed);
+  for (const line of added) line.src = line.src || "";
   l.lines = added.concat(l.lines);
-  const shown = added.filter(lineVisible);
+  const shown = added.filter(visible);
   if (!el || (!shown.length && !gone)) return;
-  if (el.querySelector(".empty")) return paintLog();
+  if (el.querySelector(".empty")) return paintLog(l);
   const top = el.scrollTop, height = el.scrollHeight;
   const rows = el.querySelectorAll(".line");
   for (let i = 0; i < gone; i++) rows[i].remove();
-  $("#log-older").insertAdjacentHTML("afterend", shown.map(lineHTML).join(""));
+  $("#log-older").insertAdjacentHTML("afterend", shown.map((line) => lineHTML(l, line)).join(""));
   el.scrollTop = l.follow ? el.scrollHeight : top + el.scrollHeight - height;
 }
 
@@ -2290,9 +2360,12 @@ document.addEventListener("click", async (ev) => {
       return;
   }
 
-  if (d.log === "clear") { Object.assign(state.logs, { lines: [], older: "cleared" }); return paintLog(); }
-  if (d.log === "older") return loadOlder();
-  if (d.log === "save") return call("SaveText", `${name}.log`, state.logs.lines.map((line) => line.text).join("\n") + "\n");
+  if (d.log) {
+    const l = logOf(d.box) || state.logs;
+    if (d.log === "clear") { Object.assign(l, { lines: [], older: "cleared" }); return paintLog(l); }
+    if (d.log === "older") return loadOlder();
+    if (d.log === "save") return call("SaveText", `${l.saveAs || name}.log`, logText(l, l.lines));
+  }
 
   if (d.copy) {
     await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
@@ -2336,9 +2409,10 @@ document.addEventListener("input", (ev) => {
   const t = ev.target;
   if (t.id === "trace-url") { state.trace.url = t.value; return; }
   if (t.id === "audit-search") { state.auditFilter.search = t.value; return loadAudit(); }
-  if (t.id === "log-filter") {
-    state.logs.filter = t.value;
-    return paintLog();
+  const l = logOf(t.id);
+  if (l && t.id === `${l.box}-filter`) {
+    l.filter = t.value;
+    return paintLog(l);
   }
   if (t.id === "ref-input" && state.branches[state.selected]) return openBranches(t.value);
   if (t.dataset.env !== undefined) {
@@ -2378,10 +2452,14 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", (ev) => {
   const t = ev.target;
-  const l = state.logs;
-  if (t.id === "log-follow") { l.follow = t.checked; if (l.follow) paintLog(); }
-  if (t.id === "log-wrap") { l.wrap = t.checked; $("#log").classList.toggle("wrap", l.wrap); }
-  if (t.id === "log-errors") { l.errorsOnly = t.checked; paintLog(); }
+  const l = logOf(t.id);
+  if (l) {
+    const what = t.id.slice(l.box.length + 1);
+    if (what === "follow") { l.follow = t.checked; if (l.follow) paintLog(l); }
+    if (what === "wrap") { l.wrap = t.checked; $("#" + l.box).classList.toggle("wrap", l.wrap); }
+    if (what === "time") { l.time = t.checked; paintLog(l); }
+    if (what === "level") { l.level = t.value; paintLog(l); }
+  }
   if (state.imp && t.dataset.impFile !== undefined) {
     const o = state.imp.opts, f = t.dataset.impFile;
     o.files = t.checked ? [...o.files, f] : o.files.filter((x) => x !== f);
@@ -2414,7 +2492,8 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Enter" && ev.target.id === "trace-url") { ev.preventDefault(); return traceURL(ev.target.value); }
-  if (mod && ev.key === "f" && $("#log-filter")) { ev.preventDefault(); $("#log-filter").focus(); }
+  const find = $("#dk-log-filter") || $("#log-filter");
+  if (mod && ev.key === "f" && find) { ev.preventDefault(); find.focus(); find.select(); }
   if (mod && ev.key === "s" && state.view === "config") { ev.preventDefault(); configAction("save"); }
   if (mod && ev.key === "s" && state.view === "service" && state.tab === "files" && $("#file-text") && !$("#file-text").readOnly) { ev.preventDefault(); fileOp("save"); }
   if (mod && ev.key === "s" && state.view === "service" && state.tab === "yaml" && $("#yaml-text")) { ev.preventDefault(); yamlAction("save"); }
@@ -2440,15 +2519,16 @@ document.addEventListener("keydown", (ev) => {
 
 // A scrolled-up log stops following; scrolled to the end, it follows again.
 document.addEventListener("scroll", (ev) => {
-  if (ev.target.id !== "log") return;
+  const l = logOf(ev.target.id);
+  if (!l || ev.target.id !== l.box) return;
   const el = ev.target;
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
-  if (atEnd !== state.logs.follow) {
-    state.logs.follow = atEnd;
-    const box = $("#log-follow");
+  if (atEnd !== l.follow) {
+    l.follow = atEnd;
+    const box = $(`#${l.box}-follow`);
     if (box) box.checked = atEnd;
   }
-  fillLog();
+  fillLog(l);
 }, true);
 
 // --- startup -------------------------------------------------------------------------------------------

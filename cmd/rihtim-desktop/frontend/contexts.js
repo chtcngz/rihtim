@@ -205,6 +205,8 @@ async function switchContext(id) {
   try {
     const active = await api().SwitchDockerContext(id);
     CTX.active = active;
+    // A log in the dialog is the other engine's.
+    if (dk.modal) closeModalDk();
     dk.info = null;
     dk.infoError = "";
     dk.containers = null;

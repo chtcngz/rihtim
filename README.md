@@ -85,7 +85,7 @@ Servise tıklayınca sekmeler:
 
 | Sekme | Ne var |
 |---|---|
-| Logs, Environment, Build/Image | Loglar, env'ler (hangisi hangi dosyadan), derleme |
+| Logs, Environment, Build/Image | Canlı log (filtre, seviye filtresi, satır zamanı; yukarı kaydırınca eski satırlar gelir), env'ler (hangisi hangi dosyadan), derleme |
 | **Files** | IntelliJ'deki proje ağacı gibi: servisin okuduğu workspace dosyaları, yani tanımlandığı compose dosyası, `extends` tabanı, `env_file`'lar ve bind mount'lar (`./imports/jasper/jasper.sh → /jasper.sh`, mount edilen klasörlerin içi). Klasörler açılıp kapanır, tıklanan dosya açılır. Metin dosyaları (yml, properties, sh, conf, sql, env...) renkli ve satır numaralı bir editörde düzenlenir (Ctrl+S); dosya yerinde yazılır, container hemen görür. Zip gibi ikili dosyalar **Replace…** ile değiştirilir. **＋** yeni dosya ekler: mount edilen bir klasöre, yeni bir mount olarak ya da yeni env dosyası olarak (servisin compose dosyasına eklenir). Compose dosyası kaydedilmeden önce docker compose'a okutulur. Workspace dışındaki dosyalar salt okunurdur |
 | **YAML** | Servisin compose dosyasındaki bölümü ve `rihtim.yaml`'daki bölümü, ayrı ayrı düzenlenebilir (dosyaların geri kalanına dokunulmaz; kaydetmeden önce proje docker compose'a okutulur). Yanında docker compose'a giden hâli: override'la birleşmiş, salt okunur |
 
@@ -161,6 +161,14 @@ gerek bırakmaz:
   geri gelir. Docker menüsünün yanındaki nokta her zaman durumu gösterir: yeşil ✓, amber ya da kırmızı.
 - **Containers:** her container, compose projesine göre gruplu; durdur/başlat/yeniden başlat/duraklat/
   sil, açık port'lar tıklanabilir bağlantı, loglar ve `inspect`.
+- **Loglar:** container'ın ≡ düğmesi canlı logunu açar; proje satırındaki ≡ projenin bütün
+  container'larının logunu tek akışta, zaman sırasıyla birleştirir (her satırın başında renkli servis
+  adı). Servis ekranındaki log gibi: Ctrl+F filtresi (eşleşen yer işaretlenir), seviye filtresi
+  (hepsi, info ve üstü, uyarı ve hatalar, yalnız hatalar; stack trace satırları başlarındaki satırın
+  seviyesini alır), Docker'ın satır zamanı, takip, satır kaydırma, kopyala, kaydet. Proje logunda
+  servis çipleri o servisin satırlarını gizler/gösterir, çift tık yalnız onu gösterir. Bir container
+  durup yeniden başlayınca ya da `compose up` onu yeniden yaratınca log kesilmez: "durdu" ve
+  "başladı" notu düşer, kalan yerden devam eder. Açılışta son 1000, 5000 ya da 20000 satır okunur.
 - **Images:** boyut, kendine ait boyut, kullanan container'lar; yeniden pull, silme, dangling ve
   kullanılmayanları temizleme.
 - **Volumes:** boyut, hangi container'ın kullandığı, compose projesi; kullanılmayanları silme.

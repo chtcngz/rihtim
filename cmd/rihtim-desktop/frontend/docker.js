@@ -29,7 +29,9 @@ const dk = {
   collapsed: {},            // compose project -> true
   busy: {},                 // id -> true while an action runs
   polling: false,
-  modal: null,              // {title, kind, id, text, tail, loading}
+  modal: null,              // {kind, id, name, text, loading}; kind logs: dk.log's dialog
+  log: null,                // the log in the dialog (a log view, app.js): a container's or a project's
+  logSeq: 0,
 };
 
 // --- formatting ------------------------------------------------------------------------------------
@@ -547,6 +549,7 @@ function containersHTML() {
         <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : "Standalone containers"}</b></button>
         <span class="dim small">${run}/${g.items.length} running${run ? ` · CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
       </td><td class="acts">
+        ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="Their logs together, live">≡</button>` : ""}
         ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">▶</button>` : ""}
         ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="Stop them all">■</button>` : ""}
       </td></tr>
@@ -685,25 +688,127 @@ function networksHTML() {
 
 // --- logs and inspect, in a dialog --------------------------------------------------------------------
 
-async function openText(kind, id, name, tail) {
-  dk.modal = { kind, id, name, tail: tail || 500, text: "", loading: true };
+// The live log of a container ({id, name}) or of a compose project's containers together ({project}),
+// from its last tail lines. Opened again (another tail), it keeps how it was looked at.
+function openLogs(target, tail) {
+  const prev = dk.log || {};
+  const same = prev.target && prev.target.id === target.id && prev.target.project === target.project;
+  stopDkLog();
+  const l = dk.log = {
+    box: "dk-log", target, multi: !!target.project, saveAs: target.project || target.name,
+    id: `dk${++dk.logSeq}-${Date.now()}`, tail: tail || prev.tail || 1000,
+    lines: [], next: {}, older: "", loaded: false, error: "",
+    sources: [], colors: {}, hidden: same ? prev.hidden : {},
+    filter: same ? prev.filter : "", level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
+  };
+  dk.modal = { kind: "logs" };
+  paintModalDk();
+  api().DockerFollowLogs(l.id, target.id || "", target.project || "", l.tail);
+}
+
+function stopDkLog() {
+  const l = dk.log;
+  if (l && l.id) api().StopLogs(l.id);
+  if (l) l.id = null;
+}
+
+function closeModalDk() {
+  stopDkLog();
+  dk.modal = null;
+  paintModalDk();
+}
+
+// A batch of the log: its lines ({src, line} or a note {src, note, error}), its containers when they
+// changed.
+function onDkLogBatch({ id, lines, sources }) {
+  const l = dk.log;
+  if (!l || l.id !== id) return;
+  if (sources) setDkSources(l, sources);
+  const added = [];
+  const batch = lines || [];
+  for (let i = 0; i < batch.length;) {
+    const b = batch[i];
+    if (b.note) {
+      const note = { note: b.note, src: b.src, error: b.error || "", text: "", level: "" };
+      l.lines.push(note);
+      added.push(note);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < batch.length && !batch[j].note && batch[j].src === b.src) j++;
+    added.push(...addLines(l, batch.slice(i, j).map((x) => x.line), b.src));
+    i = j;
+  }
+  if (!l.loaded) {
+    // Fewer lines than asked for: the logs start with them.
+    l.loaded = true;
+    l.older = added.filter((x) => !x.note).length >= l.tail ? "tail" : "start";
+    paintLog(l);
+    return;
+  }
+  showAdded(l, added);
+}
+
+function onDkLogEnd({ id, error }) {
+  const l = dk.log;
+  if (!l || l.id !== id) return;
+  l.id = null;
+  if (!l.lines.length) {
+    l.error = error;
+    return paintLog(l);
+  }
+  const note = { note: "error", src: "", error, text: "", level: "" };
+  l.lines.push(note);
+  showAdded(l, [note]);
+}
+
+function setDkSources(l, sources) {
+  l.sources = sources;
+  for (const s of sources) if (!(s.name in l.colors)) l.colors[s.name] = Object.keys(l.colors).length;
+  paintDkSources(l);
+  const el = $("#dk-log");
+  if (el) el.style.setProperty("--src-w", `${Math.min(24, Math.max(4, ...Object.keys(l.colors).map((n) => n.length)))}ch`);
+}
+
+// A project's containers, each the color of its lines: one hides or shows them, a double click shows
+// only them.
+function paintDkSources(l) {
+  const el = $("#dk-log-sources");
+  if (!el || !l.multi) return;
+  const names = Object.keys(l.colors);
+  el.innerHTML = names.length ? names.map((n) => {
+    const now = l.sources.filter((s) => s.name === n);
+    const is = !now.length ? "removed" : now.some((s) => s.running) ? "running" : "stopped";
+    return `<button class="chip src-chip src${l.colors[n] % 8} ${l.hidden[n] ? "" : "on"}" data-dk-src="${esc(n)}" title="${esc(n)}: ${is}. Click to hide or show its lines; double-click to see only them.">
+      <span class="dot mini ${is === "running" ? "docker" : is === "stopped" ? "stopped" : "missing"}"></span>${esc(n)}</button>`;
+  }).join("") : `<span class="dim small">No container in this project.</span>`;
+}
+
+function paintLogModal(host) {
+  const l = dk.log, t = l.target;
+  host.innerHTML = `<div class="modal dk-modal dk-logs">
+    <div class="row"><h2 style="margin:0">Logs · ${esc(t.project || t.name)}${l.multi ? ` <span class="hint">its containers together</span>` : ""}</h2>
+      <span class="spacer" style="flex:1"></span>
+      <div class="seg" title="The last lines it opens with${l.multi ? ", of all of them" : ""}">${[1000, 5000, 20000].map((n) => `<button class="${l.tail === n ? "on" : ""}" data-dk-tail="${n}">${n}</button>`).join("")}</div>
+      <button class="btn" data-dk-copy title="Copy the lines shown">Copy</button>
+      <button class="btn" data-dk-close>Close</button></div>
+    ${l.multi ? `<div class="log-sources" id="dk-log-sources"></div>` : ""}
+    <div class="dk-logbox">${logToolbar(l)}<div class="log ${l.wrap ? "wrap" : ""}" id="dk-log"></div></div>
+  </div>`;
+  setDkSources(l, l.sources);
+  paintLog(l);
+}
+
+async function openText(kind, id, name) {
+  dk.modal = { kind, id, name, text: "", loading: true };
   paintModalDk();
   try {
-    dk.modal.text = kind === "logs" ? await api().DockerLogs(id, dk.modal.tail) : await api().DockerInspect(kind, id);
+    dk.modal.text = await api().DockerInspect(kind, id);
   } catch (e) { dk.modal.text = String(e); }
   if (!dk.modal || dk.modal.id !== id) return;
   dk.modal.loading = false;
   paintModalDk();
-  const pre = $("#dk-text");
-  if (pre && kind === "logs") pre.scrollTop = pre.scrollHeight;
-}
-
-function logHTML(text) {
-  return text.split("\n").map((l) => {
-    const cls = /\b(ERROR|FATAL|PANIC|Exception)\b/i.test(l) ? "e" : /\bWARN(ING)?\b/i.test(l) ? "w" : "";
-    const m = l.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z?)\s(.*)$/);
-    return `<div class="${cls}">${m ? `<span class="ts">${esc(m[1].slice(11, 19))}</span> ${esc(m[2])}` : esc(l)}</div>`;
-  }).join("");
 }
 
 function paintModalDk() {
@@ -716,14 +821,12 @@ function paintModalDk() {
     host.className = "modal-back";
     document.body.appendChild(host);
   }
-  const title = m.kind === "logs" ? `Logs · ${m.name}` : `${m.kind} · ${m.name}`;
+  if (m.kind === "logs") return paintLogModal(host);
   host.innerHTML = `<div class="modal dk-modal">
-    <div class="row"><h2 style="margin:0">${esc(title)}</h2><span class="spacer" style="flex:1"></span>
-      ${m.kind === "logs" ? `<div class="seg">${[200, 1000, 5000].map((n) => `<button class="${m.tail === n ? "on" : ""}" data-dk-tail="${n}">${n}</button>`).join("")}</div>
-        <button class="btn" data-dk-reload title="Read again">↻</button>` : ""}
+    <div class="row"><h2 style="margin:0">${esc(`${m.kind} · ${m.name}`)}</h2><span class="spacer" style="flex:1"></span>
       <button class="btn" data-dk-copy>Copy</button>
       <button class="btn" data-dk-close>Close</button></div>
-    <pre class="dk-text ${m.kind === "logs" ? "logs" : ""}" id="dk-text">${m.loading ? "Loading…" : m.kind === "logs" ? (m.text ? logHTML(m.text) : "No output.") : highlight(m.text || "", /^\s*[[{]/.test(m.text || "") ? "json" : "yaml")}</pre>
+    <pre class="dk-text" id="dk-text">${m.loading ? "Loading…" : highlight(m.text || "", /^\s*[[{]/.test(m.text || "") ? "json" : "yaml")}</pre>
   </div>`;
 }
 
@@ -759,8 +862,8 @@ async function prune(what) {
 }
 
 document.addEventListener("click", async (ev) => {
-  if (ev.target.id === "dk-modal") { dk.modal = null; return paintModalDk(); }
-  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-reload],[data-dk-sec-toggle],[data-dk-bstack]");
+  if (ev.target.id === "dk-modal") return closeModalDk();
+  const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-logs],[data-dk-plogs],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack]");
   if (!el || el.disabled) return;
   const d = el.dataset;
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
@@ -803,12 +906,22 @@ document.addEventListener("click", async (ev) => {
     await Promise.all(ids.map((id) => dkAction("DockerContainerAction", d.dkGroup, id).then(() => delete dk.busy[id])));
     return dkPoll();
   }
-  if (d.dkLogs) return openText("logs", d.dkLogs, d.name);
+  if (d.dkLogs) return openLogs({ id: d.dkLogs, name: d.name });
+  if (d.dkPlogs) return openLogs({ project: d.dkPlogs });
+  if (d.dkSrc !== undefined) {
+    const l = dk.log;
+    l.hidden[d.dkSrc] = !l.hidden[d.dkSrc];
+    paintDkSources(l);
+    return paintLog(l);
+  }
   if (d.dkInspect) return openText(d.dkInspect, d.id, d.name);
-  if (d.dkTail) { const m = dk.modal; return openText("logs", m.id, m.name, Number(d.dkTail)); }
-  if (d.dkReload !== undefined) { const m = dk.modal; return openText("logs", m.id, m.name, m.tail); }
-  if (d.dkClose !== undefined) { dk.modal = null; return paintModalDk(); }
-  if (d.dkCopy !== undefined) { await api().CopyText(dk.modal.text); return toast("Copied"); }
+  if (d.dkTail) return openLogs(dk.log.target, Number(d.dkTail));
+  if (d.dkClose !== undefined) return closeModalDk();
+  if (d.dkCopy !== undefined) {
+    const l = dk.log;
+    await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.lines.filter((line) => lineVisible(l, line))) : dk.modal.text);
+    return toast("Copied");
+  }
   if (d.dkRmi) {
     const used = Number(d.used) > 0;
     if (!(await api().Confirm("Remove the image?", `${d.dkRmi}${used ? " is used by containers; they keep running, but cannot be recreated without it." : " is removed; it is pulled or built again when needed."}`))) return;
@@ -838,12 +951,35 @@ document.addEventListener("input", (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && dk.modal) { dk.modal = null; paintModalDk(); }
+  if (ev.key !== "Escape" || !dk.modal) return;
+  // Escape in the filter empties it and leaves it (WebKit's search field may have emptied itself
+  // already); the next one closes the dialog.
+  if (ev.target.id === "dk-log-filter") {
+    ev.target.value = "";
+    ev.target.blur();
+    dk.log.filter = "";
+    return paintLog(dk.log);
+  }
+  closeModalDk();
+});
+
+// A double click on a container's chip: its lines alone, or all of them again when they were.
+document.addEventListener("dblclick", (ev) => {
+  const chip = ev.target.closest && ev.target.closest("[data-dk-src]");
+  const l = dk.log;
+  if (!chip || !l) return;
+  const name = chip.dataset.dkSrc, names = Object.keys(l.colors);
+  const alone = names.every((n) => !l.hidden[n] === (n === name));
+  l.hidden = alone ? {} : Object.fromEntries(names.filter((n) => n !== name).map((n) => [n, true]));
+  paintDkSources(l);
+  paintLog(l);
 });
 
 // A pull that ends changes the images; live collector snapshots push Overview updates.
 window.addEventListener("DOMContentLoaded", () => {
   window.runtime.EventsOn("docker:snapshot", applyDockerSnapshot);
+  window.runtime.EventsOn("dklogs:batch", onDkLogBatch);
+  window.runtime.EventsOn("dklogs:end", onDkLogEnd);
   window.runtime.EventsOn("task:done", (t) => {
     if (t && /^Pull /.test(t.title) && dk.objects) dkLoadObjects();
   });

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // The Docker screens: the whole engine, whatever the workspace (or none).
@@ -71,10 +72,34 @@ func (a *App) DockerContainerAction(action, id string) error {
 	return err
 }
 
-func (a *App) DockerLogs(id string, tail int) (string, error) {
-	ctx, cancel := a.withTimeout(30 * time.Second)
-	defer cancel()
-	return docker.Logs(ctx, id, tail)
+// DockerFollowLogs follows the log of a container, or of a compose project's containers together
+// (project set), as dklogs:batch events until StopLogs(lid): the last tail lines, then the new ones.
+// dklogs:end tells that it could not go on. The caller names it: its first lines can come before
+// this returns.
+func (a *App) DockerFollowLogs(lid, id, project string, tail int) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.mu.Lock()
+	// A page loaded again names its logs afresh.
+	if old := a.logs[lid]; old != nil {
+		old()
+	}
+	a.logs[lid] = cancel
+	a.mu.Unlock()
+	go func() {
+		err := docker.FollowLogs(ctx, id, project, tail, func(b docker.LogBatch) {
+			runtime.EventsEmit(a.ctx, "dklogs:batch", map[string]any{"id": lid, "lines": b.Lines, "sources": b.Sources})
+		})
+		a.mu.Lock()
+		// Not another one under the same name.
+		if ctx.Err() == nil {
+			delete(a.logs, lid)
+		}
+		a.mu.Unlock()
+		if err != nil && ctx.Err() == nil {
+			runtime.EventsEmit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": err.Error()})
+		}
+		cancel()
+	}()
 }
 
 func (a *App) DockerInspect(kind, id string) (string, error) {
