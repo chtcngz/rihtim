@@ -142,6 +142,9 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: calc(13px * var(--fs))/1.45 var(--sans); }
 body { overflow: hidden; user-select: none; }
 input, textarea, pre, .selectable { user-select: text; }
+/* The screens' contents (names, ids, images, ports, statuses) can be selected and copied; the controls stay unselectable. */
+.scroll, .card, .tile, table.grid td, .note { user-select: text; }
+.scroll button, .scroll .seg, .scroll .tab, .scroll .icon-btn, .scroll .act-btn { user-select: none; }
 button { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
@@ -254,7 +257,8 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 
 /* --- logs ------------------------------------------------------------------------------------ */
 .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--border); }
-.toolbar input[type=search] { width: 280px; }
+.toolbar input[type=search] { width: 280px; min-width: 120px; flex-shrink: 1; }
+.toolbar > .btn, .toolbar #dk-summary { flex-shrink: 0; white-space: nowrap; }
 .toolbar .spacer { flex: 1; }
 /* Its scroll position is kept by app.js as lines come and go above. */
 .log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: calc(12px * var(--fs))/1.6 var(--mono); background: var(--bg); user-select: text; }
@@ -392,7 +396,7 @@ textarea.code { flex: 1; width: 100%; min-height: 200px; height: auto; padding: 
 .tag.bad { color: var(--red); background: rgba(240, 98, 109, .12); }
 .tag.warnt { color: var(--amber); background: rgba(245, 184, 75, .12); }
 .tag.host { color: var(--accent); background: rgba(106, 166, 255, .12); }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg { flex-shrink: 0; display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; background: var(--panel-2); color: var(--muted); padding: 5px 12px; cursor: pointer; font: calc(12px * var(--fs)) var(--mono); }
 .seg button.on { background: var(--raised); color: var(--text); }
 .seg button + button { border-left: 1px solid var(--border); }
@@ -554,6 +558,9 @@ table.dk-table th.acts-h { text-align: right; }
 /* Images: the name column takes the room left over and ends in an ellipsis just before the next column */
 table.dk-table th.im-name, table.dk-table td.im-name { width: 100%; max-width: 0; }
 table.dk-table td.im-name .cname { max-width: 100%; }
+/* The containers' Image column takes the width left over, and only then ends in "…". */
+table.dk-table th.ct-image, table.dk-table td.ct-image { width: 100%; max-width: 0; }
+table.dk-table td.ct-image .clip { display: block; max-width: 100%; }
 .act-group { display: inline-flex; gap: 6px; }
 .act-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid; font-size: calc(12px * var(--fs)); font-weight: 500; cursor: pointer; background: none; transition: background .12s, border-color .12s; }
 .act-btn .ai { font-family: var(--mono); font-size: calc(11px * var(--fs)); }
@@ -566,6 +573,25 @@ table.dk-table td.im-name .cname { max-width: 100%; }
 .popover { position: fixed; z-index: 100; max-width: min(560px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: var(--text); font: calc(12px * var(--fs))/1.45 var(--mono); word-break: break-all; box-shadow: var(--shadow); pointer-events: none; user-select: text; }
 .popover.prose { max-width: 340px; font-family: var(--sans); word-break: normal; overflow-wrap: anywhere; }
 table.dk-table tr.stopped-row td { color: var(--muted); }
+/* Which containers run and which do not, at a glance: a coloured edge, a badge, the stopped ones faded. */
+table.dk-table .dot { display: inline-block; vertical-align: middle; }
+table.dk-table tr[class*="st-"] td:first-child { box-shadow: inset 3px 0 0 var(--st, transparent); }
+table.dk-table tr.st-run { --st: var(--green); }
+table.dk-table tr.st-warn { --st: var(--amber); }
+table.dk-table tr.st-fail { --st: var(--red); }
+table.dk-table tr.st-fail td { background: rgba(240, 98, 109, .05); }
+table.dk-table tr.st-stop td:not(.acts) { opacity: .6; }
+table.dk-table tr.st-stop:hover td { opacity: 1; }
+.st-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 600 calc(11px * var(--fs)) var(--mono); white-space: nowrap; margin-right: 6px; }
+.st-badge.run { color: var(--green); background: rgba(62, 207, 142, .14); }
+.st-badge.warn { color: var(--amber); background: rgba(245, 184, 75, .16); }
+.st-badge.fail { color: var(--red); background: rgba(240, 98, 109, .16); }
+.st-badge.stop { color: var(--muted); background: var(--raised); }
+table.dk-table td .st-badge + .sub { margin-top: 3px; }
+.st-count { margin-left: 10px; font-family: var(--mono); }
+.st-count.run { color: var(--green); }
+.st-count.stop { color: var(--muted); }
+.st-count.fail { color: var(--red); }
 table.dk-table tr.grp td { background: var(--panel); padding-top: 10px; border-bottom-color: var(--border); }
 table.dk-table tr.grp .grp-toggle { color: var(--text); margin-right: 10px; }
 table.dk-table tr.grp .grp-toggle:hover { text-decoration: none; }

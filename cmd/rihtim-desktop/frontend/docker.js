@@ -551,6 +551,17 @@ function domainLink(c) {
   return `<div class="dom"><button class="link small mono dom-link" data-open="${esc(domainURL(d.host))}" title="${esc(tip)}">${esc(d.host)}↗</button></div>`;
 }
 
+// A project's header: how many are running, stopped and failed, each in its colour.
+function grpStates(items) {
+  const n = { run: 0, warn: 0, fail: 0, stop: 0 };
+  for (const c of items) n[containerState(c).cls]++;
+  const run = items.filter((c) => c.state === "running").length;
+  const all = run === items.length;
+  return `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}" title="${run} of ${items.length} running">${run}/${items.length} running</span>`
+    + (n.fail ? `<span class="st-badge fail">${n.fail} failed</span>` : "")
+    + (items.length - run - n.fail > 0 && run ? `<span class="st-badge stop">${items.length - run - n.fail} stopped</span>` : "");
+}
+
 function containersHTML() {
   if (!dk.containers) return down() || `<div class="note">Loading…</div>`;
   const show = dk.show.containers;
@@ -564,8 +575,16 @@ function containersHTML() {
     g.items.push(c);
   }
   groups.sort((a, b) => (a.key === "") - (b.key === "") || a.key.localeCompare(b.key));
+  // In a project the running ones first, so the stopped ones read as one block below them.
+  for (const g of groups) g.items.sort((a, b) => (b.state === "running") - (a.state === "running"));
   const sum = $("#dk-summary");
-  if (sum) sum.textContent = `${list.length} shown`;
+  if (sum) {
+    const n = (cls) => list.filter((c) => containerState(c).cls === cls).length;
+    const nRun = list.filter((c) => c.state === "running").length, nFail = n("fail");
+    sum.innerHTML = `<span class="st-count run">● ${nRun} running</span>`
+      + `<span class="st-count stop">● ${list.length - nRun - nFail} stopped</span>`
+      + (nFail ? `<span class="st-count fail">● ${nFail} failed</span>` : "");
+  }
   if (!list.length) return `${down()}<div class="note">No container${dk.filter ? " matches" : ""}.</div>`;
   const rows = groups.map((g) => {
     const run = g.items.filter((c) => c.state === "running").length;
@@ -576,7 +595,7 @@ function containersHTML() {
     const all = g.key ? dk.containers.filter((c) => c.project === g.key).length : 0;
     return `<tr class="grp"><td colspan="7">
         <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : "Standalone containers"}</b></button>
-        <span class="dim small">${run}/${g.items.length} running${run ? ` · CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
+        ${grpStates(g.items)}<span class="dim small">${run ? `CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
       </td><td class="acts">${dk.busy["project:" + g.key] ? `<span class="spin">●</span>` : `
         ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="Their logs together, live">≡</button>` : ""}
         ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">▶</button>` : ""}
@@ -587,23 +606,36 @@ function containersHTML() {
       ${closed ? "" : g.items.map(containerRow).join("")}`;
   }).join("");
   return `${down()}<table class="grid dk-table">
-    <tr><th style="width:14px"></th><th>Name</th><th>Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
+    <tr><th style="width:14px"></th><th>Name</th><th class="ct-image">Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
+}
+
+// What a container is doing, in one word, and how it is drawn: run (green), warn (amber), fail (red), stop (gray).
+function containerState(c) {
+  const exit = /Exited \((-?\d+)\)/.exec(c.status || "");
+  if (c.state === "running") return /\(unhealthy\)/.test(c.status) ? { cls: "warn", label: "Unhealthy" }
+    : /\(health: starting\)/.test(c.status) ? { cls: "warn", label: "Starting" } : { cls: "run", label: "Running" };
+  if (c.state === "restarting") return { cls: "fail", label: "Restarting" };
+  if (c.state === "paused") return { cls: "warn", label: "Paused" };
+  if (c.state === "dead") return { cls: "fail", label: "Dead" };
+  if (c.state === "created") return { cls: "stop", label: "Created" };
+  if (exit && exit[1] !== "0") return { cls: "fail", label: `Failed · ${exit[1]}` };
+  return { cls: "stop", label: "Stopped" };
 }
 
 function containerRow(c) {
   const s = dk.stats[c.id];
   const on = c.state === "running";
   const b = dk.busy[c.id];
-  const dot = { running: "docker", paused: "pinned", restarting: "starting", exited: "stopped", dead: "down", created: "missing" }[c.state] || "stopped";
-  const failed = c.state === "exited" && !/Exited \(0\)/.test(c.status);
-  return `<tr class="${on ? "" : "stopped-row"}">
-    <td><span class="dot ${failed ? "down" : dot}"></span></td>
+  const st = containerState(c);
+  const dot = { run: "docker", warn: "pinned", fail: "down", stop: "stopped" }[st.cls];
+  return `<tr class="st-${st.cls}${on ? "" : " stopped-row"}">
+    <td><span class="dot ${c.state === "restarting" ? "starting" : dot}"></span></td>
     <td><div class="cname">${esc(c.service || c.name)}</div>${c.service ? `<div class="sub mono">${esc(c.name)}</div>` : ""}</td>
-    <td class="mono small"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
+    <td class="mono small ct-image"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
     <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
-    <td class="small ${failed ? "bad-text" : "dim"}">${esc(c.status)}</td>
+    <td class="small"><span class="st-badge ${st.cls}">${esc(st.label)}</span><div class="sub dim">${esc(c.status)}</div></td>
     <td class="acts">${b ? `<span class="spin">●</span>` : `
       ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">■</button>`
         : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">▶</button>`
