@@ -10,7 +10,43 @@ const EXT = {
   manual: {},       // id -> draft of the brokers added by hand
   port: {},         // id -> draft of the port
   portErr: {},      // id -> why the port was refused
+  portCheck: {},    // id -> {port, free, why, suggest}: the typed port, checked as it is typed
 };
+
+let extPortTimer = null;
+
+// The port is checked a moment after typing stops: free (green), or taken and why (red), with a
+// free port near it to take.
+function extCheckPort(id, value) {
+  clearTimeout(extPortTimer);
+  const x = extFind(id);
+  const p = Number(value);
+  if (!x || String(value) === String(x.port) || !(p > 0)) { delete EXT.portCheck[id]; return extPaintPortCheck(id); }
+  extPortTimer = setTimeout(async () => {
+    let r;
+    try { r = await api().CheckExtensionPort(id, p); } catch (e) { return; }
+    if (String(EXT.port[id]) !== String(value)) return; // typed on since
+    EXT.portCheck[id] = r;
+    extPaintPortCheck(id);
+  }, 300);
+}
+
+function extPortCheckHTML(id) {
+  const c = EXT.portCheck[id];
+  if (!c || String(c.port) !== String(EXT.port[id])) return "";
+  if (c.free) return `<span class="small" style="color:var(--green)">● ${c.port} is free</span>`;
+  const why = (c.why || "taken").replace(/: choose another one$/, "");
+  return `<span class="small" style="color:var(--red)">● ${esc(why.replace(/^./, (ch) => ch.toUpperCase()))}</span>
+    ${c.suggest ? `<button class="btn" data-ext="port-suggest" data-id="${esc(id)}" data-port="${c.suggest}" title="A free port near it">Use ${c.suggest}</button>` : ""}`;
+}
+
+function extPaintPortCheck(id) {
+  const n = document.querySelector(`[data-extportcheck="${id}"]`);
+  if (n) n.innerHTML = extPortCheckHTML(id);
+  const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
+  const c = EXT.portCheck[id];
+  if (b && c && String(c.port) === String(EXT.port[id]) && !c.free) b.disabled = true;
+}
 
 const EXT_STATE = {
   running: ["on", "running"],
@@ -160,7 +196,7 @@ function extSettings(x) {
     <h2>Advanced</h2>
     <label class="field"><span>Port on this machine</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
       <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${String(port) === String(x.port) ? "disabled" : ""}>Change</button>
-      <span class="small dim">127.0.0.1 only</span></div></label>
+      <span class="small dim">127.0.0.1 only</span><span data-extportcheck="${esc(x.id)}" class="row" style="gap:6px">${extPortCheckHTML(x.id)}</span></div></label>
     ${EXT.portErr[x.id] ? `<div class="note warn small" data-extporterr="${esc(x.id)}">⚠ ${esc(EXT.portErr[x.id])}</div>` : ""}
     ${x.config ? `<div class="small dim" style="margin:6px 0">application.yml, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
   </div>`;
@@ -226,12 +262,18 @@ document.addEventListener("click", async (ev) => {
       delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
+    case "port-suggest": {
+      EXT.port[id] = b.dataset.port;
+      delete EXT.portErr[id];
+      EXT.portCheck[id] = { port: Number(b.dataset.port), free: true };
+      return paintExtensions();
+    }
     case "port": {
       // A port held is refused before anything changes: say so beside it, and keep the draft.
       const p = Number(EXT.port[id]);
       try {
         await api().SetExtensionPort(id, p);
-        delete EXT.port[id]; delete EXT.portErr[id];
+        delete EXT.port[id]; delete EXT.portErr[id]; delete EXT.portCheck[id];
       } catch (e) {
         EXT.portErr[id] = String(e).replace(/^Error:\s*/, "").replace(/^./, (c) => c.toUpperCase()) + ".";
       }
@@ -265,6 +307,7 @@ function extInput(ev) {
     const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
     const x = extFind(id);
     if (b && x) b.disabled = String(el.value) === String(x.port) || !(Number(el.value) > 0);
+    extCheckPort(id, el.value);
   }
 }
 document.addEventListener("input", extInput);

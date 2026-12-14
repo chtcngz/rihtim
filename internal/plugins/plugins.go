@@ -634,6 +634,43 @@ func (m *Manager) CheckPort(ctx context.Context, id string, port int) error {
 	return nil
 }
 
+// PortCheck is what the port field shows while it is typed.
+type PortCheck struct {
+	Port int    `json:"port"`
+	Free bool   `json:"free"`
+	Why  string `json:"why,omitempty"`
+	// A free port near it, when it is not (0: none found).
+	Suggest int `json:"suggest,omitempty"`
+}
+
+// ProbePort tells whether the extension can move to port, and if not, a free port near it.
+func (m *Manager) ProbePort(ctx context.Context, id string, port int) PortCheck {
+	pc := PortCheck{Port: port}
+	err := m.CheckPort(ctx, id, port)
+	if err == nil {
+		pc.Free = true
+		return pc
+	}
+	pc.Why = err.Error()
+	if port < 1 || port > 65535 {
+		return pc
+	}
+	self, _ := container(ctx, id)
+	current := 0
+	m.mu.Lock()
+	if inst := m.load().Plugins[id]; inst != nil {
+		current = inst.Port
+	}
+	m.mu.Unlock()
+	for p := port + 1; p <= 65535 && p <= port+100; p++ {
+		if p != current && portHolder(ctx, p, self) == "" {
+			pc.Suggest = p
+			break
+		}
+	}
+	return pc
+}
+
 // SetPort changes the port on this machine, after CheckPort, and makes the container again on it.
 // When it does not start there, the old port is put back, the container is made again on it, and
 // the card says what happened.

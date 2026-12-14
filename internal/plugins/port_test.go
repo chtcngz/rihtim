@@ -54,3 +54,21 @@ func TestDockerReason(t *testing.T) {
 		t.Errorf("nothing written: %q", got)
 	}
 }
+
+func TestProbePortSuggests(t *testing.T) {
+	old := portHolder
+	defer func() { portHolder = old }()
+	portHolder = func(_ context.Context, port int, _ string) string {
+		if port == 8080 || port == 8081 {
+			return "used by another program"
+		}
+		return ""
+	}
+	m := New(t.TempDir())
+	if pc := m.ProbePort(context.Background(), "akhq", 8080); pc.Free || pc.Suggest != 8082 || pc.Why == "" {
+		t.Fatalf("got %+v", pc)
+	}
+	if pc := m.ProbePort(context.Background(), "akhq", 8090); !pc.Free {
+		t.Fatalf("got %+v", pc)
+	}
+}

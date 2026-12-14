@@ -109,6 +109,12 @@ func (a *App) SetExtensionPort(id string, port int) (string, error) {
 	})
 }
 
+// CheckExtensionPort tells, while the port is typed, whether the extension can have it, and a
+// free port near it when not.
+func (a *App) CheckExtensionPort(id string, port int) plugins.PortCheck {
+	return a.plugins.ProbePort(a.ctx, id, port)
+}
+
 // extFollow keeps one follow at a time, and what the last failed one tried: it is not tried again
 // on its own until something changes.
 var extFollow struct {

@@ -42,6 +42,10 @@ func TestE2EPort(t *testing.T) {
 		t.Fatalf("the port held by a container is refused: %v", err)
 	}
 
+	if pc := m.ProbePort(ctx, "akhq", 18080); pc.Free || pc.Suggest != 18081 {
+		t.Fatalf("probe: %+v", pc)
+	}
+
 	// Past the check (taken between the check and the start): it goes back to its port.
 	old := portHolder
 	portHolder = func(context.Context, int, string) string { return "" }
