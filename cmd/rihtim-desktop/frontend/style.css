@@ -286,6 +286,16 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 .log .error .l-frame { color: var(--log-frame); }
 .log .l-source { color: var(--accent); }
 .log mark { background: rgba(106, 166, 255, .35); color: inherit; border-radius: 2px; }
+.log-host { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.log-rate { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 24px; font-size: calc(12px * var(--fs)); color: var(--log-warn); background: rgba(245, 184, 75, .1); border-bottom: 1px solid var(--border); }
+.log-rate:not(.hidden) { display: flex; }
+.dk-logbox .log-rate { padding: 6px 12px; }
+.log-jump { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: 600 calc(12px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); z-index: 2; }
+.log-jump:hover { filter: brightness(1.1); }
+.log .line.ctx { opacity: .6; }
+.log .line.n-gap { color: var(--faint); text-align: left; }
+.toolbar input.invalid { border-color: var(--red); outline-color: var(--red); }
+.toolbar .toggle { font-family: var(--mono); }
 .log .empty { padding: 24px; color: var(--faint); font-family: var(--sans); }
 .log .marker { padding: 4px 24px; color: var(--muted); font-family: var(--sans); font-size: calc(12px * var(--fs)); }
 .log .marker:empty { display: none; }
