@@ -395,7 +395,7 @@ textarea.code { flex: 1; width: 100%; min-height: 200px; height: auto; padding: 
 .tag.bad { color: var(--red); background: rgba(240, 98, 109, .12); }
 .tag.warnt { color: var(--amber); background: rgba(245, 184, 75, .12); }
 .tag.host { color: var(--accent); background: rgba(106, 166, 255, .12); }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg { flex-shrink: 0; display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; background: var(--panel-2); color: var(--muted); padding: 5px 12px; cursor: pointer; font: calc(12px * var(--fs)) var(--mono); }
 .seg button.on { background: var(--raised); color: var(--text); }
 .seg button + button { border-left: 1px solid var(--border); }
@@ -557,6 +557,9 @@ table.dk-table th.acts-h { text-align: right; }
 /* Images: the name column takes the room left over and ends in an ellipsis just before the next column */
 table.dk-table th.im-name, table.dk-table td.im-name { width: 100%; max-width: 0; }
 table.dk-table td.im-name .cname { max-width: 100%; }
+/* The containers' Image column takes the width left over, and only then ends in "…". */
+table.dk-table th.ct-image, table.dk-table td.ct-image { width: 100%; max-width: 0; }
+table.dk-table td.ct-image .clip { display: block; max-width: 100%; }
 .act-group { display: inline-flex; gap: 6px; }
 .act-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid; font-size: calc(12px * var(--fs)); font-weight: 500; cursor: pointer; background: none; transition: background .12s, border-color .12s; }
 .act-btn .ai { font-family: var(--mono); font-size: calc(11px * var(--fs)); }

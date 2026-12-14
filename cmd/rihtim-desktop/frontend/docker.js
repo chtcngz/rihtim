@@ -606,7 +606,7 @@ function containersHTML() {
       ${closed ? "" : g.items.map(containerRow).join("")}`;
   }).join("");
   return `${down()}<table class="grid dk-table">
-    <tr><th style="width:14px"></th><th>Name</th><th>Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
+    <tr><th style="width:14px"></th><th>Name</th><th class="ct-image">Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
 }
 
 // What a container is doing, in one word, and how it is drawn: run (green), warn (amber), fail (red), stop (gray).
@@ -631,7 +631,7 @@ function containerRow(c) {
   return `<tr class="st-${st.cls}${on ? "" : " stopped-row"}">
     <td><span class="dot ${c.state === "restarting" ? "starting" : dot}"></span></td>
     <td><div class="cname">${esc(c.service || c.name)}</div>${c.service ? `<div class="sub mono">${esc(c.name)}</div>` : ""}</td>
-    <td class="mono small"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
+    <td class="mono small ct-image"><span class="clip" title="${esc(c.image)}">${esc(c.image)}</span></td>
     <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
