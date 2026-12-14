@@ -257,7 +257,8 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 
 /* --- logs ------------------------------------------------------------------------------------ */
 .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 1px solid var(--border); }
-.toolbar input[type=search] { width: 280px; }
+.toolbar input[type=search] { width: 280px; min-width: 120px; flex-shrink: 1; }
+.toolbar > .btn, .toolbar #dk-summary { flex-shrink: 0; white-space: nowrap; }
 .toolbar .spacer { flex: 1; }
 /* Its scroll position is kept by app.js as lines come and go above. */
 .log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: calc(12px * var(--fs))/1.6 var(--mono); background: var(--bg); user-select: text; }
