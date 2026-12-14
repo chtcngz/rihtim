@@ -946,3 +946,12 @@ table.sw-env td.key input { width: 100%; height: 28px; font-family: var(--mono);
 table.sw-env td.docker { width: 30%; font-family: var(--mono); font-size: calc(12px * var(--fs)); color: var(--faint); max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .warn-text { color: var(--warn-text); }
+
+/* The Restart dialog (restart.js): deleting the data asks for the name typed in. */
+.modal.rs-modal { width: 520px; }
+.rs-modal .rs-wipe { display: flex; align-items: center; gap: 8px; margin: 12px 0 10px; cursor: pointer; }
+.rs-modal .rs-danger { border-color: rgba(240, 98, 109, .5); background: rgba(240, 98, 109, .08); color: var(--err-text); line-height: 1.5; }
+.rs-modal .rs-type { display: flex; flex-direction: column; gap: 6px; }
+.rs-modal .rs-type input { width: 100%; }
+.btn.danger-solid { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger-solid:disabled { opacity: .45; cursor: default; }

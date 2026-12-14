@@ -118,7 +118,7 @@ function displayWhere(s) {
 
 function serviceStarting(s) {
   return state.tasks.some((t) => t.running && (t.service === s.name || t.service === "*")
-    && /^(Start|Restart|Update|Apply|Turn on)/.test(t.title)) && serviceBusy(s);
+    && /^(Start|Restart|Reset|Update|Apply|Turn on)/.test(t.title)) && serviceBusy(s);
 }
 
 function toast(title, body = "", kind = "") {
@@ -230,6 +230,8 @@ function renderSidebar() {
   up.title = allUp ? "Everything that is on runs" : "Start every service that is on; builds images it lacks";
   upd.disabled = blocked;
   upd.innerHTML = updatingStack ? `<span class="spinner"></span> Updating…` : `⟳ Update`;
+  const restart = $("[data-action=restart-stack]");
+  if (restart) restart.disabled = blocked || !state.services.some((s) => s.enabled);
   down.disabled = blocked || !anyRunning;
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : `■`;
   down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
@@ -313,7 +315,7 @@ function serviceHeader(s) {
     } else {
       if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>■ Stop</button>`);
       else a.push(`<button class="btn primary" data-op="start" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>▶ ${s.where === "done" ? "Run again" : "Start"}</button>`);
-      a.push(`<button class="btn" data-op="restart" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""}>↻ Restart</button>`);
+      a.push(`<button class="btn" data-op="restart-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Restart it; optionally deleting its data">↻ Restart…</button>`);
       if (running && s.container.id) a.push(`<button class="btn" data-tab="terminal" title="A shell in its container">&gt;_ Terminal</button>`);
       a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
       if (s.switch) {
@@ -2342,6 +2344,7 @@ document.addEventListener("click", async (ev) => {
       } catch (e) { toast("Export failed", String(e), "error"); }
       return;
     }
+    case "restart-stack": return openRestartModal({ stack: true });
     case "reset":
       if (await api().Confirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
       return;
@@ -2353,6 +2356,7 @@ document.addEventListener("click", async (ev) => {
     case "stop": return task("Stop", name);
     case "restart": return task("Restart", name);
     case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
+    case "restart-dialog": return openRestartModal({ name, label: s.label });
     case "pin": return task("Pin", name, !s.pinned);
     case "enable": return task("Enable", name, true);
     case "disable":

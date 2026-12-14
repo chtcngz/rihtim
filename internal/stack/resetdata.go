@@ -1,0 +1,209 @@
+package stack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/state"
+)
+
+// RestartAll restarts the stack: its containers are removed, with every volume when wipe is set,
+// and every service on is started again (installed afresh when wiped: its database empty, its init
+// scripts run once more).
+func (s *Stack) RestartAll(ctx context.Context, out io.Writer, wipe bool) error {
+	if wipe {
+		if err := s.Reset(ctx, out); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Volumes deleted; starting the stack afresh.")
+	} else if err := s.Down(ctx, out); err != nil {
+		return err
+	}
+	return s.Up(ctx, out)
+}
+
+// ResetService removes a service's container with the volumes it mounts and starts it again, so it
+// is installed afresh. A volume another service mounts too, and one declared external, is kept:
+// its data is not this service's alone.
+func (s *Stack) ResetService(ctx context.Context, out io.Writer, name string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if IsLocal(svc, st) {
+		return fmt.Errorf("%s runs on your machine: its container is stopped, its data is yours to reset", svc.Name)
+	}
+	plan, err := s.serviceVolumes(ctx, c, st, svc.Name)
+	if err != nil {
+		return err
+	}
+	// The container's own mounts: an anonymous volume, one declared since.
+	if cs, err := containers(ctx, c.Project); err == nil && cs[svc.Name] != nil {
+		for _, v := range mountedVolumes(ctx, cs[svc.Name].ID) {
+			if _, known := plan.why[v]; !known && !slices.Contains(plan.remove, v) {
+				plan.remove = append(plan.remove, v)
+			}
+		}
+	}
+	sort.Strings(plan.remove)
+
+	if err := s.compose(ctx, c, st, out, "rm", "-s", "-f", "-v", svc.Name); err != nil {
+		return err
+	}
+	if len(plan.remove) == 0 {
+		fmt.Fprintf(out, "%s has no volume of its own to delete.\n", svc.Name)
+	}
+	for _, v := range plan.remove {
+		if !docker.VolumeExists(ctx, v) {
+			continue
+		}
+		if err := docker.RemoveVolume(ctx, v); err != nil {
+			fmt.Fprintf(out, "warning: %s is kept: %v\n", v, err)
+			continue
+		}
+		fmt.Fprintf(out, "Deleted the volume %s.\n", v)
+	}
+	for _, v := range keptNames(plan.why) {
+		fmt.Fprintf(out, "Kept the volume %s: %s.\n", v, plan.why[v])
+	}
+	fmt.Fprintf(out, "Starting %s afresh.\n", svc.Name)
+	return s.Up(ctx, out, svc.Name)
+}
+
+type volumePlan struct {
+	remove []string
+	// Volumes kept, and why.
+	why map[string]string
+}
+
+// serviceVolumes reads the named volumes a service mounts from the project as docker compose reads
+// it, so a compose workspace's and rihtim.yaml's are read alike.
+func (s *Stack) serviceVolumes(ctx context.Context, c *config.Config, st state.State, name string) (volumePlan, error) {
+	plan := volumePlan{why: map[string]string{}}
+	args, err := s.composeArgs(c, st, io.Discard, "config", "--format", "json")
+	if err != nil {
+		return plan, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := run.Command(ctx, "docker", args...)
+	cmd.Dir = s.Root
+	cmd.Env = composeEnv(c)
+	data, err := cmd.Output()
+	if err != nil {
+		return plan, run.Error("docker compose", []string{"config"}, err, stderrOf(err))
+	}
+	return planOf(data, name)
+}
+
+type composeProject struct {
+	Services map[string]struct {
+		Volumes []struct {
+			Type   string `json:"type"`
+			Source string `json:"source"`
+		} `json:"volumes"`
+	} `json:"services"`
+	Volumes map[string]struct {
+		Name     string `json:"name"`
+		External any    `json:"external"`
+	} `json:"volumes"`
+}
+
+// planOf: the volumes of a service in docker compose config's JSON, those to delete and those kept.
+func planOf(data []byte, name string) (volumePlan, error) {
+	plan := volumePlan{why: map[string]string{}}
+	var p composeProject
+	if err := json.Unmarshal(data, &p); err != nil {
+		return plan, fmt.Errorf("docker compose config: %w", err)
+	}
+	svc, ok := p.Services[name]
+	if !ok {
+		return plan, nil
+	}
+	users := map[string][]string{}
+	for other, o := range p.Services {
+		if other == name {
+			continue
+		}
+		for _, m := range o.Volumes {
+			if m.Type == "volume" && m.Source != "" {
+				users[m.Source] = append(users[m.Source], other)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, m := range svc.Volumes {
+		if m.Type != "volume" || m.Source == "" || seen[m.Source] {
+			continue
+		}
+		seen[m.Source] = true
+		real := m.Source
+		decl, declared := p.Volumes[m.Source]
+		if declared && decl.Name != "" {
+			real = decl.Name
+		}
+		switch {
+		case declared && isExternal(decl.External):
+			plan.why[real] = "declared external, it is not the project's"
+		case len(users[m.Source]) > 0:
+			others := users[m.Source]
+			sort.Strings(others)
+			plan.why[real] = "mounted by " + strings.Join(others, ", ") + " too"
+		default:
+			plan.remove = append(plan.remove, real)
+		}
+	}
+	return plan, nil
+}
+
+func isExternal(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case map[string]any:
+		return true
+	}
+	return false
+}
+
+// mountedVolumes are the volumes a container mounts, by name.
+func mountedVolumes(ctx context.Context, id string) []string {
+	out, err := run.Output(ctx, "", "docker", "inspect", "-f",
+		`{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}`, id)
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(out)
+}
+
+func stderrOf(err error) string {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return string(ee.Stderr)
+	}
+	return ""
+}
+
+func keptNames(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
