@@ -157,6 +157,48 @@ func TestUploadS3SigV4(t *testing.T) {
 	}
 }
 
+func TestPruneLocalRetentionOnlyTouchesExactVolume(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg-20260101-000000.tar.gz", 3*time.Hour)
+	write("pg-20260101-010000.tar.gz", 2*time.Hour)
+	write("pg-20260101-020000.tar.gz", 1*time.Hour)
+	others := []string{
+		"pg-replica-20251201-000000.tar.gz",
+		"pg-replica-20251201-010000.tar.gz",
+		"pg-replica-20251201-020000.tar.gz",
+		"pg-notes.tar.gz",
+	}
+	for i, n := range others {
+		write(n, time.Duration(10+i)*time.Hour)
+	}
+
+	pruneLocalRetention(dir, "pg", 1)
+
+	if _, err := os.Stat(filepath.Join(dir, "pg-20260101-020000.tar.gz")); err != nil {
+		t.Fatalf("newest pg archive should be kept: %v", err)
+	}
+	for _, n := range []string{"pg-20260101-000000.tar.gz", "pg-20260101-010000.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
+			t.Fatalf("old pg archive %s should be pruned, stat err=%v", n, err)
+		}
+	}
+	for _, n := range others {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Fatalf("%s belongs to another volume and must not be deleted: %v", n, err)
+		}
+	}
+}
+
 func TestStopContainersDuringBackup(t *testing.T) {
 	dir := t.TempDir()
 	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)

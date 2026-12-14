@@ -408,7 +408,7 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 		return BackupArtifact{}, err
 	}
 	if retention > 0 {
-		pruneLocalRetention(dir, safeVol+"-", ".tar.gz", retention)
+		pruneLocalRetention(dir, safeVol, retention)
 	}
 	return BackupArtifact{
 		Volume:    volume,
@@ -418,7 +418,24 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 	}, nil
 }
 
-func pruneLocalRetention(dir, prefix, suffix string, keep int) {
+// isVolumeArchiveName reports whether name is an archive written by
+// backupVolume for exactly safeVol: "<safeVol>-YYYYMMDD-HHMMSS.tar.gz".
+// A plain prefix match is not enough, because volume "pg" would then also
+// match "pg-replica-20260101-000000.tar.gz".
+func isVolumeArchiveName(name, safeVol string) bool {
+	const suffix = ".tar.gz"
+	if !strings.HasPrefix(name, safeVol+"-") || !strings.HasSuffix(name, suffix) {
+		return false
+	}
+	stamp := name[len(safeVol)+1 : len(name)-len(suffix)]
+	if len(stamp) != len("20060102-150405") {
+		return false
+	}
+	_, err := time.Parse("20060102-150405", stamp)
+	return err == nil
+}
+
+func pruneLocalRetention(dir, safeVol string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -429,7 +446,7 @@ func pruneLocalRetention(dir, prefix, suffix string, keep int) {
 			continue
 		}
 		n := e.Name()
-		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, suffix) {
+		if isVolumeArchiveName(n, safeVol) {
 			if info, err := e.Info(); err == nil {
 				matching = append(matching, info)
 			}
