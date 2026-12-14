@@ -250,6 +250,10 @@ func readComposeModel(c *Config) (*composeModel, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	// A docker compose too old says so in words, not with an error of a flag it does not know.
+	if err := composeNewEnough(ctx); err != nil {
+		return nil, err
+	}
 	profiles, err := composeOutput(ctx, c, "config", "--profiles")
 	if err != nil {
 		return nil, err

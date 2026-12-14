@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -159,5 +160,30 @@ func TestComposeWithoutEnvResolutionReadsTheSame(t *testing.T) {
 				t.Errorf("%s: %s env sources: %v with the flag, %v without", root, a.Name, a.EnvSources, b.EnvSources)
 			}
 		}
+	}
+}
+
+// A docker compose older than Rıhtım needs is named, with what to do, before it is run on the project.
+func TestTooOldComposeSaysSo(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	dir := t.TempDir()
+	plugin := "#!/bin/sh\nif [ \"$1\" = docker-cli-plugin-metadata ]; then echo '{\"SchemaVersion\":\"0.1.0\",\"Vendor\":\"test\",\"Version\":\"2.20.0\"}'; exit 0; fi\nfor a; do case $a in --short) echo 2.20.0; exit 0;; esac; done\necho 'unknown flag: --no-env-resolution' >&2; exit 1\n"
+	writeFiles(t, dir, map[string]string{"cli-plugins/docker-compose": plugin})
+	if err := os.Chmod(filepath.Join(dir, "cli-plugins", "docker-compose"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", dir)
+	composeChecked.Lock()
+	composeChecked.ok = false
+	composeChecked.Unlock()
+	ForgetModel()
+	defer ForgetModel()
+	root := t.TempDir()
+	writeFiles(t, root, legacyEnvProject)
+	_, err := Load(root)
+	if err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), minComposeVersion) {
+		t.Fatalf("want a too old error naming %s, got %v", minComposeVersion, err)
 	}
 }

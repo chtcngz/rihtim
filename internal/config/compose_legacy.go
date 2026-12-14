@@ -16,6 +16,30 @@ import (
 // environment is) came with docker compose 2.35. Rıhtım works with 2.27 and newer: on a docker
 // compose without it, the same is read from the compose files.
 
+var composeChecked struct {
+	sync.Mutex
+	ok bool
+}
+
+// composeNewEnough is ComposeVersion's error, asked of docker compose until it answers that it is
+// new enough. Where docker compose does not answer at all, running it says why.
+var composeNewEnough = func(ctx context.Context) error {
+	composeChecked.Lock()
+	defer composeChecked.Unlock()
+	if composeChecked.ok {
+		return nil
+	}
+	v, err := ComposeVersion(ctx)
+	if err != nil {
+		if v != "" {
+			return err
+		}
+		return nil
+	}
+	composeChecked.ok = true
+	return nil
+}
+
 var envResolutionFlag struct {
 	sync.Mutex
 	known, has bool
