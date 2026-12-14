@@ -1,0 +1,19 @@
+# AKHQ, as Rıhtım's catalog installs it. Rıhtım writes generated/application.yml from the
+# connections (the open workspace's Kafka, the brokers added by hand) and joins the workspace's
+# network itself: edits to this file are kept until the extension is installed again.
+services:
+  akhq:
+    image: tchiotludo/akhq:${AKHQ_VERSION:-0.29.2}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AKHQ_PORT:-8085}:8080"
+    environment:
+      MICRONAUT_CONFIG_FILES: /app/config/application.yml
+    volumes:
+      # A folder, not the file: a rewritten file is seen by the container after a restart.
+      - ./generated:/app/config:ro
+    extra_hosts:
+      # A broker added by hand as localhost:9092 is this machine's.
+      - "host.docker.internal:host-gateway"
+    labels:
+      rihtim.plugin: akhq

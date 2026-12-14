@@ -1,0 +1,13 @@
+# An extension of Rıhtım's catalog: a service every workspace can use, run in the common project
+# (rihtim-common), apart from any workspace.
+id: akhq
+name: AKHQ
+description: A web UI for Kafka. Topics, messages, consumer groups and schemas.
+homepage: https://akhq.io
+version: 0.29.2
+# Rıhtım finds the open workspace's Kafka, connects AKHQ to it, and joins its network.
+needs: [kafka]
+service: akhq
+# The port on this machine (127.0.0.1 only) and the container's.
+port: 8085
+container_port: 8080

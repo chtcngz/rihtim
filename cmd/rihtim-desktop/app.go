@@ -24,6 +24,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -49,6 +50,7 @@ type App struct {
 	watcher    *watcher
 	tray       trayParts
 	domains    domainServer
+	plugins    *plugins.Manager
 }
 
 func NewApp() *App {
@@ -62,6 +64,7 @@ func NewApp() *App {
 		guardrails: guardrails.NewManager(guardrails.DefaultConfigPath(), ctxMgr, col),
 		backups:    backup.NewManager(backup.DefaultConfigPath(), ctxMgr),
 		audit:      audit.NewLogger(audit.DefaultPath()),
+		plugins:    plugins.New(plugins.DefaultDir()),
 	}
 }
 
@@ -117,6 +120,7 @@ func (a *App) startup(ctx context.Context) {
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()
 		a.watcher.poke()
+		go a.followExtensions()
 	})
 	go a.collector.Start(ctx)
 	a.startDomains()
@@ -129,6 +133,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.watcher = newWatcher(a)
 	go a.watcher.run(ctx)
+	go a.followExtensions()
 }
 
 func (a *App) forwardSnapshots(ctx context.Context) {
@@ -227,6 +232,10 @@ func (a *App) open(root string) error {
 	_ = workspaces.Add("", s.Root, true)
 	runtime.WindowSetTitle(a.ctx, "Rıhtım — "+s.Root)
 	a.trayWorkspace(s.Root)
+	// The extensions (AKHQ) connect to this workspace's Kafka.
+	if a.watcher != nil {
+		go a.followExtensions()
+	}
 	return nil
 }
 
@@ -480,6 +489,9 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			a.notify(done.ID, done.Title+map[bool]string{true: " failed", false: " finished"}[done.Error != ""], body)
 		}
 		a.watcher.poke()
+		if !isExtensionTask(done.Service) {
+			go a.followExtensions()
+		}
 	}()
 	return id, nil
 }

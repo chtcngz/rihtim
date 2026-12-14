@@ -21,6 +21,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/source"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -159,6 +160,13 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	full, err := s.composeArgs(c, st, out, args...)
 	if err != nil {
 		return err
+	}
+	if len(args) > 0 && args[0] == "down" {
+		// An extension (AKHQ) on the project's networks would keep docker from removing them; it
+		// joins them again when the workspace starts.
+		if nets := docker.DetachPlugins(ctx, plugins.ProjectNetworks(c)); len(nets) > 0 {
+			fmt.Fprintf(out, "Extensions taken off %s, so the stack can remove it\n", strings.Join(nets, ", "))
+		}
 	}
 	once := func(out io.Writer, env []string) error {
 		cmd := run.Command(ctx, "docker", full...)

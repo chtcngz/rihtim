@@ -1,0 +1,180 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/chtcngz/rihtim/internal/plugins"
+)
+
+// Extensions: the catalog's services every workspace can use (AKHQ…), run in the common project.
+// An extension follows the open workspace: when another one opens, starts or stops, it is connected
+// to that workspace's Kafka and restarted (plugins.Manager.Sync), as a task in Activity.
+
+// extWorkspace is the open workspace as the extensions see it (nil: none, or it does not load).
+func (a *App) extWorkspace() *plugins.Workspace {
+	s, err := a.current()
+	if err != nil {
+		return nil
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return nil
+	}
+	return plugins.WorkspaceOf(s.Root, c)
+}
+
+func extTitle(id, what string) string {
+	for _, p := range plugins.Catalog() {
+		if p.ID == id {
+			return p.Name + ": " + what
+		}
+	}
+	return id + ": " + what
+}
+
+// Extensions lists the catalog with each extension's state and connections.
+func (a *App) Extensions() []plugins.Status {
+	return a.plugins.List(a.ctx, a.extWorkspace())
+}
+
+func (a *App) extTask(id, what string, op func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error) (string, error) {
+	// Something changed: a follow that failed may be tried again.
+	extFollow.Lock()
+	extFollow.failed = ""
+	extFollow.Unlock()
+	return a.startTask(extTitle(id, what), "ext:"+id, false, func(ctx context.Context, out *eventWriter) error {
+		return op(ctx, a.extWorkspace(), out)
+	})
+}
+
+func (a *App) InstallExtension(id string) (string, error) {
+	return a.extTask(id, "install", func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.Install(ctx, id, ws, out)
+	})
+}
+
+func (a *App) UninstallExtension(id string) (string, error) {
+	return a.extTask(id, "uninstall", func(ctx context.Context, _ *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.Uninstall(ctx, id, out)
+	})
+}
+
+// SetExtensionRunning starts the extension, or stops it and keeps it stopped.
+func (a *App) SetExtensionRunning(id string, on bool) (string, error) {
+	what := "start"
+	if !on {
+		what = "stop"
+	}
+	return a.extTask(id, what, func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.SetStopped(ctx, id, !on, ws, out)
+	})
+}
+
+// SetExtensionWorkspaceKafka gives the open workspace's Kafka by hand (nil, or no address: the one
+// found is used again), then connects to it.
+func (a *App) SetExtensionWorkspaceKafka(id string, c *plugins.Connection) (string, error) {
+	ws := a.extWorkspace()
+	if ws == nil {
+		return "", fmt.Errorf("no workspace is open")
+	}
+	if err := a.plugins.SetWorkspaceKafka(id, ws.Root, c); err != nil {
+		return "", err
+	}
+	return a.extTask(id, "connect to "+ws.Project+"'s Kafka", func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.Sync(ctx, ws, out)
+	})
+}
+
+// SetExtensionManual replaces the brokers added by hand, then connects to them.
+func (a *App) SetExtensionManual(id string, conns []plugins.Connection) (string, error) {
+	if err := a.plugins.SetManual(id, conns); err != nil {
+		return "", err
+	}
+	return a.extTask(id, "update the brokers added by hand", func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.Sync(ctx, ws, out)
+	})
+}
+
+// SetExtensionPort moves the extension to another port on this machine.
+func (a *App) SetExtensionPort(id string, port int) (string, error) {
+	if err := a.plugins.SetPort(id, port); err != nil {
+		return "", err
+	}
+	return a.extTask(id, fmt.Sprintf("move to port %d", port), func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
+		return a.plugins.Recreate(ctx, id, ws, out)
+	})
+}
+
+// extFollow keeps one follow at a time, and what the last failed one tried: it is not tried again
+// on its own until something changes.
+var extFollow struct {
+	sync.Mutex
+	running bool
+	failed  string
+}
+
+// followExtensions connects the extensions to the open workspace when they are not: after another
+// workspace is opened, and after each task (the stack started, stopped…).
+func (a *App) followExtensions() {
+	if a.plugins == nil || a.ctx == nil {
+		return
+	}
+	extFollow.Lock()
+	if extFollow.running {
+		extFollow.Unlock()
+		return
+	}
+	extFollow.running = true
+	extFollow.Unlock()
+	defer func() {
+		extFollow.Lock()
+		extFollow.running = false
+		extFollow.Unlock()
+	}()
+
+	ws := a.extWorkspace()
+	why := a.plugins.Pending(a.ctx, ws)
+	if why == "" {
+		return
+	}
+	key := why
+	if ws != nil {
+		key = ws.Root + "|" + why
+	}
+	extFollow.Lock()
+	again := extFollow.failed == key
+	extFollow.Unlock()
+	if again {
+		return
+	}
+	title := "Extensions: follow the workspace"
+	if ws != nil {
+		title = "Extensions: connect to " + ws.Project + "'s Kafka"
+	}
+	done := make(chan error, 1)
+	_, err := a.startTask(title, "extensions", false, func(ctx context.Context, out *eventWriter) error {
+		fmt.Fprintln(out, why)
+		err := a.plugins.Sync(ctx, ws, out)
+		done <- err
+		return err
+	})
+	if err != nil {
+		return
+	}
+	err = <-done
+	extFollow.Lock()
+	if err != nil {
+		extFollow.failed = key
+	} else {
+		extFollow.failed = ""
+	}
+	extFollow.Unlock()
+}
+
+// isExtensionTask: a task of the extensions, after which they are not followed again.
+func isExtensionTask(service string) bool {
+	return service == "extensions" || strings.HasPrefix(service, "ext:")
+}

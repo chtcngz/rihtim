@@ -1,0 +1,816 @@
+// Package plugins is Rıhtım's catalog of extensions: services every workspace can use (AKHQ…),
+// installed from a ready compose file into a project of their own (rihtim-common), apart from any
+// workspace. An extension that needs Kafka is connected to the open workspace's Kafka, found in its
+// compose project, and to the brokers added by hand; it joins the workspace's network to reach it,
+// and follows the workspace when another one is opened.
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/run"
+)
+
+// Project is the compose project the extensions run in.
+const Project = "rihtim-common"
+
+//go:embed catalog
+var catalogFS embed.FS
+
+// Plugin is an extension of the catalog (catalog/<id>/manifest.yaml).
+type Plugin struct {
+	ID            string   `yaml:"id" json:"id"`
+	Name          string   `yaml:"name" json:"name"`
+	Description   string   `yaml:"description" json:"description"`
+	Homepage      string   `yaml:"homepage" json:"homepage"`
+	Version       string   `yaml:"version" json:"version"`
+	Needs         []string `yaml:"needs" json:"needs"`
+	Service       string   `yaml:"service" json:"service"`
+	Port          int      `yaml:"port" json:"port"`
+	ContainerPort int      `yaml:"container_port" json:"containerPort"`
+}
+
+func (p Plugin) needsKafka() bool {
+	for _, n := range p.Needs {
+		if n == "kafka" {
+			return true
+		}
+	}
+	return false
+}
+
+// Catalog is every extension Rıhtım can install, by name.
+func Catalog() []Plugin {
+	entries, _ := fs.ReadDir(catalogFS, "catalog")
+	var out []Plugin
+	for _, e := range entries {
+		data, err := catalogFS.ReadFile(path.Join("catalog", e.Name(), "manifest.yaml"))
+		if err != nil {
+			continue
+		}
+		var p Plugin
+		if yaml.Unmarshal(data, &p) == nil && p.ID != "" {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func find(id string) (Plugin, error) {
+	for _, p := range Catalog() {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return Plugin{}, fmt.Errorf("no extension %q in the catalog", id)
+}
+
+// Connection is a Kafka an extension connects to.
+type Connection struct {
+	Name string `json:"name"`
+	// host:port[,host:port…] as a container reaches it.
+	Bootstrap string `json:"bootstrap"`
+	// The Docker network joined to reach it ("": none, the broker is reached by its address).
+	Network string `json:"network,omitempty"`
+	// PLAINTEXT (""), SSL, SASL_PLAINTEXT, SASL_SSL; with SASL, a mechanism (PLAIN,
+	// SCRAM-SHA-256, SCRAM-SHA-512) and its user.
+	Protocol       string `json:"protocol,omitempty"`
+	Mechanism      string `json:"mechanism,omitempty"`
+	Username       string `json:"username,omitempty"`
+	Password       string `json:"password,omitempty"`
+	SchemaRegistry string `json:"schemaRegistry,omitempty"`
+}
+
+// Installed is an installed extension's settings, kept in plugins.json.
+type Installed struct {
+	Version string `json:"version"`
+	Port    int    `json:"port"`
+	// The developer stopped it: it stays stopped, whatever the workspace.
+	Stopped bool `json:"stopped,omitempty"`
+	// Brokers added by hand: always connected, whichever workspace is open.
+	Manual []Connection `json:"manual,omitempty"`
+	// Each workspace's own Kafka, by its folder, given by hand where none was found (or to correct
+	// the one found). It is that workspace's alone.
+	Workspaces map[string]Connection `json:"workspaces,omitempty"`
+}
+
+type stateFile struct {
+	Plugins map[string]*Installed `json:"plugins"`
+}
+
+// Workspace is what an extension needs of the open workspace.
+type Workspace struct {
+	Root     string
+	Project  string
+	Clusters []Cluster
+	// Networks are the Docker networks its compose project declares.
+	Networks []string
+}
+
+// WorkspaceOf reads the workspace's Kafka and networks from its configuration.
+func WorkspaceOf(root string, c *config.Config) *Workspace {
+	if c == nil {
+		return nil
+	}
+	return &Workspace{Root: root, Project: c.Project, Clusters: DiscoverKafka(c), Networks: ProjectNetworks(c)}
+}
+
+// Manager installs, runs and connects the extensions. Its files are in Dir: plugins.json and a
+// folder for each extension (compose.yml, .env, generated/).
+type Manager struct {
+	Dir string
+	mu  sync.Mutex
+}
+
+// DefaultDir is %APPDATA%\rihtim\common (~/.config/rihtim/common).
+func DefaultDir() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "rihtim", "common")
+}
+
+func New(dir string) *Manager { return &Manager{Dir: dir} }
+
+func (m *Manager) statePath() string { return filepath.Join(m.Dir, "plugins.json") }
+
+func (m *Manager) load() stateFile {
+	st := stateFile{Plugins: map[string]*Installed{}}
+	if data, err := os.ReadFile(m.statePath()); err == nil {
+		_ = json.Unmarshal(data, &st)
+	}
+	if st.Plugins == nil {
+		st.Plugins = map[string]*Installed{}
+	}
+	return st
+}
+
+// save: the file holds the passwords of the brokers added by hand, for this user only.
+func (m *Manager) save(st stateFile) error {
+	if err := os.MkdirAll(m.Dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(m.statePath(), append(data, '\n'), 0o600)
+}
+
+func (m *Manager) pluginDir(id string) string { return filepath.Join(m.Dir, id) }
+
+// --- connections ---------------------------------------------------------------------------------
+
+// Kinds of a connection.
+const (
+	KindAuto      = "auto"      // found in the open workspace
+	KindWorkspace = "workspace" // given by hand for the open workspace
+	KindManual    = "manual"    // added by hand, for every workspace
+)
+
+// Conn is a connection as an extension uses it, with where it comes from.
+type Conn struct {
+	Connection
+	Kind string `json:"kind"`
+	// Found is what was found in the workspace, when a connection given by hand replaces it.
+	Found string `json:"found,omitempty"`
+	// Attached: the extension is on its network (or it needs none).
+	Attached bool `json:"attached"`
+	// NetworkMissing: its network does not exist yet (the workspace has not started).
+	NetworkMissing bool `json:"networkMissing,omitempty"`
+}
+
+var nameRe = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// ConnName makes a name AKHQ takes as a cluster's (in its URLs).
+func ConnName(s string) string {
+	s = strings.Trim(nameRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), "-"), "-")
+	if s == "" {
+		return "kafka"
+	}
+	return s
+}
+
+// connections: the open workspace's Kafka (the one given by hand for it, else the ones found),
+// then the brokers added by hand.
+func connections(inst *Installed, ws *Workspace) []Conn {
+	var out []Conn
+	if ws != nil {
+		found := ""
+		if len(ws.Clusters) > 0 {
+			found = ws.Clusters[0].Bootstrap
+		}
+		if own, ok := inst.Workspaces[ws.Root]; ok && strings.TrimSpace(own.Bootstrap) != "" {
+			own.Name = ConnName("ws-" + ws.Project)
+			own.Bootstrap = hostAddress(own.Bootstrap)
+			out = append(out, Conn{Connection: own, Kind: KindWorkspace, Found: found})
+		} else {
+			for i, cl := range ws.Clusters {
+				name := "ws-" + ws.Project
+				if i > 0 {
+					name += "-" + cl.Services[0]
+				}
+				out = append(out, Conn{Kind: KindAuto, Connection: Connection{
+					Name: ConnName(name), Bootstrap: cl.Bootstrap, Network: cl.Network, Protocol: cl.Protocol,
+				}})
+			}
+		}
+	}
+	taken := map[string]bool{}
+	for _, c := range out {
+		taken[c.Name] = true
+	}
+	for _, c := range inst.Manual {
+		if strings.TrimSpace(c.Bootstrap) == "" {
+			continue
+		}
+		c.Name = ConnName(c.Name)
+		for taken[c.Name] {
+			c.Name += "-manual"
+		}
+		taken[c.Name] = true
+		c.Bootstrap = hostAddress(c.Bootstrap)
+		out = append(out, Conn{Connection: c, Kind: KindManual})
+	}
+	return out
+}
+
+// hostAddress: localhost, from a container, is the container itself; the machine is
+// host.docker.internal.
+func hostAddress(bootstrap string) string {
+	parts := strings.Split(bootstrap, ",")
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		host, port, ok := strings.Cut(p, ":")
+		if ok && (host == "localhost" || host == "127.0.0.1") {
+			p = "host.docker.internal:" + port
+		}
+		parts[i] = p
+	}
+	return strings.Join(parts, ",")
+}
+
+// AKHQConfig is AKHQ's application.yml for the connections.
+func AKHQConfig(conns []Conn) ([]byte, error) {
+	type props = map[string]string
+	clusters := map[string]any{}
+	for _, c := range conns {
+		p := props{"bootstrap.servers": c.Bootstrap}
+		if c.Protocol != "" && c.Protocol != "PLAINTEXT" {
+			p["security.protocol"] = c.Protocol
+		}
+		if strings.HasPrefix(c.Protocol, "SASL") {
+			mech := c.Mechanism
+			if mech == "" {
+				mech = "PLAIN"
+			}
+			p["sasl.mechanism"] = mech
+			module := "org.apache.kafka.common.security.plain.PlainLoginModule"
+			if strings.HasPrefix(mech, "SCRAM") {
+				module = "org.apache.kafka.common.security.scram.ScramLoginModule"
+			}
+			p["sasl.jaas.config"] = fmt.Sprintf(`%s required username="%s" password="%s";`, module, jaasQuote(c.Username), jaasQuote(c.Password))
+		}
+		cluster := map[string]any{"properties": p}
+		if c.SchemaRegistry != "" {
+			cluster["schema-registry"] = map[string]string{"url": c.SchemaRegistry}
+		}
+		clusters[c.Name] = cluster
+	}
+	doc := map[string]any{
+		"micronaut": map[string]any{"server": map[string]any{"port": 8080}},
+		"akhq":      map[string]any{"connections": clusters},
+	}
+	var b bytes.Buffer
+	b.WriteString("# Written by Rıhtım from the extension's connections: edits here are overwritten.\n")
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+func jaasQuote(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+}
+
+// --- status --------------------------------------------------------------------------------------
+
+// Status is an extension of the catalog as the Extensions page shows it.
+type Status struct {
+	Plugin
+	Installed bool `json:"installed"`
+	// running | stopped (by the developer) | waiting (no connection: not started) | created | absent
+	State   string `json:"state"`
+	URL     string `json:"url"`
+	Port    int    `json:"port"`
+	Problem string `json:"problem,omitempty"`
+	// The open workspace's project ("" when none is open).
+	Workspace   string `json:"workspace"`
+	Connections []Conn `json:"connections"`
+	// The workspace's Kafka given by hand, and the Kafka found there.
+	WorkspaceKafka *Connection  `json:"workspaceKafka,omitempty"`
+	Found          []Cluster    `json:"found"`
+	Manual         []Connection `json:"manual"`
+	// The networks of the workspace, to pick from when its Kafka is given by hand.
+	Networks []string `json:"networks"`
+	Config   string   `json:"config,omitempty"`
+}
+
+// List tells every extension of the catalog: installed or not, its state and connections.
+func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.load()
+	var out []Status
+	for _, p := range Catalog() {
+		s := Status{Plugin: p, Port: p.Port, Found: []Cluster{}, Manual: []Connection{}, Networks: []string{}, Connections: []Conn{}}
+		if ws != nil {
+			s.Workspace = ws.Project
+			s.Found = append(s.Found, ws.Clusters...)
+			s.Networks = append(s.Networks, ws.Networks...)
+		}
+		inst := st.Plugins[p.ID]
+		if inst == nil {
+			s.State = "absent"
+			out = append(out, s)
+			continue
+		}
+		s.Installed = true
+		s.Port = inst.Port
+		s.URL = fmt.Sprintf("http://localhost:%d", inst.Port)
+		s.Manual = append(s.Manual, inst.Manual...)
+		if ws != nil {
+			if own, ok := inst.Workspaces[ws.Root]; ok {
+				own := own
+				s.WorkspaceKafka = &own
+			}
+		}
+		conns := connections(inst, ws)
+		id, running := container(ctx, p.ID)
+		var on map[string]bool
+		if id != "" {
+			on = setOf(docker.ContainerNetworks(ctx, id))
+		}
+		for _, c := range conns {
+			c.Attached = c.Network == "" || on[c.Network]
+			if c.Network != "" && !networkExists(ctx, c.Network) {
+				c.NetworkMissing = true
+			}
+			s.Connections = append(s.Connections, c)
+		}
+		if data, err := os.ReadFile(filepath.Join(m.pluginDir(p.ID), "generated", "application.yml")); err == nil {
+			s.Config = string(data)
+		}
+		switch {
+		case running:
+			s.State = "running"
+		case inst.Stopped:
+			s.State = "stopped"
+		case p.needsKafka() && len(conns) == 0:
+			s.State = "waiting"
+			if ws == nil {
+				s.Problem = "No workspace is open and no broker was added by hand."
+			} else {
+				s.Problem = fmt.Sprintf("No Kafka was found in the workspace %s. Give its address, or add a broker by hand.", ws.Project)
+			}
+		default:
+			s.State = "created"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func setOf(items []string) map[string]bool {
+	out := map[string]bool{}
+	for _, i := range items {
+		out[i] = true
+	}
+	return out
+}
+
+// container is the extension's container in the common project, and whether it runs.
+func container(ctx context.Context, id string) (string, bool) {
+	text, err := run.Output(ctx, "", "docker", "ps", "-a",
+		"--filter", "label=com.docker.compose.project="+Project,
+		"--filter", "label=com.docker.compose.service="+id,
+		"--format", "{{.ID}} {{.State}}")
+	if err != nil {
+		return "", false
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	cid, state, _ := strings.Cut(line, " ")
+	return cid, state == "running" || state == "restarting"
+}
+
+func networkExists(ctx context.Context, name string) bool {
+	_, err := run.Output(ctx, "", "docker", "network", "inspect", "--format", "{{.Name}}", name)
+	return err == nil
+}
+
+// --- install, remove, start, stop ----------------------------------------------------------------
+
+// Install copies the extension's compose file from the catalog into its folder and starts it,
+// connected to the open workspace's Kafka.
+func (m *Manager) Install(ctx context.Context, id string, ws *Workspace, out io.Writer) error {
+	p, err := find(id)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	st := m.load()
+	inst := st.Plugins[id]
+	if inst == nil {
+		inst = &Installed{Port: p.Port}
+		st.Plugins[id] = inst
+	}
+	inst.Version = p.Version
+	inst.Stopped = false
+	if err := m.writeFiles(p, inst); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if err := m.save(st); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	m.mu.Unlock()
+	fmt.Fprintf(out, "%s %s installed in %s\n", p.Name, p.Version, m.pluginDir(id))
+	return m.Sync(ctx, ws, out)
+}
+
+// writeFiles writes compose.yml from the catalog and .env with the version and the port.
+func (m *Manager) writeFiles(p Plugin, inst *Installed) error {
+	dir := m.pluginDir(p.ID)
+	if err := os.MkdirAll(filepath.Join(dir, "generated"), 0o755); err != nil {
+		return err
+	}
+	compose, err := catalogFS.ReadFile(path.Join("catalog", p.ID, "compose.yml"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.yml"), compose, 0o644); err != nil {
+		return err
+	}
+	env := fmt.Sprintf("# Written by Rıhtım.\n%s_VERSION=%s\n%s_PORT=%d\n", strings.ToUpper(p.ID), inst.Version, strings.ToUpper(p.ID), inst.Port)
+	return os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o644)
+}
+
+func (m *Manager) compose(ctx context.Context, id string, out io.Writer, args ...string) error {
+	full := append([]string{"compose", "-p", Project, "-f", "compose.yml"}, args...)
+	return run.Stream(ctx, m.pluginDir(id), out, "docker", full...)
+}
+
+// Uninstall removes the extension's container and its folder; its settings go too.
+func (m *Manager) Uninstall(ctx context.Context, id string, out io.Writer) error {
+	p, err := find(id)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := os.Stat(filepath.Join(m.pluginDir(id), "compose.yml")); err == nil {
+		if err := m.compose(ctx, id, out, "rm", "--stop", "--force", p.Service); err != nil {
+			return err
+		}
+	} else if cid, _ := container(ctx, id); cid != "" {
+		if _, err := run.Output(ctx, "", "docker", "rm", "--force", cid); err != nil {
+			return err
+		}
+	}
+	st := m.load()
+	delete(st.Plugins, id)
+	if err := m.save(st); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(m.pluginDir(id)); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s removed\n", p.Name)
+	return nil
+}
+
+// SetStopped stops the extension and keeps it stopped (on: false), or lets it run again.
+func (m *Manager) SetStopped(ctx context.Context, id string, stopped bool, ws *Workspace, out io.Writer) error {
+	if err := m.update(id, func(inst *Installed) error { inst.Stopped = stopped; return nil }); err != nil {
+		return err
+	}
+	return m.Sync(ctx, ws, out)
+}
+
+// SetWorkspaceKafka gives the workspace's Kafka by hand (nil: the one found is used again).
+func (m *Manager) SetWorkspaceKafka(id, root string, c *Connection) error {
+	return m.update(id, func(inst *Installed) error {
+		if c == nil || strings.TrimSpace(c.Bootstrap) == "" {
+			delete(inst.Workspaces, root)
+			return nil
+		}
+		if root == "" {
+			return errors.New("no workspace is open")
+		}
+		if inst.Workspaces == nil {
+			inst.Workspaces = map[string]Connection{}
+		}
+		cc := *c
+		cc.Bootstrap = strings.TrimSpace(cc.Bootstrap)
+		inst.Workspaces[root] = cc
+		return nil
+	})
+}
+
+// SetManual replaces the brokers added by hand.
+func (m *Manager) SetManual(id string, conns []Connection) error {
+	seen := map[string]bool{}
+	var clean []Connection
+	for _, c := range conns {
+		c.Name = strings.TrimSpace(c.Name)
+		c.Bootstrap = strings.TrimSpace(c.Bootstrap)
+		if c.Bootstrap == "" {
+			continue
+		}
+		if c.Name == "" {
+			c.Name = c.Bootstrap
+		}
+		key := ConnName(c.Name)
+		if seen[key] {
+			return fmt.Errorf("two brokers are named %s", c.Name)
+		}
+		seen[key] = true
+		clean = append(clean, c)
+	}
+	return m.update(id, func(inst *Installed) error { inst.Manual = clean; return nil })
+}
+
+// SetPort changes the port on this machine; Sync recreates the container.
+func (m *Manager) SetPort(id string, port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("%d is not a port", port)
+	}
+	p, err := find(id)
+	if err != nil {
+		return err
+	}
+	return m.update(id, func(inst *Installed) error {
+		inst.Port = port
+		return m.writeFiles(p, inst)
+	})
+}
+
+func (m *Manager) update(id string, change func(*Installed) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.load()
+	inst := st.Plugins[id]
+	if inst == nil {
+		return fmt.Errorf("%s is not installed", id)
+	}
+	if err := change(inst); err != nil {
+		return err
+	}
+	return m.save(st)
+}
+
+// --- following the workspace ---------------------------------------------------------------------
+
+// plan is what Sync does to an extension.
+type plan struct {
+	p          Plugin
+	inst       *Installed
+	conns      []Conn
+	config     []byte
+	writeConf  bool
+	stop       bool
+	up         bool // created or started (compose up -d: also recreates it when compose.yml changed)
+	connect    []string
+	disconnect []string
+	restart    bool
+	why        []string
+}
+
+func (pl *plan) empty() bool {
+	return !pl.writeConf && !pl.stop && !pl.up && len(pl.connect) == 0 && len(pl.disconnect) == 0 && !pl.restart
+}
+
+func (m *Manager) plans(ctx context.Context, ws *Workspace) ([]*plan, error) {
+	st := m.load()
+	var out []*plan
+	for _, p := range Catalog() {
+		inst := st.Plugins[p.ID]
+		if inst == nil {
+			continue
+		}
+		pl, err := m.planOf(ctx, p, inst, ws)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pl)
+	}
+	return out, nil
+}
+
+func (m *Manager) planOf(ctx context.Context, p Plugin, inst *Installed, ws *Workspace) (*plan, error) {
+	pl := &plan{p: p, inst: inst}
+	cid, running := container(ctx, p.ID)
+	if inst.Stopped {
+		pl.stop = running
+		return pl, nil
+	}
+	if p.needsKafka() {
+		pl.conns = connections(inst, ws)
+		if len(pl.conns) == 0 {
+			pl.stop = running
+			if running {
+				pl.why = append(pl.why, "no Kafka to connect to")
+			}
+			return pl, nil
+		}
+		conf, err := AKHQConfig(pl.conns)
+		if err != nil {
+			return nil, err
+		}
+		pl.config = conf
+		old, _ := os.ReadFile(filepath.Join(m.pluginDir(p.ID), "generated", "application.yml"))
+		if !bytes.Equal(old, conf) {
+			pl.writeConf = true
+			pl.why = append(pl.why, "its connections changed")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(m.pluginDir(p.ID), "compose.yml")); err != nil {
+		if err := m.writeFiles(p, inst); err != nil {
+			return nil, err
+		}
+	}
+	// The networks of the workspace's Kafka; the ones of a workspace no longer open are left.
+	want := map[string]bool{}
+	for _, c := range pl.conns {
+		if c.Network != "" && networkExists(ctx, c.Network) {
+			want[c.Network] = true
+		}
+	}
+	var on map[string]bool
+	if cid != "" {
+		on = setOf(docker.ContainerNetworks(ctx, cid))
+	}
+	if !running {
+		pl.up = true
+		pl.why = append(pl.why, "it is not running")
+	}
+	for n := range want {
+		if !on[n] {
+			pl.connect = append(pl.connect, n)
+		}
+	}
+	for n := range on {
+		if !want[n] && n != Project+"_default" {
+			pl.disconnect = append(pl.disconnect, n)
+		}
+	}
+	sort.Strings(pl.connect)
+	sort.Strings(pl.disconnect)
+	if running && (pl.writeConf || len(pl.connect) > 0) {
+		pl.restart = true
+	}
+	return pl, nil
+}
+
+// Pending tells what Sync would do now ("" when nothing): a workspace opened, started or stopped.
+func (m *Manager) Pending(ctx context.Context, ws *Workspace) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pls, err := m.plans(ctx, ws)
+	if err != nil {
+		return err.Error()
+	}
+	var why []string
+	for _, pl := range pls {
+		if !pl.empty() {
+			why = append(why, pl.p.Name+": "+strings.Join(pl.why, ", "))
+		}
+	}
+	return strings.Join(why, "; ")
+}
+
+// Sync brings every installed extension in line with the open workspace: its configuration
+// written from the connections, its container on the networks of the workspace's Kafka (and off
+// the ones of the workspace left), started, restarted when its connections changed, stopped when
+// it has none.
+func (m *Manager) Sync(ctx context.Context, ws *Workspace, out io.Writer) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pls, err := m.plans(ctx, ws)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, pl := range pls {
+		if err := m.apply(ctx, pl, ws, out); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", pl.p.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (m *Manager) apply(ctx context.Context, pl *plan, ws *Workspace, out io.Writer) error {
+	id := pl.p.ID
+	if pl.stop {
+		fmt.Fprintf(out, "%s: stopping (%s)\n", pl.p.Name, reason(pl, "stopped by you"))
+		return m.compose(ctx, id, out, "stop", pl.p.Service)
+	}
+	if pl.empty() {
+		return nil
+	}
+	if pl.writeConf {
+		for _, c := range pl.conns {
+			fmt.Fprintf(out, "%s: %s → %s (%s)\n", pl.p.Name, c.Name, c.Bootstrap, c.Kind)
+		}
+		if err := os.MkdirAll(filepath.Join(m.pluginDir(id), "generated"), 0o755); err != nil {
+			return err
+		}
+		// Readable by the container's own user (AKHQ does not run as root).
+		if err := os.WriteFile(filepath.Join(m.pluginDir(id), "generated", "application.yml"), pl.config, 0o644); err != nil {
+			return err
+		}
+	}
+	if pl.up {
+		if err := m.compose(ctx, id, out, "up", "-d", pl.p.Service); err != nil {
+			return err
+		}
+	}
+	cid, _ := container(ctx, id)
+	if cid == "" {
+		return errors.New("its container was not made")
+	}
+	for _, n := range pl.disconnect {
+		fmt.Fprintf(out, "%s: leaving the network %s\n", pl.p.Name, n)
+		if _, err := run.Output(ctx, "", "docker", "network", "disconnect", "--force", n, cid); err != nil {
+			fmt.Fprintf(out, "warning: %v\n", err)
+		}
+	}
+	for _, n := range pl.connect {
+		fmt.Fprintf(out, "%s: joining the network %s\n", pl.p.Name, n)
+		if _, err := run.Output(ctx, "", "docker", "network", "connect", n, cid); err != nil {
+			return err
+		}
+	}
+	if pl.restart {
+		target := "the brokers added by hand"
+		for _, c := range pl.conns {
+			if c.Kind != KindManual && ws != nil {
+				target = ws.Project + "'s Kafka"
+			}
+		}
+		fmt.Fprintf(out, "%s: restarting to connect to %s\n", pl.p.Name, target)
+		if _, err := run.Output(ctx, "", "docker", "restart", cid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reason(pl *plan, fallback string) string {
+	if len(pl.why) > 0 {
+		return strings.Join(pl.why, ", ")
+	}
+	return fallback
+}
+
+// Recreate makes the extension's container again from compose.yml and .env (a new port), then
+// joins its networks again.
+func (m *Manager) Recreate(ctx context.Context, id string, ws *Workspace, out io.Writer) error {
+	p, err := find(id)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	cid, _ := container(ctx, id)
+	if cid != "" {
+		err = m.compose(ctx, id, out, "up", "-d", "--force-recreate", p.Service)
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.Sync(ctx, ws, out)
+}
