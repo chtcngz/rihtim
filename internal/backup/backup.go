@@ -44,19 +44,22 @@ type BackupArtifact struct {
 
 // BackupJob configures a recurring or manual backup for one or more Docker volumes.
 type BackupJob struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Enabled      bool              `json:"enabled"`
-	ContextID    string            `json:"contextId,omitempty"`
-	Volumes      []string          `json:"volumes"`
-	Schedule     string            `json:"schedule"` // hourly | daily | weekly | every:6h
-	ScheduleTime string            `json:"scheduleTime,omitempty"`
-	Retention    int               `json:"retention"`
-	Destination  BackupDestination `json:"destination"`
-	LastRun      time.Time         `json:"lastRun,omitempty"`
-	LastStatus   string            `json:"lastStatus,omitempty"` // ok | error
-	LastError    string            `json:"lastError,omitempty"`
-	LastFiles    []BackupArtifact  `json:"lastFiles,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Enabled      bool     `json:"enabled"`
+	ContextID    string   `json:"contextId,omitempty"`
+	Volumes      []string `json:"volumes"`
+	Schedule     string   `json:"schedule"` // hourly | daily | weekly | every:6h
+	ScheduleTime string   `json:"scheduleTime,omitempty"`
+	Retention    int      `json:"retention"`
+	// StopContainers stops the running containers that mount a volume while it is archived, and
+	// starts them again after: a database copied while it writes can be inconsistent on restore.
+	StopContainers bool              `json:"stopContainers,omitempty"`
+	Destination    BackupDestination `json:"destination"`
+	LastRun        time.Time         `json:"lastRun,omitempty"`
+	LastStatus     string            `json:"lastStatus,omitempty"` // ok | error
+	LastError      string            `json:"lastError,omitempty"`
+	LastFiles      []BackupArtifact  `json:"lastFiles,omitempty"`
 }
 
 // archiveFunc writes a gzipped tar of the named volume to w as it is produced.
@@ -76,6 +79,10 @@ type Manager struct {
 	onAudit  func(action, target, status, detail string)
 	onNotify func(id, title, body string)
 	archive  archiveFunc
+	// stopUsers stops the running containers that mount volumeName and returns their IDs;
+	// startContainers starts them again.
+	stopUsers       func(ctx context.Context, volumeName string) ([]string, error)
+	startContainers func(ctx context.Context, ids []string) error
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -107,6 +114,8 @@ func NewManager(path string, ctxMgr *docker.ContextManager) *Manager {
 		stopCh: make(chan struct{}),
 	}
 	m.archive = defaultArchiveVolume
+	m.stopUsers = defaultStopVolumeUsers
+	m.startContainers = defaultStartContainers
 	m.load()
 	return m
 }
@@ -269,7 +278,7 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 			break
 		}
 	}
-	archiveFn := m.archive
+	archiveFn := m.withStoppedUsers(m.archive, job.StopContainers)
 	onAudit := m.onAudit
 	onNotify := m.onNotify
 	m.mu.RUnlock()
@@ -332,7 +341,8 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 }
 
 // BackupVolumeNow archives a single volume immediately to dir (or DefaultBackupDir when empty).
-func (m *Manager) BackupVolumeNow(ctx context.Context, volume, dir string) (BackupArtifact, error) {
+// With stopContainers, the running containers that mount it are stopped for the copy and started again.
+func (m *Manager) BackupVolumeNow(ctx context.Context, volume, dir string, stopContainers bool) (BackupArtifact, error) {
 	if strings.TrimSpace(volume) == "" {
 		return BackupArtifact{}, errors.New("volume name is required")
 	}
@@ -340,7 +350,7 @@ func (m *Manager) BackupVolumeNow(ctx context.Context, volume, dir string) (Back
 		dir = DefaultBackupDir()
 	}
 	m.mu.RLock()
-	archiveFn := m.archive
+	archiveFn := m.withStoppedUsers(m.archive, stopContainers)
 	onAudit := m.onAudit
 	m.mu.RUnlock()
 
@@ -415,7 +425,7 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 		return BackupArtifact{}, err
 	}
 	if retention > 0 {
-		pruneLocalRetention(dir, safeVol+"-", ".tar.gz", retention)
+		pruneLocalRetention(dir, safeVol, retention)
 	}
 	return BackupArtifact{
 		Volume:    volume,
@@ -450,7 +460,24 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func pruneLocalRetention(dir, prefix, suffix string, keep int) {
+// isVolumeArchiveName reports whether name is an archive written by
+// backupVolume for exactly safeVol: "<safeVol>-YYYYMMDD-HHMMSS.tar.gz".
+// A plain prefix match is not enough, because volume "pg" would then also
+// match "pg-replica-20260101-000000.tar.gz".
+func isVolumeArchiveName(name, safeVol string) bool {
+	const suffix = ".tar.gz"
+	if !strings.HasPrefix(name, safeVol+"-") || !strings.HasSuffix(name, suffix) {
+		return false
+	}
+	stamp := name[len(safeVol)+1 : len(name)-len(suffix)]
+	if len(stamp) != len("20060102-150405") {
+		return false
+	}
+	_, err := time.Parse("20060102-150405", stamp)
+	return err == nil
+}
+
+func pruneLocalRetention(dir, safeVol string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -461,7 +488,7 @@ func pruneLocalRetention(dir, prefix, suffix string, keep int) {
 			continue
 		}
 		n := e.Name()
-		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, suffix) {
+		if isVolumeArchiveName(n, safeVol) {
 			if info, err := e.Info(); err == nil {
 				matching = append(matching, info)
 			}
@@ -479,6 +506,63 @@ func pruneLocalRetention(dir, prefix, suffix string, keep int) {
 	for _, old := range matching[keep:] {
 		_ = os.Remove(filepath.Join(dir, old.Name()))
 	}
+}
+
+// withStoppedUsers wraps archive so that, when stop is set, the containers using the volume are
+// stopped before the copy and started again after it, whether or not the copy succeeded.
+// Callers hold m.mu (read).
+func (m *Manager) withStoppedUsers(archive archiveFunc, stop bool) archiveFunc {
+	if !stop || m.stopUsers == nil {
+		return archive
+	}
+	stopUsers, start := m.stopUsers, m.startContainers
+	return func(ctx context.Context, volume string, w io.Writer) error {
+		ids, err := stopUsers(ctx, volume)
+		if len(ids) > 0 && start != nil {
+			defer func() {
+				// The job's context may be over by now: the containers must come back regardless.
+				sctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				_ = start(sctx, ids)
+			}()
+		}
+		if err != nil {
+			return fmt.Errorf("stop containers using %s: %w", volume, err)
+		}
+		return archive(ctx, volume, w)
+	}
+}
+
+func defaultStopVolumeUsers(ctx context.Context, volumeName string) ([]string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := run.Command(ctx, "docker", "ps", "-q", "--filter", "volume="+volumeName)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	ids := strings.Fields(stdout.String())
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	stderr.Reset()
+	stop := run.Command(ctx, "docker", append([]string{"stop"}, ids...)...)
+	stop.Stderr = &stderr
+	if err := stop.Run(); err != nil {
+		// Some may have stopped: hand them all back so they are started again.
+		return ids, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return ids, nil
+}
+
+func defaultStartContainers(ctx context.Context, ids []string) error {
+	var stderr bytes.Buffer
+	cmd := run.Command(ctx, "docker", append([]string{"start"}, ids...)...)
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) error {
