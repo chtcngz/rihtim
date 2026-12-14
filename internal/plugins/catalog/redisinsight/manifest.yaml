@@ -1,0 +1,15 @@
+# An extension of Rıhtım's catalog: a service every workspace can use, run in the common project
+# (rihtim-common), apart from any workspace.
+id: redisinsight
+name: RedisInsight
+description: Redis's own web UI. Browse and edit keys, run commands, watch memory and slow queries.
+homepage: https://redis.io/insight
+version: 3.12.0
+# Rıhtım finds the open workspace's Redis, connects RedisInsight to it, and joins its network.
+needs: [redis]
+service: redisinsight
+# The port on this machine (127.0.0.1 only) and the container's.
+port: 5540
+container_port: 5540
+# Written by Rıhtım into generated/ from the connections: the databases RedisInsight sets up.
+config: databases.json
