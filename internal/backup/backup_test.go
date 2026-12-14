@@ -124,3 +124,55 @@ func TestUploadS3SigV4(t *testing.T) {
 		t.Fatalf("unexpected SigV4 Authorization header: %q", authHeader)
 	}
 }
+
+func TestStopContainersDuringBackup(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
+	var events []string
+	mgr.stopUsers = func(_ context.Context, vol string) ([]string, error) {
+		events = append(events, "stop "+vol)
+		return []string{"c1"}, nil
+	}
+	mgr.startContainers = func(_ context.Context, ids []string) error {
+		events = append(events, "start "+strings.Join(ids, ","))
+		return nil
+	}
+	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+		events = append(events, "archive "+vol)
+		return []byte("x"), nil
+	}
+
+	// Live (default): containers are left alone.
+	if _, err := mgr.BackupVolumeNow(context.Background(), "pgdata", dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(events, "|"); got != "archive pgdata" {
+		t.Fatalf("live backup events = %q", got)
+	}
+
+	// Stopped: stop, copy, start again, in that order.
+	events = nil
+	if _, err := mgr.BackupVolumeNow(context.Background(), "pgdata", dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(events, "|"); got != "stop pgdata|archive pgdata|start c1" {
+		t.Fatalf("stopped backup events = %q", got)
+	}
+
+	// A failed copy still starts the containers again.
+	events = nil
+	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+		events = append(events, "archive "+vol)
+		return nil, os.ErrPermission
+	}
+	job, err := mgr.Save(BackupJob{Name: "db", Volumes: []string{"pgdata"}, StopContainers: true, Destination: BackupDestination{Type: "local", LocalDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.RunJob(context.Background(), job.ID); err == nil {
+		t.Fatal("expected the job to fail")
+	}
+	if got := strings.Join(events, "|"); got != "stop pgdata|archive pgdata|start c1" {
+		t.Fatalf("failed backup events = %q", got)
+	}
+}
