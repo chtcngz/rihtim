@@ -352,3 +352,49 @@ func TestSourcesOf(t *testing.T) {
 		t.Errorf("a container alone: %+v", one)
 	}
 }
+
+func TestPendingLinesKeepTheLastOnes(t *testing.T) {
+	p := pendingLines{max: 3}
+	p.add(LogLine{Source: "web", Note: "started"})
+	for i := 1; i <= 10; i++ {
+		p.add(LogLine{Source: "web", Line: fmt.Sprint(i)})
+	}
+	p.add(LogLine{Source: "web", Note: "stopped"})
+	var got []string
+	for _, l := range p.take() {
+		got = append(got, l.Line+l.Note+strings.Repeat("+", l.Skipped))
+	}
+	if want := "skipped+++++++ started 8 9 10 stopped"; strings.Join(got, " ") != want {
+		t.Errorf("batch %q, want %q", strings.Join(got, " "), want)
+	}
+	// The next batch starts afresh.
+	p.add(LogLine{Source: "web", Line: "11"})
+	if b := p.take(); len(b) != 1 || b[0].Line != "11" {
+		t.Errorf("next batch %+v", b)
+	}
+	// No limit: all of them.
+	all := pendingLines{}
+	for i := 0; i < 100; i++ {
+		all.add(LogLine{Line: "x"})
+	}
+	if b := all.take(); len(b) != 100 {
+		t.Errorf("unlimited batch of %d lines", len(b))
+	}
+}
+
+func TestFollowLeavesOutWhatComesTooFast(t *testing.T) {
+	f := newFakeLogs(LogSource{ID: "a", Name: "web", Running: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &seen{}
+	fl := follower{streams: f, poll: time.Hour, flush: 50 * time.Millisecond, max: 5, emit: s.emit}
+	done := make(chan error)
+	go func() { done <- fl.run(ctx) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(10 * time.Millisecond)
+	var lines []string
+	for i := 1; i <= 20; i++ {
+		lines = append(lines, at(i, fmt.Sprint("l", i)))
+	}
+	f.write("a", lines...)
+	s.until(t, ": [skipped]", "web: l16", "web: l17", "web: l18", "web: l19", "web: l20")
+}

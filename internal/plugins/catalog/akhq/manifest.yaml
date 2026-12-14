@@ -11,3 +11,5 @@ service: akhq
 # The port on this machine (127.0.0.1 only) and the container's.
 port: 8085
 container_port: 8080
+# Written by Rıhtım into generated/ from the connections.
+config: application.yml

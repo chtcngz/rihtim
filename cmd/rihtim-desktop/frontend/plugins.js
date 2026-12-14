@@ -1,6 +1,7 @@
-// Extensions: the catalog's services every workspace can use (AKHQ…). They run in a project of their
-// own (rihtim-common) and follow the open workspace: AKHQ connects to its Kafka, found in its compose
-// project or given here for it, and to the brokers added by hand, which no workspace change touches.
+// Extensions: the catalog's services every workspace can use (AKHQ, RedisInsight…). They run in a
+// project of their own (rihtim-common) and follow the open workspace: AKHQ connects to its Kafka,
+// RedisInsight to its Redis, found in its compose project or given here for it, and to the ones added
+// by hand, which no workspace change touches.
 
 const EXT = {
   list: null,       // [Status] (plugins.Status)
@@ -53,7 +54,7 @@ const EXT_STATE = {
   created: ["", "starting"],
   stopped: ["", "stopped"],
   failed: ["bad", "did not start"],
-  waiting: ["warnt", "waiting for Kafka"],
+  waiting: ["warnt", "waiting"],
   absent: ["", "not installed"],
 };
 const EXT_KIND = {
@@ -63,6 +64,14 @@ const EXT_KIND = {
 };
 const PROTOCOLS = ["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"];
 const MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"];
+
+// What an extension connects to, in its words.
+function extNeed(x) {
+  const redis = (x.needs || []).includes("redis");
+  if (redis) return { key: "redis", name: "Redis", one: "server", ones: "servers", addr: "Address", ph: "redis:6379", manualPh: "redis.example:6379", local: "localhost:6379" };
+  if ((x.needs || []).includes("kafka")) return { key: "kafka", name: "Kafka", one: "broker", ones: "brokers", addr: "Bootstrap servers", ph: "kafka:29092", manualPh: "broker.example:9092", local: "localhost:9092" };
+  return null;
+}
 
 async function loadExtensions() {
   EXT.loading = true;
@@ -95,7 +104,9 @@ function paintExtensions(main = $("#main")) {
 }
 
 function extCard(x) {
-  const [cls, label] = EXT_STATE[x.state] || ["", x.state];
+  let [cls, label] = EXT_STATE[x.state] || ["", x.state];
+  const nd = extNeed(x);
+  if (x.state === "waiting" && nd) label = "waiting for " + nd.name;
   const busy = (state.tasks || []).some((t) => t.running && (t.service === "ext:" + x.id || t.service === "extensions"));
   const conns = x.connections || [];
   const acts = !x.installed
@@ -119,12 +130,13 @@ function extCard(x) {
 }
 
 function extNeeds(x) {
-  if (!(x.needs || []).includes("kafka")) return "";
+  const nd = extNeed(x);
+  if (!nd) return "";
   const found = x.found || [];
-  if (!x.workspace) return `<div class="small dim">Connects to the open workspace's Kafka.</div>`;
+  if (!x.workspace) return `<div class="small dim">Connects to the open workspace's ${nd.name}.</div>`;
   return found.length
-    ? `<div class="small">Will connect to <b>${esc(x.workspace)}</b>'s Kafka: <span class="mono">${esc(found[0].bootstrap)}</span> <span class="dim">(on ${esc(found[0].network)})</span></div>`
-    : `<div class="small dim">No Kafka was found in <b>${esc(x.workspace)}</b>: after installing, give its address or add a broker by hand.</div>`;
+    ? `<div class="small">Will connect to <b>${esc(x.workspace)}</b>'s ${nd.name}: ${found.map((f) => `<span class="mono">${esc(f.bootstrap)}</span>`).join(", ")} <span class="dim">(on ${esc(found[0].network)})</span></div>`
+    : `<div class="small dim">No ${nd.name} was found in <b>${esc(x.workspace)}</b>: after installing, give its address or add a ${nd.one} by hand.</div>`;
 }
 
 function extConnections(x, conns) {
@@ -132,30 +144,47 @@ function extConnections(x, conns) {
   return `<div class="ext-conns"><div class="small dim">Connected to</div>${conns.map((c) => {
     const [kcls, klabel, ktitle] = EXT_KIND[c.kind] || ["", c.kind, ""];
     const net = !c.network ? "" : c.networkMissing
-      ? `<span class="tag warnt" title="The network ${esc(c.network)} is made when the workspace starts; AKHQ joins it then">waits for the workspace to start</span>`
-      : c.attached ? `<span class="dim small" title="AKHQ is on this network">on ${esc(c.network)}</span>` : `<span class="tag warnt">joins ${esc(c.network)}</span>`;
+      ? `<span class="tag warnt" title="The network ${esc(c.network)} is made when the workspace starts; ${esc(x.name)} joins it then">waits for the workspace to start</span>`
+      : c.attached ? `<span class="dim small" title="${esc(x.name)} is on this network">on ${esc(c.network)}</span>` : `<span class="tag warnt">joins ${esc(c.network)}</span>`;
     return `<div class="ext-conn"><span class="mono">${esc(c.name)}</span><span class="mono dim selectable">${esc(c.bootstrap)}</span>
+      ${c.service ? `<span class="dim small">service ${esc(c.service)}</span>` : ""}
       <span class="tag ${kcls}" title="${esc(ktitle)}">${esc(klabel)}</span>${net}
       ${c.found ? `<span class="dim small">found: <span class="mono">${esc(c.found)}</span></span>` : ""}</div>`;
   }).join("")}</div>`;
 }
 
-// The workspace's Kafka given by hand: where none was found, or to correct the one found.
+// The workspace's Kafka (Redis) given by hand: where none was found, or to correct the one found.
 function extWorkspaceForm(x, inline) {
-  const d = EXT.ws[x.id] || (EXT.ws[x.id] = Object.assign({ bootstrap: "", network: "", protocol: "PLAINTEXT", mechanism: "PLAIN", username: "", password: "", schemaRegistry: "" },
-    x.workspaceKafka || {}, x.workspaceKafka ? {} : { network: (x.networks || [])[0] || "", bootstrap: (x.found || [])[0] ? x.found[0].bootstrap : "" }));
+  const nd = extNeed(x);
+  const f0 = (x.found || [])[0];
+  const d = EXT.ws[x.id] || (EXT.ws[x.id] = Object.assign({ bootstrap: "", network: "", protocol: "PLAINTEXT", mechanism: "PLAIN", username: "", password: "", schemaRegistry: "", tls: false, db: 0 },
+    x.workspaceKafka || {}, x.workspaceKafka ? {} : { network: f0 ? f0.network : (x.networks || [])[0] || "", bootstrap: f0 ? f0.bootstrap : "", password: f0 && f0.password ? f0.password : "" }));
   const nets = Array.from(new Set([...(x.networks || []), d.network].filter(Boolean)));
+  const how = nd.key === "redis"
+    ? `A container reaches Redis by its service's name (<span class="mono">redis:6379</span>), not by <span class="mono">localhost</span>.`
+    : `A container reaches the broker by its container listener (<span class="mono">kafka:29092</span>), not by <span class="mono">localhost</span>.`;
   return `<div class="ext-form ${inline ? "inline" : ""}">
-    ${inline ? `<div class="small"><b>${esc(x.workspace)}</b>'s Kafka</div>` : ""}
-    <label class="field"><span>Bootstrap servers</span><input type="text" class="mono" data-extws="bootstrap" data-id="${esc(x.id)}" value="${esc(d.bootstrap)}" placeholder="kafka:29092" spellcheck="false"></label>
+    ${inline ? `<div class="small"><b>${esc(x.workspace)}</b>'s ${nd.name}</div>` : ""}
+    <label class="field"><span>${nd.addr}</span><input type="text" class="mono" data-extws="bootstrap" data-id="${esc(x.id)}" value="${esc(d.bootstrap)}" placeholder="${nd.ph}" spellcheck="false"></label>
     <label class="field"><span>Docker network</span><select data-extws="network" data-id="${esc(x.id)}">
       <option value="">none (reached by its address)</option>${nets.map((n) => `<option ${n === d.network ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-    ${extSecurity(d, `data-extws`, x.id)}
+    ${extAuth(x, d, `data-extws`)}
     <div class="row"><button class="btn primary" data-ext="ws-save" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"}>Save for this workspace</button>
-      ${inline ? `<button class="btn" data-ext="ws-manual" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"} title="Keep it for every workspace instead">Add as a broker for every workspace</button>` : ""}
-      ${x.workspaceKafka ? `<button class="btn" data-ext="ws-clear" data-id="${esc(x.id)}" title="Forget the address given here; the Kafka found in the workspace is used">Use the one found</button>` : ""}</div>
-    <div class="small dim">Kept for the workspace <b>${esc(x.workspace)}</b> alone. A container reaches the broker by its container listener (<span class="mono">kafka:29092</span>), not by <span class="mono">localhost</span>.</div>
+      ${inline ? `<button class="btn" data-ext="ws-manual" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"} title="Keep it for every workspace instead">Add as a ${nd.one} for every workspace</button>` : ""}
+      ${x.workspaceKafka ? `<button class="btn" data-ext="ws-clear" data-id="${esc(x.id)}" title="Forget the address given here; the ${nd.name} found in the workspace is used">Use the one found</button>` : ""}</div>
+    <div class="small dim">Kept for the workspace <b>${esc(x.workspace)}</b> alone. ${how}</div>
   </div>`;
+}
+
+// The settings of a connection besides its address: Kafka's security, Redis's user and database.
+function extAuth(x, d, attr, i) {
+  if (extNeed(x).key !== "redis") return extSecurity(d, attr, x.id, i);
+  const idx = i === undefined ? "" : ` data-i="${i}"`;
+  const id = esc(x.id);
+  return `<label class="field"><span>User</span><input type="text" ${attr}="username" data-id="${id}"${idx} value="${esc(d.username || "")}" placeholder="default" spellcheck="false"></label>
+    <label class="field"><span>Password</span><input type="password" ${attr}="password" data-id="${id}"${idx} value="${esc(d.password || "")}" placeholder="none"></label>
+    <label class="field"><span>Database</span><input type="number" min="0" max="15" ${attr}="db" data-id="${id}"${idx} value="${esc(String(d.db || 0))}" style="width:80px"></label>
+    <label class="field"><span>TLS</span><label class="row small"><input type="checkbox" ${attr}="tls" data-id="${id}"${idx} ${d.tls ? "checked" : ""}> connect over TLS</label></label>`;
 }
 
 function extSecurity(d, attr, id, i) {
@@ -173,32 +202,34 @@ function extManualDraft(x) {
 }
 
 function extSettings(x) {
+  const nd = extNeed(x);
   const manual = extManualDraft(x);
   const port = EXT.port[x.id] !== undefined ? EXT.port[x.id] : String(x.port);
   return `<div class="ext-settings">
     <h2>Workspace connection <span class="hint">${x.workspace ? `follows the open workspace, now ${esc(x.workspace)}` : "no workspace is open"}</span></h2>
     ${!x.workspace ? "" : (x.found || []).length
       ? `<div class="small">Found in <b>${esc(x.workspace)}</b>: ${(x.found).map((f) => `<span class="mono">${esc(f.bootstrap)}</span> <span class="dim">(${esc(f.services.join(", "))} on ${esc(f.network)})</span>`).join("; ")}</div>`
-      : `<div class="small dim">No Kafka was found in <b>${esc(x.workspace)}</b>'s compose project.</div>`}
+      : `<div class="small dim">No ${nd.name} was found in <b>${esc(x.workspace)}</b>'s compose project.</div>`}
     ${x.workspace ? extWorkspaceForm(x, false) : ""}
 
-    <h2>Brokers added by hand <span class="hint">always connected; opening another workspace does not change them</span></h2>
+    <h2>${nd.ones[0].toUpperCase() + nd.ones.slice(1)} added by hand <span class="hint">always connected; opening another workspace does not change them</span></h2>
     ${manual.map((c, i) => `<div class="ext-form manual">
       <label class="field"><span>Name</span><input type="text" class="mono" data-extm="name" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.name || "")}" spellcheck="false"></label>
-      <label class="field"><span>Bootstrap servers</span><input type="text" class="mono" data-extm="bootstrap" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.bootstrap || "")}" placeholder="broker.example:9092" spellcheck="false"></label>
-      ${extSecurity(c, "data-extm", x.id, i)}
+      <label class="field"><span>${nd.addr}</span><input type="text" class="mono" data-extm="bootstrap" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.bootstrap || "")}" placeholder="${nd.manualPh}" spellcheck="false"></label>
+      ${extAuth(x, c, "data-extm", i)}
       <div class="row"><span class="spacer" style="flex:1"></span><button class="btn danger" data-ext="m-remove" data-id="${esc(x.id)}" data-i="${i}">Remove</button></div>
     </div>`).join("")}
-    <div class="row"><button class="btn" data-ext="m-add" data-id="${esc(x.id)}">＋ Add a broker</button>
-      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}">Save the brokers</button>
-      <span class="small dim"><span class="mono">localhost</span> is this machine: AKHQ reaches it as <span class="mono">host.docker.internal</span>.</span></div>
+    <div class="row"><button class="btn" data-ext="m-add" data-id="${esc(x.id)}">＋ Add a ${nd.one}</button>
+      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}">Save the ${nd.ones}</button>
+      <span class="small dim"><span class="mono">localhost</span> is this machine: ${esc(x.name)} reaches it as <span class="mono">host.docker.internal</span>.</span></div>
+    ${nd.key === "redis" ? `<div class="small dim">Databases added in RedisInsight's own window are kept too; the ones Rıhtım sets up are rewritten when the workspace changes.</div>` : ""}
 
     <h2>Advanced</h2>
     <label class="field"><span>Port on this machine</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
       <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${String(port) === String(x.port) ? "disabled" : ""}>Change</button>
       <span class="small dim">127.0.0.1 only</span><span data-extportcheck="${esc(x.id)}" class="row" style="gap:6px">${extPortCheckHTML(x.id)}</span></div></label>
     ${EXT.portErr[x.id] ? `<div class="note warn small" data-extporterr="${esc(x.id)}">⚠ ${esc(EXT.portErr[x.id])}</div>` : ""}
-    ${x.config ? `<div class="small dim" style="margin:6px 0">application.yml, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
+    ${x.config ? `<div class="small dim" style="margin:6px 0">${esc(x.configFile || "")}, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
   </div>`;
 }
 
@@ -215,6 +246,7 @@ function connOf(d) {
     protocol: d.protocol || "PLAINTEXT", mechanism: (d.protocol || "").startsWith("SASL") ? (d.mechanism || "PLAIN") : "",
     username: (d.protocol || "").startsWith("SASL") ? d.username || "" : "", password: (d.protocol || "").startsWith("SASL") ? d.password || "" : "",
     schemaRegistry: (d.schemaRegistry || "").trim(),
+    tls: !!d.tls, db: Math.max(0, parseInt(d.db, 10) || 0),
   };
 }
 
@@ -236,7 +268,7 @@ document.addEventListener("click", async (ev) => {
     case "start": return extCall("SetExtensionRunning", id, true);
     case "stop": return extCall("SetExtensionRunning", id, false);
     case "uninstall":
-      if (!(await api().Confirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the brokers added by hand, the addresses given for workspaces) are removed."))) return;
+      if (!(await api().Confirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the connections added by hand, the addresses given for workspaces) are removed."))) return;
       delete EXT.manual[id]; delete EXT.ws[id]; EXT.open[id] = false;
       return extCall("UninstallExtension", id);
     case "ws-save": {
@@ -249,13 +281,13 @@ document.addEventListener("click", async (ev) => {
     case "ws-manual": {
       const c = connOf(EXT.ws[id] || {});
       if (!c.bootstrap) return;
-      c.name = c.name || (x && x.workspace ? x.workspace : "kafka");
+      c.name = c.name || (x && x.workspace ? x.workspace : extNeed(x).key);
       c.network = "";
       const list = (x ? x.manual || [] : []).map(connOf).concat([c]);
       delete EXT.ws[id]; delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
-    case "m-add": extManualDraft(x).push({ name: "", bootstrap: "", protocol: "PLAINTEXT" }); return paintExtensions();
+    case "m-add": extManualDraft(x).push({ name: "", bootstrap: "", protocol: "PLAINTEXT", tls: false, db: 0 }); return paintExtensions();
     case "m-remove": extManualDraft(x).splice(Number(b.dataset.i), 1); return paintExtensions();
     case "m-save": {
       const list = extManualDraft(x).map(connOf).filter((c) => c.bootstrap);
@@ -289,13 +321,13 @@ function extInput(ev) {
   if (el.dataset.extws) {
     const d = EXT.ws[id];
     if (!d) return;
-    d[el.dataset.extws] = el.value;
+    d[el.dataset.extws] = el.type === "checkbox" ? el.checked : el.value;
     if (el.tagName === "SELECT" && el.dataset.extws === "protocol") return paintExtensions();
     document.querySelectorAll(`[data-ext="ws-save"][data-id="${id}"], [data-ext="ws-manual"][data-id="${id}"]`).forEach((b) => { b.disabled = !d.bootstrap.trim(); });
   } else if (el.dataset.extm) {
     const list = EXT.manual[id];
     if (!list || !list[Number(el.dataset.i)]) return;
-    list[Number(el.dataset.i)][el.dataset.extm] = el.value;
+    list[Number(el.dataset.i)][el.dataset.extm] = el.type === "checkbox" ? el.checked : el.value;
     if (el.tagName === "SELECT" && el.dataset.extm === "protocol") return paintExtensions();
   } else if (el.dataset.extport !== undefined) {
     EXT.port[id] = el.value;
