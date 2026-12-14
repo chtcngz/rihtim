@@ -17,7 +17,16 @@ const BK = {
   running: {},   // jobId -> true
   saving: false,
   error: "",
+  live: null,    // the "back up now" dialog of a volume that running containers use: {volume, users}
 };
+
+// The running containers that mount a volume: copying a volume they write to (a database above all)
+// can catch it half-written, and the archive may not restore.
+function bkRunningUsers(volume) {
+  return ((typeof dk !== "undefined" && dk.containers) || []).filter((c) => c.state === "running" && (c.mounts || []).includes(volume));
+}
+
+const BK_LIVE_HELP = "The volume is copied while its containers keep running. A database writing at that moment can leave a copy that will not restore cleanly.";
 
 async function grLoad() {
   try {
@@ -132,6 +141,7 @@ function newBackupJob(vol) {
     schedule: "daily",
     scheduleTime: "03:00",
     retention: 7,
+    stopContainers: false,
     destination: {
       type: "local",
       localDir: "",
@@ -194,6 +204,16 @@ function paintBackupModal() {
           <span class="dim small">backups</span>
         </div>
       </div>
+      ${(() => {
+        const users = [...new Set((e.volumes || []).flatMap((v) => bkRunningUsers(v).map((c) => c.service || c.name)))];
+        return `<div class="field" style="align-items:start"><span>Running containers</span><div>
+          <label class="check"><input type="checkbox" id="bk-stop" ${e.stopContainers ? "checked" : ""}> Stop the containers using these volumes during the backup, then start them again</label>
+          ${e.stopContainers ? `<div class="small dim ds-help" style="margin:6px 0 0">A consistent copy: the services are down for the seconds the copy takes.</div>`
+            : `<div class="note warn bk-live-warn" style="margin:8px 0 0"><b>⚠ Live copy.</b> ${BK_LIVE_HELP}
+              ${users.length ? `<br>Running now on the selected volumes: <b>${users.map(esc).join(", ")}</b>.` : ""}
+              For databases, tick the box above, or back up with the database's own tool (pg_dump, mysqldump…).</div>`}
+        </div></div>`;
+      })()}
       <label class="field"><span>Destination</span>
         <select id="bk-dest-type">
           <option value="local" ${dest.type !== "s3" ? "selected" : ""}>Local directory (.tar.gz)</option>
@@ -224,7 +244,8 @@ function paintBackupModal() {
     </div>` : `<div class="bk-list">${BK.jobs.length ? `<table class="grid">
       <tr><th>Job</th><th>Volumes</th><th>Schedule</th><th>Target</th><th>Last run</th><th></th></tr>
       ${BK.jobs.map((j) => `<tr>
-        <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}</td>
+        <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}
+          ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">stops containers</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">⚠ live copy</span>`}</td>
         <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
         <td class="small">${esc(j.schedule)}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
@@ -254,6 +275,7 @@ function readBackupForm() {
   e.schedule = val("bk-sched") || "daily";
   e.scheduleTime = val("bk-time");
   e.retention = Math.max(1, Number(val("bk-ret")) || 7);
+  e.stopContainers = chk("bk-stop");
   const dtype = val("bk-dest-type") || "local";
   e.destination = e.destination || {};
   e.destination.type = dtype;
@@ -272,9 +294,12 @@ function readBackupForm() {
 }
 
 document.addEventListener("change", (ev) => {
-  if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched") && BK.editing) {
+  if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched" || ev.target.id === "bk-stop" || ev.target.classList.contains("bk-vol-chk")) && BK.editing) {
     readBackupForm();
+    // Ticking a volume repaints the form (for the warning): keep the lists where they were scrolled.
+    const keep = [".bk-vols", ".bk-form"].map((sel) => [sel, ($(sel) || {}).scrollTop || 0]);
     paintBackupModal();
+    keep.forEach(([sel, top]) => { const el = $(sel); if (el) el.scrollTop = top; });
   }
 });
 
@@ -393,19 +418,63 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.bkNow) {
-    toast("Backing up " + d.bkNow + "…", "Writing tar.gz archive");
-    try {
-      const art = await api().BackupVolumeNow(d.bkNow, "");
-      if (art && art.location) {
-        toast("Volume backed up", `${art.location} (${bytes(art.size)})`);
-      }
-    } catch (e) {
-      toast("Volume backup failed", String(e), "error");
-    }
+    const users = bkRunningUsers(d.bkNow);
+    if (users.length) { BK.live = { volume: d.bkNow, users }; return paintBackupLive(); }
+    return backupVolumeNow(d.bkNow, false);
   }
 });
 
+// The "back up now" dialog of a volume running containers use: stop them for the copy, or copy it live.
+function paintBackupLive() {
+  let el = $("#bk-live");
+  if (!BK.live) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "bk-live";
+    el.className = "modal-back";
+    document.body.appendChild(el);
+  }
+  const { volume, users } = BK.live;
+  el.innerHTML = `<div class="modal rs-modal">
+    <h2>Back up ${esc(volume)}</h2>
+    <div class="note warn" style="line-height:1.5"><b>⚠ ${users.length === 1 ? "A running container uses" : `${users.length} running containers use`} this volume:</b>
+      ${users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", ")}.<br>${BK_LIVE_HELP}</div>
+    <p class="dim small">Stopping ${users.length === 1 ? "it" : "them"} for the copy gives a consistent backup; ${users.length === 1 ? "it is" : "they are"} started again right after, even if the copy fails.</p>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-bk-live="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
+      <button class="btn" data-bk-live="live" title="${esc(BK_LIVE_HELP)}">Back up live</button>
+      <button class="btn primary" data-bk-live="stop">Stop, back up, start again</button></div>
+  </div>`;
+}
+
+document.addEventListener("click", (ev) => {
+  if (ev.target.id === "bk-live") { BK.live = null; return paintBackupLive(); }
+  const el = ev.target.closest("[data-bk-live]");
+  if (!el || !BK.live) return;
+  const { volume } = BK.live;
+  const choice = el.dataset.bkLive;
+  BK.live = null;
+  paintBackupLive();
+  if (choice !== "cancel") backupVolumeNow(volume, choice === "stop");
+});
+
+async function backupVolumeNow(volume, stop) {
+  toast("Backing up " + volume + "…", stop ? "Stopping its containers for the copy" : "Writing tar.gz archive");
+  try {
+    const art = await api().BackupVolumeNow(volume, "", stop);
+    if (art && art.location) {
+      toast("Volume backed up", `${art.location} (${bytes(art.size)})${stop ? " · containers started again" : ""}`);
+    }
+  } catch (e) {
+    toast("Volume backup failed", String(e), "error");
+  }
+}
+
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && BK.live) {
+    BK.live = null;
+    paintBackupLive();
+    return;
+  }
   if (ev.key === "Escape" && BK.open) {
     BK.open = false;
     BK.editing = null;

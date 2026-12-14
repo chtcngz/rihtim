@@ -1,0 +1,23 @@
+# RedisInsight, as Rıhtım's catalog installs it. Rıhtım writes generated/databases.json from the
+# connections (the open workspace's Redis, the servers added by hand) and joins the workspace's
+# network itself: edits to this file are kept until the extension is installed again.
+services:
+  redisinsight:
+    image: redis/redisinsight:${REDISINSIGHT_VERSION:-3.12.0}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDISINSIGHT_PORT:-5540}:5540"
+    environment:
+      # Read each time RedisInsight starts: the databases there are added, the ones gone removed.
+      # The ones added in its own window are kept.
+      RI_PRE_SETUP_DATABASES_PATH: /rihtim/databases.json
+      # The licence is accepted here, so the window opens on the database, not on a form.
+      RI_ACCEPT_TERMS_AND_CONDITIONS: "true"
+    volumes:
+      # A folder, not the file: a rewritten file is seen by the container after a restart.
+      - ./generated:/rihtim:ro
+    extra_hosts:
+      # A server added by hand as localhost:6379 is this machine's.
+      - "host.docker.internal:host-gateway"
+    labels:
+      rihtim.plugin: redisinsight
