@@ -201,13 +201,17 @@ async function extRefresh() {
   paintExtensions();
 }
 
-function connOf(d) {
+// connOf is a connection as it is saved, from a form's draft. x is the extension: Redis keeps its
+// user and password whatever the protocol, which is Kafka's alone.
+function connOf(d, x) {
+  const redis = !!x && (extNeed(x) || {}).key === "redis";
+  const sasl = !redis && (d.protocol || "").startsWith("SASL");
   return {
     name: (d.name || "").trim(), bootstrap: (d.bootstrap || "").trim(), network: d.network || "",
-    protocol: d.protocol || "PLAINTEXT", mechanism: (d.protocol || "").startsWith("SASL") ? (d.mechanism || "PLAIN") : "",
-    username: (d.protocol || "").startsWith("SASL") ? d.username || "" : "", password: (d.protocol || "").startsWith("SASL") ? d.password || "" : "",
-    schemaRegistry: (d.schemaRegistry || "").trim(),
-    tls: !!d.tls, db: Math.max(0, parseInt(d.db, 10) || 0),
+    protocol: redis ? "" : d.protocol || "PLAINTEXT", mechanism: sasl ? (d.mechanism || "PLAIN") : "",
+    username: redis || sasl ? (d.username || "").trim() : "", password: redis || sasl ? d.password || "" : "",
+    schemaRegistry: redis ? "" : (d.schemaRegistry || "").trim(),
+    tls: redis && !!d.tls, db: redis ? Math.max(0, parseInt(d.db, 10) || 0) : 0,
   };
 }
 
@@ -233,25 +237,25 @@ document.addEventListener("click", async (ev) => {
       delete EXT.manual[id]; delete EXT.ws[id]; EXT.open[id] = false;
       return extCall("UninstallExtension", id);
     case "ws-save": {
-      const c = connOf(EXT.ws[id] || {});
+      const c = connOf(EXT.ws[id] || {}, x);
       if (!c.bootstrap) return;
       delete EXT.ws[id];
       return extCall("SetExtensionWorkspaceKafka", id, c);
     }
     case "ws-clear": delete EXT.ws[id]; return extCall("SetExtensionWorkspaceKafka", id, null);
     case "ws-manual": {
-      const c = connOf(EXT.ws[id] || {});
+      const c = connOf(EXT.ws[id] || {}, x);
       if (!c.bootstrap) return;
       c.name = c.name || (x && x.workspace ? x.workspace : extNeed(x).key);
       c.network = "";
-      const list = (x ? x.manual || [] : []).map(connOf).concat([c]);
+      const list = (x ? x.manual || [] : []).map((m) => connOf(m, x)).concat([c]);
       delete EXT.ws[id]; delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
     case "m-add": extManualDraft(x).push({ name: "", bootstrap: "", protocol: "PLAINTEXT", tls: false, db: 0 }); return paintExtensions();
     case "m-remove": extManualDraft(x).splice(Number(b.dataset.i), 1); return paintExtensions();
     case "m-save": {
-      const list = extManualDraft(x).map(connOf).filter((c) => c.bootstrap);
+      const list = extManualDraft(x).map((m) => connOf(m, x)).filter((c) => c.bootstrap);
       delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
