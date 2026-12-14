@@ -9,6 +9,9 @@ const EXT = {
   ws: {},           // id -> draft of the workspace's Kafka given by hand
   manual: {},       // id -> draft of the brokers added by hand
   port: {},         // id -> draft of the port
+  health: {},       // id -> { name -> Health } as AKHQ last answered; absent: not asked yet
+  probing: {},      // id -> a probe is under way
+  probeTries: {},   // id -> probes in a row while AKHQ is still starting
 };
 
 const EXT_STATE = {
@@ -30,6 +33,60 @@ async function loadExtensions() {
   EXT.loading = true;
   try { EXT.list = (await api().Extensions()) || []; } catch (e) { EXT.list = []; toast("Could not read the extensions", String(e), "error"); }
   EXT.loading = false;
+  for (const x of EXT.list) {
+    if (x.installed && x.state === "running" && (x.connections || []).length) { EXT.probeTries[x.id] = 0; extProbe(x.id); }
+    else { delete EXT.health[x.id]; }
+  }
+}
+
+// extProbe asks AKHQ whether it reaches each connection's Kafka. While AKHQ is still starting it is
+// asked again a few seconds later, for up to about two minutes.
+async function extProbe(id) {
+  if (EXT.probing[id]) return;
+  EXT.probing[id] = true;
+  let list = [];
+  try { list = (await api().ExtensionHealth(id)) || []; } catch (e) { list = []; }
+  EXT.probing[id] = false;
+  const by = {};
+  list.forEach((h) => { by[h.name] = h; });
+  EXT.health[id] = by;
+  if (state.view === "extensions") paintExtensions();
+  if (list.some((h) => h.starting) && (EXT.probeTries[id] = (EXT.probeTries[id] || 0) + 1) < 40) {
+    setTimeout(() => { const x = extFind(id); if (x && x.state === "running" && state.view === "extensions") extProbe(id); }, 3000);
+  }
+}
+
+// extHealthTag: "connected · 3 topics", "cannot reach Kafka" or "checking…" for a connection.
+function extHealthTag(x, c) {
+  if (x.state !== "running") return "";
+  const h = (EXT.health[x.id] || {})[c.name];
+  if (!h) return `<span class="tag" title="Asking AKHQ whether it reaches this Kafka">checking…</span>`;
+  if (h.ok) return `<span class="tag on" title="AKHQ lists this Kafka's topics (internal topics left out)">● connected · ${h.topics} topic${h.topics === 1 ? "" : "s"}</span>`;
+  if (h.starting) return `<span class="tag" title="${esc(h.error || "")}">AKHQ is starting…</span>`;
+  return `<span class="tag bad" title="${esc(h.error || "")}">✕ cannot reach Kafka</span>`;
+}
+
+// extHealthSummary is one line for the card's top: every connection reached, or the first that is not.
+function extHealthSummary(x) {
+  const conns = x.connections || [];
+  const by = EXT.health[x.id];
+  if (x.state !== "running" || !conns.length || !by) return "";
+  const hs = conns.map((c) => by[c.name]).filter(Boolean);
+  if (!hs.length || hs.some((h) => h.starting)) return "";
+  const bad = hs.filter((h) => !h.ok);
+  if (!bad.length) {
+    const n = hs.reduce((a, h) => a + h.topics, 0);
+    return `<span class="tag on" title="AKHQ reaches every connection">connected · ${n} topic${n === 1 ? "" : "s"}</span>`;
+  }
+  return `<span class="tag bad" title="${esc(bad.map((h) => h.name + ": " + (h.error || "")).join("\n"))}">${bad.length === hs.length ? "not connected" : `${bad.length} of ${hs.length} not connected`}</span>`;
+}
+
+// Problems AKHQ gave for the connections it cannot reach, under the card.
+function extHealthProblems(x) {
+  const by = EXT.health[x.id];
+  if (x.state !== "running" || !by) return "";
+  const bad = (x.connections || []).map((c) => by[c.name]).filter((h) => h && !h.ok && !h.starting);
+  return bad.map((h) => `<div class="note warn small">⚠ AKHQ cannot reach <span class="mono">${esc(h.name)}</span>: ${esc(h.error || "no answer")}</div>`).join("");
 }
 
 async function renderExtensions(main) {
@@ -70,10 +127,11 @@ function extCard(x) {
        <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Uninstall</button>`;
   return `<div class="ext-card ${x.installed ? "installed" : ""}">
     <div class="ext-top"><span class="ext-name">${esc(x.name)}</span><span class="tag">${esc(x.version)}</span>
-      <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
+      <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
     <div class="dim">${esc(x.description)}</div>
     ${x.installed ? extConnections(x, conns) : extNeeds(x)}
     ${x.problem ? `<div class="note warn small">⚠ ${esc(x.problem)}</div>` : ""}
+    ${busy ? "" : extHealthProblems(x)}
     ${x.installed && x.state === "waiting" && x.workspace && !EXT.open[x.id] ? extWorkspaceForm(x, true) : ""}
     <div class="row ext-acts">${acts}${x.installed && x.state === "running" ? `<span class="mono dim selectable">${esc(x.url)}</span>` : ""}</div>
     ${x.installed && EXT.open[x.id] ? extSettings(x) : ""}
@@ -97,15 +155,48 @@ function extConnections(x, conns) {
       ? `<span class="tag warnt" title="The network ${esc(c.network)} is made when the workspace starts; AKHQ joins it then">waits for the workspace to start</span>`
       : c.attached ? `<span class="dim small" title="AKHQ is on this network">on ${esc(c.network)}</span>` : `<span class="tag warnt">joins ${esc(c.network)}</span>`;
     return `<div class="ext-conn"><span class="mono">${esc(c.name)}</span><span class="mono dim selectable">${esc(c.bootstrap)}</span>
-      <span class="tag ${kcls}" title="${esc(ktitle)}">${esc(klabel)}</span>${net}
+      <span class="tag ${kcls}" title="${esc(ktitle)}">${esc(klabel)}</span>${net}${extHealthTag(x, c)}
       ${c.found ? `<span class="dim small">found: <span class="mono">${esc(c.found)}</span></span>` : ""}</div>`;
   }).join("")}</div>`;
 }
 
+// extWsBase is the workspace form as it opens: the address given for it, else the one found.
+function extWsBase(x) {
+  return Object.assign({ bootstrap: "", network: "", protocol: "PLAINTEXT", mechanism: "PLAIN", username: "", password: "", schemaRegistry: "" },
+    x.workspaceKafka || {}, x.workspaceKafka ? {} : { network: (x.networks || [])[0] || "", bootstrap: (x.found || [])[0] ? x.found[0].bootstrap : "" });
+}
+
+// The form can be saved when it has an address and differs from what is in use. With nothing given
+// by hand, the Kafka found is in use: saving the same address would change nothing.
+function extWsCanSave(x, d) {
+  if (!d || !(d.bootstrap || "").trim()) return false;
+  const now = connOf(d), was = connOf(extWsBase(x));
+  if (!x.workspaceKafka) {
+    const f = (x.found || [])[0];
+    if (!f) return true;
+    return !(now.bootstrap === f.bootstrap && (!now.network || now.network === f.network) && now.protocol === (f.protocol || "PLAINTEXT") && !now.schemaRegistry);
+  }
+  return JSON.stringify(now) !== JSON.stringify(was);
+}
+
+// The brokers added by hand can be saved when the list differs from the one kept.
+function extManualCanSave(x) {
+  const draft = (EXT.manual[x.id] || []).map(connOf).filter((c) => c.bootstrap);
+  return JSON.stringify(draft) !== JSON.stringify((x.manual || []).map(connOf));
+}
+
+function extSaveButtons(id) {
+  const x = extFind(id);
+  if (!x) return;
+  const d = EXT.ws[id];
+  document.querySelectorAll(`[data-ext="ws-save"][data-id="${id}"]`).forEach((b) => { b.disabled = !extWsCanSave(x, d); });
+  document.querySelectorAll(`[data-ext="ws-manual"][data-id="${id}"]`).forEach((b) => { b.disabled = !(d && d.bootstrap.trim()); });
+  document.querySelectorAll(`[data-ext="m-save"][data-id="${id}"]`).forEach((b) => { b.disabled = !extManualCanSave(x); });
+}
+
 // The workspace's Kafka given by hand: where none was found, or to correct the one found.
 function extWorkspaceForm(x, inline) {
-  const d = EXT.ws[x.id] || (EXT.ws[x.id] = Object.assign({ bootstrap: "", network: "", protocol: "PLAINTEXT", mechanism: "PLAIN", username: "", password: "", schemaRegistry: "" },
-    x.workspaceKafka || {}, x.workspaceKafka ? {} : { network: (x.networks || [])[0] || "", bootstrap: (x.found || [])[0] ? x.found[0].bootstrap : "" }));
+  const d = EXT.ws[x.id] || (EXT.ws[x.id] = extWsBase(x));
   const nets = Array.from(new Set([...(x.networks || []), d.network].filter(Boolean)));
   return `<div class="ext-form ${inline ? "inline" : ""}">
     ${inline ? `<div class="small"><b>${esc(x.workspace)}</b>'s Kafka</div>` : ""}
@@ -113,7 +204,7 @@ function extWorkspaceForm(x, inline) {
     <label class="field"><span>Docker network</span><select data-extws="network" data-id="${esc(x.id)}">
       <option value="">none (reached by its address)</option>${nets.map((n) => `<option ${n === d.network ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
     ${extSecurity(d, `data-extws`, x.id)}
-    <div class="row"><button class="btn primary" data-ext="ws-save" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"}>Save for this workspace</button>
+    <div class="row"><button class="btn primary" data-ext="ws-save" data-id="${esc(x.id)}" ${extWsCanSave(x, d) ? "" : "disabled"} title="Nothing to save until the address or its settings change">Save for this workspace</button>
       ${inline ? `<button class="btn" data-ext="ws-manual" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"} title="Keep it for every workspace instead">Add as a broker for every workspace</button>` : ""}
       ${x.workspaceKafka ? `<button class="btn" data-ext="ws-clear" data-id="${esc(x.id)}" title="Forget the address given here; the Kafka found in the workspace is used">Use the one found</button>` : ""}</div>
     <div class="small dim">Kept for the workspace <b>${esc(x.workspace)}</b> alone. A container reaches the broker by its container listener (<span class="mono">kafka:29092</span>), not by <span class="mono">localhost</span>.</div>
@@ -152,7 +243,7 @@ function extSettings(x) {
       <div class="row"><span class="spacer" style="flex:1"></span><button class="btn danger" data-ext="m-remove" data-id="${esc(x.id)}" data-i="${i}">Remove</button></div>
     </div>`).join("")}
     <div class="row"><button class="btn" data-ext="m-add" data-id="${esc(x.id)}">＋ Add a broker</button>
-      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}">Save the brokers</button>
+      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}" ${extManualCanSave(x) ? "" : "disabled"} title="Nothing to save until a broker is added, changed or removed">Save the brokers</button>
       <span class="small dim"><span class="mono">localhost</span> is this machine: AKHQ reaches it as <span class="mono">host.docker.internal</span>.</span></div>
 
     <h2>Advanced</h2>
@@ -202,7 +293,7 @@ document.addEventListener("click", async (ev) => {
       return extCall("UninstallExtension", id);
     case "ws-save": {
       const c = connOf(EXT.ws[id] || {});
-      if (!c.bootstrap) return;
+      if (!c.bootstrap || (x && !extWsCanSave(x, EXT.ws[id]))) return;
       delete EXT.ws[id];
       return extCall("SetExtensionWorkspaceKafka", id, c);
     }
@@ -219,6 +310,7 @@ document.addEventListener("click", async (ev) => {
     case "m-add": extManualDraft(x).push({ name: "", bootstrap: "", protocol: "PLAINTEXT" }); return paintExtensions();
     case "m-remove": extManualDraft(x).splice(Number(b.dataset.i), 1); return paintExtensions();
     case "m-save": {
+      if (x && !extManualCanSave(x)) return;
       const list = extManualDraft(x).map(connOf).filter((c) => c.bootstrap);
       delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
@@ -240,12 +332,13 @@ function extInput(ev) {
     if (!d) return;
     d[el.dataset.extws] = el.value;
     if (el.tagName === "SELECT" && el.dataset.extws === "protocol") return paintExtensions();
-    document.querySelectorAll(`[data-ext="ws-save"][data-id="${id}"], [data-ext="ws-manual"][data-id="${id}"]`).forEach((b) => { b.disabled = !d.bootstrap.trim(); });
+    extSaveButtons(id);
   } else if (el.dataset.extm) {
     const list = EXT.manual[id];
     if (!list || !list[Number(el.dataset.i)]) return;
     list[Number(el.dataset.i)][el.dataset.extm] = el.value;
     if (el.tagName === "SELECT" && el.dataset.extm === "protocol") return paintExtensions();
+    extSaveButtons(id);
   } else if (el.dataset.extport !== undefined) {
     EXT.port[id] = el.value;
     const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
