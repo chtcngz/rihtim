@@ -262,7 +262,10 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 .toolbar .spacer { flex: 1; }
 /* Its scroll position is kept by app.js as lines come and go above. */
 .log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: calc(12px * var(--fs))/1.6 var(--mono); background: var(--bg); user-select: text; }
+.log { position: relative; }
 .log .line { width: max-content; min-width: 100%; padding: 0 24px 0 21px; border-left: 3px solid transparent; white-space: pre; }
+/* Not wrapped, every row is a line high: app.js shows only the rows in view and pads the rest. */
+.log:not(.wrap) .line { height: calc(19.2px * var(--fs)); overflow: hidden; }
 .log.wrap .line { width: auto; white-space: pre-wrap; word-break: break-all; }
 .log .line.error { border-left-color: var(--red); background: rgba(240, 98, 109, .09); }
 .log .line.warn { border-left-color: var(--amber); background: rgba(245, 184, 75, .06); }
