@@ -599,8 +599,27 @@ func (a *App) Reset() (string, error) {
 	})
 }
 
-// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh.
+// RestartPlan is what a restart with the data deleted would delete and keep: of the service name,
+// of the whole stack when name is empty. The Restart dialog lists it before anything is deleted.
+func (a *App) RestartPlan(name string) (stack.VolumePlan, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.VolumePlan{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+	defer cancel()
+	if name == "" {
+		return s.StackVolumePlan(ctx)
+	}
+	return s.ServiceVolumePlan(ctx, name)
+}
+
+// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh. With
+// no volume to delete it is a plain restart, and is logged as one.
 func (a *App) RestartStack(wipe bool) (string, error) {
+	if wipe && !a.hasDataToDelete("") {
+		wipe = false
+	}
 	title := "Restart the stack"
 	if wipe {
 		title = "Reset the stack and start it (data deleted)"
@@ -610,11 +629,23 @@ func (a *App) RestartStack(wipe bool) (string, error) {
 	})
 }
 
-// ResetService deletes a service's volumes and starts it again.
+// ResetService deletes a service's volumes and starts it again. With no volume of its own to
+// delete it is a plain restart, and is logged as one: the Activity does not say data was deleted
+// when none was.
 func (a *App) ResetService(name string) (string, error) {
+	if !a.hasDataToDelete(name) {
+		return a.Restart(name)
+	}
 	return a.start("Reset "+name+" (data deleted)", name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.ResetService(ctx, out, name)
 	})
+}
+
+// hasDataToDelete: deleting the data of name (of the stack when empty) would delete a volume.
+// When that cannot be told, it is taken as yes, so the reset still runs and says what it did.
+func (a *App) hasDataToDelete(name string) bool {
+	plan, err := a.RestartPlan(name)
+	return err != nil || len(plan.Delete) > 0
 }
 
 func (a *App) UpdateAll() (string, error) {
