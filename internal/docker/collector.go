@@ -118,6 +118,11 @@ type StatsCollector struct {
 	inspectCache map[string]cachedInspect
 	dfUsage      []Usage
 	dfAt         time.Time
+	// Log sizes read by the helper container (Docker Desktop), by log path, for logSizesCtx.
+	logSizes     map[string]int64
+	logSizesCtx  string
+	logSizesNext time.Time
+	logSizesBusy bool
 	subs         map[chan Snapshot]struct{}
 	enrichFn     EnrichFunc
 
@@ -198,6 +203,9 @@ func (sc *StatsCollector) ResetForContext() {
 	sc.inspectCache = map[string]cachedInspect{}
 	sc.dfUsage = nil
 	sc.dfAt = time.Time{}
+	sc.logSizes = nil
+	sc.logSizesCtx = ""
+	sc.logSizesNext = time.Time{}
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
 	hostAddr := "localhost"
@@ -361,6 +369,10 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	// Enrich container structs, compute health alerts and top disk consumers.
 	var topDisk []DiskConsumer
 	isLocalHost := act.Type == ContextLocal || act.Type == ContextUnix || act.Type == ContextNpipe
+	var logSizes map[string]int64
+	if desktop := isDesktopEngine(snap.Info); isLocalHost || desktop {
+		logSizes = sc.logSizesFor(cl, act.ID, inspects, !desktop)
+	}
 	for i := range containers {
 		c := &containers[i]
 		if ins, ok := inspectByID[c.ID]; ok {
@@ -371,10 +383,8 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 				c.Health = ins.Health
 			}
 			c.CrashLoop = isCrashLoop(c.State, ins)
-			if isLocalHost && ins.LogPath != "" {
-				if fi, statErr := os.Stat(ins.LogPath); statErr == nil {
-					c.LogSize = fi.Size()
-				}
+			if size, ok := logSizes[ins.LogPath]; ok && ins.LogPath != "" {
+				c.LogSize = size
 			}
 		} else {
 			c.CrashLoop = c.State == "restarting"
@@ -457,6 +467,75 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	}
 
 	sc.commitSnapshot(snap)
+}
+
+// logSizesFor returns the sizes of the containers' log files, by path. They are read from this
+// computer when it has them (tryLocal: Linux, beside the engine). Otherwise (Docker Desktop keeps
+// them in its VM, or they are root's only) a helper container on the engine reads them, in the
+// background every logSizeTTL; until it answers the last sizes it read are used.
+func (sc *StatsCollector) logSizesFor(cl *Client, ctxID string, inspects []ContainerInspectSummary, tryLocal bool) map[string]int64 {
+	var paths []string
+	for _, ins := range inspects {
+		if ins.LogPath != "" {
+			paths = append(paths, ins.LogPath)
+		}
+	}
+	sizes := make(map[string]int64, len(paths))
+	if len(paths) == 0 {
+		return sizes
+	}
+	if tryLocal {
+		missed := false
+		for _, p := range paths {
+			if fi, err := os.Stat(p); err == nil {
+				sizes[p] = fi.Size()
+			} else {
+				missed = true
+			}
+		}
+		if !missed {
+			return sizes
+		}
+	}
+
+	sc.mu.Lock()
+	if sc.logSizesCtx == ctxID {
+		for p, n := range sc.logSizes {
+			if _, ok := sizes[p]; !ok {
+				sizes[p] = n
+			}
+		}
+	}
+	start := !sc.logSizesBusy && (sc.logSizesCtx != ctxID || !time.Now().Before(sc.logSizesNext))
+	if start {
+		sc.logSizesBusy = true
+	}
+	sc.mu.Unlock()
+	if !start {
+		return sizes
+	}
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), logHelperBudget)
+		defer cancel()
+		got, err := cl.LogSizesViaHelper(ctx, paths)
+		sc.mu.Lock()
+		sc.logSizesBusy = false
+		if err != nil {
+			// The image cannot be pulled, or the engine refuses the helper: try again later.
+			sc.logSizesNext = time.Now().Add(2 * time.Minute)
+			if sc.logSizesCtx != ctxID {
+				sc.logSizes, sc.logSizesCtx = nil, ctxID
+			}
+			sc.mu.Unlock()
+			return
+		}
+		sc.logSizes, sc.logSizesCtx = got, ctxID
+		sc.logSizesNext = time.Now().Add(logSizeTTL)
+		sc.mu.Unlock()
+		sc.TriggerNow()
+	}()
+	return sizes
 }
 
 func (sc *StatsCollector) commitSnapshot(snap Snapshot) {
