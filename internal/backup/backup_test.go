@@ -124,3 +124,97 @@ func TestUploadS3SigV4(t *testing.T) {
 		t.Fatalf("unexpected SigV4 Authorization header: %q", authHeader)
 	}
 }
+
+func TestPruneLocalRetentionOnlyTouchesExactVolume(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg-20260101-000000.tar.gz", 3*time.Hour)
+	write("pg-20260101-010000.tar.gz", 2*time.Hour)
+	write("pg-20260101-020000.tar.gz", 1*time.Hour)
+	others := []string{
+		"pg-replica-20251201-000000.tar.gz",
+		"pg-replica-20251201-010000.tar.gz",
+		"pg-replica-20251201-020000.tar.gz",
+		"pg-notes.tar.gz",
+	}
+	for i, n := range others {
+		write(n, time.Duration(10+i)*time.Hour)
+	}
+
+	pruneLocalRetention(dir, "pg", 1)
+
+	if _, err := os.Stat(filepath.Join(dir, "pg-20260101-020000.tar.gz")); err != nil {
+		t.Fatalf("newest pg archive should be kept: %v", err)
+	}
+	for _, n := range []string{"pg-20260101-000000.tar.gz", "pg-20260101-010000.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
+			t.Fatalf("old pg archive %s should be pruned, stat err=%v", n, err)
+		}
+	}
+	for _, n := range others {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Fatalf("%s belongs to another volume and must not be deleted: %v", n, err)
+		}
+	}
+}
+
+func TestStopContainersDuringBackup(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
+	var events []string
+	mgr.stopUsers = func(_ context.Context, vol string) ([]string, error) {
+		events = append(events, "stop "+vol)
+		return []string{"c1"}, nil
+	}
+	mgr.startContainers = func(_ context.Context, ids []string) error {
+		events = append(events, "start "+strings.Join(ids, ","))
+		return nil
+	}
+	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+		events = append(events, "archive "+vol)
+		return []byte("x"), nil
+	}
+
+	// Live (default): containers are left alone.
+	if _, err := mgr.BackupVolumeNow(context.Background(), "pgdata", dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(events, "|"); got != "archive pgdata" {
+		t.Fatalf("live backup events = %q", got)
+	}
+
+	// Stopped: stop, copy, start again, in that order.
+	events = nil
+	if _, err := mgr.BackupVolumeNow(context.Background(), "pgdata", dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(events, "|"); got != "stop pgdata|archive pgdata|start c1" {
+		t.Fatalf("stopped backup events = %q", got)
+	}
+
+	// A failed copy still starts the containers again.
+	events = nil
+	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+		events = append(events, "archive "+vol)
+		return nil, os.ErrPermission
+	}
+	job, err := mgr.Save(BackupJob{Name: "db", Volumes: []string{"pgdata"}, StopContainers: true, Destination: BackupDestination{Type: "local", LocalDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.RunJob(context.Background(), job.ID); err == nil {
+		t.Fatal("expected the job to fail")
+	}
+	if got := strings.Join(events, "|"); got != "stop pgdata|archive pgdata|start c1" {
+		t.Fatalf("failed backup events = %q", got)
+	}
+}
