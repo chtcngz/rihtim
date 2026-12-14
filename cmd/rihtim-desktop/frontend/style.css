@@ -286,6 +286,16 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 .log .error .l-frame { color: var(--log-frame); }
 .log .l-source { color: var(--accent); }
 .log mark { background: rgba(106, 166, 255, .35); color: inherit; border-radius: 2px; }
+.log-host { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.log-rate { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 24px; font-size: calc(12px * var(--fs)); color: var(--log-warn); background: rgba(245, 184, 75, .1); border-bottom: 1px solid var(--border); }
+.log-rate:not(.hidden) { display: flex; }
+.dk-logbox .log-rate { padding: 6px 12px; }
+.log-jump { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: 600 calc(12px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); z-index: 2; }
+.log-jump:hover { filter: brightness(1.1); }
+.log .line.ctx { opacity: .6; }
+.log .line.n-gap { color: var(--faint); text-align: left; }
+.toolbar input.invalid { border-color: var(--red); outline-color: var(--red); }
+.toolbar .toggle { font-family: var(--mono); }
 .log .empty { padding: 24px; color: var(--faint); font-family: var(--sans); }
 .log .marker { padding: 4px 24px; color: var(--muted); font-family: var(--sans); font-size: calc(12px * var(--fs)); }
 .log .marker:empty { display: none; }
@@ -1019,6 +1029,16 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .ext-form .field { margin: 0; grid-template-columns: 140px 1fr; }
 .ext-form .field select, .ext-form .field input:not([type=checkbox]) { width: 100%; }
 .ext-conf { max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-family: var(--mono); font-size: calc(12px * var(--fs)); color: var(--pre-text); }
+.bk-vol-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bk-vol-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.modal .field .bk-vol-tools input[type=search] { flex: 1; min-width: 180px; width: auto; }
+.bk-vol-row.anon .bk-vol-name { color: var(--faint); }
+.bk-vol-row[hidden] { display: none; }
+.bk-vol-empty { padding: 8px; }
+.bk-progress { min-width: 180px; }
+.bk-prog-line { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-prog-bar { height: 3px; margin-top: 5px; border-radius: 2px; background: rgba(var(--ink), .12); overflow: hidden; }
+.bk-prog-bar > div { height: 100%; background: var(--accent, currentColor); transition: width .3s; }
 .rs-modal .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rs-modal .btn.danger-solid:focus-visible { outline-color: var(--red); }
 
@@ -1035,3 +1055,11 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .dk-detail .dt-val { word-break: break-all; }
 .dk-detail .dt-h { margin: 14px 0 6px; font-size: calc(12.5px * var(--fs)); color: var(--muted); font-weight: 600; }
 .dk-detail .dt-h:first-child { margin-top: 0; }
+/* The app's own yes/no question (confirm.js), above any other dialog. */
+.modal-back.cf-back { z-index: 70; padding-top: 18vh; }
+.modal.cf-modal { width: 460px; }
+.cf-modal .cf-body { border: 0; padding: 0; background: none; }
+.cf-modal .cf-body p { margin: 0 0 8px; line-height: 1.5; color: var(--muted-2); overflow-wrap: anywhere; }
+.cf-modal .cf-actions { gap: 8px; margin-top: 16px; }
+.cf-modal .btn:focus-visible, .cf-modal .btn:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cf-modal .btn.danger-solid:focus-visible, .cf-modal .btn.danger-solid:focus { outline-color: var(--red); }

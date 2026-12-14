@@ -716,8 +716,8 @@ function startDetailLogs() {
   const l = dk.log = {
     box: "dk-log", target: { id: d.id, name: c ? c.name : d.id }, multi: false, saveAs: c ? c.name : d.id,
     id: `dk${++dk.logSeq}-${Date.now()}`, tail: 500,
-    lines: [], next: {}, older: "", loaded: false, error: "", sources: [], colors: {}, hidden: {},
-    filter: "", level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
+    lines: [], view: [], next: {}, older: "", loaded: false, error: "", sources: [], colors: {}, hidden: {},
+    filter: "", regex: !!prev.regex, context: prev.context || 0, level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
   };
   api().DockerFollowLogs(l.id, d.id, "", l.tail);
 }
@@ -942,7 +942,7 @@ function openLogs(target, tail) {
     id: `dk${++dk.logSeq}-${Date.now()}`, tail: tail || prev.tail || 1000,
     lines: [], view: [], next: {}, older: "", loaded: false, error: "",
     sources: [], colors: {}, hidden: same ? prev.hidden : {},
-    filter: same ? prev.filter : "", level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
+    filter: same ? prev.filter : "", regex: !!prev.regex, context: prev.context || 0, level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
   };
   dk.modal = { kind: "logs" };
   paintModalDk();
@@ -965,7 +965,7 @@ function closeModalDk() {
 
 // Closing the dialog by hand asks first when a file in it was changed and not saved.
 async function askCloseModalDk() {
-  if (dk.modal && dk.modal.kind === "files" && cfDirty() && !(await api().Confirm("Discard the changes?", `${dk.files.file.path} was changed and not saved.`))) return;
+  if (dk.modal && dk.modal.kind === "files" && cfDirty() && !(await askConfirm("Discard the changes?", `${dk.files.file.path} was changed and not saved.`))) return;
   closeModalDk();
 }
 
@@ -1045,7 +1045,7 @@ function paintLogModal(host) {
       <button class="btn" data-dk-copy title="Copy the lines shown">Copy</button>
       <button class="btn" data-dk-close>Close</button></div>
     ${l.multi ? `<div class="log-sources" id="dk-log-sources"></div>` : ""}
-    <div class="dk-logbox">${logToolbar(l)}<div class="log ${l.wrap ? "wrap" : ""}" id="dk-log"></div></div>
+    <div class="dk-logbox">${logToolbar(l)}${logBoxHTML(l)}</div>
   </div>`;
   setDkSources(l, l.sources);
   paintLog(l);
@@ -1093,7 +1093,7 @@ async function dkAction(fn, ...args) {
 
 // removeProject removes a compose project as docker compose down does.
 async function removeProject(project, count) {
-  if (!(await api().Confirm(`Remove ${project}?`, `Its ${count} container${count === 1 ? " is" : "s are"} stopped and removed, with their anonymous volumes, and its networks. Named volumes and images are kept: docker compose up makes it again.`))) return;
+  if (!(await askConfirm(`Remove ${project}?`, `Its ${count} container${count === 1 ? " is" : "s are"} stopped and removed, with their anonymous volumes, and its networks. Named volumes and images are kept: docker compose up makes it again.`))) return;
   const key = "project:" + project;
   dk.busy[key] = true;
   paintDocker();
@@ -1197,7 +1197,7 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.dkAct) {
-    if (d.dkAct === "remove" && !(await api().Confirm("Remove the container?", `${d.name} is removed, with its anonymous volumes. Named volumes are kept.`))) return;
+    if (d.dkAct === "remove" && !(await askConfirm("Remove the container?", `${d.name} is removed, with its anonymous volumes. Named volumes are kept.`))) return;
     dk.busy[d.id] = true; paintDocker();
     await dkAction("DockerContainerAction", d.dkAct, d.id);
     delete dk.busy[d.id];
@@ -1230,17 +1230,17 @@ document.addEventListener("click", async (ev) => {
   if (d.dkClose !== undefined) return askCloseModalDk();
   if (d.dkCopy !== undefined) {
     const l = dk.log;
-    await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.lines.filter((line) => lineVisible(l, line))) : dk.modal.text);
+    await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.view) : dk.modal.text);
     return toast("Copied");
   }
   if (d.dkRmi) {
     const used = Number(d.used) > 0;
-    if (!(await api().Confirm("Remove the image?", `${d.dkRmi}${used ? " is used by containers; they keep running, but cannot be recreated without it." : " is removed; it is pulled or built again when needed."}`))) return;
+    if (!(await askConfirm("Remove the image?", `${d.dkRmi}${used ? " is used by containers; they keep running, but cannot be recreated without it." : " is removed; it is pulled or built again when needed."}`))) return;
     if (await dkAction("DockerRemoveImage", d.dkRmi, used)) { toast("Image removed", d.dkRmi); dk.df = null; dkLoadObjects(); }
     return;
   }
   if (d.dkRmv) {
-    if (!(await api().Confirm("Remove the volume?", `${d.dkRmv} and all of its data are removed for good.`))) return;
+    if (!(await askConfirm("Remove the volume?", `${d.dkRmv} and all of its data are removed for good.`))) return;
     if (await dkAction("DockerRemoveVolume", d.dkRmv)) { toast("Volume removed", d.dkRmv); dk.df = null; dkLoadObjects(); }
     return;
   }
@@ -1269,6 +1269,7 @@ document.addEventListener("keydown", (ev) => {
     ev.target.value = "";
     ev.target.blur();
     dk.log.filter = "";
+    paintFilter(dk.log);
     return paintLog(dk.log);
   }
   askCloseModalDk();

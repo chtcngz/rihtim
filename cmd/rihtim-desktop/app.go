@@ -111,6 +111,9 @@ func (a *App) startup(ctx context.Context) {
 	}, func(id, title, body string) {
 		a.notify(id, title, body)
 	})
+	a.backups.SetProgressHook(func(p backup.RunProgress) {
+		runtime.EventsEmit(ctx, "backup:progress", p)
+	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
 		sec := docker.AuditContainerSecurity(inspects)
@@ -838,19 +841,6 @@ func (a *App) SaveText(suggestedName, text string) (string, error) {
 		return "", err
 	}
 	return path, os.WriteFile(path, []byte(text), 0o644)
-}
-
-// Confirm asks a yes/no question in a native dialog.
-func (a *App) Confirm(title, message string) bool {
-	answer, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
-		Type:          runtime.QuestionDialog,
-		Title:         title,
-		Message:       message,
-		Buttons:       []string{"Yes", "No"},
-		DefaultButton: "No",
-		CancelButton:  "No",
-	})
-	return err == nil && answer == "Yes"
 }
 
 func (a *App) OpenURL(url string) {
