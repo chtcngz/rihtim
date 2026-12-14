@@ -2616,14 +2616,15 @@ async function boot() {
   leaveWelcome();
   render();
   try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
-  setInterval(refreshStats, 5000);
+  // The collector samples the containers; each of its passes brings the services' share.
+  on("docker:snapshot", (snap) => { if (snap && !snap.statsPaused) refreshStats(); });
   setInterval(async () => {
     if (!state.workspace || !state.workspace.dockerError) return;
     await refreshWorkspace();
   }, 5000);
 }
 
-// The services' CPU and memory: docker stats, every 5 s while the window is there.
+// The services' CPU and memory, from the collector's last pass (no docker stats of its own).
 async function refreshStats() {
   if (state.hidden || !state.workspace || state.workspace.error) return;
   try {

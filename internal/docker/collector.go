@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,6 +17,12 @@ const (
 	inspectCacheTTL        = 12 * time.Second
 	dfCacheTTL             = 25 * time.Second
 	maxStatWorkers         = 8
+	// sizeCacheTTL: size=1 makes the engine walk every container's writable layer, so it is asked
+	// for now and then, not on every pass.
+	sizeCacheTTL = 30 * time.Second
+	// idleInterval: with no window to show them, passes only keep the container list (tray, domains)
+	// current; no per-container stats and no sizes.
+	idleInterval = 15 * time.Second
 )
 
 // ContainerAlert highlights an unhealthy, crash-looping, or OOM-killed container.
@@ -82,6 +89,7 @@ type Snapshot struct {
 	Info        *Info                  `json:"info,omitempty"`
 	Containers  []Container            `json:"containers"`
 	Stats       []Stat                 `json:"stats"`
+	StatsPaused bool                   `json:"statsPaused,omitempty"` // idle: Stats left empty on purpose
 	DiskUsage   []Usage                `json:"diskUsage,omitempty"`
 	HistoryCPU  []float64              `json:"historyCpu"`
 	HistoryMem  []int64                `json:"historyMem"`
@@ -120,6 +128,11 @@ type StatsCollector struct {
 	dfAt         time.Time
 	subs         map[chan Snapshot]struct{}
 	enrichFn     EnrichFunc
+	sizes        map[string][2]int64 // container id -> SizeRw, SizeRootFs
+	sizesAt      time.Time
+	lastPass     time.Time
+
+	idle atomic.Bool
 
 	triggerCh chan struct{}
 	stopOnce  sync.Once
@@ -160,12 +173,30 @@ func (sc *StatsCollector) Start(ctx context.Context) {
 		case <-sc.stopCh:
 			return
 		case <-ticker.C:
+			sc.mu.RLock()
+			last := sc.lastPass
+			sc.mu.RUnlock()
+			if sc.idle.Load() && time.Since(last) < idleInterval {
+				continue
+			}
 			sc.collectOnce(ctx)
 		case <-sc.triggerCh:
 			sc.collectOnce(ctx)
 		}
 	}
 }
+
+// SetIdle pauses the expensive part of collection (per-container stats, sizes) while nothing shows
+// it, e.g. the window is hidden in the tray, and slows the cadence to idleInterval. Leaving idle
+// collects at once.
+func (sc *StatsCollector) SetIdle(idle bool) {
+	if sc.idle.Swap(idle) && !idle {
+		sc.TriggerNow()
+	}
+}
+
+// Idle reports whether the collector is paused by SetIdle.
+func (sc *StatsCollector) Idle() bool { return sc.idle.Load() }
 
 // Stop stops the collector loop.
 func (sc *StatsCollector) Stop() {
@@ -198,6 +229,8 @@ func (sc *StatsCollector) ResetForContext() {
 	sc.inspectCache = map[string]cachedInspect{}
 	sc.dfUsage = nil
 	sc.dfAt = time.Time{}
+	sc.sizes = nil
+	sc.sizesAt = time.Time{}
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
 	hostAddr := "localhost"
@@ -280,6 +313,10 @@ func (sc *StatsCollector) broadcast(snap Snapshot) {
 func (sc *StatsCollector) collectOnce(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
+	idle := sc.idle.Load()
+	sc.mu.Lock()
+	sc.lastPass = time.Now()
+	sc.mu.Unlock()
 
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
@@ -319,7 +356,11 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		snap.Info = &info
 	}
 
-	containers, err := cl.ContainersAPI(ctx, true)
+	sc.mu.RLock()
+	sizesFresh := !sc.sizesAt.IsZero() && time.Since(sc.sizesAt) < sizeCacheTTL
+	sc.mu.RUnlock()
+	withSize := !idle && !sizesFresh
+	containers, err := cl.ContainersAPI(ctx, withSize)
 	if err != nil {
 		if infoErr != nil {
 			snap.Error = infoErr.Error()
@@ -330,6 +371,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		return
 	}
 	sortContainers(containers)
+	sc.applySizes(containers, withSize)
 
 	// Refresh cached disk usage periodically.
 	sc.mu.RLock()
@@ -354,8 +396,14 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		inspectByID[ins.ID] = ins
 	}
 
-	// Collect stats concurrently across running containers.
-	stats := sc.collectStats(ctx, cl, containers)
+	// Collect stats concurrently across running containers; not while idle.
+	var stats []Stat
+	if idle {
+		stats = []Stat{}
+		snap.StatsPaused = true
+	} else {
+		stats = sc.collectStats(ctx, cl, containers)
+	}
 	snap.Stats = stats
 
 	// Enrich container structs, compute health alerts and top disk consumers.
@@ -441,8 +489,10 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		sumMem += s.Memory
 	}
 	sc.mu.Lock()
-	sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
-	sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
+	if !idle {
+		sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
+		sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
+	}
 	snap.HistoryCPU = append([]float64{}, sc.historyCPU...)
 	snap.HistoryMem = append([]int64{}, sc.historyMem...)
 	enrichFn := sc.enrichFn
@@ -457,6 +507,26 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	}
 
 	sc.commitSnapshot(snap)
+}
+
+// applySizes keeps the containers' sizes: fresh ones (withSize) are remembered, otherwise the
+// remembered ones are filled in.
+func (sc *StatsCollector) applySizes(containers []Container, withSize bool) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if withSize {
+		sc.sizes = make(map[string][2]int64, len(containers))
+		for _, c := range containers {
+			sc.sizes[c.ID] = [2]int64{c.SizeRw, c.SizeRootFs}
+		}
+		sc.sizesAt = time.Now()
+		return
+	}
+	for i := range containers {
+		if sz, ok := sc.sizes[containers[i].ID]; ok {
+			containers[i].SizeRw, containers[i].SizeRootFs = sz[0], sz[1]
+		}
+	}
 }
 
 func (sc *StatsCollector) commitSnapshot(snap Snapshot) {

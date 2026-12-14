@@ -377,14 +377,56 @@ func (a *App) Status() ([]stack.ServiceStatus, error) {
 	return s.Status(ctx)
 }
 
+// Stats are the workspace's running services' CPU and memory, read from the collector's last pass:
+// the collector already samples every running container, so no docker stats of its own.
 func (a *App) Stats() (map[string]stack.Stats, error) {
 	s, err := a.current()
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
-	defer cancel()
-	return s.Stats(ctx)
+	c, _, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	return serviceStats(a.collector.Latest(), c.Project), nil
+}
+
+// serviceStats picks a compose project's containers out of a snapshot, by service, formatted as the
+// sidebar shows them. One container per service, as Status shows.
+func serviceStats(snap docker.Snapshot, project string) map[string]stack.Stats {
+	byID := make(map[string]docker.Stat, len(snap.Stats))
+	for _, st := range snap.Stats {
+		byID[st.ID] = st
+	}
+	result := map[string]stack.Stats{}
+	for _, ct := range snap.Containers {
+		if ct.Project != project || ct.Service == "" {
+			continue
+		}
+		if _, seen := result[ct.Service]; seen {
+			continue
+		}
+		st, ok := byID[ct.ID]
+		if !ok {
+			continue
+		}
+		result[ct.Service] = stack.Stats{CPU: fmt.Sprintf("%.2f%%", st.CPU), Memory: binaryBytes(st.Memory)}
+	}
+	return result
+}
+
+// binaryBytes writes n the way docker stats does: 12.3MiB.
+func binaryBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%dB", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f%ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 // --- operations, as tasks ------------------------------------------------------------------------

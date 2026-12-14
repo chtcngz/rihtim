@@ -110,6 +110,8 @@ async function dkLoadQuickLinks() {
 
 function applyDockerSnapshot(snap) {
   if (!snap) return;
+  // Hidden in the tray the collector skips stats; keep the last ones rather than blanking them.
+  if (snap.statsPaused) snap = { ...snap, stats: null, historyCpu: null, historyMem: null };
   if (snap.info) { dk.info = snap.info; dk.infoError = ""; }
   if (snap.error) dk.error = snap.error;
   else if (snap.containers) dk.error = "";
@@ -151,7 +153,7 @@ async function dkPoll() {
 }
 
 setInterval(() => {
-  if (state.view !== "docker") return;
+  if (state.view !== "docker" || state.hidden) return;
   if (dk.tab === "computer") dkLoadHost().then(paintDocker);
   else if (dk.tab === "overview") dkLoadQuickLinks();
 }, 4000);

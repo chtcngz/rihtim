@@ -33,12 +33,6 @@ func (a *App) DockerContainers() ([]docker.Container, error) {
 	return docker.Containers(ctx)
 }
 
-func (a *App) DockerStats() ([]docker.Stat, error) {
-	ctx, cancel := a.withTimeout(20 * time.Second)
-	defer cancel()
-	return docker.Stats(ctx)
-}
-
 func (a *App) DockerObjects() (docker.Objects, error) {
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
