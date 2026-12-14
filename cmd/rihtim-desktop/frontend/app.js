@@ -211,7 +211,7 @@ function renderSidebar() {
         <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
       </button>`;
     }).join("")}`;
-  }).join("");
+  }).join("") + (state.services.length ? dotLegend() : "");
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
   badge.textContent = running ? `${running} running` : state.unseenTasks;
@@ -235,6 +235,41 @@ function renderSidebar() {
   down.disabled = blocked || !anyRunning;
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : `■`;
   down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
+}
+
+// What the sidebar's dot colors mean, under the services: folded to one line, opened on a click
+// (kept open in the browser storage). Each service's dot also says it on hover.
+const DOT_LEGEND = [
+  ["docker", "Running in Docker"],
+  ["host", "Running on your machine instead of in Docker"],
+  ["starting", "Starting, or its health check has not passed yet"],
+  ["restarting", "Crashing and restarting again and again"],
+  ["down", "Failed: its container stopped with an error"],
+  ["pinned", "Pinned to your machine, not running there"],
+  ["done", "Completed: a one-off job that finished"],
+  ["stopped", "Stopped"],
+  ["missing", "Not started yet"],
+  ["off", "Turned off: not in the stack"],
+];
+
+function legendOpen() {
+  try { return localStorage.getItem("rihtim.legend") === "1"; } catch (e) { return false; }
+}
+
+function dotLegend() {
+  const open = legendOpen();
+  // Only the states this build shows: "restarting" comes with crash-loop detection.
+  const rows = DOT_LEGEND.filter(([cls]) => cls === "starting" || Object.prototype.hasOwnProperty.call(WHERE, cls));
+  return `<div class="dot-legend">
+    <button class="legend-toggle" data-legend-toggle title="${open ? "Hide" : "Show"} what the colors mean">
+      <span class="chev-g ${open ? "open" : ""}">▸</span>What the dots mean</button>
+    ${open ? `<ul>${rows.map(([cls, text]) => `<li><span class="dot ${cls}"></span><span>${esc(text)}</span></li>`).join("")}</ul>` : ""}
+  </div>`;
+}
+
+function toggleLegend() {
+  try { localStorage.setItem("rihtim.legend", legendOpen() ? "0" : "1"); } catch (e) { /* stays as it is */ }
+  renderSidebar();
 }
 
 // The sidebar's groups the developer folded, per workspace; kept in the browser storage.
@@ -2266,6 +2301,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.wsOpen) return openWorkspace(d.wsOpen);
   if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
+  if (d.legendToggle !== undefined) return toggleLegend();
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
     const on = !(p && p.on);

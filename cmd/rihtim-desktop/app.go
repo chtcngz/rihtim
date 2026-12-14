@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -615,37 +616,103 @@ func (a *App) RestartPlan(name string) (stack.VolumePlan, error) {
 }
 
 // RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh. With
-// no volume to delete it is a plain restart, and is logged as one.
-func (a *App) RestartStack(wipe bool) (string, error) {
-	if wipe && !a.hasDataToDelete("") {
-		wipe = false
-	}
-	title := "Restart the stack"
+// no volume to delete it is a plain restart, and is logged as one. backupFirst (with wipe): each
+// volume it deletes is archived to backupDir (the default backup folder when empty) first, its
+// containers stopped for the copy; when a backup fails nothing is deleted.
+func (a *App) RestartStack(wipe, backupFirst bool, backupDir string) (string, error) {
+	var vols []string
 	if wipe {
+		plan, err := a.RestartPlan("")
+		switch {
+		case err != nil && backupFirst:
+			return "", fmt.Errorf("the volumes to back up could not be listed: %w", err)
+		case err == nil && len(plan.Delete) == 0:
+			wipe = false
+		case err == nil:
+			vols = plan.Delete
+		}
+	}
+	backupFirst = wipe && backupFirst
+	title := "Restart the stack"
+	if backupFirst {
+		title = "Reset the stack and start it (backed up, data deleted)"
+	} else if wipe {
 		title = "Reset the stack and start it (data deleted)"
 	}
 	return a.start(title, "*", true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		if backupFirst {
+			if err := a.backupBeforeDelete(ctx, out, vols, backupDir); err != nil {
+				return err
+			}
+		}
 		return s.RestartAll(ctx, out, wipe)
 	})
 }
 
 // ResetService deletes a service's volumes and starts it again. With no volume of its own to
 // delete it is a plain restart, and is logged as one: the Activity does not say data was deleted
-// when none was.
-func (a *App) ResetService(name string) (string, error) {
-	if !a.hasDataToDelete(name) {
+// when none was. backupFirst: as RestartStack's.
+func (a *App) ResetService(name string, backupFirst bool, backupDir string) (string, error) {
+	plan, err := a.RestartPlan(name)
+	if err != nil && backupFirst {
+		return "", fmt.Errorf("the volumes to back up could not be listed: %w", err)
+	}
+	if err == nil && len(plan.Delete) == 0 {
 		return a.Restart(name)
 	}
-	return a.start("Reset "+name+" (data deleted)", name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+	title := "Reset " + name + " (data deleted)"
+	if backupFirst {
+		title = "Reset " + name + " (backed up, data deleted)"
+	}
+	return a.start(title, name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		if backupFirst {
+			if err := a.backupBeforeDelete(ctx, out, plan.Delete, backupDir); err != nil {
+				return err
+			}
+		}
 		return s.ResetService(ctx, out, name)
 	})
 }
 
-// hasDataToDelete: deleting the data of name (of the stack when empty) would delete a volume.
-// When that cannot be told, it is taken as yes, so the reset still runs and says what it did.
-func (a *App) hasDataToDelete(name string) bool {
-	plan, err := a.RestartPlan(name)
-	return err != nil || len(plan.Delete) > 0
+// backupBeforeDelete archives each volume to dir (the default backup folder when empty), stopping
+// the containers that use it for the copy, as "Back up now" does. The first failure stops it: the
+// reset that follows does not run, so nothing is deleted without its backup.
+func (a *App) backupBeforeDelete(ctx context.Context, out io.Writer, vols []string, dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		dir = backup.DefaultBackupDir()
+	}
+	fmt.Fprintf(out, "Backing up %d volume(s) to %s before deleting them\n", len(vols), dir)
+	for _, v := range vols {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "  %s…\n", v)
+		art, err := a.backups.BackupVolumeNow(ctx, v, dir, true)
+		if err != nil {
+			return fmt.Errorf("backing up %s failed, so nothing was deleted: %w", v, err)
+		}
+		fmt.Fprintf(out, "  %s → %s (%s)\n", v, art.Location, docker.FormatBytes(art.Size))
+	}
+	fmt.Fprintln(out, "Backed up; deleting the data")
+	return nil
+}
+
+// BackupFolder is where "back up first" writes, unless another folder is chosen.
+func (a *App) BackupFolder() string {
+	return backup.DefaultBackupDir()
+}
+
+// ChooseBackupFolder opens a folder picker starting at current; "" when it was cancelled.
+func (a *App) ChooseBackupFolder(current string) (string, error) {
+	if strings.TrimSpace(current) == "" {
+		current = backup.DefaultBackupDir()
+	}
+	_ = os.MkdirAll(current, 0o755)
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:                "Folder for the backups",
+		DefaultDirectory:     current,
+		CanCreateDirectories: true,
+	})
 }
 
 func (a *App) UpdateAll() (string, error) {
