@@ -761,7 +761,7 @@ function openLogs(target, tail) {
   const l = dk.log = {
     box: "dk-log", target, multi: !!target.project, saveAs: target.project || target.name,
     id: `dk${++dk.logSeq}-${Date.now()}`, tail: tail || prev.tail || 1000,
-    lines: [], next: {}, older: "", loaded: false, error: "",
+    lines: [], view: [], next: {}, older: "", loaded: false, error: "",
     sources: [], colors: {}, hidden: same ? prev.hidden : {},
     filter: same ? prev.filter : "", level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
   };
@@ -800,7 +800,7 @@ function onDkLogBatch({ id, lines, sources }) {
   for (let i = 0; i < batch.length;) {
     const b = batch[i];
     if (b.note) {
-      const note = { note: b.note, src: b.src, error: b.error || "", text: "", level: "" };
+      const note = { note: b.note, src: b.src, error: b.error || "", skipped: b.skipped || 0, text: "", level: "" };
       l.lines.push(note);
       added.push(note);
       i++;
