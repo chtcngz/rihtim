@@ -71,6 +71,14 @@ func RemoveProject(ctx context.Context, project string, before func(id string)) 
 	if err != nil {
 		return res, err
 	}
+	// An extension (AKHQ) on one of them would keep it.
+	var own []string
+	for _, n := range nets {
+		if n.Project == project && !n.Builtin {
+			own = append(own, n.Name)
+		}
+	}
+	DetachPlugins(ctx, own)
 	for _, n := range nets {
 		if n.Project != project || n.Builtin {
 			continue

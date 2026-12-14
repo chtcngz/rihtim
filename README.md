@@ -218,6 +218,25 @@ gerek bırakmaz:
     açma, disk imajını taşıma, builder'lar, eklenti kurma, güncelleme, fabrika ayarları.
   - Docker Desktop'sız Linux'ta yalnızca `daemon.json` ve servisin başlatılıp durdurulması vardır.
 
+## Eklentiler (Extensions)
+
+Kenar çubuğundaki **Extensions** sayfası, her workspace'in ortak kullandığı servisleri kurar. İlki **AKHQ**
+(Kafka arayüzü). **Install** yeter: compose dosyası Rıhtım'ın içinden gelir
+(`internal/plugins/catalog/akhq/`), eklenti hiçbir workspace'e ait olmayan `rihtim-common` projesinde,
+`http://localhost:8085`'te (yalnızca 127.0.0.1) çalışır. Dosyaları `%APPDATA%\rihtim\common\` altında.
+
+- **Kafka kendiliğinden bulunur.** Açık workspace'in compose projesinde image'ı Kafka olan (apache, confluent,
+  bitnami, redpanda) ya da `KAFKA_ADVERTISED_LISTENERS`'ı olan servis aranır. Container'lar için olan listener
+  alınır (`INTERNAL://kafka:29092`), makineye verilen `localhost:19092` değil: container'dan `localhost`
+  kendisidir. AKHQ o servisin Docker network'üne katılır.
+- **Bulunamazsa AKHQ başlamaz**, kartta adres formu çıkar. Girilen değer **yalnızca o workspace'e** aittir.
+- **Workspace değişince** AKHQ eski network'ten çıkar, yenisine katılır, ayarı yeniden yazılır ve restart olur
+  (Activity'de görünür). Değişen bir şey yoksa restart olmaz.
+- **Elle eklenen broker'lar** (Settings → Brokers added by hand) workspace değişiminden etkilenmez.
+  `localhost:9092` yazılırsa AKHQ'ya `host.docker.internal:9092` olarak verilir.
+- Workspace durdurulurken (Stop, Reset, Restart) AKHQ önce network'ten çıkarılır, yoksa Docker network'ü
+  silemezdi; workspace kalkınca geri katılır.
+
 ## Tray
 
 Windows'ta (ve durum alanı olan Linux masaüstlerinde: KDE, Xfce, Cinnamon, AppIndicator eklentili
