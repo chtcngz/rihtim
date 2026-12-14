@@ -210,7 +210,7 @@ func matchesActionCategory(action, filter string) bool {
 	}
 	switch filter {
 	case "stack":
-		return a == "start_all" || a == "stop_all" || a == "reset" || a == "update_all" || a == "update" || a == "profile" || a == "enable" || a == "disable"
+		return a == "start_all" || a == "stop_all" || a == "restart_all" || a == "reset" || a == "reset_service" || a == "update_all" || a == "update" || a == "profile" || a == "enable" || a == "disable"
 	case "container":
 		return a == "start" || a == "stop" || a == "restart" || a == "pause" || a == "unpause" || a == "kill" || a == "remove" || a == "pull" ||
 			strings.HasPrefix(a, "file_") || a == "folder_new"

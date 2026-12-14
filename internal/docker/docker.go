@@ -693,3 +693,9 @@ func EngineIsLocal() bool {
 	}
 	return true
 }
+
+// VolumeExists tells whether a volume of that name is there.
+func VolumeExists(ctx context.Context, name string) bool {
+	_, err := output(ctx, "volume", "inspect", name)
+	return err == nil
+}

@@ -18,6 +18,7 @@
       <div class="stack-actions">
         <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks">▶ Start all</button>
         <button class="btn" data-action="update-all" title="Rebuild the built services from their refs' latest commits, and restart them">⟳ Update</button>
+        <button class="btn icon" data-action="restart-stack" title="Restart the stack; optionally deleting its data">↻</button>
         <button class="btn icon" data-action="down" title="Stop the stack, keeping its data">■</button>
       </div>
       <nav id="services" class="services"></nav>
@@ -52,6 +53,7 @@
   <script src="guardrails.js"></script>
   <script src="settings.js"></script>
   <script src="variant.js"></script>
+  <script src="restart.js"></script>
   <script src="switch.js"></script>
 </body>
 </html>

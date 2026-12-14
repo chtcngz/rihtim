@@ -536,8 +536,12 @@ func auditActionFromTask(title string) string {
 		return "start_all"
 	case title == "Stop the stack":
 		return "stop_all"
+	case title == "Restart the stack":
+		return "restart_all"
 	case strings.HasPrefix(title, "Reset the stack"):
 		return "reset"
+	case strings.HasPrefix(title, "Reset ") && strings.HasSuffix(title, "(data deleted)"):
+		return "reset_service"
 	case title == "Update the built services":
 		return "update_all"
 	case strings.HasPrefix(title, "Update "):
@@ -580,6 +584,24 @@ func (a *App) Down() (string, error) {
 func (a *App) Reset() (string, error) {
 	return a.start("Reset the stack (data deleted)", "*", true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.Reset(ctx, out)
+	})
+}
+
+// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh.
+func (a *App) RestartStack(wipe bool) (string, error) {
+	title := "Restart the stack"
+	if wipe {
+		title = "Reset the stack and start it (data deleted)"
+	}
+	return a.start(title, "*", true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.RestartAll(ctx, out, wipe)
+	})
+}
+
+// ResetService deletes a service's volumes and starts it again.
+func (a *App) ResetService(name string) (string, error) {
+	return a.start("Reset "+name+" (data deleted)", name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.ResetService(ctx, out, name)
 	})
 }
 
