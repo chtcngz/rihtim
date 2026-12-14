@@ -55,7 +55,7 @@ const state = {
   auditLoaded: false,
   // The service's log (a log view: see logs below). older: more | loading | start (of the log) | limit |
   // failed | cleared; stream counts the logs opened; next: the level a source's lines go on with.
-  logs: { box: "log", id: null, service: null, stream: 0, settled: false, lines: [], next: {}, rest: "", older: "more", filter: "", level: "", follow: true, wrap: false, time: false, ended: false },
+  logs: { box: "log", id: null, service: null, stream: 0, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", filter: "", level: "", follow: true, wrap: false, time: false, ended: false },
   branches: {},           // service -> [branches]
   branchMenu: { service: null, filter: "", active: -1, loading: false }, // service: whose menu is open
   env: { service: null, docker: [], edits: {}, host: null },
@@ -412,7 +412,8 @@ function renderTab() {
 // A log view: state.logs (a service's, on its Logs tab) or dk.log (a container's or a compose
 // project's, on the Docker screen). Its elements' ids start with its box: #log, #log-filter, …
 // A line is {text, level, next, parts, at (Docker's time), src (its container, in a project's log)},
-// or a note about its container: {note: started | stopped | error, src, error}.
+// or a note about its container: {note: started | stopped | error, src, error}, or that lines came
+// too fast to show: {note: skipped, skipped (their count)}.
 
 // The levels a view can be cut to; a line without one counts as info.
 const LEVEL_RANK = { trace: 0, debug: 1, "": 2, info: 2, warn: 3, error: 4 };
@@ -460,7 +461,7 @@ async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
   const stream = l.stream + 1;
-  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], next: {}, rest: "", older: "more", ended: false });
+  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false });
   paintLog(l);
   try {
     l.id = await api().StartLogs(name, 1000);
@@ -555,7 +556,17 @@ function lineVisible(l, line) {
   if (l.hidden && l.hidden[line.src]) return false;
   if (line.note) return true;
   if (l.level && (LEVEL_RANK[line.level] ?? 2) < LEVEL_RANK[l.level]) return false;
-  return !l.filter || line.text.toLowerCase().includes(l.filter.toLowerCase());
+  const f = filterOf(l);
+  return !f || line.text.toLowerCase().includes(f.lower);
+}
+
+// The filter lowered, and the pattern that marks it: made once for each filter, not for each line.
+function filterOf(l) {
+  if (!l.filter) return null;
+  if (!l.filterOf || l.filterOf.text !== l.filter) {
+    l.filterOf = { text: l.filter, lower: l.filter.toLowerCase(), re: new RegExp(l.filter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi") };
+  }
+  return l.filterOf;
 }
 
 // Docker's time of a line, in the developer's: 14:03:07.215.
@@ -569,10 +580,8 @@ function clock(at) {
 function lineHTML(l, line) {
   const src = l.multi ? `<span class="l-src src${(l.colors[line.src] || 0) % 8}">${esc(line.src)}</span>` : "";
   if (line.note) return noteHTML(l, line, src);
-  const filter = l.filter;
-  const hits = filter
-    ? [...line.text.matchAll(new RegExp(filter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"))].map((m) => [m.index, m.index + m[0].length])
-    : [];
+  const f = filterOf(l);
+  const hits = f ? [...line.text.matchAll(f.re)].map((m) => [m.index, m.index + m[0].length]) : [];
   let start = 0;
   const html = line.parts.map(([cls, text]) => {
     // A match can run over several parts: each marks its share of it.
@@ -596,6 +605,7 @@ function noteHTML(l, line, src) {
   const it = l.multi ? "" : "the container ";
   const text = line.note === "started" ? `${it}started`
     : line.note === "stopped" ? `${it}stopped: its lines go on here when it runs again`
+    : line.note === "skipped" ? `${line.skipped} lines left out: the log${l.multi ? "s write" : " writes"} faster than they can be shown`
     : line.src ? `its log cannot be read: ${line.error}` : line.error;
   const time = l.time ? `<span class="l-at"></span>` : "";
   return `<div class="line l-note n-${line.note}">${time}${src}— ${esc(text)} —</div>`;
@@ -609,16 +619,98 @@ function emptyLog(l) {
   return l.loaded ? "Nothing in the log yet." : "Waiting for the log…";
 }
 
+// The view: its lines that are shown (l.view) as rows. A log keeps up to thousands of them, and as
+// many rows would be laid out again at each change: the page has the rows in view, and pads above
+// and below as high as the rest (paintRows).
 function paintLog(l = state.logs) {
   const el = $("#" + l.box);
   if (!el) return;
-  const visible = l.lines.filter((line) => lineVisible(l, line));
-  el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (visible.length
-    ? visible.map((line) => lineHTML(l, line)).join("") + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+  l.view = l.lines.filter((line) => lineVisible(l, line));
+  el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
-  if (l.follow) el.scrollTop = el.scrollHeight;
+  paintRows(l);
   fillLog(l);
+}
+
+// Rows past the view on each side, in pixels: a scroll shows them before the next frame does.
+const LOG_OVERSCAN = 600;
+
+// A row's height: a line's; a wrapped one's as it was when last shown at this width (l.hk).
+function rowHeight(l, line) {
+  return l.wrap && line.hk === l.hk ? line.h : l.rowH;
+}
+
+// Paints the rows at the next frame: the lines of many batches, or a scroll, at once.
+function scheduleRows(l) {
+  if (l.frame) return;
+  l.frame = requestAnimationFrame(() => {
+    l.frame = 0;
+    paintRows(l);
+  });
+}
+
+// Puts the rows in view in the page, the view scrolled by shift first (lines added or dropped above
+// it). A following view shows its last rows.
+function paintRows(l, shift = 0) {
+  const el = $("#" + l.box), rows = $(`#${l.box}-rows`);
+  if (!el || !rows) return;
+  const above = $(`#${l.box}-above`), below = $(`#${l.box}-below`);
+  const font = parseFloat(getComputedStyle(el).fontSize) || 12;
+  // Not wrapped, the rows are all as high (style.css): the one measured; wrapped, a line's at first.
+  if (l.wrap || !l.rowH) l.rowH = font * 1.6;
+  l.hk = l.wrap ? `${el.clientWidth} ${font} ${l.time} ${el.style.getPropertyValue("--src-w")}` : "";
+  const v = l.view, n = v.length, top = above.offsetTop;
+  const scroll = Math.max(0, el.scrollTop + shift);
+  let start, end, anchor = -1, anchorY = 0;
+  if (l.follow) {
+    end = n;
+    start = n;
+    for (let y = 0; start > 0 && y < el.clientHeight + LOG_OVERSCAN;) y += rowHeight(l, v[--start]);
+  } else {
+    // The first row in view keeps its place when the ones above it turn out higher (wrapped).
+    let y = 0;
+    start = 0;
+    while (start < n && y + rowHeight(l, v[start]) <= scroll - top - LOG_OVERSCAN) y += rowHeight(l, v[start++]);
+    end = start;
+    while (end < n && y < scroll - top + el.clientHeight + LOG_OVERSCAN) {
+      const h = rowHeight(l, v[end]);
+      if (anchor < 0 && y + h > scroll - top) { anchor = end; anchorY = y; }
+      y += h;
+      end++;
+    }
+  }
+  let up = 0, down = 0;
+  for (let i = 0; i < start; i++) up += rowHeight(l, v[i]);
+  for (let i = end; i < n; i++) down += rowHeight(l, v[i]);
+  above.style.height = `${up}px`;
+  below.style.height = `${down}px`;
+  rows.innerHTML = v.slice(start, end).map((line) => lineHTML(l, line)).join("");
+  const kids = rows.children;
+  if (!l.wrap) {
+    const h = kids.length ? kids[0].getBoundingClientRect().height : 0;
+    if (h && Math.abs(h - l.rowH) > 0.01) {
+      l.rowH = h;
+      return paintRows(l, shift);
+    }
+  } else {
+    for (let i = 0; i < kids.length; i++) {
+      v[start + i].h = kids[i].getBoundingClientRect().height;
+      v[start + i].hk = l.hk;
+    }
+  }
+  if (l.follow) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+  let at = scroll;
+  if (anchor >= 0) {
+    let y = up;
+    for (let i = start; i < anchor; i++) y += rowHeight(l, v[i]);
+    at += y - anchorY;
+  }
+  if (Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
 }
 
 function appendLog(text) {
@@ -631,28 +723,30 @@ function appendLog(text) {
 
 // Shows the lines just added to the end of l, and keeps it to its size.
 function showAdded(l, lines) {
-  const el = $("#" + l.box);
-  if (el && el.querySelector(".empty")) paintLog(l);
-  else if (el) el.insertAdjacentHTML("beforeend", lines.filter((line) => lineVisible(l, line)).map((line) => lineHTML(l, line)).join(""));
+  for (const line of lines) if (lineVisible(l, line)) l.view.push(line);
   // A log read back from further (a Docker log's first lines) keeps them all.
   const max = Math.max(l.tail || 0, l.follow && !l.filter && !l.level ? MAX_LOG_LINES : MAX_OLDER_LINES);
-  // In bulk: dropping lines one by one would lay the log out again for each.
+  // In bulk: a few lines at a time would move the rows for each.
   if (l.lines.length > max + 1000) {
     dropOldest(l, l.lines.length - max);
     if (l.older !== "cleared") l.older = l.tail ? "dropped" : max === MAX_LOG_LINES ? "more" : "limit";
     paintOlder(l);
   }
-  if (el && l.follow) el.scrollTop = el.scrollHeight;
+  const el = $("#" + l.box);
+  if (!el) return;
+  const empty = el.querySelector(".empty");
+  if (empty && l.view.length) paintLog(l);
+  else if (empty) empty.innerHTML = emptyLog(l);
+  else scheduleRows(l);
 }
 
 // Drops the first lines; the ones in view stay where they are.
 function dropOldest(l, count) {
   const gone = l.lines.splice(0, count).filter((line) => lineVisible(l, line)).length;
-  const el = $("#" + l.box);
-  if (!el || !gone) return;
-  const rows = el.querySelectorAll(".line"), height = el.scrollHeight;
-  for (let i = 0; i < gone; i++) rows[i].remove();
-  el.scrollTop -= height - el.scrollHeight;
+  if (!gone) return;
+  const dropped = l.view.splice(0, gone);
+  if (!l.view.length) return paintLog(l);
+  if (!l.follow) paintRows(l, -dropped.reduce((h, line) => h + rowHeight(l, line), 0));
 }
 
 // The lines as text: of the view to save, or the ones shown to copy.
@@ -711,7 +805,7 @@ async function loadOlder() {
 }
 
 function prependLog(raws) {
-  const l = state.logs, el = $("#log");
+  const l = state.logs;
   const added = parseLines(raws, "");
   let before = added.length ? added[added.length - 1].next : "";
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
@@ -728,13 +822,13 @@ function prependLog(raws) {
   for (const line of added) line.src = line.src || "";
   l.lines = added.concat(l.lines);
   const shown = added.filter(visible);
+  const dropped = l.view.splice(0, gone);
+  l.view = shown.concat(l.view);
+  const el = $("#log");
   if (!el || (!shown.length && !gone)) return;
   if (el.querySelector(".empty")) return paintLog(l);
-  const top = el.scrollTop, height = el.scrollHeight;
-  const rows = el.querySelectorAll(".line");
-  for (let i = 0; i < gone; i++) rows[i].remove();
-  $("#log-older").insertAdjacentHTML("afterend", shown.map((line) => lineHTML(l, line)).join(""));
-  el.scrollTop = l.follow ? el.scrollHeight : top + el.scrollHeight - height;
+  const height = (lines) => lines.reduce((h, line) => h + rowHeight(l, line), 0);
+  paintRows(l, height(shown) - height(dropped));
 }
 
 // --- environment ------------------------------------------------------------------------------------
@@ -2377,7 +2471,7 @@ document.addEventListener("click", async (ev) => {
 
   if (d.log) {
     const l = logOf(d.box) || state.logs;
-    if (d.log === "clear") { Object.assign(l, { lines: [], older: "cleared" }); return paintLog(l); }
+    if (d.log === "clear") { Object.assign(l, { lines: [], view: [], older: "cleared" }); return paintLog(l); }
     if (d.log === "older") return loadOlder();
     if (d.log === "save") return call("SaveText", `${l.saveAs || name}.log`, logText(l, l.lines));
   }
@@ -2471,7 +2565,7 @@ document.addEventListener("change", (ev) => {
   if (l) {
     const what = t.id.slice(l.box.length + 1);
     if (what === "follow") { l.follow = t.checked; if (l.follow) paintLog(l); }
-    if (what === "wrap") { l.wrap = t.checked; $("#" + l.box).classList.toggle("wrap", l.wrap); }
+    if (what === "wrap") { l.wrap = t.checked; $("#" + l.box).classList.toggle("wrap", l.wrap); paintRows(l); }
     if (what === "time") { l.time = t.checked; paintLog(l); }
     if (what === "level") { l.level = t.value; paintLog(l); }
   }
@@ -2543,8 +2637,12 @@ document.addEventListener("scroll", (ev) => {
     const box = $(`#${l.box}-follow`);
     if (box) box.checked = atEnd;
   }
+  scheduleRows(l);
   fillLog(l);
 }, true);
+
+// The rows in view of a log depend on its size.
+window.addEventListener("resize", () => logViews().forEach(scheduleRows));
 
 // --- startup -------------------------------------------------------------------------------------------
 
