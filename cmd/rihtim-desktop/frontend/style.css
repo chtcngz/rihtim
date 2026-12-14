@@ -985,3 +985,5 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .bk-prog-line { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bk-prog-bar { height: 3px; margin-top: 5px; border-radius: 2px; background: rgba(var(--ink), .12); overflow: hidden; }
 .bk-prog-bar > div { height: 100%; background: var(--accent, currentColor); transition: width .3s; }
+.rs-modal .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rs-modal .btn.danger-solid:focus-visible { outline-color: var(--red); }
