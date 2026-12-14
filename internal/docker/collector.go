@@ -229,6 +229,17 @@ func (sc *StatsCollector) Latest() Snapshot {
 	return sc.latest
 }
 
+// PublishedPorts returns the ports a container publishes when it runs, as its last inspect read them
+// (cached, of any age): a stopped container's list shows none, its host config still has them.
+func (sc *StatsCollector) PublishedPorts(id string) []Port {
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	if c, ok := sc.inspectCache[id]; ok {
+		return c.summary.Ports
+	}
+	return nil
+}
+
 // Subscribe returns a buffered channel receiving snapshots and an unsubscribe function.
 func (sc *StatsCollector) Subscribe() (<-chan Snapshot, func()) {
 	ch := make(chan Snapshot, 4)

@@ -163,7 +163,8 @@ func (a *App) RunBackupJobNow(id string) ([]backup.BackupArtifact, error) {
 }
 
 // BackupVolumeNow opens a folder picker (when dir is empty) and writes an immediate tar.gz archive of volume.
-func (a *App) BackupVolumeNow(volume, dir string) (backup.BackupArtifact, error) {
+// With stopContainers, the containers using it are stopped for the copy and started again after.
+func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.BackupArtifact, error) {
 	if dir == "" {
 		chosen, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 			Title:                "Select folder for " + volume + " backup",
@@ -180,7 +181,7 @@ func (a *App) BackupVolumeNow(volume, dir string) (backup.BackupArtifact, error)
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 	defer cancel()
-	return a.backups.BackupVolumeNow(ctx, volume, dir)
+	return a.backups.BackupVolumeNow(ctx, volume, dir, stopContainers)
 }
 
 // --- Audit Log -----------------------------------------------------------------------------------
@@ -211,6 +212,9 @@ type QuickLink struct {
 	Project string `json:"project,omitempty"`
 	Service string `json:"service,omitempty"`
 	Detail  string `json:"detail,omitempty"`
+	// Running: something answers it now. A stopped container's routes and ports are listed too,
+	// dimmed, so the Overview shows where a project's pages are while it is down.
+	Running bool `json:"running"`
 }
 
 var (
@@ -237,7 +241,9 @@ func (a *App) DockerQuickLinks() []QuickLink {
 
 	// 1. Open workspace Traefik routes and dashboard.
 	if s, err := a.current(); err == nil {
+		wsProject := ""
 		if c, _, err := s.Load(); err == nil {
+			wsProject = c.Project
 			if c.Gateway.DashboardPort > 0 {
 				add(QuickLink{
 					Label:   "Traefik Dashboard",
@@ -246,6 +252,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 					Project: c.Project,
 					Service: "traefik",
 					Detail:  fmt.Sprintf(":%d", c.Gateway.DashboardPort),
+					Running: true,
 				})
 			}
 		}
@@ -262,8 +269,10 @@ func (a *App) DockerQuickLinks() []QuickLink {
 					Label:   r.Service,
 					URL:     u,
 					Kind:    "route",
+					Project: wsProject,
 					Service: r.Service,
 					Detail:  r.Route,
+					Running: true,
 				})
 			}
 		}
@@ -280,9 +289,23 @@ func (a *App) DockerQuickLinks() []QuickLink {
 		cancel()
 	}
 
+	// The running containers first: a URL a stopped one shares with a running one is the running one's.
+	ordered := make([]docker.Container, 0, len(containers))
+	for _, c := range containers {
+		if strings.EqualFold(c.State, "running") {
+			ordered = append(ordered, c)
+		}
+	}
 	for _, c := range containers {
 		if !strings.EqualFold(c.State, "running") {
-			continue
+			ordered = append(ordered, c)
+		}
+	}
+	for _, c := range ordered {
+		running := strings.EqualFold(c.State, "running")
+		ports := c.Ports
+		if !running && a.collector != nil {
+			ports = a.collector.PublishedPorts(c.ID)
 		}
 		svcName := c.Service
 		if svcName == "" {
@@ -313,11 +336,12 @@ func (a *App) DockerQuickLinks() []QuickLink {
 					Project: c.Project,
 					Service: svcName,
 					Detail:  v,
+					Running: running,
 				})
 			}
 		}
 
-		for _, p := range c.Ports {
+		for _, p := range ports {
 			if p.Public <= 0 || (p.Protocol != "" && p.Protocol != "tcp") {
 				continue
 			}
@@ -336,6 +360,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 				Project: c.Project,
 				Service: svcName,
 				Detail:  fmt.Sprintf("%d→%d/tcp", p.Public, p.Private),
+				Running: running,
 			})
 		}
 	}
@@ -359,6 +384,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 				Project: d.Project,
 				Service: d.Service,
 				Detail:  d.Host,
+				Running: true,
 			})
 		}
 	}
