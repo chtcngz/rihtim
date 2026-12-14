@@ -55,7 +55,7 @@ type BackupJob struct {
 	// starts them again after: a database copied while it writes can be inconsistent on restore.
 	StopContainers bool              `json:"stopContainers,omitempty"`
 	Destination    BackupDestination `json:"destination"`
-	LastRun        time.Time         `json:"lastRun,omitempty"`
+	LastRun        time.Time         `json:"lastRun,omitzero"`     // left out until the job has run once
 	LastStatus     string            `json:"lastStatus,omitempty"` // ok | error
 	LastError      string            `json:"lastError,omitempty"`
 	LastFiles      []BackupArtifact  `json:"lastFiles,omitempty"`
@@ -66,11 +66,12 @@ type Manager struct {
 	path   string
 	ctxMgr *docker.ContextManager
 
-	mu       sync.RWMutex
-	jobs     []BackupJob
-	onAudit  func(action, target, status, detail string)
-	onNotify func(id, title, body string)
-	archive  func(ctx context.Context, volumeName string) ([]byte, error)
+	mu         sync.RWMutex
+	jobs       []BackupJob
+	onAudit    func(action, target, status, detail string)
+	onNotify   func(id, title, body string)
+	onProgress func(p RunProgress)
+	archive    func(ctx context.Context, volumeName string) ([]byte, error)
 	// stopUsers stops the running containers that mount volumeName and returns their IDs;
 	// startContainers starts them again.
 	stopUsers       func(ctx context.Context, volumeName string) ([]string, error)
@@ -170,6 +171,15 @@ func (m *Manager) Save(job BackupJob) (BackupJob, error) {
 	}
 	if job.Schedule == "" {
 		job.Schedule = "daily"
+	}
+	if t := strings.TrimSpace(job.ScheduleTime); t != "" {
+		hh, mm, ok := parseScheduleTime(t)
+		if !ok {
+			return BackupJob{}, fmt.Errorf("invalid time %q: use HH:MM between 00:00 and 23:59", t)
+		}
+		job.ScheduleTime = fmt.Sprintf("%02d:%02d", hh, mm)
+	} else {
+		job.ScheduleTime = ""
 	}
 	if job.Retention <= 0 {
 		job.Retention = 7
@@ -278,9 +288,13 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 		return nil, fmt.Errorf("unknown backup job %q", id)
 	}
 
+	onProgress := m.progressHook()
 	var artifacts []BackupArtifact
 	var errs []string
-	for _, vol := range job.Volumes {
+	for i, vol := range job.Volumes {
+		if onProgress != nil {
+			onProgress(RunProgress{JobID: id, Volume: vol, Index: i + 1, Total: len(job.Volumes)})
+		}
 		art, err := m.backupVolume(ctx, vol, job.Destination, job.Retention, archiveFn)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", vol, err))
@@ -326,10 +340,35 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 			onNotify("backup-"+id, "Backup finished: "+job.Name, fmt.Sprintf("%d volume(s) archived", len(artifacts)))
 		}
 	}
+	if onProgress != nil {
+		onProgress(RunProgress{JobID: id, Index: len(job.Volumes), Total: len(job.Volumes), Done: true})
+	}
 	if errMsg != "" {
 		return artifacts, errors.New(errMsg)
 	}
 	return artifacts, nil
+}
+
+// RunProgress reports which volume a running job is archiving; Done marks the end of the run.
+type RunProgress struct {
+	JobID  string `json:"jobId"`
+	Volume string `json:"volume,omitempty"`
+	Index  int    `json:"index"`
+	Total  int    `json:"total"`
+	Done   bool   `json:"done,omitempty"`
+}
+
+// SetProgressHook installs a callback that is told about each volume of a running job.
+func (m *Manager) SetProgressHook(fn func(p RunProgress)) {
+	m.mu.Lock()
+	m.onProgress = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) progressHook() func(p RunProgress) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.onProgress
 }
 
 // BackupVolumeNow archives a single volume immediately to dir (or DefaultBackupDir when empty).
@@ -395,7 +434,7 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 		return BackupArtifact{}, err
 	}
 	if retention > 0 {
-		pruneLocalRetention(dir, safeVol+"-", ".tar.gz", retention)
+		pruneLocalRetention(dir, safeVol, retention)
 	}
 	return BackupArtifact{
 		Volume:    volume,
@@ -405,7 +444,24 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 	}, nil
 }
 
-func pruneLocalRetention(dir, prefix, suffix string, keep int) {
+// isVolumeArchiveName reports whether name is an archive written by
+// backupVolume for exactly safeVol: "<safeVol>-YYYYMMDD-HHMMSS.tar.gz".
+// A plain prefix match is not enough, because volume "pg" would then also
+// match "pg-replica-20260101-000000.tar.gz".
+func isVolumeArchiveName(name, safeVol string) bool {
+	const suffix = ".tar.gz"
+	if !strings.HasPrefix(name, safeVol+"-") || !strings.HasSuffix(name, suffix) {
+		return false
+	}
+	stamp := name[len(safeVol)+1 : len(name)-len(suffix)]
+	if len(stamp) != len("20060102-150405") {
+		return false
+	}
+	_, err := time.Parse("20060102-150405", stamp)
+	return err == nil
+}
+
+func pruneLocalRetention(dir, safeVol string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -416,7 +472,7 @@ func pruneLocalRetention(dir, prefix, suffix string, keep int) {
 			continue
 		}
 		n := e.Name()
-		if strings.HasPrefix(n, prefix) && strings.HasSuffix(n, suffix) {
+		if isVolumeArchiveName(n, safeVol) {
 			if info, err := e.Info(); err == nil {
 				matching = append(matching, info)
 			}
@@ -505,6 +561,11 @@ func defaultArchiveVolume(ctx context.Context, volumeName string) ([]byte, error
 }
 
 func isDue(job BackupJob, now time.Time) bool {
+	if _, _, ok := parseScheduleTime(job.ScheduleTime); !ok {
+		// A stored time that does not parse (saved before validation existed) is ignored,
+		// so the job runs on its plain interval instead of at midnight.
+		job.ScheduleTime = ""
+	}
 	if job.LastRun.IsZero() {
 		if job.ScheduleTime == "" {
 			return true
@@ -540,17 +601,26 @@ func isDue(job BackupJob, now time.Time) bool {
 }
 
 func pastScheduleTimeToday(hhmm string, now time.Time) bool {
-	hhStr, mmStr, ok := strings.Cut(strings.TrimSpace(hhmm), ":")
+	hh, mm, ok := parseScheduleTime(hhmm)
 	if !ok {
-		return true
+		return false
+	}
+	target := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, now.Location())
+	return !now.Before(target)
+}
+
+// parseScheduleTime reads "HH:MM" (or "H:MM") as a time of day between 00:00 and 23:59.
+func parseScheduleTime(hhmm string) (hh, mm int, ok bool) {
+	hhStr, mmStr, found := strings.Cut(strings.TrimSpace(hhmm), ":")
+	if !found || len(hhStr) == 0 || len(hhStr) > 2 || len(mmStr) != 2 {
+		return 0, 0, false
 	}
 	hh, err1 := strconv.Atoi(hhStr)
 	mm, err2 := strconv.Atoi(mmStr)
 	if err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
-		return true
+		return 0, 0, false
 	}
-	target := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, now.Location())
-	return !now.Before(target)
+	return hh, mm, true
 }
 
 func sanitizeFileToken(s string) string {

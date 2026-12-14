@@ -111,6 +111,9 @@ func (a *App) startup(ctx context.Context) {
 	}, func(id, title, body string) {
 		a.notify(id, title, body)
 	})
+	a.backups.SetProgressHook(func(p backup.RunProgress) {
+		runtime.EventsEmit(ctx, "backup:progress", p)
+	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
 		sec := docker.AuditContainerSecurity(inspects)
@@ -599,8 +602,27 @@ func (a *App) Reset() (string, error) {
 	})
 }
 
-// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh.
+// RestartPlan is what a restart with the data deleted would delete and keep: of the service name,
+// of the whole stack when name is empty. The Restart dialog lists it before anything is deleted.
+func (a *App) RestartPlan(name string) (stack.VolumePlan, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.VolumePlan{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+	defer cancel()
+	if name == "" {
+		return s.StackVolumePlan(ctx)
+	}
+	return s.ServiceVolumePlan(ctx, name)
+}
+
+// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh. With
+// no volume to delete it is a plain restart, and is logged as one.
 func (a *App) RestartStack(wipe bool) (string, error) {
+	if wipe && !a.hasDataToDelete("") {
+		wipe = false
+	}
 	title := "Restart the stack"
 	if wipe {
 		title = "Reset the stack and start it (data deleted)"
@@ -610,11 +632,23 @@ func (a *App) RestartStack(wipe bool) (string, error) {
 	})
 }
 
-// ResetService deletes a service's volumes and starts it again.
+// ResetService deletes a service's volumes and starts it again. With no volume of its own to
+// delete it is a plain restart, and is logged as one: the Activity does not say data was deleted
+// when none was.
 func (a *App) ResetService(name string) (string, error) {
+	if !a.hasDataToDelete(name) {
+		return a.Restart(name)
+	}
 	return a.start("Reset "+name+" (data deleted)", name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.ResetService(ctx, out, name)
 	})
+}
+
+// hasDataToDelete: deleting the data of name (of the stack when empty) would delete a volume.
+// When that cannot be told, it is taken as yes, so the reset still runs and says what it did.
+func (a *App) hasDataToDelete(name string) bool {
+	plan, err := a.RestartPlan(name)
+	return err != nil || len(plan.Delete) > 0
 }
 
 func (a *App) UpdateAll() (string, error) {
@@ -964,6 +998,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 	a.mu.Unlock()
 	go func() {
 		out := newEventWriter(a.ctx, "logs:output", id, 0)
+		out.max = maxLogBatch
 		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, Timestamps: true, NoPrefix: true}, name)
 		out.Close()
 		ended := ctx.Err() == nil
@@ -1034,8 +1069,14 @@ type eventWriter struct {
 	id    string
 	limit int
 
+	// max are the most bytes a batch sends (0: no limit): of a log that writes faster, the oldest
+	// lines of the moment are left out (cut), and a line in their place says how many.
+	max int
+
 	mu      sync.Mutex
 	pending bytes.Buffer
+	head    []byte // the batch's first line, before the ones left out
+	skipped int    // lines left out of the batch
 	kept    bytes.Buffer
 	done    chan struct{}
 	stopped chan struct{}
@@ -1051,6 +1092,9 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pending.Write(p)
+	if w.max > 0 && w.pending.Len() > w.max {
+		w.cut()
+	}
 	if w.limit > 0 && w.kept.Len() < w.limit {
 		w.kept.Write(p)
 	}
@@ -1072,10 +1116,50 @@ func (w *eventWriter) loop() {
 	}
 }
 
+// maxLogBatch are the most bytes of a service's log sent at a time (each 100 ms): some 2,000 lines,
+// 20,000 a second. More would keep the app's window busy showing them.
+const maxLogBatch = 256 << 10
+
+// cut leaves out the oldest whole lines pending, down to half of max. The batch's first line stays:
+// it can be the end of one the last batch began.
+func (w *eventWriter) cut() {
+	b := w.pending.Bytes()
+	if w.head == nil {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return
+		}
+		w.head = append([]byte{}, b[:i+1]...)
+		b = b[i+1:]
+	}
+	from := len(b) - w.max/2
+	if from < 0 {
+		from = 0
+	}
+	j := bytes.IndexByte(b[from:], '\n')
+	if j < 0 {
+		// One line past max: it waits for its end.
+		rest := append([]byte{}, b...)
+		w.pending.Reset()
+		w.pending.Write(rest)
+		return
+	}
+	upto := from + j + 1
+	w.skipped += bytes.Count(b[:upto], []byte{'\n'})
+	rest := append([]byte{}, b[upto:]...)
+	w.pending.Reset()
+	w.pending.Write(rest)
+}
+
 func (w *eventWriter) flush() {
 	w.mu.Lock()
-	text := w.pending.String()
+	text := string(w.head)
+	if w.skipped > 0 {
+		text += fmt.Sprintf("… %d lines left out: the log writes faster than they can be shown …\n", w.skipped)
+	}
+	text += w.pending.String()
 	w.pending.Reset()
+	w.head, w.skipped = nil, 0
 	w.mu.Unlock()
 	if text != "" {
 		runtime.EventsEmit(w.ctx, w.event, map[string]string{"id": w.id, "text": text})

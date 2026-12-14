@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -122,6 +123,107 @@ func TestUploadS3SigV4(t *testing.T) {
 	}
 	if !strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(authHeader, "Signature=") {
 		t.Fatalf("unexpected SigV4 Authorization header: %q", authHeader)
+	}
+}
+
+func TestScheduleTimeValidation(t *testing.T) {
+	mgr := NewManager(filepath.Join(t.TempDir(), "backups.json"), nil)
+	base := BackupJob{Name: "db", Volumes: []string{"pgdata"}, Schedule: "daily"}
+
+	for _, bad := range []string{"25:99", "24:00", "12:60", "abc", "12", "1:5", "-1:00"} {
+		j := base
+		j.ScheduleTime = bad
+		if _, err := mgr.Save(j); err == nil {
+			t.Errorf("Save accepted invalid time %q", bad)
+		}
+	}
+	j := base
+	j.ScheduleTime = "3:05"
+	saved, err := mgr.Save(j)
+	if err != nil {
+		t.Fatalf("Save(3:05): %v", err)
+	}
+	if saved.ScheduleTime != "03:05" {
+		t.Errorf("ScheduleTime = %q, want 03:05", saved.ScheduleTime)
+	}
+
+	// A stored invalid time must not make the job run at the start of the day.
+	now := time.Date(2026, 12, 11, 0, 1, 0, 0, time.UTC)
+	if isDue(BackupJob{Schedule: "daily", ScheduleTime: "25:99", LastRun: now.Add(-2 * time.Hour)}, now) {
+		t.Error("daily with invalid time should fall back to 24h interval, not run at 00:01")
+	}
+	if pastScheduleTimeToday("25:99", now) {
+		t.Error("pastScheduleTimeToday should be false for an invalid time")
+	}
+}
+
+func TestNeverRunJobOmitsLastRun(t *testing.T) {
+	b, err := json.Marshal(BackupJob{Name: "db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "lastRun") {
+		t.Errorf("never-run job serialised lastRun: %s", b)
+	}
+}
+
+func TestRunJobReportsProgress(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
+	mgr.archive = func(ctx context.Context, v string) ([]byte, error) { return []byte("x"), nil }
+	job, err := mgr.Save(BackupJob{Name: "two", Volumes: []string{"a", "b"}, Destination: BackupDestination{Type: "local", LocalDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []RunProgress
+	mgr.SetProgressHook(func(p RunProgress) { got = append(got, p) })
+	if _, err := mgr.RunJob(context.Background(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Volume != "a" || got[1].Index != 2 || !got[2].Done {
+		t.Errorf("progress = %+v", got)
+	}
+}
+
+func TestPruneLocalRetentionOnlyTouchesExactVolume(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg-20260101-000000.tar.gz", 3*time.Hour)
+	write("pg-20260101-010000.tar.gz", 2*time.Hour)
+	write("pg-20260101-020000.tar.gz", 1*time.Hour)
+	others := []string{
+		"pg-replica-20251201-000000.tar.gz",
+		"pg-replica-20251201-010000.tar.gz",
+		"pg-replica-20251201-020000.tar.gz",
+		"pg-notes.tar.gz",
+	}
+	for i, n := range others {
+		write(n, time.Duration(10+i)*time.Hour)
+	}
+
+	pruneLocalRetention(dir, "pg", 1)
+
+	if _, err := os.Stat(filepath.Join(dir, "pg-20260101-020000.tar.gz")); err != nil {
+		t.Fatalf("newest pg archive should be kept: %v", err)
+	}
+	for _, n := range []string{"pg-20260101-000000.tar.gz", "pg-20260101-010000.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
+			t.Fatalf("old pg archive %s should be pruned, stat err=%v", n, err)
+		}
+	}
+	for _, n := range others {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Fatalf("%s belongs to another volume and must not be deleted: %v", n, err)
+		}
 	}
 }
 
