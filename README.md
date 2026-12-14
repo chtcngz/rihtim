@@ -39,7 +39,8 @@ gibi çalışır; Rıhtım'da açılan proje `docker compose up -d` ile açılan
 - **Rıhtım'ın override'ı** (`.rihtim/generated/override.yaml`) yalnızca eklemeleri tutar: kapalı
   servisler (`profiles: [rihtim-off]`), kapalı servise olan `depends_on`'ların düşürülmesi, gateway'in
   static config'i ve port'ları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen
-  env'ler, başka bir image sürümü, branch'ten build. Compose ≥ 2.24.4 gerekir (`!override`/`!reset`).
+  env'ler, başka bir image sürümü, branch'ten build. Compose ≥ 2.27 gerekir (`!override`/`!reset`;
+  2.24–2.26 include edilen servislerde ve extends'te env_file yollarını yanlış okur).
 - `build:` → context bir git reposundaysa çalışma kopyası derlenir, uygulamadan (ya da
   `rihtim ref`) branch seçilebilir; değilse klasörden düz build.
 - **Traefik:** projenin `traefik` servisi (ya da image'ı `traefik` olan ilk servis) gateway olur:
