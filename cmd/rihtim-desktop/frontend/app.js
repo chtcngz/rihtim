@@ -104,7 +104,8 @@ function serviceBusy(s) {
 
 function ago(iso) {
   const t = Date.parse(iso);
-  if (!t) return "";
+  // Go's zero time ("0001-01-01T00:00:00Z") parses to a large negative number: treat it as unset.
+  if (!t || t < 0) return "";
   const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
