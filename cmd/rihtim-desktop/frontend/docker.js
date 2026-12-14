@@ -325,53 +325,7 @@ function down() {
 
 // --- overview ---------------------------------------------------------------------------------------
 
-function crashBannerHTML() {
-  const h = dk.health;
-  if (!h || !h.totalAlerts) return "";
-  const items = [
-    ...(h.oomKilled || []).map((a) => ({ ...a, badge: "OOMKilled", cls: "bad" })),
-    ...(h.crashLoop || []).map((a) => ({ ...a, badge: "CrashLoop", cls: "bad" })),
-    ...(h.unhealthy || []).map((a) => ({ ...a, badge: "Unhealthy", cls: "warn" })),
-  ];
-  if (!items.length) return "";
-  const seen = new Set();
-  const uniq = items.filter((a) => {
-    const k = a.id + ":" + a.badge;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  return `<div class="crash-banner">
-    <div class="cb-head">
-      <span class="hi-icon">!</span>
-      <b>${uniq.length} container alert${uniq.length > 1 ? "s" : ""}</b>
-      <span class="dim small">Click an item to open its logs</span>
-    </div>
-    <div class="cb-list">${uniq.map((a) => `<span class="cb-pill ${a.cls}">
-      <button class="cb-main" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}" title="${esc(a.status)} — open logs">
-        <span class="cb-tag">${esc(a.badge)}</span>
-        <b>${esc(a.service || a.name)}</b>
-        ${a.project ? `<span class="tag">${esc(a.project)}</span>` : ""}
-        ${a.restartCount ? `<span class="mono small dim">×${a.restartCount}</span>` : ""}
-      </button>
-      <button class="cb-go" data-dk-goto="${esc(a.name)}" title="Show in Containers">↗</button>
-    </span>`).join("")}</div>
-  </div>`;
-}
-
-function quickLinksHTML() {
-  const links = dk.quickLinks || [];
-  if (!links.length) return "";
-  return `<div class="card quick-links">
-    <h2>Quick Links / Routes <span class="hint">Traefik routes, containers' local names and exposed ports</span></h2>
-    <div class="ql-list">${links.map((l) => `<button class="ql-item" data-open="${esc(l.url)}" title="Open ${esc(l.url)} in browser">
-      <span class="ql-kind ${esc(l.kind)}">${{ dashboard: "UI", route: "ROUTE", domain: "NAME" }[l.kind] || "PORT"}</span>
-      <span class="ql-label">${esc(l.label)}</span>
-      ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}
-      <span class="ql-arrow">↗</span>
-    </button>`).join("")}</div>
-  </div>`;
-}
+// The alarm strip (alarmStripHTML) and Quick Links (quickLinksHTML) are in dkoverview.js.
 
 function overviewHTML() {
   const info = dk.info;
@@ -388,15 +342,7 @@ function overviewHTML() {
   const reclaim = df.reduce((a, u) => a + u.reclaimable, 0);
   const netRx = stats.reduce((a, s) => a + s.netRx, 0), netTx = stats.reduce((a, s) => a + s.netTx, 0);
 
-  const h = dk.health || { unhealthy: [], crashLoop: [], oomKilled: [], totalAlerts: 0 };
-  const cUnhealthy = (h.unhealthy || []).length;
-  const cCrash = (h.crashLoop || []).length;
-  const cOOM = (h.oomKilled || []).length;
-  const alertChips = [
-    cUnhealthy ? `<span class="tile-pill warn">${cUnhealthy} unhealthy</span>` : "",
-    cCrash ? `<span class="tile-pill bad">${cCrash} crashloop</span>` : "",
-    cOOM ? `<span class="tile-pill bad">${cOOM} OOM</span>` : "",
-  ].filter(Boolean).join("");
+  const alertChips = alarmChipsHTML();
 
   const tiles = `<div class="tiles">
     <div class="tile"><div class="tl">CPU</div><div class="tv">${pct(cpuNow)}</div>
@@ -522,7 +468,7 @@ function overviewHTML() {
           </span>`}</td></tr>`;
       }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? "No running container in this stack." : "No container is running.") : "Measuring…"}</div>`}</div>`;
 
-  return `${down()}${crashBannerHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+  return `${down()}${alarmStripHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
 
 // --- containers --------------------------------------------------------------------------------------
@@ -948,7 +894,7 @@ async function prune(what) {
     "build-cache": ["Clear the build cache?", "The next builds start from scratch and take longer."],
     system: ["Clean up Docker?", "Removes stopped containers, unused networks, dangling images and the build cache. Volumes and images in use are kept."],
   }[what];
-  if (!(await api().Confirm(text[0], text[1]))) return;
+  if (!(await confirmPrune(what, text[0], text[1]))) return;
   toast("Cleaning up…", text[0].replace("?", ""));
   try {
     const out = await api().DockerPrune(what);
