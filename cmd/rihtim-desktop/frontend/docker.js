@@ -24,7 +24,7 @@ const dk = {
   quickLinks: null,
   hostAddress: "localhost",
   host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
-  filter: "",
+  filters: {},              // tab -> its filter text: each tab keeps its own
   show: { containers: "all", images: "all", volumes: "all" },
   collapsed: {},            // compose project -> true
   busy: {},                 // id -> true while an action runs
@@ -188,7 +188,7 @@ function renderDocker(main) {
 function renderToolbar() {
   const bar = $("#dk-toolbar");
   if (!bar) return;
-  const search = `<input type="search" id="dk-filter" placeholder="Filter…" value="${esc(dk.filter)}">`;
+  const search = `<input type="search" id="dk-filter" placeholder="Filter…" value="${esc(dkFilter())}">`;
   const seg = (kind, opts) => `<div class="seg">${opts.map(([k, t]) => `<button class="${dk.show[kind] === k ? "on" : ""}" data-dk-show="${kind}:${k}">${t}</button>`).join("")}</div>`;
   let html = "";
   if (dk.tab === "containers") {
@@ -532,16 +532,23 @@ function overviewHTML() {
 
 // --- containers --------------------------------------------------------------------------------------
 
+// The filter of the tab on screen: each tab has its own, so a container's name typed on Containers
+// does not empty Volumes.
+function dkFilter() { return dk.filters[dk.tab] || ""; }
+
 function matches(...fields) {
-  const f = dk.filter.trim().toLowerCase();
+  const f = dkFilter().trim().toLowerCase();
   return !f || fields.some((x) => String(x || "").toLowerCase().includes(f));
 }
 
+// A running container's published ports open in the browser; a stopped one's are only shown, since
+// nothing answers on them.
 function portLinks(c) {
   const host = dk.hostAddress || "localhost";
-  return (c.ports || []).filter((p) => p.public).map((p) => p.protocol === "tcp"
+  const on = c.state === "running";
+  return (c.ports || []).filter((p) => p.public).map((p) => p.protocol === "tcp" && on
     ? `<button class="link mono small" data-open="http://${esc(host)}:${p.public}" title="Open http://${esc(host)}:${p.public} (${p.private} in the container)">${p.public}↗</button>`
-    : `<span class="mono small dim">${p.public}/${esc(p.protocol)}</span>`).join(" ");
+    : `<span class="mono small dim"${on ? "" : ` title="Not running: nothing answers on ${p.public}"`}>${p.public}/${esc(p.protocol)}</span>`).join(" ");
 }
 
 // A running container's name under .localhost, when the proxy listens: its first one (a label's,
@@ -595,7 +602,7 @@ function containersHTML() {
       + (nDone ? `<span class="st-count done">● ${nDone} completed</span>` : "")
       + (nFail ? `<span class="st-count fail">● ${nFail} failed</span>` : "");
   }
-  if (!list.length) return `${down()}<div class="note">No container${dk.filter ? " matches" : ""}.</div>`;
+  if (!list.length) return `${down()}<div class="note">No container${dkFilter() ? " matches" : ""}.</div>`;
   const rows = groups.map((g) => {
     const run = g.items.filter((c) => c.state === "running").length;
     const cpu = g.items.reduce((a, c) => a + (dk.stats[c.id] ? dk.stats[c.id].cpu : 0), 0);
@@ -630,6 +637,9 @@ function containerState(c) {
   if (c.state === "dead") return { cls: "fail", label: "Dead" };
   if (c.state === "created") return { cls: "stop", label: "Created" };
   if (exit && exit[1] === "0") return { cls: "done", label: "Completed" };
+  // 255 is what Docker gives the containers it stopped when Docker Desktop or the engine restarted:
+  // they did not fail, they were stopped with it.
+  if (exit && exit[1] === "255") return { cls: "stop", label: "Stopped", tip: "Exited with 255: stopped when Docker restarted" };
   if (exit && exit[1] !== "0") return { cls: "fail", label: `Failed · ${exit[1]}` };
   return { cls: "stop", label: "Stopped" };
 }
@@ -647,7 +657,7 @@ function containerRow(c) {
     <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
-    <td class="small"><span class="st-badge ${st.cls}">${esc(st.label)}</span><div class="sub dim">${esc(c.status)}</div></td>
+    <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span><div class="sub dim">${esc(c.status)}</div></td>
     <td class="acts">${b ? `<span class="spin">●</span>` : `
       ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">■</button>`
         : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">▶</button>`
@@ -681,7 +691,7 @@ function imagesHTML() {
   const sum = $("#dk-summary");
   if (sum) sum.textContent = `${list.length} images · ${bytes(total)} (${bytes(unique)} of their own)${dk.objectsLoading ? " · refreshing…" : ""}`;
   const max = Math.max(1, ...list.map((im) => im.size));
-  if (!list.length) return `<div class="note">No image${dk.filter || show !== "all" ? " matches" : ""}.</div>`;
+  if (!list.length) return `<div class="note">No image${dkFilter() || show !== "all" ? " matches" : ""}.</div>`;
   return `<table class="grid dk-table">
     <tr><th class="im-name">Image</th><th>ID</th><th style="width:18%">Size</th><th>Own</th><th>Created</th><th>Used by</th><th class="acts-h">Actions</th></tr>
     ${list.map((im) => {
@@ -718,7 +728,7 @@ function volumesHTML() {
   const sum = $("#dk-summary");
   if (sum) sum.textContent = `${list.length} volumes · ${bytes(total)}${dk.objectsLoading ? " · refreshing…" : ""}`;
   const max = Math.max(1, ...list.map((v) => v.size));
-  if (!list.length) return `<div class="note">No volume${dk.filter || show !== "all" ? " matches" : ""}.</div>`;
+  if (!list.length) return `<div class="note">No volume${dkFilter() || show !== "all" ? " matches" : ""}.</div>`;
   return `<table class="grid dk-table">
     <tr><th>Volume</th><th>Project</th><th style="width:22%">Size</th><th>Used by</th><th>Driver</th><th></th></tr>
     ${list.map((v) => {
@@ -990,7 +1000,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.dkCollapse !== undefined) { dk.collapsed[d.dkCollapse] = !dk.collapsed[d.dkCollapse]; return paintDocker(); }
   if (d.dkGoto) {
-    dk.tab = "containers"; dk.filter = d.dkGoto; dk.show.containers = "all";
+    dk.tab = "containers"; dk.filters.containers = d.dkGoto; dk.show.containers = "all";
     return render();
   }
   if (d.dkAct) {
@@ -1052,7 +1062,7 @@ document.addEventListener("click", async (ev) => {
 
 document.addEventListener("input", (ev) => {
   if (ev.target.id !== "dk-filter") return;
-  dk.filter = ev.target.value;
+  dk.filters[dk.tab] = ev.target.value;
   paintDocker();
 });
 

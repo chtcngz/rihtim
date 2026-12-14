@@ -8,6 +8,16 @@ const on = (name, fn) => window.runtime.EventsOn(name, fn);
 // Lines kept of a followed log, and of one the developer reads back or searches in.
 const MAX_LOG_LINES = 5000;
 const MAX_OLDER_LINES = 20000;
+
+// A click on a modal's backdrop closes it, but only when the press started on that backdrop too:
+// a text selection dragged from an input out onto the backdrop also ends in a click there, and
+// must not throw away what was typed. Capture on window runs before every modal's own handler.
+let pressedOn = null;
+window.addEventListener("mousedown", (ev) => { pressedOn = ev.target; }, true);
+window.addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (t && t.classList && t.classList.contains("modal-back") && pressedOn !== t) ev.stopImmediatePropagation();
+}, true);
 const WHERE = {
   docker: "Docker",
   host: "Your machine",

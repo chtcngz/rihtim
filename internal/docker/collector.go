@@ -604,12 +604,12 @@ func isCrashLoop(state string, ins ContainerInspectSummary) bool {
 }
 
 // gaveUp: it crashed, was restarted, and is down now with nothing to start it again, as a service
-// with restart: on-failure:5 is after its fifth try. Stopped by a signal (docker stop) is not a failure.
+// with restart: on-failure:5 is after its fifth try. Stopped by a signal (docker stop), or with Docker itself (255), is not a failure.
 func gaveUp(state string, ins ContainerInspectSummary) bool {
 	if ins.Running || ins.Restarting || strings.EqualFold(state, "restarting") || strings.EqualFold(state, "running") {
 		return false
 	}
-	return ins.RestartCount > 0 && ins.ExitCode != 0 && ins.ExitCode != 143 && ins.ExitCode != 130
+	return ins.RestartCount > 0 && ins.ExitCode != 0 && ins.ExitCode != 143 && ins.ExitCode != 130 && ins.ExitCode != 255
 }
 
 func appendSampleFloat(buf []float64, v float64, limit int) []float64 {

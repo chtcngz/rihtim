@@ -19,6 +19,7 @@ func TestCrashLoopAndGaveUp(t *testing.T) {
 		{"on-failure:5 gave up", "exited", ContainerInspectSummary{RestartCount: 5, ExitCode: 1}, false, true},
 		{"crashed once, no restart policy", "exited", ContainerInspectSummary{ExitCode: 1}, false, false},
 		{"stopped by docker stop after restarts", "exited", ContainerInspectSummary{RestartCount: 3, ExitCode: 143}, false, false},
+		{"stopped when Docker restarted", "exited", ContainerInspectSummary{RestartCount: 2, ExitCode: 255}, false, false},
 		{"a job that finished", "exited", ContainerInspectSummary{RestartCount: 1, ExitCode: 0}, false, false},
 	}
 	for _, c := range cases {
