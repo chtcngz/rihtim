@@ -24,7 +24,7 @@ type ContainerAlert struct {
 	Name         string `json:"name"`
 	Project      string `json:"project,omitempty"`
 	Service      string `json:"service,omitempty"`
-	Reason       string `json:"reason"` // unhealthy | crashloop | oom
+	Reason       string `json:"reason"` // unhealthy | crashloop | failed | oom
 	Status       string `json:"status"`
 	RestartCount int    `json:"restartCount,omitempty"`
 	ExitCode     int    `json:"exitCode,omitempty"`
@@ -32,8 +32,11 @@ type ContainerAlert struct {
 
 // ContainerHealthSummary groups abnormal container states for the Overview banner and summary tile.
 type ContainerHealthSummary struct {
-	Unhealthy   []ContainerAlert `json:"unhealthy"`
-	CrashLoop   []ContainerAlert `json:"crashLoop"`
+	Unhealthy []ContainerAlert `json:"unhealthy"`
+	CrashLoop []ContainerAlert `json:"crashLoop"`
+	// Exited with an error after restarts, and Docker starts it no more (on-failure:N gave up, or
+	// the developer stopped it while it crashed): down, not looping.
+	Failed      []ContainerAlert `json:"failed"`
 	OOMKilled   []ContainerAlert `json:"oomKilled"`
 	TotalAlerts int              `json:"totalAlerts"`
 }
@@ -301,6 +304,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		Health: ContainerHealthSummary{
 			Unhealthy: []ContainerAlert{},
 			CrashLoop: []ContainerAlert{},
+			Failed:    []ContainerAlert{},
 			OOMKilled: []ContainerAlert{},
 		},
 		TopDisk:  []DiskConsumer{},
@@ -363,6 +367,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	isLocalHost := act.Type == ContextLocal || act.Type == ContextUnix || act.Type == ContextNpipe
 	for i := range containers {
 		c := &containers[i]
+		failed := false
 		if ins, ok := inspectByID[c.ID]; ok {
 			c.RestartCount = ins.RestartCount
 			c.OOMKilled = ins.OOMKilled
@@ -371,6 +376,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 				c.Health = ins.Health
 			}
 			c.CrashLoop = isCrashLoop(c.State, ins)
+			failed = gaveUp(c.State, ins)
 			if isLocalHost && ins.LogPath != "" {
 				if fi, statErr := os.Stat(ins.LogPath); statErr == nil {
 					c.LogSize = fi.Size()
@@ -398,6 +404,12 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 				Reason: "crashloop", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
 			})
 		}
+		if failed {
+			snap.Health.Failed = append(snap.Health.Failed, ContainerAlert{
+				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
+				Reason: "failed", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
+			})
+		}
 
 		bloat := c.SizeRw + c.LogSize
 		if bloat > 0 || c.SizeRootFs > 0 {
@@ -413,7 +425,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 			})
 		}
 	}
-	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.OOMKilled)
+	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.Failed) + len(snap.Health.OOMKilled)
 	snap.Containers = containers
 	snap.DomainsDirect = reachesContainers(isLocalHost, hostAddr, snap.Info)
 	snap.Domains = DomainTable(containers, hostAddr, snap.DomainsDirect)
@@ -582,17 +594,22 @@ func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containe
 	return stats
 }
 
+// isCrashLoop: Docker restarts it now, or it runs again only moments after several restarts. A
+// container that is down for good is not looping, however often it restarted: see gaveUp.
 func isCrashLoop(state string, ins ContainerInspectSummary) bool {
 	if strings.EqualFold(state, "restarting") || ins.Restarting {
 		return true
 	}
-	if ins.RestartCount >= 3 && (!ins.Running || time.Since(ins.StartedAt) < 10*time.Minute) {
-		return true
+	return ins.Running && ins.RestartCount >= 3 && time.Since(ins.StartedAt) < 10*time.Minute
+}
+
+// gaveUp: it crashed, was restarted, and is down now with nothing to start it again, as a service
+// with restart: on-failure:5 is after its fifth try. Stopped by a signal (docker stop) is not a failure.
+func gaveUp(state string, ins ContainerInspectSummary) bool {
+	if ins.Running || ins.Restarting || strings.EqualFold(state, "restarting") || strings.EqualFold(state, "running") {
+		return false
 	}
-	if !ins.Running && ins.ExitCode != 0 && ins.RestartCount > 0 {
-		return true
-	}
-	return false
+	return ins.RestartCount > 0 && ins.ExitCode != 0 && ins.ExitCode != 143 && ins.ExitCode != 130
 }
 
 func appendSampleFloat(buf []float64, v float64, limit int) []float64 {
