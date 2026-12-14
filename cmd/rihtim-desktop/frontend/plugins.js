@@ -9,12 +9,14 @@ const EXT = {
   ws: {},           // id -> draft of the workspace's Kafka given by hand
   manual: {},       // id -> draft of the brokers added by hand
   port: {},         // id -> draft of the port
+  portErr: {},      // id -> why the port was refused
 };
 
 const EXT_STATE = {
   running: ["on", "running"],
   created: ["", "starting"],
   stopped: ["", "stopped"],
+  failed: ["bad", "did not start"],
   waiting: ["warnt", "waiting for Kafka"],
   absent: ["", "not installed"],
 };
@@ -64,7 +66,7 @@ function extCard(x) {
     ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Install</button>`
     : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">Open</button>` : ""}
        <button class="btn ${EXT.open[x.id] ? "on" : ""}" data-ext="settings" data-id="${esc(x.id)}">Settings</button>
-       ${x.state === "stopped"
+       ${x.state === "stopped" || x.state === "failed"
           ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>▶ Start</button>`
           : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="Stop it and keep it stopped, whatever the workspace">■ Stop</button>`}
        <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Uninstall</button>`;
@@ -73,7 +75,7 @@ function extCard(x) {
       <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
     <div class="dim">${esc(x.description)}</div>
     ${x.installed ? extConnections(x, conns) : extNeeds(x)}
-    ${x.problem ? `<div class="note warn small">⚠ ${esc(x.problem)}</div>` : ""}
+    ${x.problem ? `<div class="note ${x.state === "failed" ? "error" : "warn"} small">⚠ ${esc(x.problem)}</div>` : ""}
     ${x.installed && x.state === "waiting" && x.workspace && !EXT.open[x.id] ? extWorkspaceForm(x, true) : ""}
     <div class="row ext-acts">${acts}${x.installed && x.state === "running" ? `<span class="mono dim selectable">${esc(x.url)}</span>` : ""}</div>
     ${x.installed && EXT.open[x.id] ? extSettings(x) : ""}
@@ -159,6 +161,7 @@ function extSettings(x) {
     <label class="field"><span>Port on this machine</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
       <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${String(port) === String(x.port) ? "disabled" : ""}>Change</button>
       <span class="small dim">127.0.0.1 only</span></div></label>
+    ${EXT.portErr[x.id] ? `<div class="note warn small" data-extporterr="${esc(x.id)}">⚠ ${esc(EXT.portErr[x.id])}</div>` : ""}
     ${x.config ? `<div class="small dim" style="margin:6px 0">application.yml, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
   </div>`;
 }
@@ -224,9 +227,15 @@ document.addEventListener("click", async (ev) => {
       return extCall("SetExtensionManual", id, list);
     }
     case "port": {
+      // A port held is refused before anything changes: say so beside it, and keep the draft.
       const p = Number(EXT.port[id]);
-      delete EXT.port[id];
-      return extCall("SetExtensionPort", id, p);
+      try {
+        await api().SetExtensionPort(id, p);
+        delete EXT.port[id]; delete EXT.portErr[id];
+      } catch (e) {
+        EXT.portErr[id] = String(e).replace(/^Error:\s*/, "").replace(/^./, (c) => c.toUpperCase()) + ".";
+      }
+      return extRefresh();
     }
   }
 });
@@ -248,6 +257,11 @@ function extInput(ev) {
     if (el.tagName === "SELECT" && el.dataset.extm === "protocol") return paintExtensions();
   } else if (el.dataset.extport !== undefined) {
     EXT.port[id] = el.value;
+    if (EXT.portErr[id]) {
+      delete EXT.portErr[id];
+      const n = document.querySelector(`[data-extporterr="${id}"]`);
+      if (n) n.remove();
+    }
     const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
     const x = extFind(id);
     if (b && x) b.disabled = String(el.value) === String(x.port) || !(Number(el.value) > 0);

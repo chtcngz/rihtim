@@ -14,13 +14,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 
@@ -111,6 +115,9 @@ type Installed struct {
 	// Each workspace's own Kafka, by its folder, given by hand where none was found (or to correct
 	// the one found). It is that workspace's alone.
 	Workspaces map[string]Connection `json:"workspaces,omitempty"`
+	// What went wrong the last time, shown on its card until the next change (a port that could
+	// not be had…).
+	Problem string `json:"problem,omitempty"`
 }
 
 type stateFile struct {
@@ -321,7 +328,8 @@ func jaasQuote(s string) string {
 type Status struct {
 	Plugin
 	Installed bool `json:"installed"`
-	// running | stopped (by the developer) | waiting (no connection: not started) | created | absent
+	// running | stopped (by the developer) | waiting (no connection: not started) | created |
+	// failed (its container was made and did not start, or stopped by itself) | absent
 	State   string `json:"state"`
 	URL     string `json:"url"`
 	Port    int    `json:"port"`
@@ -368,7 +376,8 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 			}
 		}
 		conns := connections(inst, ws)
-		id, running := container(ctx, p.ID)
+		id, cstate := containerState(ctx, p.ID)
+		running := cstate == "running" || cstate == "restarting"
 		var on map[string]bool
 		if id != "" {
 			on = setOf(docker.ContainerNetworks(ctx, id))
@@ -383,11 +392,23 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 		if data, err := os.ReadFile(filepath.Join(m.pluginDir(p.ID), "generated", "application.yml")); err == nil {
 			s.Config = string(data)
 		}
+		s.Problem = inst.Problem
 		switch {
 		case running:
 			s.State = "running"
 		case inst.Stopped:
 			s.State = "stopped"
+		case id != "" && (cstate == "exited" || cstate == "dead" || (cstate == "created" && startError(ctx, id) != "")):
+			// Not "starting": docker made the container and could not start it (a port taken…),
+			// or it stopped by itself.
+			s.State = "failed"
+			if s.Problem == "" {
+				if why := startError(ctx, id); why != "" {
+					s.Problem = "Its container did not start: " + why
+				} else {
+					s.Problem = "Its container stopped by itself (" + cstate + "): see its logs."
+				}
+			}
 		case p.needsKafka() && len(conns) == 0:
 			s.State = "waiting"
 			if ws == nil {
@@ -413,16 +434,32 @@ func setOf(items []string) map[string]bool {
 
 // container is the extension's container in the common project, and whether it runs.
 func container(ctx context.Context, id string) (string, bool) {
+	cid, state := containerState(ctx, id)
+	return cid, state == "running" || state == "restarting"
+}
+
+// containerState is the extension's container in the common project and its state (created,
+// running, exited…).
+func containerState(ctx context.Context, id string) (string, string) {
 	text, err := run.Output(ctx, "", "docker", "ps", "-a",
 		"--filter", "label=com.docker.compose.project="+Project,
 		"--filter", "label=com.docker.compose.service="+id,
 		"--format", "{{.ID}} {{.State}}")
 	if err != nil {
-		return "", false
+		return "", ""
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	cid, state, _ := strings.Cut(line, " ")
-	return cid, state == "running" || state == "restarting"
+	return cid, state
+}
+
+// startError is why docker could not start the container ("" when it did not say).
+func startError(ctx context.Context, cid string) string {
+	text, err := run.Output(ctx, "", "docker", "inspect", "--format", "{{.State.Error}}", cid)
+	if err != nil {
+		return ""
+	}
+	return dockerReason(text)
 }
 
 func networkExists(ctx context.Context, name string) bool {
@@ -448,6 +485,7 @@ func (m *Manager) Install(ctx context.Context, id string, ws *Workspace, out io.
 	}
 	inst.Version = p.Version
 	inst.Stopped = false
+	inst.Problem = ""
 	if err := m.writeFiles(p, inst); err != nil {
 		m.mu.Unlock()
 		return err
@@ -509,7 +547,24 @@ func (m *Manager) Uninstall(ctx context.Context, id string, out io.Writer) error
 		return err
 	}
 	fmt.Fprintf(out, "%s removed\n", p.Name)
+	if len(st.Plugins) == 0 {
+		removeNetwork(ctx, out)
+	}
 	return nil
+}
+
+// removeNetwork removes the common project's network once no extension is left: compose made it
+// for them, and nothing else uses it.
+func removeNetwork(ctx context.Context, out io.Writer) {
+	name := Project + "_default"
+	if !networkExists(ctx, name) {
+		return
+	}
+	if _, err := run.Output(ctx, "", "docker", "network", "rm", name); err != nil {
+		fmt.Fprintf(out, "warning: the network %s is left: %v\n", name, err)
+		return
+	}
+	fmt.Fprintf(out, "network %s removed\n", name)
 }
 
 // SetStopped stops the extension and keeps it stopped (on: false), or lets it run again.
@@ -563,21 +618,141 @@ func (m *Manager) SetManual(id string, conns []Connection) error {
 	return m.update(id, func(inst *Installed) error { inst.Manual = clean; return nil })
 }
 
-// SetPort changes the port on this machine; Sync recreates the container.
-func (m *Manager) SetPort(id string, port int) error {
+// CheckPort tells why the extension cannot move to port, nil when it can: not a port, or held by
+// a container or a program on this machine. Its own container is not counted.
+func (m *Manager) CheckPort(ctx context.Context, id string, port int) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("%d is not a port", port)
 	}
-	p, err := find(id)
-	if err != nil {
+	if _, err := find(id); err != nil {
 		return err
 	}
-	return m.update(id, func(inst *Installed) error {
-		inst.Port = port
-		return m.writeFiles(p, inst)
-	})
+	self, _ := container(ctx, id)
+	if why := portHolder(ctx, port, self); why != "" {
+		return fmt.Errorf("port %d is %s: choose another one", port, why)
+	}
+	return nil
 }
 
+// SetPort changes the port on this machine, after CheckPort, and makes the container again on it.
+// When it does not start there, the old port is put back, the container is made again on it, and
+// the card says what happened.
+func (m *Manager) SetPort(ctx context.Context, id string, port int, ws *Workspace, out io.Writer) error {
+	if err := m.CheckPort(ctx, id, port); err != nil {
+		return err
+	}
+	p, _ := find(id)
+	old := 0
+	if err := m.update(id, func(inst *Installed) error {
+		old = inst.Port
+		inst.Port = port
+		return m.writeFiles(p, inst)
+	}); err != nil {
+		return err
+	}
+	if old == port {
+		return nil
+	}
+	fmt.Fprintf(out, "%s: moving from port %d to %d\n", p.Name, old, port)
+	tail := &tailWriter{}
+	err := m.Recreate(ctx, id, ws, io.MultiWriter(out, tail))
+	if err == nil {
+		return nil
+	}
+	why := tail.reason()
+	if why == "" {
+		why = err.Error()
+	}
+	fmt.Fprintf(out, "%s: it did not start on port %d (%s); going back to port %d\n", p.Name, port, why, old)
+	if uerr := m.update(id, func(inst *Installed) error {
+		inst.Port = old
+		inst.Problem = fmt.Sprintf("Could not move to port %d: %s. It is back on port %d.", port, why, old)
+		return m.writeFiles(p, inst)
+	}); uerr != nil {
+		return errors.Join(err, uerr)
+	}
+	if rerr := m.Recreate(ctx, id, ws, out); rerr != nil {
+		return fmt.Errorf("port %d: %s; going back to port %d failed too: %w", port, why, old, rerr)
+	}
+	return fmt.Errorf("port %d: %s; it is back on port %d", port, why, old)
+}
+
+// portHolder tells what holds port on this machine ("" when nothing): a container publishing it
+// (other than self), or a program listening on it. A variable for the tests.
+var portHolder = holderOf
+
+func holderOf(ctx context.Context, port int, self string) string {
+	text, err := run.Output(ctx, "", "docker", "ps", "--filter", "publish="+strconv.Itoa(port), "--format", "{{.ID}} {{.Names}}")
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+			cid, name, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if cid == "" || (self != "" && (strings.HasPrefix(self, cid) || strings.HasPrefix(cid, self))) {
+				continue
+			}
+			return "used by the container " + name
+		}
+	}
+	// Docker takes it on 127.0.0.1; a program on every address (0.0.0.0) holds it there too.
+	for _, addr := range []string{"127.0.0.1", "0.0.0.0"} {
+		l, err := net.Listen("tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
+		if err == nil {
+			l.Close()
+			continue
+		}
+		if runtime.GOOS != "windows" && port < 1024 && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM)) {
+			// A port below 1024 is the engine's to take, not this user's: nothing is known.
+			return ""
+		}
+		msg := err.Error()
+		if strings.Contains(msg, "access permissions") || strings.Contains(msg, "forbidden by its access") {
+			return "reserved on this machine (Windows keeps some ports for Hyper-V and WSL)"
+		}
+		return "used by another program"
+	}
+	return ""
+}
+
+// tailWriter keeps the end of what a command wrote, to tell why it failed.
+type tailWriter struct{ buf []byte }
+
+func (t *tailWriter) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 8192 {
+		t.buf = t.buf[len(t.buf)-8192:]
+	}
+	return len(p), nil
+}
+
+// reason is the last error docker wrote, said briefly.
+func (t *tailWriter) reason() string {
+	lines := strings.Split(strings.TrimSpace(string(t.buf)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(strings.ToLower(lines[i]), "error") {
+			return dockerReason(lines[i])
+		}
+	}
+	return ""
+}
+
+// dockerReason says a docker error briefly: a port taken is "the port is already in use".
+func dockerReason(msg string) string {
+	msg = strings.TrimSpace(msg)
+	low := strings.ToLower(msg)
+	switch {
+	case msg == "":
+		return ""
+	case strings.Contains(low, "port is already allocated") || strings.Contains(low, "address already in use") || strings.Contains(low, "only one usage"):
+		return "the port is already in use"
+	case strings.Contains(low, "access permissions") || strings.Contains(low, "forbidden by its access"):
+		return "the port is reserved on this machine"
+	}
+	if len(msg) > 240 {
+		msg = msg[:237] + "..."
+	}
+	return msg
+}
+
+// update changes the extension's settings; the problem shown on its card goes with any change.
 func (m *Manager) update(id string, change func(*Installed) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -586,6 +761,7 @@ func (m *Manager) update(id string, change func(*Installed) error) error {
 	if inst == nil {
 		return fmt.Errorf("%s is not installed", id)
 	}
+	inst.Problem = ""
 	if err := change(inst); err != nil {
 		return err
 	}
