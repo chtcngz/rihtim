@@ -203,7 +203,7 @@ func TestE2E(t *testing.T) {
 		t.Fatalf("with nothing to connect to: %+v", st)
 	}
 	// Given by hand for that workspace, it starts again; the other workspaces are not affected.
-	must(t, m.SetWorkspaceKafka("akhq", empty, &plugins.Connection{Bootstrap: "kafka:29092", Network: "e2e-one_backend"}))
+	must(t, m.SetWorkspaceConnection("akhq", empty, &plugins.Connection{Bootstrap: "kafka:29092", Network: "e2e-one_backend"}))
 	must(t, m.Sync(ctx, ws3, w))
 	if got := clusters(t, 8085); strings.Join(got, ",") != "ws-e2e-none" {
 		t.Fatalf("given by hand: %v", got)
