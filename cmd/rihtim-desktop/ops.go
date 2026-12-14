@@ -184,6 +184,34 @@ func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.B
 	return a.backups.BackupVolumeNow(ctx, volume, dir, stopContainers)
 }
 
+// BackupArchives lists the local backups of volume, newest first, from the default backup folder and
+// the folders of the schedules that back it up.
+func (a *App) BackupArchives(volume string) []backup.BackupArtifact {
+	return a.backups.Archives(volume, "")
+}
+
+// ChooseBackupArchive asks for a .tar.gz backup file to restore into volume ("" when cancelled).
+func (a *App) ChooseBackupArchive(volume string) (string, error) {
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:            "Backup to restore into " + volume,
+		DefaultDirectory: backup.DefaultBackupDir(),
+		Filters:          []runtime.FileFilter{{DisplayName: "Volume backups (*.tar.gz)", Pattern: "*.tar.gz;*.tgz"}},
+	})
+}
+
+// RestoreVolume replaces the data of volume with the backup at source. The containers using the
+// volume are stopped for it and started again after. With safetyBackup, the data the volume holds now
+// is first saved to the "before-restore" folder of the default backup folder.
+func (a *App) RestoreVolume(volume, source string, safetyBackup bool) (backup.RestoreResult, error) {
+	opts := backup.RestoreOptions{}
+	if safetyBackup {
+		opts.SafetyBackupDir = backup.SafetyBackupDir()
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Minute)
+	defer cancel()
+	return a.backups.RestoreVolume(ctx, volume, source, opts)
+}
+
 // --- Audit Log -----------------------------------------------------------------------------------
 
 // AuditLog returns recent persistent action entries filtered by action category and search text.
