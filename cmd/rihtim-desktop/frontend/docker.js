@@ -719,7 +719,7 @@ function openLogs(target, tail) {
     id: `dk${++dk.logSeq}-${Date.now()}`, tail: tail || prev.tail || 1000,
     lines: [], view: [], next: {}, older: "", loaded: false, error: "",
     sources: [], colors: {}, hidden: same ? prev.hidden : {},
-    filter: same ? prev.filter : "", level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
+    filter: same ? prev.filter : "", regex: !!prev.regex, context: prev.context || 0, level: prev.level || "", time: prev.time !== false, wrap: !!prev.wrap, follow: true,
   };
   dk.modal = { kind: "logs" };
   paintModalDk();
@@ -821,7 +821,7 @@ function paintLogModal(host) {
       <button class="btn" data-dk-copy title="Copy the lines shown">Copy</button>
       <button class="btn" data-dk-close>Close</button></div>
     ${l.multi ? `<div class="log-sources" id="dk-log-sources"></div>` : ""}
-    <div class="dk-logbox">${logToolbar(l)}<div class="log ${l.wrap ? "wrap" : ""}" id="dk-log"></div></div>
+    <div class="dk-logbox">${logToolbar(l)}${logBoxHTML(l)}</div>
   </div>`;
   setDkSources(l, l.sources);
   paintLog(l);
@@ -969,7 +969,7 @@ document.addEventListener("click", async (ev) => {
   if (d.dkClose !== undefined) return askCloseModalDk();
   if (d.dkCopy !== undefined) {
     const l = dk.log;
-    await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.lines.filter((line) => lineVisible(l, line))) : dk.modal.text);
+    await api().CopyText(dk.modal.kind === "logs" ? logText(l, l.view) : dk.modal.text);
     return toast("Copied");
   }
   if (d.dkRmi) {
@@ -1008,6 +1008,7 @@ document.addEventListener("keydown", (ev) => {
     ev.target.value = "";
     ev.target.blur();
     dk.log.filter = "";
+    paintFilter(dk.log);
     return paintLog(dk.log);
   }
   askCloseModalDk();
