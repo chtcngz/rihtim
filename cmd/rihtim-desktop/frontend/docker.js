@@ -1210,13 +1210,13 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.dkImage) {
     if (dk.modal) closeModalDk();
-    dk.tab = "images"; dk.filter = d.dkImage; dk.show.images = "all";
+    dk.tab = "images"; dk.filters.images = d.dkImage; dk.show.images = "all";
     if (state.view !== "docker") state.view = "docker";
     return render();
   }
   if (d.dkVol) {
     if (dk.modal) closeModalDk();
-    dk.tab = "volumes"; dk.filter = d.dkVol; dk.show.volumes = "all";
+    dk.tab = "volumes"; dk.filters.volumes = d.dkVol; dk.show.volumes = "all";
     return render();
   }
   if (d.dkUpdates !== undefined) return dkCheckUpdates(null, true);
