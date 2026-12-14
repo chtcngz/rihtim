@@ -27,12 +27,14 @@ type LogSource struct {
 
 // LogLine is a line of a followed log (Line: Docker's timestamp, a space, the text), or a note about
 // its source: Note "started" (it runs again, or is new), "stopped", or "error" with Error (its log
-// cannot be read: it is not followed anymore).
+// cannot be read: it is not followed anymore). Note "skipped" (of no source) tells that the logs
+// wrote faster than they can be shown: the Skipped lines before the batch's were left out.
 type LogLine struct {
-	Source string `json:"src"`
-	Line   string `json:"line,omitempty"`
-	Note   string `json:"note,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Source  string `json:"src"`
+	Line    string `json:"line,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
 }
 
 // LogBatch is what a followed log adds: its lines, and its sources when they changed.
@@ -46,7 +48,7 @@ type LogBatch struct {
 // then the lines as they are written. The containers are looked at again every 2 s: one that runs
 // again is followed from its last line on, a new one (compose up recreates them) from its first.
 func FollowLogs(ctx context.Context, id, project string, tail int, emit func(LogBatch)) error {
-	f := follower{streams: &engineLogs{id: id, project: project}, tail: tail, poll: 2 * time.Second, flush: 100 * time.Millisecond, emit: emit}
+	f := follower{streams: &engineLogs{id: id, project: project}, tail: tail, poll: 2 * time.Second, flush: 100 * time.Millisecond, max: maxBatchLines, emit: emit}
 	return f.run(ctx)
 }
 
@@ -59,11 +61,67 @@ type logStreams interface {
 	read(ctx context.Context, id, since string, tail int, follow bool, line func(string)) error
 }
 
+// maxBatchLines are the most lines a followed log sends at a time (each 100 ms): 20,000 a second
+// are more than anyone reads, and more would keep the app's window busy showing them.
+const maxBatchLines = 2000
+
 type follower struct {
 	streams     logStreams
 	tail        int
 	poll, flush time.Duration
+	max         int // lines of a batch, at most (0: no limit)
 	emit        func(LogBatch)
+}
+
+// pendingLines are the lines and notes of a batch, of its lines the last max (0: all): logs that
+// write faster than that lose their oldest lines of the moment, and the batch says how many.
+type pendingLines struct {
+	max     int
+	lines   []LogLine
+	count   int // of lines, not notes
+	skipped int
+}
+
+func (p *pendingLines) add(l LogLine) {
+	p.lines = append(p.lines, l)
+	if l.Note != "" {
+		return
+	}
+	p.count++
+	// Cut in bulk: once for each max lines more.
+	if p.max > 0 && p.count >= 2*p.max {
+		p.cut()
+	}
+}
+
+// cut drops the oldest lines past max; the notes stay.
+func (p *pendingLines) cut() {
+	drop := p.count - p.max
+	if p.max == 0 || drop <= 0 {
+		return
+	}
+	kept := p.lines[:0]
+	for _, l := range p.lines {
+		if drop > 0 && l.Note == "" {
+			drop--
+			p.skipped++
+			continue
+		}
+		kept = append(kept, l)
+	}
+	clear(p.lines[len(kept):])
+	p.lines, p.count = kept, p.max
+}
+
+// take is the batch, and empties p.
+func (p *pendingLines) take() []LogLine {
+	p.cut()
+	out := p.lines
+	if p.skipped > 0 {
+		out = append([]LogLine{{Note: "skipped", Skipped: p.skipped}}, out...)
+	}
+	p.lines, p.count, p.skipped = nil, 0, 0
+	return out
 }
 
 // followed is a source as the follower knows it.
@@ -130,11 +188,11 @@ func (f *follower) run(ctx context.Context) error {
 	f.emit(first)
 
 	events := make(chan logEvent, 1024)
-	var pending []LogLine
+	pending := pendingLines{max: f.max}
 	start := func(st *followed, note bool) {
 		st.active, st.running = true, st.src.Running
 		if note {
-			pending = append(pending, LogLine{Source: st.src.Name, Note: "started"})
+			pending.add(LogLine{Source: st.src.Name, Note: "started"})
 		}
 		// Read again from its last line; a log not read yet, from its start (the last tail of it).
 		since, tail := st.since, 0
@@ -178,15 +236,15 @@ func (f *follower) run(ctx context.Context) error {
 				if !st.saw(ev.line) {
 					continue
 				}
-				pending = append(pending, LogLine{Source: st.src.Name, Line: ev.line})
+				pending.add(LogLine{Source: st.src.Name, Line: ev.line})
 			case ctx.Err() != nil:
 			case ev.err != nil:
 				st.active, st.failed = false, true
-				pending = append(pending, LogLine{Source: st.src.Name, Note: "error", Error: ev.err.Error()})
+				pending.add(LogLine{Source: st.src.Name, Note: "error", Error: ev.err.Error()})
 			default:
 				st.active = false
 				if st.running {
-					pending = append(pending, LogLine{Source: st.src.Name, Note: "stopped"})
+					pending.add(LogLine{Source: st.src.Name, Note: "stopped"})
 				}
 			}
 		case <-poll.C:
@@ -211,16 +269,16 @@ func (f *follower) run(ctx context.Context) error {
 				}
 			}
 		case <-flush.C:
-			if len(pending) == 0 && !changed {
+			if len(pending.lines) == 0 && !changed {
 				continue
 			}
 			// The sources' lines of the last moment come as each source's read gives them.
-			b := LogBatch{Lines: inTime(pending)}
+			b := LogBatch{Lines: inTime(pending.take())}
 			if changed {
 				b.Sources = sources
 			}
 			f.emit(b)
-			pending, changed = nil, false
+			changed = false
 		}
 	}
 }
