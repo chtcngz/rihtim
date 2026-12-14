@@ -111,6 +111,9 @@ func (a *App) startup(ctx context.Context) {
 	}, func(id, title, body string) {
 		a.notify(id, title, body)
 	})
+	a.backups.SetProgressHook(func(p backup.RunProgress) {
+		runtime.EventsEmit(ctx, "backup:progress", p)
+	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
 		sec := docker.AuditContainerSecurity(inspects)
