@@ -953,6 +953,12 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .rs-modal .rs-danger { border-color: rgba(240, 98, 109, .5); background: rgba(240, 98, 109, .08); color: var(--err-text); line-height: 1.5; }
 .rs-modal .rs-type { display: flex; flex-direction: column; gap: 6px; }
 .rs-modal .rs-type input { width: 100%; }
+.rs-modal .rs-wipe.disabled { cursor: default; opacity: .55; }
+.rs-modal .rs-plan { margin: 0 0 10px; }
+.rs-modal .rs-vols { margin: 4px 0 8px; padding-left: 18px; max-height: 140px; overflow: auto; }
+.rs-modal .rs-vols li { margin: 1px 0; }
+.rs-modal .rs-vols.gone li { font-weight: 600; }
+.rs-modal .rs-danger .rs-vols.kept { color: var(--text); }
 .btn.danger-solid { background: var(--red); border-color: var(--red); color: #fff; }
 .btn.danger-solid:disabled { opacity: .45; cursor: default; }
 
