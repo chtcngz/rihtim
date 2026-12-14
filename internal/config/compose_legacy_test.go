@@ -1,0 +1,189 @@
+package config
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A project with env files written every way compose takes them: a string, a list, path with
+// required, a variable in the path, under an extends of another file, in an -f override and in
+// an included project.
+var legacyEnvProject = map[string]string{
+	"rihtim.yaml": "project: legacy\ncompose:\n  files: [compose.yaml, compose.override.yaml]\n",
+	".env":        "STAGE=dev\n",
+	"compose.yaml": `include:
+  - path: sub/compose.yaml
+services:
+  api:
+    image: api
+    extends: {file: base/base.yaml, service: common}
+    env_file:
+      - envs/api.env
+      - path: envs/${STAGE}.env
+        required: false
+      - path: envs/missing.env
+        required: false
+    environment:
+      OWN: "1"
+      SHARED: from-compose
+  worker:
+    image: worker
+    env_file: envs/api.env
+    environment:
+      - LIST=x
+      - BARE
+`,
+	"compose.override.yaml": `services:
+  worker:
+    env_file: [envs/extra.env]
+    environment: {EXTRA_INLINE: "y"}
+`,
+	"base/base.yaml": `services:
+  common:
+    env_file: common.env
+    environment: {BASE_INLINE: b}
+`,
+	"base/common.env":  "COMMON=c\n",
+	"envs/api.env":     "API=a\nSHARED=from-file\n",
+	"envs/dev.env":     "DEV=d\n",
+	"envs/extra.env":   "EXTRA=e\n",
+	"sub/compose.yaml": "services:\n  sub:\n    image: sub\n    env_file: sub.env\n",
+	"sub/sub.env":      "SUB=s\n",
+}
+
+func TestUnresolvedFromFiles(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, legacyEnvProject)
+	sc := scanCompose(root, []string{filepath.Join(root, "compose.yaml"), filepath.Join(root, "compose.override.yaml")})
+	services := map[string]any{"api": map[string]any{}, "worker": map[string]any{}, "sub": map[string]any{}}
+	lookup := func(name string) (string, bool) {
+		if name == "STAGE" {
+			return "dev", true
+		}
+		return "", false
+	}
+	got := mapOf(unresolvedFromFiles(sc, services, lookup)["services"])
+
+	files := func(name string) []envFile { return envFilesOf(mapOf(got[name])["env_file"]) }
+	want := map[string][]envFile{
+		"api": {
+			{filepath.Join(root, "base", "common.env"), true},
+			{filepath.Join(root, "envs", "api.env"), true},
+			{filepath.Join(root, "envs", "dev.env"), false},
+			{filepath.Join(root, "envs", "missing.env"), false},
+		},
+		"worker": {
+			{filepath.Join(root, "envs", "api.env"), true},
+			{filepath.Join(root, "envs", "extra.env"), true},
+		},
+		"sub": {{filepath.Join(root, "sub", "sub.env"), true}},
+	}
+	for name, w := range want {
+		if g := files(name); !reflect.DeepEqual(g, w) {
+			t.Errorf("%s env files = %v, want %v", name, g, w)
+		}
+	}
+	keys := func(name string) []string {
+		var out []string
+		for k := range mapOf(mapOf(got[name])["environment"]) {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+	if g := keys("api"); !reflect.DeepEqual(g, []string{"BASE_INLINE", "OWN", "SHARED"}) {
+		t.Errorf("api inline keys = %v", g)
+	}
+	if g := keys("worker"); !reflect.DeepEqual(g, []string{"BARE", "EXTRA_INLINE", "LIST"}) {
+		t.Errorf("worker inline keys = %v", g)
+	}
+}
+
+// With a docker compose that has --no-env-resolution, the workspace reads the same without it
+// (as on docker compose 2.24.4 to 2.34): same env files, values and sources.
+func TestComposeWithoutEnvResolutionReadsTheSame(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	saved := composeKeepsEnvFiles
+	defer func() { composeKeepsEnvFiles = saved; ForgetModel() }()
+	if !saved(context.Background()) {
+		t.Skip("this docker compose has no --no-env-resolution to compare with")
+	}
+
+	legacy := t.TempDir()
+	writeFiles(t, legacy, legacyEnvProject)
+	for _, root := range []string{legacy, "../../examples/compose-sample"} {
+		ForgetModel()
+		composeKeepsEnvFiles = saved
+		withFlag, err := Load(root)
+		if err != nil {
+			t.Fatalf("%s with --no-env-resolution: %v", root, err)
+		}
+		ForgetModel()
+		composeKeepsEnvFiles = func(context.Context) bool { return false }
+		without, err := Load(root)
+		if err != nil {
+			t.Fatalf("%s without --no-env-resolution: %v", root, err)
+		}
+		if len(withFlag.Services) != len(without.Services) || len(withFlag.Services) == 0 {
+			t.Fatalf("%s: %d services with the flag, %d without", root, len(withFlag.Services), len(without.Services))
+		}
+		for i, a := range withFlag.Services {
+			b := without.Services[i]
+			if !reflect.DeepEqual(a.EnvFiles, b.EnvFiles) {
+				t.Errorf("%s: %s env files: %v with the flag, %v without", root, a.Name, a.EnvFiles, b.EnvFiles)
+			}
+			if !reflect.DeepEqual(a.Env, b.Env) {
+				t.Errorf("%s: %s env: %v with the flag, %v without", root, a.Name, a.Env, b.Env)
+			}
+			if !reflect.DeepEqual(a.EnvSources, b.EnvSources) {
+				t.Errorf("%s: %s env sources: %v with the flag, %v without", root, a.Name, a.EnvSources, b.EnvSources)
+			}
+		}
+	}
+}
+
+// A docker compose older than Rıhtım needs is named, with what to do, before it is run on the project.
+func TestTooOldComposeSaysSo(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	dir := t.TempDir()
+	plugin := "#!/bin/sh\nif [ \"$1\" = docker-cli-plugin-metadata ]; then echo '{\"SchemaVersion\":\"0.1.0\",\"Vendor\":\"test\",\"Version\":\"2.20.0\"}'; exit 0; fi\nfor a; do case $a in --short) echo 2.20.0; exit 0;; esac; done\necho 'unknown flag: --no-env-resolution' >&2; exit 1\n"
+	writeFiles(t, dir, map[string]string{"cli-plugins/docker-compose": plugin})
+	if err := os.Chmod(filepath.Join(dir, "cli-plugins", "docker-compose"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", dir)
+	composeChecked.Lock()
+	composeChecked.ok = false
+	composeChecked.Unlock()
+	ForgetModel()
+	defer ForgetModel()
+	root := t.TempDir()
+	writeFiles(t, root, legacyEnvProject)
+	_, err := Load(root)
+	if err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), minComposeVersion) {
+		t.Fatalf("want a too old error naming %s, got %v", minComposeVersion, err)
+	}
+}
