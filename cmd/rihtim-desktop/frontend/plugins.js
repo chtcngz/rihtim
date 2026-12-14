@@ -197,7 +197,7 @@ document.addEventListener("click", async (ev) => {
     case "start": return extCall("SetExtensionRunning", id, true);
     case "stop": return extCall("SetExtensionRunning", id, false);
     case "uninstall":
-      if (!(await api().Confirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the brokers added by hand, the addresses given for workspaces) are removed."))) return;
+      if (!(await askConfirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the brokers added by hand, the addresses given for workspaces) are removed."))) return;
       delete EXT.manual[id]; delete EXT.ws[id]; EXT.open[id] = false;
       return extCall("UninstallExtension", id);
     case "ws-save": {
