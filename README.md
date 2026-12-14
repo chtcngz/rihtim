@@ -39,7 +39,8 @@ gibi çalışır; Rıhtım'da açılan proje `docker compose up -d` ile açılan
 - **Rıhtım'ın override'ı** (`.rihtim/generated/override.yaml`) yalnızca eklemeleri tutar: kapalı
   servisler (`profiles: [rihtim-off]`), kapalı servise olan `depends_on`'ların düşürülmesi, gateway'in
   static config'i ve port'ları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen
-  env'ler, başka bir image sürümü, branch'ten build. Compose ≥ 2.24.4 gerekir (`!override`/`!reset`).
+  env'ler, başka bir image sürümü, branch'ten build. Compose ≥ 2.27 gerekir (`!override`/`!reset`;
+  2.24–2.26 include edilen servislerde ve extends'te env_file yollarını yanlış okur).
 - `build:` → context bir git reposundaysa çalışma kopyası derlenir, uygulamadan (ya da
   `rihtim ref`) branch seçilebilir; değilse klasörden düz build.
 - **Traefik:** projenin `traefik` servisi (ya da image'ı `traefik` olan ilk servis) gateway olur:
@@ -236,6 +237,20 @@ Kenar çubuğundaki **Extensions** sayfası, her workspace'in ortak kullandığ�
   `localhost:9092` yazılırsa AKHQ'ya `host.docker.internal:9092` olarak verilir.
 - Workspace durdurulurken (Stop, Reset, Restart) AKHQ önce network'ten çıkarılır, yoksa Docker network'ü
   silemezdi; workspace kalkınca geri katılır.
+
+İkincisi **RedisInsight** (Redis arayüzü, `http://localhost:5540`), AKHQ ile aynı şekilde çalışır:
+
+- **Redis kendiliğinden bulunur.** Açık workspace'te image'ı `redis`, `redis-stack`, `valkey`, `keydb` ya da
+  `dragonfly` olan her servis bir veritabanıdır; servis adı ve container portuyla bağlanılır (`redis:6379`).
+  Port `--port`'tan, şifre `--requirepass`'ten ya da `REDIS_PASSWORD`'den okunur.
+- **Open** doğrudan workspace'in veritabanının anahtar listesini açar; lisans ekranı ve "veritabanı ekle"
+  adımı yoktur (`RI_ACCEPT_TERMS_AND_CONDITIONS`).
+- Rıhtım bağlantıları `generated/databases.json`'a yazar (`RI_PRE_SETUP_DATABASES_PATH`); RedisInsight her
+  açılışta bunu okur, listede olmayanları siler. **Workspace değişince** eski workspace'in veritabanı
+  gider, yenisininki gelir. Elle eklenen sunucular (Settings) ve RedisInsight'ın kendi penceresinde
+  eklenenler kalır.
+- Bulunamazsa başlamaz; adres, kullanıcı, şifre, veritabanı numarası ve TLS kartta girilir, yalnızca o
+  workspace'e aittir.
 
 ## Tray
 
