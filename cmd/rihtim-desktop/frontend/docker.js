@@ -246,8 +246,37 @@ function paintDocker(fromPush = false) {
   const html = {
     overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
   }[dk.tab]();
-  inner.innerHTML = html;
-  paintModalDk();
+  // Only what changed is touched: a selection in the table, a hovered row and the scroll stay. The
+  // dialog (logs, inspect, files) is not painted here: it paints itself when its own data changes,
+  // so a push every few seconds does not move its scroll, its focus or the text being typed in it.
+  morphHTML(inner, html);
+}
+
+// morphHTML makes el's children those of html, keeping every node that is already the same: a node
+// whose tag differs is replaced, the others get their attributes and text set and are walked down.
+function morphHTML(el, html) {
+  const next = document.createElement(el.tagName);
+  next.innerHTML = html;
+  morphChildren(el, next);
+}
+
+function morphChildren(cur, next) {
+  const want = Array.from(next.childNodes);
+  for (let i = 0; i < want.length; i++) {
+    const n = want[i], c = cur.childNodes[i];
+    if (!c) { cur.appendChild(n); continue; }
+    if (c.nodeType !== n.nodeType || c.nodeName !== n.nodeName) { cur.replaceChild(n, c); continue; }
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      morphAttrs(c, n);
+      morphChildren(c, n);
+    } else if (c.nodeValue !== n.nodeValue) c.nodeValue = n.nodeValue;
+  }
+  while (cur.childNodes.length > want.length) cur.removeChild(cur.lastChild);
+}
+
+function morphAttrs(c, n) {
+  for (const a of Array.from(c.attributes)) if (!n.hasAttribute(a.name)) c.removeAttribute(a.name);
+  for (const a of Array.from(n.attributes)) if (c.getAttribute(a.name) !== a.value) c.setAttribute(a.name, a.value);
 }
 
 // --- this computer --------------------------------------------------------------------------------------
