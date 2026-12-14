@@ -216,8 +216,11 @@ type cachedModel struct {
 	inputs []string
 }
 
-// CheckComposeVersion is the oldest docker compose the override file works with (!reset, !override).
-const minComposeVersion = "2.24.4"
+// minComposeVersion is the oldest docker compose rihtim works with: the override file needs
+// !reset and !override (2.24.4), and before 2.27 docker compose cannot override an included
+// service (2.24.4, 2.24.5) or resolves the env_file paths of included and extended services from
+// the wrong folder (2.24.7 to 2.26).
+const minComposeVersion = "2.27.0"
 
 // readComposeModel runs docker compose config on the project, or takes the last run's result while
 // none of the files it read changed.
@@ -264,9 +267,12 @@ func readComposeModel(c *Config) (*composeModel, error) {
 		defer wg.Done()
 		resolved, errResolved = composeOutput(ctx, c, base...)
 	}()
+	withEnvFiles := composeKeepsEnvFiles(ctx)
 	go func() {
 		defer wg.Done()
-		unresolved, errUnresolved = composeOutput(ctx, c, append(append([]string{}, base...), "--no-env-resolution")...)
+		if withEnvFiles {
+			unresolved, errUnresolved = composeOutput(ctx, c, append(append([]string{}, base...), "--no-env-resolution")...)
+		}
 	}()
 	wg.Wait()
 	if errUnresolved != nil {
@@ -279,8 +285,14 @@ func readComposeModel(c *Config) (*composeModel, error) {
 	if m.Resolved, err = decodeModel(resolved); err != nil {
 		return nil, err
 	}
-	if m.Unresolved, err = decodeModel(unresolved); err != nil {
-		return nil, err
+	if withEnvFiles {
+		if m.Unresolved, err = decodeModel(unresolved); err != nil {
+			return nil, err
+		}
+	} else {
+		// docker compose before 2.35 has no --no-env-resolution: the env files and the inline
+		// environment are read from the compose files themselves.
+		m.Unresolved = unresolvedFromFiles(sc, mapOf(m.Resolved["services"]), composeLookup(c))
 	}
 
 	// What compose read: the files, the env files, the folder's .env.
@@ -463,6 +475,9 @@ func (m *composeModel) UnmarshalJSON(data []byte) error {
 // file to edit for a service and what to watch for changes.
 type scan struct {
 	files []string
+	// The files whose services are the project's: the -f ones and what they include (not the
+	// files only extends names).
+	model []string
 	// The folder each file's relative paths are read from: the project's for the -f files, an
 	// include's project_directory (else its own folder), an extends file's own.
 	dirs    map[string]string
@@ -482,6 +497,7 @@ func scanCompose(root string, files []string) scan {
 		}
 		seen[path] = true
 		s.files = append(s.files, path)
+		s.model = append(s.model, path)
 		s.dirs[path] = projectDir
 		data, err := os.ReadFile(path)
 		if err != nil {
