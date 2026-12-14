@@ -1,0 +1,300 @@
+// The Docker Overview's alarm strip, its Quick Links and the clean-up preview (docker.js draws the rest).
+//
+// Alarms come in kinds, each saying what happened and offering what fits: logs, a restart (a start for
+// one that is down) and Ignore. An ignored alarm stays hidden until its container leaves that kind
+// (it recovers, or is removed) and comes back if it falls into it again.
+//
+// Clean-up buttons open a preview first: what Docker would remove now, with sizes, before anything goes.
+"use strict";
+
+// --- alarms --------------------------------------------------------------------------------------------
+
+const AL_KEY = "rihtim.dk.ignoredAlarms";
+const AL_KINDS = {
+  crash: { label: "Crashing", cls: "bad", hint: "Docker restarts them again and again", act: "restart", actLabel: "↻ Restart" },
+  gaveup: { label: "Gave up", cls: "bad", hint: "Exited with an error, and Docker no longer restarts them", act: "start", actLabel: "▶ Start" },
+  unhealthy: { label: "Unhealthy", cls: "warn", hint: "Running, but their health check fails", act: "restart", actLabel: "↻ Restart" },
+  closed: { label: "Stopped when Docker closed", cls: "info", hint: "Exit 255: they were running when Docker or Docker Desktop stopped, and nothing started them again", act: "start", actLabel: "▶ Start" },
+};
+const AL_ORDER = ["crash", "gaveup", "unhealthy", "closed"];
+
+const al = { ignored: alLoadIgnored(), showIgnored: false };
+
+function alLoadIgnored() {
+  try { return new Set(JSON.parse(localStorage.getItem(AL_KEY) || "[]")); } catch (e) { return new Set(); }
+}
+function alSaveIgnored() {
+  try { localStorage.setItem(AL_KEY, JSON.stringify([...al.ignored])); } catch (e) { /* for this run only */ }
+}
+
+function exitCodeOf(status) {
+  const m = /Exited \((-?\d+)\)/.exec(status || "");
+  return m ? Number(m[1]) : null;
+}
+
+// alarmItems sorts every alarm into one kind, the most pressing first: a container shows once.
+// {kind, key, id, name, service, project, status, restartCount, exitCode, oom}
+function alarmItems() {
+  const h = dk.health || {};
+  const byId = {};
+  for (const c of dk.containers || []) byId[c.id] = c;
+  const oom = new Set((h.oomKilled || []).map((a) => a.id));
+  const out = [], seen = new Set();
+  const add = (kind, a) => {
+    if (seen.has(a.id)) return;
+    seen.add(a.id);
+    const c = byId[a.id];
+    const exit = a.exitCode || exitCodeOf(a.status) || (c ? exitCodeOf(c.status) : null);
+    out.push({ kind, key: `${kind}:${a.id}`, id: a.id, name: a.name, service: a.service, project: a.project,
+      status: a.status, restartCount: a.restartCount || 0, exitCode: exit, oom: oom.has(a.id) });
+  };
+  const down = (a) => {
+    const c = byId[a.id];
+    return c ? !["running", "restarting", "paused"].includes(c.state) : /^Exited/.test(a.status || "");
+  };
+  // Restarting now is a crash loop; one that is down after its restarts gave up.
+  for (const a of h.crashLoop || []) add(down(a) ? "gaveup" : "crash", a);
+  for (const a of h.failed || []) add("gaveup", a);
+  for (const a of h.oomKilled || []) add(down(a) ? "gaveup" : "crash", a);
+  for (const a of h.unhealthy || []) add("unhealthy", a);
+  for (const c of dk.containers || []) {
+    if (c.state === "exited" && exitCodeOf(c.status) === 255) add("closed", c);
+  }
+  // An ignored alarm whose container left its kind is forgotten: it alarms again next time.
+  if (dk.health && dk.containers) {
+    const keys = new Set(out.map((a) => a.key));
+    let changed = false;
+    for (const k of al.ignored) if (!keys.has(k)) { al.ignored.delete(k); changed = true; }
+    if (changed) alSaveIgnored();
+  }
+  return out;
+}
+
+// The pills on the Containers tile: one per kind, ignored alarms left out.
+function alarmChipsHTML() {
+  const n = {};
+  for (const a of alarmItems()) if (!al.ignored.has(a.key)) n[a.kind] = (n[a.kind] || 0) + 1;
+  return AL_ORDER.filter((k) => n[k]).map((k) =>
+    `<span class="tile-pill ${AL_KINDS[k].cls}">${n[k]} ${AL_KINDS[k].label.toLowerCase()}</span>`).join("");
+}
+
+function alarmRowHTML(a, ignored) {
+  const k = AL_KINDS[a.kind];
+  const detail = a.kind === "crash" ? (a.restartCount ? `restarted ${a.restartCount}×` : "restarting")
+    : a.kind === "gaveup" ? `exit ${a.exitCode ?? "?"}${a.restartCount ? ` after ${a.restartCount} restart${a.restartCount > 1 ? "s" : ""}` : ""}`
+    : a.kind === "unhealthy" ? "health check failing"
+    : "exit 255";
+  const busy = dk.busy[a.id];
+  return `<div class="al-row${ignored ? " ignored" : ""}">
+    <button class="link al-name" data-dk-goto="${esc(a.name)}" title="${esc(a.name)} · show in Containers">${esc(a.service || a.name)}</button>
+    ${a.project ? `<span class="tag">${esc(a.project)}</span>` : ""}
+    ${a.oom ? `<span class="al-oom" title="The kernel killed it: it ran out of memory">OOM</span>` : ""}
+    <span class="small dim al-detail" title="${esc(a.status || "")}">${esc(detail)}</span>
+    <span class="spacer"></span>
+    ${busy ? `<span class="spin">●</span>` : `<span class="al-acts">
+      <button class="btn small-btn" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}">≡ Logs</button>
+      <button class="btn small-btn" data-dk-act="${k.act}" data-id="${esc(a.id)}">${k.actLabel}</button>
+      ${ignored ? `<button class="btn small-btn" data-al-unignore="${esc(a.key)}" title="Alarm about it again">Unignore</button>`
+        : `<button class="btn small-btn" data-al-ignore="${esc(a.key)}" title="Hide it until it recovers or happens again">Ignore</button>`}
+    </span>`}
+  </div>`;
+}
+
+function alarmStripHTML() {
+  const items = alarmItems();
+  if (!items.length) return "";
+  const live = items.filter((a) => !al.ignored.has(a.key));
+  const hidden = items.length - live.length;
+  const shown = al.showIgnored ? items : live;
+  const toggle = hidden ? `<button class="link small" data-al-show>${al.showIgnored ? "Hide ignored" : `${hidden} ignored · show`}</button>` : "";
+  if (!shown.length) return `<div class="alarm-strip quiet"><span class="dim small">No alarms</span><span class="spacer"></span>${toggle}</div>`;
+  const worst = live.some((a) => AL_KINDS[a.kind].cls === "bad") ? "bad" : live.some((a) => AL_KINDS[a.kind].cls === "warn") ? "warn" : "info";
+  const groups = AL_ORDER.map((kind) => {
+    const rows = shown.filter((a) => a.kind === kind);
+    if (!rows.length) return "";
+    const k = AL_KINDS[kind];
+    const liveRows = rows.filter((a) => !al.ignored.has(a.key));
+    const many = liveRows.length > 1;
+    const toStart = liveRows.filter((a) => k.act === "start" && !dk.busy[a.id]).map((a) => a.id);
+    return `<div class="al-group ${k.cls}">
+      <div class="al-ghead">
+        <span class="al-tag">${esc(k.label)} · ${rows.length}</span>
+        <span class="small dim">${esc(k.hint)}</span>
+        <span class="spacer"></span>
+        ${many && toStart.length > 1 ? `<button class="link small" data-dk-group="start" data-ids="${esc(toStart.join(","))}">Start all</button>` : ""}
+        ${many ? `<button class="link small" data-al-ignore="${esc(liveRows.map((a) => a.key).join(" "))}">Ignore all</button>` : ""}
+      </div>
+      ${rows.map((a) => alarmRowHTML(a, al.ignored.has(a.key))).join("")}
+    </div>`;
+  }).join("");
+  return `<div class="alarm-strip ${worst}">
+    <div class="al-head"><span class="hi-icon">!</span><b>${live.length} container alarm${live.length === 1 ? "" : "s"}</b><span class="spacer"></span>${toggle}</div>
+    ${groups}
+  </div>`;
+}
+
+// --- Quick Links -----------------------------------------------------------------------------------------
+
+// The links of each compose project together; a stopped container's are dimmed and open nothing.
+function quickLinksHTML() {
+  const links = dk.quickLinks || [];
+  if (!links.length) return "";
+  const groups = new Map();
+  for (const l of links) {
+    const p = l.project || "";
+    if (!groups.has(p)) groups.set(p, []);
+    groups.get(p).push(l);
+  }
+  const list = [...groups.entries()].map(([project, ls]) => ({
+    project, links: ls.slice().sort((a, b) => (b.running - a.running)), up: ls.filter((l) => l.running).length,
+  })).sort((a, b) => (!a.project - !b.project) || (!a.up - !b.up) || a.project.localeCompare(b.project));
+  const kind = (l) => `<span class="ql-kind ${esc(l.kind)}">${{ dashboard: "UI", route: "ROUTE", domain: "NAME" }[l.kind] || "PORT"}</span>`;
+  const item = (l) => l.running
+    ? `<button class="ql-item" data-open="${esc(l.url)}" title="Open ${esc(l.url)} in browser">
+        ${kind(l)}<span class="ql-label">${esc(l.label)}</span>
+        ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}<span class="ql-arrow">↗</span></button>`
+    : `<span class="ql-item stopped" title="${esc(l.url)}: not running, start it to open this">
+        ${kind(l)}<span class="ql-label">${esc(l.label)}</span>
+        ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}</span>`;
+  return `<div class="card quick-links">
+    <h2>Quick Links / Routes <span class="hint">by project · Traefik routes, containers' local names and exposed ports · stopped ones are dimmed</span></h2>
+    ${list.map((g) => `<div class="ql-group${g.up ? "" : " down"}">
+      <div class="ql-ghead"><b>${g.project ? esc(g.project) : "Other"}</b>
+        <span class="small dim">${g.up === g.links.length ? `${g.up} link${g.up === 1 ? "" : "s"}` : g.up ? `${g.up} of ${g.links.length} up` : "stopped"}</span></div>
+      <div class="ql-list">${g.links.map(item).join("")}</div>
+    </div>`).join("")}
+  </div>`;
+}
+
+// --- clean-up preview ----------------------------------------------------------------------------------
+
+const PV = { resolve: null, what: "", title: "", text: "", failed: "" };
+
+function pvUsersOf(net) {
+  return (dk.containers || []).filter((c) => (c.networks || []).includes(net.name));
+}
+
+function pvStopped() {
+  return (dk.containers || []).filter((c) => !["running", "paused", "restarting"].includes(c.state));
+}
+
+// pruneSections: what Docker would remove now, by kind. null while a list is still loading.
+function pruneSections(what) {
+  const need = { containers: false, images: ["images", "images-all", "system"].includes(what), volumes: what === "volumes", networks: ["networks", "system"].includes(what) };
+  if ((need.images || need.volumes) && !dk.objects) return null;
+  if (need.networks && !dk.networks) return null;
+  const out = [];
+  const sec = (title, items, note) => out.push({ title, items, note, total: items.reduce((a, i) => a + (i.size || 0), 0) });
+  const stoppedRows = () => pvStopped().map((c) => ({ name: c.service || c.name, sub: `${c.name}${c.project ? " · " + c.project : ""} · ${c.status}`, size: c.sizeRw || 0 }));
+  const imgRow = (im) => ({ name: im.dangling ? `<none> ${shortId(im.id)}` : imageName(im), sub: im.since, size: im.unique });
+  const cache = (dk.df || []).find((u) => u.type === "Build Cache");
+  const cacheRow = () => cache && cache.reclaimable > 0 ? [{ name: "Build cache", sub: `${cache.count} entr${cache.count === 1 ? "y" : "ies"}`, size: cache.reclaimable }] : [];
+  const stoppedIds = new Set(pvStopped().map((c) => c.id));
+  const netRows = (alsoStopped) => (dk.networks || []).filter((n) => {
+    if (n.builtin) return false;
+    const users = pvUsersOf(n);
+    return alsoStopped ? users.every((c) => stoppedIds.has(c.id)) : !users.length;
+  }).map((n) => ({ name: n.name, sub: `${n.driver}${n.project ? " · " + n.project : ""}` }));
+  switch (what) {
+    case "containers": sec("Stopped containers", stoppedRows()); break;
+    case "images": sec("Dangling images", dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow)); break;
+    case "images-all": sec("Images no container uses", dk.objects.images.filter((im) => !im.containers).map(imgRow)); break;
+    case "volumes": sec("Volumes no container uses", dk.objects.volumes.filter((v) => !v.links).map((v) => ({
+      name: v.anonymous ? `${shortId(v.name)}… (anonymous)` : v.name, sub: v.project || v.driver, size: v.size })), "Their data is lost for good."); break;
+    case "networks": sec("Networks no container uses", netRows(false)); break;
+    case "build-cache": sec("Build cache", cacheRow()); break;
+    case "system":
+      sec("Stopped containers", stoppedRows());
+      sec("Networks no running container uses", netRows(true));
+      sec("Dangling images", dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow));
+      sec("Build cache", cacheRow());
+      break;
+  }
+  return out;
+}
+
+function paintPrunePreview() {
+  if (!PV.resolve) return;
+  let el = $("#pv-modal");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pv-modal";
+    el.className = "modal-back";
+    document.body.appendChild(el);
+  }
+  const secs = PV.failed ? [] : pruneSections(PV.what);
+  const count = secs ? secs.reduce((a, s) => a + s.items.length, 0) : 0;
+  const total = secs ? secs.reduce((a, s) => a + s.total, 0) : 0;
+  const body = PV.failed ? `<div class="note warn">Could not list what would be removed: ${esc(PV.failed)}</div>`
+    : !secs ? `<div class="note">Listing what would be removed…</div>`
+    : !count ? `<div class="note">Nothing to remove right now.</div>`
+    : secs.filter((s) => s.items.length).map((s) => `<div class="pv-sec">
+        <div class="pv-head"><b>${esc(s.title)}</b><span class="dim small">${s.items.length}${s.total ? ` · ${bytes(s.total)}` : ""}</span>
+          ${s.note ? `<span class="warn-text small">${esc(s.note)}</span>` : ""}</div>
+        <div class="pv-list">${s.items.slice(0, 300).map((i) => `<div class="pv-row">
+          <span class="mono selectable">${esc(i.name)}</span><span class="small dim pv-sub">${esc(i.sub || "")}</span>
+          <span class="mono small">${i.size ? bytes(i.size) : ""}</span></div>`).join("")}
+          ${s.items.length > 300 ? `<div class="dim small">+${s.items.length - 300} more</div>` : ""}</div>
+      </div>`).join("");
+  const hadFocus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.pv : "";
+  el.innerHTML = `<div class="modal pv-modal">
+    <h2>${esc(PV.title)}</h2>
+    <p class="dim small">${esc(PV.text)}</p>
+    ${body}
+    ${count ? `<p class="dim small" style="margin:10px 0 0">Docker decides when it runs: a container that stops or starts in the meantime changes the list.</p>` : ""}
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-pv="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
+      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? "Clean up anyway" : secs && count ? `Remove ${count} item${count === 1 ? "" : "s"}${total ? ` · free ${bytes(total)}` : ""}` : "Remove"}</button></div>
+  </div>`;
+  // Cancel has the focus: Enter alone deletes nothing.
+  const f = el.querySelector(`[data-pv="${hadFocus || "cancel"}"]`);
+  if (f && !f.disabled) f.focus(); else el.querySelector('[data-pv="cancel"]').focus();
+}
+
+function closePrunePreview(ok) {
+  const r = PV.resolve;
+  PV.resolve = null;
+  const el = $("#pv-modal");
+  if (el) el.remove();
+  if (r) r(ok);
+}
+
+// confirmPrune shows what a clean-up removes and resolves to true when the developer goes ahead.
+function confirmPrune(what, title, text) {
+  if (PV.resolve) closePrunePreview(false);
+  return new Promise((resolve) => {
+    Object.assign(PV, { resolve, what, title, text, failed: "" });
+    paintPrunePreview();
+    const loads = [];
+    if (["images", "images-all", "volumes", "system"].includes(what) && !dk.objects) loads.push(dkLoadObjects());
+    if (["networks", "system"].includes(what) && !dk.networks) loads.push(dkLoadNetworks());
+    if (["build-cache", "system"].includes(what) && !dk.df) loads.push(dkLoadDf(true));
+    if (loads.length) Promise.all(loads).then(() => {
+      if (PV.what === what && !pruneSections(what)) PV.failed = dk.objectsError || dk.error || "Docker did not answer";
+      paintPrunePreview();
+    });
+  });
+}
+
+// --- input -----------------------------------------------------------------------------------------------
+
+document.addEventListener("click", (ev) => {
+  if (PV.resolve) {
+    if (ev.target.id === "pv-modal") return closePrunePreview(false);
+    const b = ev.target.closest("[data-pv]");
+    if (b && !b.disabled) return closePrunePreview(b.dataset.pv === "go");
+    return;
+  }
+  const el = ev.target.closest("[data-al-ignore],[data-al-unignore],[data-al-show]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.alIgnore) { for (const k of d.alIgnore.split(" ")) al.ignored.add(k); alSaveIgnored(); }
+  else if (d.alUnignore) { al.ignored.delete(d.alUnignore); alSaveIgnored(); }
+  else if (d.alShow !== undefined) al.showIgnored = !al.showIgnored;
+  paintDocker();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (!PV.resolve || ev.key !== "Escape") return;
+  ev.stopPropagation();
+  closePrunePreview(false);
+}, true);

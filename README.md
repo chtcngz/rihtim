@@ -238,6 +238,20 @@ Kenar çubuğundaki **Extensions** sayfası, her workspace'in ortak kullandığ�
 - Workspace durdurulurken (Stop, Reset, Restart) AKHQ önce network'ten çıkarılır, yoksa Docker network'ü
   silemezdi; workspace kalkınca geri katılır.
 
+İkincisi **RedisInsight** (Redis arayüzü, `http://localhost:5540`), AKHQ ile aynı şekilde çalışır:
+
+- **Redis kendiliğinden bulunur.** Açık workspace'te image'ı `redis`, `redis-stack`, `valkey`, `keydb` ya da
+  `dragonfly` olan her servis bir veritabanıdır; servis adı ve container portuyla bağlanılır (`redis:6379`).
+  Port `--port`'tan, şifre `--requirepass`'ten ya da `REDIS_PASSWORD`'den okunur.
+- **Open** doğrudan workspace'in veritabanının anahtar listesini açar; lisans ekranı ve "veritabanı ekle"
+  adımı yoktur (`RI_ACCEPT_TERMS_AND_CONDITIONS`).
+- Rıhtım bağlantıları `generated/databases.json`'a yazar (`RI_PRE_SETUP_DATABASES_PATH`); RedisInsight her
+  açılışta bunu okur, listede olmayanları siler. **Workspace değişince** eski workspace'in veritabanı
+  gider, yenisininki gelir. Elle eklenen sunucular (Settings) ve RedisInsight'ın kendi penceresinde
+  eklenenler kalır.
+- Bulunamazsa başlamaz; adres, kullanıcı, şifre, veritabanı numarası ve TLS kartta girilir, yalnızca o
+  workspace'e aittir.
+
 ## Tray
 
 Windows'ta (ve durum alanı olan Linux masaüstlerinde: KDE, Xfce, Cinnamon, AppIndicator eklentili
