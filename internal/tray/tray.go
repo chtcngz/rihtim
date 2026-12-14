@@ -75,7 +75,7 @@ func Summarize(services []stack.ServiceStatus) Summary {
 		case stack.WhereDocker, stack.WhereHost, stack.WhereDone:
 			s.Up++
 		case stack.WherePinned:
-		case stack.WhereDown:
+		case stack.WhereDown, stack.WhereRestarting:
 			s.Failed++
 			s.AllUp = false
 		default:

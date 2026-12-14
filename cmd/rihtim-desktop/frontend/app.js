@@ -14,6 +14,7 @@ const WHERE = {
   pinned: "Pinned, not running",
   stopped: "Stopped",
   down: "Down",
+  restarting: "Restarting (crash loop)",
   done: "Completed",
   missing: "Not started",
   off: "Off",
@@ -104,7 +105,6 @@ function ago(iso) {
 
 function baseWhere(s) {
   if (s.where === "docker" && s.container && s.container.health === "starting") return "starting";
-  if (s.where === "docker" && s.container && s.container.state === "restarting") return "starting";
   return s.where;
 }
 
@@ -112,7 +112,7 @@ function baseWhere(s) {
 // yet is starting, not red: red is for a container that failed on its own.
 function displayWhere(s) {
   const w = baseWhere(s);
-  if ((w === "down" || w === "missing" || w === "stopped") && s.enabled && serviceStarting(s)) return "starting";
+  if ((w === "down" || w === "restarting" || w === "missing" || w === "stopped") && s.enabled && serviceStarting(s)) return "starting";
   return w;
 }
 
@@ -1315,7 +1315,7 @@ function fileHint(s, m) {
 }
 
 function restartButton(s) {
-  return !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+  return !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
 }
 
 async function fileOp(kind) {
@@ -1569,7 +1569,7 @@ async function yamlAction(kind) {
       for (const [id, text] of Object.entries(others)) if (y.drafts.hasOwnProperty(id)) y.drafts[id] = text;
       state.config = null;
       state.files = { service: null };
-      const restart = !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
       const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
       y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
       await refreshWorkspace();
