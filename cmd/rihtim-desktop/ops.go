@@ -163,7 +163,8 @@ func (a *App) RunBackupJobNow(id string) ([]backup.BackupArtifact, error) {
 }
 
 // BackupVolumeNow opens a folder picker (when dir is empty) and writes an immediate tar.gz archive of volume.
-func (a *App) BackupVolumeNow(volume, dir string) (backup.BackupArtifact, error) {
+// With stopContainers, the containers using it are stopped for the copy and started again after.
+func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.BackupArtifact, error) {
 	if dir == "" {
 		chosen, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 			Title:                "Select folder for " + volume + " backup",
@@ -180,7 +181,7 @@ func (a *App) BackupVolumeNow(volume, dir string) (backup.BackupArtifact, error)
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 	defer cancel()
-	return a.backups.BackupVolumeNow(ctx, volume, dir)
+	return a.backups.BackupVolumeNow(ctx, volume, dir, stopContainers)
 }
 
 // --- Audit Log -----------------------------------------------------------------------------------
