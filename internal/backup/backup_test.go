@@ -164,6 +164,8 @@ func TestPruneLocalRetentionOnlyTouchesExactVolume(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
 			t.Fatalf("%s belongs to another volume and must not be deleted: %v", n, err)
 		}
+	}
+}
 
 func TestStopContainersDuringBackup(t *testing.T) {
 	dir := t.TempDir()
