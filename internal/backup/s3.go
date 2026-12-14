@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,30 @@ import (
 
 // UploadS3 uploads data to an S3-compatible bucket using AWS Signature Version 4 (no external SDK required).
 func UploadS3(ctx context.Context, dest BackupDestination, key string, data []byte) error {
+	return UploadS3Stream(ctx, dest, key, bytes.NewReader(data), int64(len(data)), sha256Hex(data))
+}
+
+// UploadS3File uploads the file at path without loading it into memory: it hashes the file in one
+// pass, then streams it as the request body.
+func UploadS3File(ctx context.Context, dest BackupDestination, key, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return UploadS3Stream(ctx, dest, key, f, size, hex.EncodeToString(h.Sum(nil)))
+}
+
+// UploadS3Stream PUTs size bytes read from body, whose SHA-256 is payloadHash, to the bucket.
+func UploadS3Stream(ctx context.Context, dest BackupDestination, key string, body io.Reader, size int64, payloadHash string) error {
 	if strings.TrimSpace(dest.S3Bucket) == "" {
 		return errors.New("S3 bucket is required")
 	}
@@ -41,13 +66,11 @@ func UploadS3(ctx context.Context, dest BackupDestination, key string, data []by
 	now := time.Now().UTC()
 	amzDate := now.Format("20060102T150405Z")
 	dateStamp := now.Format("20060102")
-	payloadHash := sha256Hex(data)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, io.NopCloser(body))
 	if err != nil {
 		return err
 	}
-	req.ContentLength = int64(len(data))
+	req.ContentLength = size
 	req.Host = hostHeader
 	req.Header.Set("Content-Type", "application/gzip")
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
@@ -95,7 +118,9 @@ func UploadS3(ctx context.Context, dest BackupDestination, key string, data []by
 		dest.S3AccessKey, scope, signedHeaders, signature)
 	req.Header.Set("Authorization", auth)
 
-	client := &http.Client{Timeout: 5 * time.Minute}
+	// No overall client timeout: a large archive can take longer than any fixed limit to upload.
+	// The caller's ctx bounds the request instead.
+	client := &http.Client{}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

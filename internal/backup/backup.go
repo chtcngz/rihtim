@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -58,6 +59,13 @@ type BackupJob struct {
 	LastFiles    []BackupArtifact  `json:"lastFiles,omitempty"`
 }
 
+// archiveFunc writes a gzipped tar of the named volume to w as it is produced.
+type archiveFunc func(ctx context.Context, volumeName string, w io.Writer) error
+
+// archiveImage is the helper image that tars a volume. It is pinned so a backup never depends on
+// whatever "latest" happens to be, and so the image a machine already has keeps working offline.
+const archiveImage = "alpine:3.22"
+
 // Manager schedules and executes volume backups.
 type Manager struct {
 	path   string
@@ -67,7 +75,7 @@ type Manager struct {
 	jobs     []BackupJob
 	onAudit  func(action, target, status, detail string)
 	onNotify func(id, title, body string)
-	archive  func(ctx context.Context, volumeName string) ([]byte, error)
+	archive  archiveFunc
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -347,17 +355,25 @@ func (m *Manager) BackupVolumeNow(ctx context.Context, volume, dir string) (Back
 	return art, err
 }
 
-func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDestination, retention int, archiveFn func(context.Context, string) ([]byte, error)) (BackupArtifact, error) {
-	data, err := archiveFn(ctx, volume)
-	if err != nil {
-		return BackupArtifact{}, err
-	}
+func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDestination, retention int, archiveFn archiveFunc) (BackupArtifact, error) {
 	now := time.Now()
 	safeVol := sanitizeFileToken(volume)
 	filename := fmt.Sprintf("%s-%s.tar.gz", safeVol, now.Format("20060102-150405"))
 
 	if dest.Type == "s3" {
-		if err := UploadS3(ctx, dest, filename, data); err != nil {
+		// SigV4 needs the payload's hash and length up front, so the archive is spooled to a
+		// temporary file on disk (never memory) and uploaded from there.
+		tmp, err := os.CreateTemp("", "rihtim-backup-*.tar.gz")
+		if err != nil {
+			return BackupArtifact{}, err
+		}
+		tmpPath := tmp.Name()
+		defer os.Remove(tmpPath)
+		size, err := writeArchive(ctx, tmp, volume, archiveFn)
+		if err != nil {
+			return BackupArtifact{}, err
+		}
+		if err := UploadS3File(ctx, dest, filename, tmpPath); err != nil {
 			return BackupArtifact{}, err
 		}
 		prefix := strings.Trim(dest.S3Prefix, "/")
@@ -368,7 +384,7 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 		return BackupArtifact{
 			Volume:    volume,
 			Location:  loc,
-			Size:      int64(len(data)),
+			Size:      size,
 			CreatedAt: now,
 		}, nil
 	}
@@ -381,7 +397,21 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 		return BackupArtifact{}, err
 	}
 	outPath := filepath.Join(dir, filename)
-	if err := os.WriteFile(outPath, data, 0o600); err != nil {
+	// Stream into a .partial file next to the target and rename it only once the archive is
+	// complete, so a failed or cancelled run never leaves a truncated .tar.gz that looks valid
+	// (or that retention would count as a good backup).
+	partPath := outPath + ".partial"
+	f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return BackupArtifact{}, err
+	}
+	size, err := writeArchive(ctx, f, volume, archiveFn)
+	if err != nil {
+		_ = os.Remove(partPath)
+		return BackupArtifact{}, err
+	}
+	if err := os.Rename(partPath, outPath); err != nil {
+		_ = os.Remove(partPath)
 		return BackupArtifact{}, err
 	}
 	if retention > 0 {
@@ -390,9 +420,34 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 	return BackupArtifact{
 		Volume:    volume,
 		Location:  outPath,
-		Size:      int64(len(data)),
+		Size:      size,
 		CreatedAt: now,
 	}, nil
+}
+
+// writeArchive streams the volume's archive into f, then syncs and closes f. It returns the
+// number of bytes written. f is closed on every path.
+func writeArchive(ctx context.Context, f *os.File, volume string, archiveFn archiveFunc) (int64, error) {
+	cw := &countingWriter{w: f}
+	err := archiveFn(ctx, volume, cw)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return cw.n, err
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 func pruneLocalRetention(dir, prefix, suffix string, keep int) {
@@ -426,15 +481,47 @@ func pruneLocalRetention(dir, prefix, suffix string, keep int) {
 	}
 }
 
-func defaultArchiveVolume(ctx context.Context, volumeName string) ([]byte, error) {
-	var stdout, stderr bytes.Buffer
-	cmd := run.Command(ctx, "docker", "run", "--rm", "-v", volumeName+":/backup-src:ro", "alpine:latest", "tar", "czf", "-", "-C", "/backup-src", ".")
-	cmd.Stdout = &stdout
+func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) error {
+	if err := ensureArchiveImage(ctx); err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	cmd := run.Command(ctx, "docker", "run", "--rm", "-v", volumeName+":/backup-src:ro", archiveImage, "tar", "czf", "-", "-C", "/backup-src", ".")
+	cmd.Stdout = w
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("archive volume %s: %w: %s", volumeName, err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("archive volume %s: %w: %s", volumeName, err, strings.TrimSpace(stderr.String()))
 	}
-	return stdout.Bytes(), nil
+	return nil
+}
+
+// ensureArchiveImage makes sure the helper image is present, pulling it once if needed, and
+// explains what to do when it can't be pulled (most often: the machine is offline).
+func ensureArchiveImage(ctx context.Context) error {
+	if err := run.Command(ctx, "docker", "image", "inspect", archiveImage).Run(); err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var stderr bytes.Buffer
+	cmd := run.Command(ctx, "docker", "pull", archiveImage)
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("backups need the %s image to read the volume, and it is not on this machine and could not be pulled (%s). Connect to the internet or a registry mirror and run \"docker pull %s\" once, then try again",
+			archiveImage, firstLine(strings.TrimSpace(stderr.String()), err), archiveImage)
+	}
+	return nil
+}
+
+func firstLine(s string, fallback error) string {
+	if s == "" {
+		return fallback.Error()
+	}
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return strings.TrimSpace(s[:i])
+	}
+	return s
 }
 
 func isDue(job BackupJob, now time.Time) bool {
