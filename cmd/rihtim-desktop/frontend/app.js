@@ -2493,7 +2493,7 @@ document.addEventListener("click", async (ev) => {
   if (d.actTab) { state.activityTab = d.actTab; return renderActivity($("#main")); }
   if (d.auditCat !== undefined) { state.auditFilter.action = d.auditCat; return renderActivity($("#main")); }
   if (d.auditClear !== undefined) {
-    if (await api().Confirm("Clear audit log?", "Remove all recorded action history from disk?")) {
+    if (await askConfirm("Clear audit log?", "Remove all recorded action history from disk?")) {
       await api().ClearAuditLog();
       state.audit = [];
       toast("Audit log cleared");
@@ -2509,7 +2509,7 @@ document.addEventListener("click", async (ev) => {
   if (d.config) return configAction(d.config);
   if (d.file) {
     const f = state.files;
-    if (f.draft !== null && f.draft !== f.content && !(await api().Confirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
+    if (f.draft !== null && f.draft !== f.content && !(await askConfirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
     await loadFile(d.file);
     const top = $("#file-tree") ? $("#file-tree").scrollTop : 0;
     paintFiles();
@@ -2598,7 +2598,7 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.wsRemove) {
-    if (await api().Confirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
+    if (await askConfirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
       await call("RemoveWorkspace", d.wsRemove);
       return render();
     }
@@ -2642,7 +2642,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "restart-stack": return openRestartModal({ stack: true });
     case "reset":
-      if (await api().Confirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
+      if (await askConfirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
       return;
   }
 
@@ -2656,7 +2656,7 @@ document.addEventListener("click", async (ev) => {
     case "pin": return task("Pin", name, !s.pinned);
     case "enable": return task("Enable", name, true);
     case "disable":
-      if (await api().Confirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.")) return task("Enable", name, false);
+      if (await askConfirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.", { ok: "Turn off" })) return task("Enable", name, false);
       return;
   }
 

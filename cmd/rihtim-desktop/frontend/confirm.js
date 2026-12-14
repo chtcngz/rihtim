@@ -1,0 +1,89 @@
+// A yes/no question in the app's own dialog, in place of the operating system's message box (which
+// on Windows looked out of place, and could open behind the window).
+//
+//   if (!(await askConfirm("Remove the volume?", "Its data is removed for good."))) return;
+//
+// opts.ok names the button that says yes, opts.danger paints it red. Left out, both follow the
+// title's first word: "Remove …?" gets a red Remove button, "Turn X on?" a Yes button.
+//
+// Keyboard: Enter presses the focused button, Escape and Tab do what they do in a dialog. A
+// dangerous question opens with Cancel focused, so Enter alone deletes nothing. While it is open,
+// keys and clicks stop at the dialog: the dialog under it (a container's, say) stays open.
+
+const CONFIRM_VERBS = {
+  remove: true, delete: true, uninstall: true, clear: true, discard: true, stop: true, reset: true,
+  leave: true, overwrite: true, replace: true,
+};
+
+let confirmOpen = null;
+
+function askConfirm(title, message, opts = {}) {
+  if (confirmOpen) confirmOpen.done(false);
+  const first = String(title).split(/\s+/)[0].toLowerCase();
+  const known = Object.prototype.hasOwnProperty.call(CONFIRM_VERBS, first);
+  const ok = opts.ok || (known ? first[0].toUpperCase() + first.slice(1) : "Yes");
+  const danger = opts.danger !== undefined ? opts.danger : known && CONFIRM_VERBS[first];
+  const body = String(message || "").split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+
+  return new Promise((resolve) => {
+    const back = document.createElement("div");
+    back.className = "modal-back cf-back";
+    back.innerHTML = `<div class="modal cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-title">
+      <h2 id="cf-title">${esc(title)}</h2>
+      <div class="cf-body selectable">${body}</div>
+      <div class="row cf-actions"><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-cf="no">Cancel</button>
+        <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>
+    </div>`;
+    const before = document.activeElement;
+    const buttons = () => [...back.querySelectorAll("button")];
+
+    const done = (v) => {
+      if (confirmOpen !== state) return;
+      confirmOpen = null;
+      window.removeEventListener("keydown", onKey, true);
+      back.remove();
+      if (before && before.isConnected && typeof before.focus === "function") before.focus();
+      resolve(v);
+    };
+    const state = { done };
+
+    const onKey = (ev) => {
+      // Everything stops here: no shortcut and no dialog underneath sees a key while it is open.
+      ev.stopImmediatePropagation();
+      if (ev.key === "Escape") { ev.preventDefault(); return done(false); }
+      if (ev.key === "Tab") {
+        ev.preventDefault();
+        const bs = buttons();
+        const i = bs.indexOf(document.activeElement);
+        bs[(i + (ev.shiftKey ? bs.length - 1 : 1) + bs.length) % bs.length].focus();
+        return;
+      }
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        const b = back.contains(document.activeElement) && document.activeElement.closest("[data-cf]");
+        return done(b ? b.dataset.cf === "yes" : false);
+      }
+      if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+        ev.preventDefault();
+        const bs = buttons();
+        bs[ev.key === "ArrowLeft" ? 0 : bs.length - 1].focus();
+      }
+    };
+
+    for (const type of ["click", "mousedown", "mouseup", "contextmenu"]) {
+      back.addEventListener(type, (ev) => {
+        ev.stopPropagation();
+        if (type !== "click") return;
+        if (ev.target === back) return done(false);
+        const b = ev.target.closest("[data-cf]");
+        if (b) done(b.dataset.cf === "yes");
+      });
+    }
+
+    confirmOpen = state;
+    document.body.appendChild(back);
+    window.addEventListener("keydown", onKey, true);
+    back.querySelector(danger ? '[data-cf="no"]' : '[data-cf="yes"]').focus();
+  });
+}
