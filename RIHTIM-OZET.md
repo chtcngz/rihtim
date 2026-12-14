@@ -146,7 +146,7 @@ Sorun: import compose dosyalarını kendi `rihtim.yaml` biçimine çeviriyordu; 
 |---|---|
 | Servislerin kaynağı | Projenin compose dosyaları, olduğu gibi. Rıhtım onları `docker compose config --format json` ile okur (kendi YAML ayrıştırıcısı yok) |
 | Çalıştırma | `docker compose -p <proje> -f <projenin dosyaları> -f .rihtim/generated/override.yaml up -d` |
-| Override | Yalnızca Rıhtım'ın eklemeleri: kapalı servisler `profiles: !override [rihtim-off]`, kapalı servise olan `depends_on`'un düşürülmesi, projenin Traefik'ine Rıhtım'ın static config'i ve portları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen env'ler, varyantın image'ları, branch'ten build. Compose ≥ 2.24.4 |
+| Override | Yalnızca Rıhtım'ın eklemeleri: kapalı servisler `profiles: !override [rihtim-off]`, kapalı servise olan `depends_on`'un düşürülmesi, projenin Traefik'ine Rıhtım'ın static config'i ve portları, switch container'ı, `host.docker.internal`, uygulamada değiştirilen env'ler, varyantın image'ları, branch'ten build. Compose ≥ 2.27 |
 | `rihtim.yaml` | Birkaç satır: `project`, `compose.files`, gerekirse servis başına `route`, `local_port`, `switch`, `enabled: false`, `group`, `build: {repo, ref}` |
 | YAML sekmesi | İki bölüm: servisin compose dosyasındaki tanımı (düzenlenir, kaydetmeden önce docker compose'a okutulur) ve `rihtim.yaml`'daki bölümü; yanında docker compose'a giden birleşmiş hâli |
 | Files sekmesi | Servisin compose dosyası en üstte; ＋ ile eklenen mount/env dosyası compose dosyasına yazılır |
