@@ -381,7 +381,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.bkDel) {
-    if (!(await api().Confirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
+    if (!(await askConfirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
     try {
       await api().DeleteBackupJob(d.bkDel);
       BK.jobs = (await api().BackupJobs()) || [];

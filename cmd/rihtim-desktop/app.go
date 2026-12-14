@@ -809,19 +809,6 @@ func (a *App) SaveText(suggestedName, text string) (string, error) {
 	return path, os.WriteFile(path, []byte(text), 0o644)
 }
 
-// Confirm asks a yes/no question in a native dialog.
-func (a *App) Confirm(title, message string) bool {
-	answer, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
-		Type:          runtime.QuestionDialog,
-		Title:         title,
-		Message:       message,
-		Buttons:       []string{"Yes", "No"},
-		DefaultButton: "No",
-		CancelButton:  "No",
-	})
-	return err == nil && answer == "Yes"
-}
-
 func (a *App) OpenURL(url string) {
 	runtime.BrowserOpenURL(a.ctx, url)
 }
