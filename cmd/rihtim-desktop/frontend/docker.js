@@ -325,40 +325,6 @@ function down() {
 
 // --- overview ---------------------------------------------------------------------------------------
 
-function crashBannerHTML() {
-  const h = dk.health;
-  if (!h || !h.totalAlerts) return "";
-  const items = [
-    ...(h.oomKilled || []).map((a) => ({ ...a, badge: "OOMKilled", cls: "bad" })),
-    ...(h.crashLoop || []).map((a) => ({ ...a, badge: "CrashLoop", cls: "bad" })),
-    ...(h.unhealthy || []).map((a) => ({ ...a, badge: "Unhealthy", cls: "warn" })),
-  ];
-  if (!items.length) return "";
-  const seen = new Set();
-  const uniq = items.filter((a) => {
-    const k = a.id + ":" + a.badge;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  return `<div class="crash-banner">
-    <div class="cb-head">
-      <span class="hi-icon">!</span>
-      <b>${uniq.length} container alert${uniq.length > 1 ? "s" : ""}</b>
-      <span class="dim small">Click an item to open its logs</span>
-    </div>
-    <div class="cb-list">${uniq.map((a) => `<span class="cb-pill ${a.cls}">
-      <button class="cb-main" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}" title="${esc(a.status)} — open logs">
-        <span class="cb-tag">${esc(a.badge)}</span>
-        <b>${esc(a.service || a.name)}</b>
-        ${a.project ? `<span class="tag">${esc(a.project)}</span>` : ""}
-        ${a.restartCount ? `<span class="mono small dim">×${a.restartCount}</span>` : ""}
-      </button>
-      <button class="cb-go" data-dk-goto="${esc(a.name)}" title="Show in Containers">↗</button>
-    </span>`).join("")}</div>
-  </div>`;
-}
-
 function quickLinksHTML() {
   const links = dk.quickLinks || [];
   if (!links.length) return "";
@@ -522,7 +488,7 @@ function overviewHTML() {
           </span>`}</td></tr>`;
       }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? "No running container in this stack." : "No container is running.") : "Measuring…"}</div>`}</div>`;
 
-  return `${down()}${crashBannerHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+  return `${down()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
 
 // --- containers --------------------------------------------------------------------------------------

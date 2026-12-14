@@ -828,19 +828,7 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .ctx-form { display: flex; flex-direction: column; gap: 8px; }
 .ctx-form .field { grid-template-columns: 120px 1fr; }
 
-/* --- overview health banner, top disk consumers, quick links & security ------------------------ */
-.crash-banner { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; margin-bottom: 14px; border-radius: var(--radius); border: 1px solid rgba(240, 98, 109, .4); border-left: 4px solid var(--red); background: rgba(240, 98, 109, .08); }
-.cb-head { display: flex; align-items: center; gap: 8px; color: var(--err-text); }
-.cb-head .hi-icon { background: rgba(240, 98, 109, .22); color: var(--red); margin-top: 0; }
-.cb-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.cb-pill { display: inline-flex; align-items: center; border-radius: 6px; border: 1px solid rgba(240, 98, 109, .35); background: rgba(15, 17, 21, .6); overflow: hidden; }
-.cb-pill.warn { border-color: rgba(245, 184, 75, .4); }
-.cb-main { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; background: none; cursor: pointer; }
-.cb-main:hover { background: rgba(var(--ink), .05); }
-.cb-tag { font: 700 calc(10px * var(--fs)) var(--mono); padding: 1px 5px; border-radius: 4px; background: rgba(240, 98, 109, .2); color: var(--red); }
-.cb-pill.warn .cb-tag { background: rgba(245, 184, 75, .18); color: var(--amber); }
-.cb-go { border: 0; border-left: 1px solid rgba(var(--ink), .08); background: none; padding: 4px 7px; color: var(--muted); cursor: pointer; }
-.cb-go:hover { color: var(--text); background: rgba(var(--ink), .06); }
+/* --- overview top disk consumers, quick links & security ------------------------ */
 
 .tile-alerts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tile-pill { font: 600 calc(10.5px * var(--fs)) var(--mono); padding: 1px 6px; border-radius: 999px; }
