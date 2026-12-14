@@ -10,7 +10,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 )
 
-// Cluster is a Kafka that a workspace runs, as its compose project describes it: what a container
+// Cluster is a Kafka (or a Redis) that a workspace runs, as its compose project describes it: what a container
 // on Network reaches it at.
 type Cluster struct {
 	// Services are the brokers' compose services.
@@ -22,6 +22,8 @@ type Cluster struct {
 	Network string `json:"network"`
 	// Protocol is the listener's security protocol: PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL.
 	Protocol string `json:"protocol"`
+	// Password is a Redis server's (--requirepass, REDIS_PASSWORD).
+	Password string `json:"password,omitempty"`
 }
 
 // Images of Kafka brokers, by the last part of their repository, without the tag.

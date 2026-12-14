@@ -1,6 +1,10 @@
 // The Restart dialog of a service, or of the whole stack: a plain restart, or, ticked, one that
 // deletes the volumes first so it starts afresh. Deleting asks for the service's (the project's)
 // name typed in, as deleting a protected branch does: one click is not enough to lose the data.
+//
+// Keyboard: Enter presses the focused button, so Enter on Cancel cancels. Elsewhere in the dialog
+// Enter runs the default action, the button that is focused when the dialog opens. With the
+// volumes ticked, Enter restarts only from the name field, once the name is typed in full.
 
 const RS = { target: null, wipe: false, typed: "", busy: false };
 
@@ -23,7 +27,8 @@ function restartConfirmed() {
   return !RS.wipe || (RS.target.word !== "" && RS.typed.trim() === RS.target.word);
 }
 
-function paintRestartModal() {
+// focus: what to focus once painted: "go" (the default action), "wipe" (the checkbox) or "typed".
+function paintRestartModal(focus = "go") {
   const t = RS.target;
   if (!t) return;
   let el = $("#rs-modal");
@@ -55,6 +60,8 @@ function paintRestartModal() {
   </div>`;
   const input = $("#rs-typed");
   if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  else if (focus === "wipe") $("#rs-wipe").focus();
+  else $('#rs-modal [data-rs="go"]').focus();
 }
 
 async function runRestart() {
@@ -80,7 +87,7 @@ document.addEventListener("change", (ev) => {
   if (!RS.target || ev.target.id !== "rs-wipe") return;
   RS.wipe = ev.target.checked;
   RS.typed = "";
-  paintRestartModal();
+  paintRestartModal("wipe");
 });
 
 document.addEventListener("input", (ev) => {
@@ -93,5 +100,12 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (!RS.target) return;
   if (ev.key === "Escape") { ev.preventDefault(); return closeRestartModal(); }
-  if (ev.key === "Enter" && restartConfirmed()) { ev.preventDefault(); return runRestart(); }
+  if (ev.key !== "Enter") return;
+  const el = ev.target;
+  const modal = $("#rs-modal");
+  // A button handles Enter itself, as a click: Cancel cancels, Restart restarts.
+  if (el instanceof HTMLButtonElement && modal && modal.contains(el)) return;
+  ev.preventDefault();
+  if (RS.wipe && (!el || el.id !== "rs-typed")) return;
+  if (restartConfirmed()) runRestart();
 });
