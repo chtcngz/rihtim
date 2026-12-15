@@ -201,35 +201,46 @@ function renderSidebar() {
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
     : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
   $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
-  const groups = [];
-  for (const s of state.services) {
-    if (profileHidden(s)) continue;
-    let g = groups.find((x) => x.name === s.group);
-    if (!g) groups.push((g = { name: s.group, items: [] }));
-    g.items.push(s);
-  }
+  const byProfile = groupByProfile();
+  const groups = byProfile ? profileGroups() : fileGroups();
   const hiddenSvcs = state.services.filter(profileHidden);
   const hidden = hiddenSvcs.length;
   const activeProfileTask = state.tasks.find((t) => t.running && (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")));
   const activeProfileName = activeProfileTask ? activeProfileTask.title.replace(/^Turn (on|off) the profile /, "") : "";
-  const profiles = state.profiles.length ? `<div class="group-title">Profiles</div>
+  const profileStatus = activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${activeProfileTask.title.startsWith("Turn off") ? "Removing" : "Adding"} ${esc(activeProfileName)} services…</span></div>` : "";
+  // With profiles, the list can be grouped by them (each header turns its profile on or off) or by
+  // the compose files; the choice is kept in the browser storage.
+  const groupBy = state.profiles.length ? `<div class="group-by" role="group" title="How the services are grouped">
+      <span>Group by</span>
+      <button class="gb ${byProfile ? "on" : ""}" data-group-by="profile" title="One group per compose profile; services in no profile first">Profile</button>
+      <button class="gb ${byProfile ? "" : "on"}" data-group-by="file" title="One group per compose file">File</button>
+    </div>` : "";
+  const profiles = !state.profiles.length ? "" : byProfile ? profileStatus : `<div class="group-title">Profiles</div>
     <div class="profiles">${state.profiles.map((p) => {
       const runningThis = activeProfileName === p.name;
       return `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
       title="${p.on ? "On: click to turn it off, stopping and removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${runningThis ? `<span class="spinner"></span> ` : (p.on ? "✓ " : "")}${esc(p.name)}<span class="chip-count">${p.services.length}</span></button>`;
     }).join("")}</div>
-    ${activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${activeProfileTask.title.startsWith("Turn off") ? "Removing" : "Adding"} ${esc(activeProfileName)} services…</span></div>` : ""}
-    ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}` : "";
+    ${profileStatus}
+    ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}`;
   const folded = foldedGroups();
   const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.">Older workspace: let docker compose read the project →</button>` : "";
-  $("#services").innerHTML = migrate + profiles + groups.map((g) => {
-    const closed = folded.includes(g.name);
+  $("#services").innerHTML = migrate + groupBy + profiles + groups.map((g) => {
+    const p = g.profile;
+    // An off profile lists nothing (its services are not in the stack): only its header and switch.
+    const closed = (p && !p.on && !g.items.length) || folded.includes(g.key);
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
-    return `
-    <button class="group-title group-toggle" data-group-toggle="${esc(g.name)}" title="${closed ? "Show" : "Hide"} its services">
+    const count = p && !p.on ? `${p.services.length} off` : `${up}/${g.items.length}`;
+    const toggle = `<button class="group-title group-toggle ${p && !p.on ? "profile-off" : ""}" data-group-toggle="${esc(g.key)}" title="${closed ? "Show" : "Hide"} its services${g.note ? ` — ${esc(g.note)}` : ""}">
       <span class="chev-g ${closed ? "" : "open"}">▸</span><span class="gname">${esc(g.name)}</span>
-      <span class="gcount">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}${up}/${g.items.length}</span>
-    </button>
+      <span class="gcount">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}${count}</span>
+    </button>`;
+    const header = !p ? toggle : `<div class="group-head">${toggle}
+      <button class="pswitch ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
+        title="${p.on ? "On: click to turn it off, stopping and removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${activeProfileName === p.name ? `<span class="spinner"></span>` : `<span class="knob"></span>`}</button>
+    </div>`;
+    return `
+    ${header}
     ${closed ? "" : g.items.map((s) => {
       const st = state.stats[s.name];
       const w = displayWhere(s);
@@ -237,7 +248,8 @@ function renderSidebar() {
       const meta = isSvcBusy ? `<span class="spinner"></span>`
         : w === "host" ? `:${s.localPort}`
         : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
-      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
+      const also = byProfile && p ? (s.profiles || []).filter((x) => x !== p.name) : [];
+      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${also.length ? ` · also in ${esc(also.join(", "))}` : ""}">
         <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-mark" title="${esc(driftTitle(s))}">●</span>` : ""}${meta}</span>
       </button>`;
     }).join("")}`;
@@ -299,6 +311,41 @@ function dotLegend() {
 
 function toggleLegend() {
   try { localStorage.setItem("rihtim.legend", legendOpen() ? "0" : "1"); } catch (e) { /* stays as it is */ }
+  renderSidebar();
+}
+
+// The sidebar's groups by compose file (the services' group), in the order the services come.
+function fileGroups() {
+  const groups = [];
+  for (const s of state.services) {
+    if (profileHidden(s)) continue;
+    let g = groups.find((x) => x.name === s.group);
+    if (!g) groups.push((g = { key: s.group, name: s.group, items: [] }));
+    g.items.push(s);
+  }
+  return groups;
+}
+
+// The sidebar's groups by compose profile: the services in no profile first (always in the stack),
+// then one group per profile. A service in two profiles is listed under both.
+function profileGroups() {
+  const shown = state.services.filter((s) => !profileHidden(s));
+  const groups = [];
+  const none = shown.filter((s) => !(s.profiles || []).length);
+  if (none.length) groups.push({ key: "profile:", name: "No profile", note: "always in the stack", items: none });
+  for (const p of state.profiles) {
+    groups.push({ key: "profile:" + p.name, name: p.name, profile: p, items: shown.filter((s) => (s.profiles || []).includes(p.name)) });
+  }
+  return groups;
+}
+
+// Grouped by profile unless the developer chose the files; only when the workspace has profiles.
+function groupByProfile() {
+  if (!state.profiles.length) return false;
+  try { return localStorage.getItem("rihtim.groupBy") !== "file"; } catch (e) { return true; }
+}
+function setGroupBy(by) {
+  try { localStorage.setItem("rihtim.groupBy", by); } catch (e) { /* only for this session then */ }
   renderSidebar();
 }
 
@@ -2665,6 +2712,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.wsOpen) return openWorkspace(d.wsOpen);
   if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
+  if (d.groupBy) return setGroupBy(d.groupBy);
   if (d.legendToggle !== undefined) return toggleLegend();
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
