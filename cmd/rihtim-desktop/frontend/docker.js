@@ -15,7 +15,7 @@ const dk = {
   objects: null, objectsLoading: false, objectsError: "",
   networks: null,
   history: { cpu: [], mem: [] },
-  health: null,             // {unhealthy, crashLoop, oomKilled, totalAlerts}
+  health: null,             // {unhealthy, crashLoop, failed, oomKilled, totalAlerts}
   topDisk: [],              // [{id, name, project, size, writableSize, logSize, rootFsSize}]
   security: [],             // [{severity, category, containerId, containerName, project, detail, port}]
   logRotation: null,        // {configured, driver, maxSize, maxFile, unboundedContainers, warning}
@@ -227,7 +227,8 @@ function paintDocker(fromPush = false) {
   if (state.view !== "docker") return;
   const inner = $("#dk-inner");
   const counts = {
-    containers: dk.containers ? `${dk.containers.filter((c) => c.state === "running").length}/${dk.containers.length}` : "",
+    // A one-shot job that finished (exited 0) is not one that should run: left out of the count.
+    containers: dk.containers ? `${dk.containers.filter((c) => c.state === "running").length}/${dk.containers.filter((c) => containerState(c).cls !== "done").length}` : "",
     images: dk.objects ? dk.objects.images.length : "",
     volumes: dk.objects ? dk.objects.volumes.length : "",
     networks: dk.networks ? dk.networks.length : "",
@@ -513,14 +514,18 @@ function domainLink(c) {
 }
 
 // A project's header: how many are running, stopped and failed, each in its colour.
+// A one-shot job that completed (exited 0) counts as neither running nor stopped: it did its work.
 function grpStates(items) {
-  const n = { run: 0, warn: 0, fail: 0, stop: 0 };
+  const n = { run: 0, warn: 0, fail: 0, stop: 0, done: 0 };
   for (const c of items) n[containerState(c).cls]++;
   const run = items.filter((c) => c.state === "running").length;
-  const all = run === items.length;
-  return `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}" title="${run} of ${items.length} running">${run}/${items.length} running</span>`
+  const should = items.length - n.done;
+  const all = run === should;
+  const stopped = items.length - run - n.fail - n.done;
+  return (should ? `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}" title="${run} of ${should} running">${run}/${should} running</span>` : "")
+    + (n.done ? `<span class="st-badge done" title="One-shot jobs that ran and exited with 0">${n.done} completed</span>` : "")
     + (n.fail ? `<span class="st-badge fail">${n.fail} failed</span>` : "")
-    + (items.length - run - n.fail > 0 && run ? `<span class="st-badge stop">${items.length - run - n.fail} stopped</span>` : "");
+    + (stopped > 0 && run ? `<span class="st-badge stop">${stopped} stopped</span>` : "");
 }
 
 function containersHTML() {
@@ -542,9 +547,10 @@ function containersHTML() {
   const sum = $("#dk-summary");
   if (sum) {
     const n = (cls) => list.filter((c) => containerState(c).cls === cls).length;
-    const nRun = list.filter((c) => c.state === "running").length, nFail = n("fail");
+    const nRun = list.filter((c) => c.state === "running").length, nFail = n("fail"), nDone = n("done");
     sum.innerHTML = `<span class="st-count run">● ${nRun} running</span>`
-      + `<span class="st-count stop">● ${list.length - nRun - nFail} stopped</span>`
+      + `<span class="st-count stop">● ${list.length - nRun - nFail - nDone} stopped</span>`
+      + (nDone ? `<span class="st-count done">● ${nDone} completed</span>` : "")
       + (nFail ? `<span class="st-count fail">● ${nFail} failed</span>` : "");
   }
   if (!list.length) return `${down()}<div class="note">No container${dkFilter() ? " matches" : ""}.</div>`;
@@ -571,7 +577,8 @@ function containersHTML() {
     <tr><th style="width:14px"></th><th>Name</th><th class="ct-image">Image</th><th>Ports</th><th>CPU</th><th>Memory</th><th>Status</th><th></th></tr>${rows}</table>`;
 }
 
-// What a container is doing, in one word, and how it is drawn: run (green), warn (amber), fail (red), stop (gray).
+// What a container is doing, in one word, and how it is drawn: run (green), warn (amber), fail (red),
+// done (a job that exited 0, green outline), stop (gray).
 function containerState(c) {
   const exit = /Exited \((-?\d+)\)/.exec(c.status || "");
   if (c.state === "running") return /\(unhealthy\)/.test(c.status) ? { cls: "warn", label: "Unhealthy" }
@@ -580,6 +587,7 @@ function containerState(c) {
   if (c.state === "paused") return { cls: "warn", label: "Paused" };
   if (c.state === "dead") return { cls: "fail", label: "Dead" };
   if (c.state === "created") return { cls: "stop", label: "Created" };
+  if (exit && exit[1] === "0") return { cls: "done", label: "Completed" };
   // 255 is what Docker gives the containers it stopped when Docker Desktop or the engine restarted:
   // they did not fail, they were stopped with it.
   if (exit && exit[1] === "255") return { cls: "stop", label: "Stopped", tip: "Exited with 255: stopped when Docker restarted" };
@@ -592,7 +600,7 @@ function containerRow(c) {
   const on = c.state === "running";
   const b = dk.busy[c.id];
   const st = containerState(c);
-  const dot = { run: "docker", warn: "pinned", fail: "down", stop: "stopped" }[st.cls];
+  const dot = { run: "docker", warn: "pinned", fail: "down", stop: "stopped", done: "done" }[st.cls];
   return `<tr class="st-${st.cls}${on ? "" : " stopped-row"} ct-row" data-dk-detail="${esc(c.id)}" title="Click for its details: logs, env, mounts, ports">
     <td><span class="dot ${c.state === "restarting" ? "starting" : dot}"></span></td>
     <td><div class="cname">${esc(c.service || c.name)}</div>${c.service ? `<div class="sub mono">${esc(c.name)}</div>` : ""}</td>
@@ -754,7 +762,7 @@ function paintDetailModal(host) {
   const image = c ? c.image : cfg.Image;
   const b = c && dk.busy[c.id];
   const head = `<div class="row dt-head">
-      <span class="dot ${{ run: "docker", warn: "pinned", fail: "down", stop: "stopped" }[st.cls]}"></span>
+      <span class="dot ${{ run: "docker", warn: "pinned", fail: "down", stop: "stopped", done: "done" }[st.cls]}"></span>
       <div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2>${c && c.service ? `<div class="dim small mono selectable">${esc(c.name)}${c.project ? ` · ${esc(c.project)}` : ""}</div>` : ""}</div>
       <span class="st-badge ${st.cls}">${esc(st.label)}</span>
       <span class="spacer" style="flex:1"></span>

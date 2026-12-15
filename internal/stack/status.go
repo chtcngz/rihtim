@@ -18,14 +18,17 @@ import (
 
 // Where a service answers now.
 const (
-	WhereDocker  = "docker"  // its container runs
-	WhereHost    = "host"    // the developer's process listens on its local port
-	WherePinned  = "pinned"  // pinned to the developer's machine, but nothing listens yet
-	WhereStopped = "stopped" // stopped by the developer
-	WhereDown    = "down"    // its container exists and does not run (exited, crashed, starting over)
-	WhereDone    = "done"    // its container ran and exited with 0: a one-shot job (an init, an import)
-	WhereMissing = "missing" // no container: the stack is down, or it was never started
-	WhereOff     = "off"     // not in the stack
+	WhereDocker = "docker" // its container runs
+	// Its container exited and Docker starts it again by its restart policy: a crash loop, or a
+	// service that waits for a dependency by restarting. Not up: nothing answers meanwhile.
+	WhereRestarting = "restarting"
+	WhereHost       = "host"    // the developer's process listens on its local port
+	WherePinned     = "pinned"  // pinned to the developer's machine, but nothing listens yet
+	WhereStopped    = "stopped" // stopped by the developer
+	WhereDown       = "down"    // its container exists and does not run (exited, crashed, starting over)
+	WhereDone       = "done"    // its container ran and exited with 0: a one-shot job (an init, an import)
+	WhereMissing    = "missing" // no container: the stack is down, or it was never started
+	WhereOff        = "off"     // not in the stack
 )
 
 type Container struct {
@@ -158,15 +161,18 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 }
 
 func where(s ServiceStatus) string {
-	running := s.Container != nil && (s.Container.State == "running" || s.Container.State == "restarting")
+	restarting := s.Container != nil && s.Container.State == "restarting"
+	running := s.Container != nil && s.Container.State == "running"
 	switch {
 	// The gateway tries the developer's machine first.
-	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !running):
+	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !(running || restarting)):
 		return WhereHost
 	case !s.Enabled:
 		return WhereOff
 	case s.Pinned:
 		return WherePinned
+	case restarting:
+		return WhereRestarting
 	case running:
 		return WhereDocker
 	case s.Stopped:
