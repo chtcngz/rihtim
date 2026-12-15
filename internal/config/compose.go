@@ -397,7 +397,11 @@ func ComposeVersion(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("docker compose is missing: it comes with Docker Desktop (%v)", err)
 	}
-	v := strings.TrimPrefix(strings.TrimSpace(string(out)), "v")
+	return validateComposeVersion(string(out))
+}
+
+func validateComposeVersion(raw string) (string, error) {
+	v := strings.TrimPrefix(strings.TrimSpace(raw), "v")
 	if versionLess(v, minComposeVersion) {
 		return v, fmt.Errorf("docker compose %s is too old: Rıhtım needs %s or newer (update Docker Desktop)", v, minComposeVersion)
 	}

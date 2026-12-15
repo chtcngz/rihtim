@@ -362,7 +362,11 @@ func TestContainerFilesThroughTheArchive(t *testing.T) {
 	if err := CopyIn(ctx, "c1", "/etc/app", src); err != nil {
 		t.Fatal(err)
 	}
-	if x := f.files["/etc/app/run.sh"]; x == nil || x.mode != 0o755 || string(x.data) != "#!/bin/sh\n" {
+	sourceInfo, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := f.files["/etc/app/run.sh"]; x == nil || x.mode != sourceInfo.Mode().Perm() || string(x.data) != "#!/bin/sh\n" {
 		t.Errorf("in %+v", x)
 	}
 

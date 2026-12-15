@@ -31,8 +31,8 @@ func (a *App) ReadFile(path string) (string, error) {
 
 // SaveFile saves a service's text file in place: a running container sees it at once; what reads
 // it only at startup takes it on a restart.
-func (a *App) SaveFile(path, content string) error {
-	s, err := a.current()
+func (a *App) SaveFile(path, content, root string) error {
+	s, err := a.forSave(root)
 	if err != nil {
 		return err
 	}
@@ -88,8 +88,8 @@ func (a *App) CheckServiceYAML(name, id, text string) error {
 }
 
 // SaveServiceYAML puts the entry back into its file; the rest of the file stays as it is.
-func (a *App) SaveServiceYAML(name, id, text string) error {
-	s, err := a.current()
+func (a *App) SaveServiceYAML(name, id, text, root string) error {
+	s, err := a.forSave(root)
 	if err != nil {
 		return err
 	}

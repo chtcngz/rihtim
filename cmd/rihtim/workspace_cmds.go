@@ -46,7 +46,7 @@ func importCmd(args []string) error {
 		if target == "" {
 			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))))
 		}
-		if _, err := bundle.Extract(source, target); err != nil {
+		if _, err := bundle.Extract(source, target, *keep); err != nil {
 			return err
 		}
 		fmt.Printf("Unpacked into %s\n", target)

@@ -90,7 +90,7 @@ func (w *watcher) tick() {
 		runtime.EventsEmit(w.app.ctx, "status:ok")
 	}
 	w.failed = 0
-	runtime.EventsEmit(w.app.ctx, "status", services)
+	runtime.EventsEmit(w.app.ctx, "status", services, s.Root)
 	if w.factsDue || time.Since(w.factsAt) >= factsEvery {
 		w.factsDue = false
 		w.factsAt = time.Now()

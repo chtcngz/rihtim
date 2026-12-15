@@ -202,7 +202,11 @@ function renderSidebar() {
     : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
   $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
   const byProfile = groupByProfile();
-  const groups = byProfile ? profileGroups() : fileGroups();
+  const query = $("#service-search").value.trim().toLowerCase();
+  let groups = byProfile ? profileGroups() : fileGroups();
+  if (query) groups = groups.map(g => ({
+    ...g, items: g.items.filter(s => (s.label + " " + s.name).toLowerCase().includes(query)),
+  })).filter(g => g.items.length);
   const hiddenSvcs = state.services.filter(profileHidden);
   const hidden = hiddenSvcs.length;
   const activeProfileTask = state.tasks.find((t) => t.running && (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")));
@@ -225,10 +229,11 @@ function renderSidebar() {
     ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}`;
   const folded = foldedGroups();
   const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.">Older workspace: let docker compose read the project →</button>` : "";
-  $("#services").innerHTML = migrate + groupBy + profiles + groups.map((g) => {
+  const empty = query && !groups.length ? '<div class="note">No matching services.</div>' : "";
+  morphHTML($("#services"), migrate + groupBy + profiles + groups.map((g) => {
     const p = g.profile;
     // An off profile lists nothing (its services are not in the stack): only its header and switch.
-    const closed = (p && !p.on && !g.items.length) || folded.includes(g.key);
+    const closed = (p && !p.on && !g.items.length) || (!query && folded.includes(g.key));
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
     const count = p && !p.on ? `${p.services.length} off` : `${up}/${g.items.length}`;
     const toggle = `<button class="group-title group-toggle ${p && !p.on ? "profile-off" : ""}" data-group-toggle="${esc(g.key)}" title="${closed ? "Show" : "Hide"} its services${g.note ? ` — ${esc(g.note)}` : ""}">
@@ -253,7 +258,7 @@ function renderSidebar() {
         <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-mark" title="${esc(driftTitle(s))}">●</span>` : ""}${meta}</span>
       </button>`;
     }).join("")}`;
-  }).join("") + (state.services.length ? dotLegend() : "");
+  }).join("") + (state.services.length ? dotLegend() : "") + empty);
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
   badge.textContent = running ? `${running} running` : state.unseenTasks;
@@ -396,10 +401,9 @@ function renderWelcome(main) {
   }
   const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
   main.innerHTML = `<div class="welcome">
-    <h1>${ws.root ? "The workspace does not load" : "Rıhtım'a hoş geldin"}</h1>
-    <p>A workspace is a docker compose project with a small <b>rihtim.yaml</b> next to it: docker compose reads the
-    project as it is, and Rıhtım adds the gateway's routes, the switch to your IDE and what you choose in the app.
-    A folder that is a workspace already just opens.</p>
+    <h1>${ws.root ? "The workspace does not load" : "Welcome to Rıhtım"}</h1>
+    <p>Open a folder with <b>rihtim.yaml</b> or create a workspace from a Docker Compose project.
+    Rıhtım reads the services and lets you manage them here.</p>
     ${problem}
     <div class="row" style="justify-content:center;margin-top:18px">
       <button class="btn primary" data-action="new-workspace">＋ New workspace…</button>
@@ -464,6 +468,15 @@ function serviceHeader(s) {
 function renderService(main) {
   const s = svc(state.selected);
   if (!s) { state.view = "welcome"; return render(); }
+  const tabs = serviceTabs(s);
+  if (!tabs.some((t) => t[0] === state.tab)) state.tab = tabs[0][0];
+  main.innerHTML = `${serviceHeader(s)}
+    <div class="tabs">${tabButtons(tabs)}</div>
+    <div class="body" id="tab-body"></div>`;
+  renderTab();
+}
+
+function serviceTabs(s) {
   const tabs = [["logs", "Logs"]];
   if (!s.generated) tabs.push(["env", "Environment"], ["switch", "Switch"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
   else if (s.gateway) {
@@ -474,11 +487,11 @@ function renderService(main) {
     const li = tabs.findIndex(([k]) => k === "logs");
     tabs.splice(li + 1, 0, ["terminal", "Terminal"]);
   }
-  if (!tabs.some((t) => t[0] === state.tab)) state.tab = tabs[0][0];
-  main.innerHTML = `${serviceHeader(s)}
-    <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
-    <div class="body" id="tab-body"></div>`;
-  renderTab();
+  return tabs;
+}
+
+function tabButtons(tabs) {
+  return tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("");
 }
 
 // Re-renders the header only: the tab below keeps its input and scroll.
@@ -529,7 +542,9 @@ function refreshService() {
   if (!head) return render();
   const tmp = document.createElement("div");
   tmp.innerHTML = serviceHeader(s);
-  head.replaceWith(tmp.firstElementChild);
+  morphChildren(head, tmp.firstElementChild);
+  const tabs = $("#main .tabs");
+  if (tabs) morphHTML(tabs, tabButtons(serviceTabs(s)));
   if (state.tab === "build") {
     refreshBuild(s);
     renderBuildOutput();
@@ -604,6 +619,7 @@ function renderLogs(body, s) {
   body.innerHTML = `${logToolbar(l)}
     <div id="log-note">${logNote(s)}</div>
     ${logBoxHTML(l)}`;
+  if (state.hidden) return;
   if (l.service !== s.name) startLogs(s.name);
   else paintLog(l);
 }
@@ -617,11 +633,14 @@ function logNote(s) {
 async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
+  l.error = "";
   const stream = l.stream + 1;
   Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
   paintLog(l);
   try {
-    l.id = await api().StartLogs(name, 1000);
+    const id = await api().StartLogs(name, 1000);
+    if (l.stream !== stream) return api().StopLogs(id);
+    l.id = id;
     // The first lines come in batches: until they are there, the view is not short of older ones.
     setTimeout(() => {
       if (l.stream !== stream) return;
@@ -629,7 +648,8 @@ async function startLogs(name) {
       fillLog(l);
     }, 500);
   } catch (e) {
-    addLines(l, [`(${e})`]);
+    if (l.stream !== stream) return;
+    l.error = String(e);
     paintLog(l);
   }
 }
@@ -856,7 +876,7 @@ function paintLog(l = state.logs) {
   if (!el) return;
   makeView(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
-    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
   paintRows(l);
@@ -1168,7 +1188,9 @@ setInterval(() => logViews().forEach(paintRate), 1000);
 // --- environment ------------------------------------------------------------------------------------
 
 async function loadEnv(name) {
+  const env = state.env;
   const [docker, host] = await Promise.all([api().DockerEnv(name), api().HostEnv(name)]);
+  if (env !== state.env || state.selected !== name) return;
   state.env = { service: name, docker: docker || [], edits: {}, host };
 }
 
@@ -1336,8 +1358,9 @@ function renderBuildOutput() {
   const el = $("#build-output");
   if (!el) return;
   const t = lastTaskOf(state.selected);
-  const text = t ? (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : "") : "Nothing built in this session yet.";
+  const text = t ? taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : "") : "Nothing built in this session yet.";
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  if (el.textContent === text) return;
   el.textContent = text;
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
@@ -1392,7 +1415,7 @@ function renderActivity(main) {
   const isAudit = state.activityTab === "audit";
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "What this window did, the latest first"}</span></div><div style="height:14px"></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "Running tasks and the latest 50 completed tasks"}</span></div><div style="height:14px"></div></div>
     <div class="tabs">
       <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">Live Tasks${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
       <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">Audit Log</button>
@@ -1412,6 +1435,7 @@ function renderActivity(main) {
         </button>`).join("") : `<div class="note" style="margin:8px">Nothing yet.</div>`}</div>
       <div class="task-output">${t ? `
         <div class="row"><b>${esc(t.title)}</b><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-save-output="${t.id}" title="Save the first 4 MiB of output">Save output…</button>
         ${t.running ? `<button class="btn danger" data-cancel="${t.id}">Cancel</button>` : ""}</div>
         <pre class="output" id="task-output"></pre>` : ""}</div>
     </div>`}`;
@@ -1423,7 +1447,7 @@ function paintTaskOutput(t) {
   const el = $("#task-output");
   if (!el || !t) return;
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-  el.textContent = (state.taskOutput[t.id] || "") + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : "\n✓ done\n");
+  el.textContent = taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : "\n✓ done\n");
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
@@ -1437,11 +1461,11 @@ async function onConfigChanged(stamp) {
     state.env.service = null;
     if (state.view === "service" && state.tab === "env") renderTab();
   }
-  if (state.yaml.service && !yamlDirty(state.yaml)) {
+  if (state.yaml.service && !anyYamlDirty()) {
     state.yaml = { service: null };
     if (state.view === "service" && state.tab === "yaml") renderTab();
   }
-  if (state.config && !configDirty()) {
+  if (state.config && !anyConfigDirty()) {
     state.config = null;
     if (state.view === "config") render();
   }
@@ -1451,7 +1475,10 @@ async function renderConfig(main) {
   if (!state.config) {
     main.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
     try {
-      state.config = await api().ReadConfig();
+      const epoch = workspaceEpoch;
+      const config = await api().ReadConfig();
+      if (epoch !== workspaceEpoch || state.config || state.view !== "config") return;
+      state.config = config;
       state.configDraft = { rihtim: state.config.rihtim, env: state.config.env };
       for (const f of state.config.envFiles || []) {
         state.config["file:" + f.path] = f.content;
@@ -1499,6 +1526,54 @@ async function renderConfig(main) {
 }
 
 // Unsaved changes in the tab shown: rihtim.yaml and .env are saved together, an env file alone.
+let workspaceEpoch = 0;
+
+function anyConfigDirty() {
+  return state.config && Object.entries(state.configDraft).some(([k, v]) => v !== state.config[k]);
+}
+
+function anyYamlDirty() {
+  const y = state.yaml;
+  return y.data && (y.data.sections || []).some(sec => y.drafts[sec.id] !== sec.text);
+}
+
+function fileDirty() {
+  return state.files.draft != null && state.files.draft !== state.files.content;
+}
+
+function serviceDirty() {
+  return fileDirty() || anyYamlDirty() || Object.keys(state.env.edits || {}).length || swDirty();
+}
+
+function canLeave(workspace) {
+  if (!serviceDirty() && !(workspace && anyConfigDirty())) return true;
+  return askConfirm("Discard unsaved changes?", "Leaving will discard your unsaved edits.", { ok: "Discard" });
+}
+
+function resetService() {
+  state.env = { service: null, docker: [], edits: {}, host: null };
+  state.files = { service: null };
+  state.yaml = { service: null };
+  state.newFile = null;
+  Object.assign(SW, { service: null, data: null, draft: null, stale: false, error: "", saving: false });
+}
+
+function enterWorkspace(workspace) {
+  workspaceEpoch++;
+  $("#service-search").value = "";
+  resetService();
+  const l = state.logs;
+  if (l.id) api().StopLogs(l.id);
+  Object.assign(l, { stream: l.stream + 1, id: null, service: null, lines: [], view: [], held: [], rest: "", error: "" });
+  Object.assign(state, {
+    workspace, imp: null, config: null, configDraft: null, configTab: "rihtim", services: [], selected: null,
+    tabs: {}, branches: {}, branchMenu: { service: null, filter: "", active: -1, loading: false },
+    stats: {}, profiles: [], facts: { drift: {}, realm: {} }, view: "welcome",
+    traefik: { data: null, error: "", loading: false }, trace: { url: "", data: null, loading: false },
+  });
+  render();
+}
+
 function configDirty() {
   const d = state.configDraft, c = state.config;
   if (state.configTab.startsWith("file:")) return d[state.configTab] !== c[state.configTab];
@@ -1507,13 +1582,16 @@ function configDirty() {
 
 async function configAction(kind) {
   const d = state.configDraft;
+  if (!state.config || !d || (kind === "save" && !configDirty())) return;
   const msg = $("#config-msg");
   const tab = state.configTab;
   try {
     if (tab.startsWith("file:") && kind !== "check") {
       if (kind === "save") {
-        await api().SaveEnvFile(tab.slice(5), d[tab]);
-        state.config[tab] = d[tab];
+        const content = d[tab];
+        await api().SaveEnvFile(tab.slice(5), content, state.config.root);
+        if (state.configDraft !== d) return;
+        state.config[tab] = content;
         toast("Saved", `${tab.slice(5)}: applies on the next start or restart of its services.`);
       } else {
         d[tab] = state.config[tab];
@@ -1524,14 +1602,15 @@ async function configAction(kind) {
       await api().CheckConfig(d.rihtim, d.env);
       msg.innerHTML = `<div class="note info">rihtim.yaml and .env are valid.</div>`;
     } else if (kind === "save") {
-      await api().SaveConfig(d.rihtim, d.env);
-      state.config.rihtim = d.rihtim;
-      state.config.env = d.env;
+      const { rihtim, env } = d;
+      await api().SaveConfig(rihtim, env, state.config.root);
+      if (state.configDraft !== d) return;
+      Object.assign(state.config, { rihtim, env });
       await refreshWorkspace();
       render();
       toast("Configuration saved", "It applies on the next start, update or restart.");
     } else if (kind === "revert") {
-      state.configDraft = { rihtim: state.config.rihtim, env: state.config.env };
+      Object.assign(d, { rihtim: state.config.rihtim, env: state.config.env });
       render();
     }
   } catch (e) {
@@ -1643,7 +1722,7 @@ function treeHTML(f, node, depth) {
 async function renderFiles(body, s) {
   let f = state.files;
   if (f.service !== s.name || !f.data) {
-    if (f.service !== s.name) f = state.files = { service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
+    if (f.service !== s.name) f = state.files = { root: state.workspace.root, service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
     body.innerHTML = `<div class="scroll"><div class="note">Reading the files…</div></div>`;
     try {
       f.data = await api().ServiceFiles(s.name);
@@ -1652,11 +1731,11 @@ async function renderFiles(body, s) {
     } catch (e) {
       f.error = String(e);
     }
-    if (state.selected !== s.name || state.tab !== "files") return;
+    if (state.files !== f || state.selected !== s.name || state.tab !== "files") return;
     if (f.data && (!f.path || !allFiles(f.data).some((x) => x.path === f.path))) {
       const first = allFiles(f.data).find((x) => x.text && !x.generated && x.mount.kind !== "env") || allFiles(f.data).find((x) => x.text) || allFiles(f.data)[0];
       if (first) await loadFile(first.path);
-      if (state.selected !== s.name || state.tab !== "files") return;
+      if (state.files !== f || state.selected !== s.name || state.tab !== "files") return;
     }
   }
   paintFiles();
@@ -1670,7 +1749,8 @@ async function loadFile(path) {
   f.msg = "";
   if (file && file.text && !file.missing) {
     try {
-      f.content = f.draft = await api().ReadFile(path);
+      const content = await api().ReadFile(path);
+      if (f.path === path && state.files === f) f.content = f.draft = content;
     } catch (e) {
       f.msg = `<div class="note error">${esc(e)}</div>`;
     }
@@ -1763,8 +1843,11 @@ async function fileOp(kind) {
   if (!file || !s) return;
   if (kind === "revert") { f.draft = f.content; f.msg = ""; return paintFiles(); }
   try {
-    await api().SaveFile(f.path, f.draft);
-    f.content = f.draft;
+    const { path, draft } = f;
+    if (f.root !== state.workspace.root || !fileDirty()) return;
+    await api().SaveFile(path, draft, f.root);
+    if (state.files !== f || f.path !== path) return;
+    f.content = draft;
     const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
     f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
   } catch (e) {
@@ -1899,8 +1982,8 @@ async function nfCreate() {
     }
     await loadFile(path);
     if (nf.kind !== "dir") {
-      state.yaml = { service: null };
-      state.config = null;
+      if (!anyYamlDirty()) state.yaml = { service: null };
+      if (!anyConfigDirty()) state.config = null;
       f.msg = `<div class="note info row">Made it, and added it to ${esc(s.label)}'s volumes.${restartButton(s)}</div>`;
     } else {
       f.msg = `<div class="note info">Made it: the container sees it already.</div>`;
@@ -1920,14 +2003,14 @@ async function nfCreate() {
 async function renderYaml(body, s) {
   let y = state.yaml;
   if (y.service !== s.name || !y.data) {
-    if (y.service !== s.name) y = state.yaml = { service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
+    if (y.service !== s.name) y = state.yaml = { root: state.workspace.root, service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
     body.innerHTML = `<div class="scroll"><div class="note">Reading its configuration…</div></div>`;
     try {
       await loadYaml(y);
     } catch (e) {
       y.error = String(e);
     }
-    if (state.selected !== s.name || state.tab !== "yaml") return;
+    if (state.yaml !== y || state.selected !== s.name || state.tab !== "yaml") return;
   }
   paintYaml();
 }
@@ -1937,7 +2020,7 @@ async function loadYaml(y) {
   y.data = await api().ServiceYAML(y.service);
   y.drafts = {};
   for (const sec of y.data.sections || []) y.drafts[sec.id] = sec.text;
-  if (!y.view || (y.view !== "compose" && !y.drafts.hasOwnProperty(y.view))) y.view = (y.data.sections || [])[0] ? y.data.sections[0].id : "compose";
+  if (!y.view || (y.view !== "resolved" && !y.drafts.hasOwnProperty(y.view))) y.view = (y.data.sections || [])[0] ? y.data.sections[0].id : "resolved";
   y.error = "";
 }
 
@@ -1967,7 +2050,7 @@ function paintYaml() {
   body.innerHTML = `<div class="toolbar">
       <div class="seg">
         ${tabs}
-        <button class="${y.view === "compose" ? "on" : ""}" data-yaml-view="compose">docker compose gets</button>
+        <button class="${y.view === "resolved" ? "on" : ""}" data-yaml-view="resolved">docker compose gets</button>
       </div>
       <span class="spacer"></span>
       <span class="small dim">${sec ? yamlHint(sec)
@@ -1991,7 +2074,8 @@ async function yamlAction(kind) {
   const y = state.yaml;
   const s = svc(state.selected);
   const sec = yamlSection(y);
-  if (!s || !sec) return;
+  if (!s || !sec || s.name !== y.service || y.root !== state.workspace.root) return;
+  if (kind === "save" && (!yamlDirty(y) || y.saving)) return;
   try {
     if (kind === "revert") {
       y.drafts[sec.id] = sec.text;
@@ -2000,13 +2084,21 @@ async function yamlAction(kind) {
       await api().CheckServiceYAML(s.name, sec.id, y.drafts[sec.id]);
       y.msg = `<div class="note info">Valid: the workspace loads with it.</div>`;
     } else if (kind === "save") {
-      const others = Object.fromEntries(Object.entries(y.drafts).filter(([id]) => id !== sec.id));
-      await api().SaveServiceYAML(s.name, sec.id, y.drafts[sec.id]);
-      await loadYaml(y);
-      // Unsaved edits of the other entry stay.
-      for (const [id, text] of Object.entries(others)) if (y.drafts.hasOwnProperty(id)) y.drafts[id] = text;
-      state.config = null;
-      state.files = { service: null };
+      y.saving = true;
+      const saved = y.drafts[sec.id];
+      await api().SaveServiceYAML(s.name, sec.id, saved, y.root);
+      if (state.yaml !== y) return;
+      const fresh = { service: y.service, view: y.view };
+      await loadYaml(fresh);
+      if (state.yaml !== y) return;
+      for (const old of y.data.sections) {
+        const id = old.id;
+        if (id in fresh.drafts && y.drafts[id] !== (id === sec.id ? saved : old.text)) fresh.drafts[id] = y.drafts[id];
+      }
+      y.data = fresh.data;
+      y.drafts = fresh.drafts;
+      if (!anyConfigDirty()) state.config = null;
+      if (!fileDirty()) state.files = { service: null };
       const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
       const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
       y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
@@ -2014,8 +2106,10 @@ async function yamlAction(kind) {
     }
   } catch (e) {
     y.msg = `<div class="note error">${esc(e)}</div>`;
+  } finally {
+    if (kind === "save") y.saving = false;
   }
-  if (state.tab === "yaml") paintYaml();
+  if (state.yaml === y && state.tab === "yaml") paintYaml();
 }
 
 // --- Traefik ------------------------------------------------------------------------------------------
@@ -2229,7 +2323,7 @@ async function loadHome() {
 }
 
 function newImport() {
-  state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false, keepVolumes: false }, mode: "copy", plan: null, error: "", planning: false, applying: false };
+  state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false, keepVolumes: true }, mode: "copy", plan: null, error: "", planning: false, applying: false };
 }
 
 async function pickImportSource(kind) {
@@ -2273,8 +2367,10 @@ async function inspectImport(path, migrate) {
   imp.error = "";
   imp.plan = null;
   try {
-    imp.source = await api().InspectImport(path);
+    const source = await api().InspectImport(path);
     await loadHome();
+    if (state.imp !== imp) return;
+    imp.source = source;
   } catch (e) {
     imp.source = null;
     imp.error = String(e);
@@ -2306,17 +2402,22 @@ async function inspectImport(path, migrate) {
 let replanTimer = null;
 function replan() {
   clearTimeout(replanTimer);
+  const imp = state.imp;
+  if (!imp || !imp.source || imp.source.zip || imp.applying) return;
+  const revision = imp.revision = (imp.revision || 0) + 1;
+  imp.planning = true;
+  imp.error = "";
+  paintImportPreview();
   replanTimer = setTimeout(async () => {
-    const imp = state.imp;
-    if (!imp || !imp.source || imp.source.zip) return;
-    imp.planning = true;
-    paintImportPreview();
+    if (imp !== state.imp) return;
     try {
-      const o = { ...imp.opts, inPlace: imp.mode === "inplace" };
-      imp.plan = await api().PlanImport(o);
+      const plan = await api().PlanImport({ ...imp.opts, inPlace: imp.mode === "inplace" });
+      if (imp !== state.imp || imp.revision !== revision) return;
+      imp.plan = plan;
       if (imp.opts.off === null) imp.opts.off = imp.plan.options.off || [];
       imp.error = "";
     } catch (e) {
+      if (imp !== state.imp || imp.revision !== revision) return;
       imp.plan = null;
       imp.error = String(e);
     }
@@ -2391,8 +2492,11 @@ function renderImport(main) {
 function paintImportPreview() {
   const el = $("#imp-preview");
   const imp = state.imp;
+  const create = $("[data-imp-apply]");
+  if (create && imp) create.disabled = imp.applying || imp.planning || (!imp.source.zip && !imp.plan);
   if (!el || !imp) return;
   const p = imp.plan;
+  el.setAttribute("aria-busy", String(imp.planning));
   if (imp.error) {
     el.innerHTML = `<h2>Preview</h2><div class="note error">${esc(imp.error)}</div>
       <div class="small dim">Pick the compose files the project runs with (docker compose -f …) above: docker compose has to read them as they are.</div>`;
@@ -2415,18 +2519,19 @@ function paintImportPreview() {
         <td class="dim small">${esc((s.notes || []).join("; "))}</td></tr>`).join("")}
     </table>
     ${(p.warnings || []).length ? `<div class="note warn" style="margin-top:12px">${p.warnings.map(esc).join("<br>")}</div>` : ""}
-    ${(p.volumes || []).length && (p.fresh || imp.opts.keepVolumes) ? `<div class="note ${imp.opts.keepVolumes ? "info" : "warn"}" style="margin-top:12px">
-      The project <b>${esc(p.name)}</b> has volumes in Docker from before: <span class="mono">${esc(p.volumes.join(", "))}</span>.
-      ${imp.opts.keepVolumes ? "Kept: the workspace's first start uses them as they are." : "The workspace's first start deletes them, so it is installed afresh (an empty database, its init scripts run)."}
-      <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-keep" ${imp.opts.keepVolumes ? "checked" : ""}> keep them</label></div>` : ""}
+    ${(p.volumes || []).length ? `<div class="note info" style="margin-top:12px">
+      Existing Docker volumes will be kept: <span class="mono">${esc(p.volumes.join(", "))}</span>.</div>` : ""}
     <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block code-block">${highlight(p.yaml || "", "yaml")}</pre></details>`;
 }
 
 async function applyImport() {
   const imp = state.imp;
+  if (!imp || !imp.source || imp.applying || imp.planning || (!imp.source.zip && !imp.plan)) return;
+  if (!await canLeave(true) || imp !== state.imp || imp.planning || imp.applying) return;
   const o = { ...imp.opts };
   o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
   imp.applying = true;
+  $("#imp-scroll").inert = true;
   imp.error = "";
   const btn = $("[data-imp-apply]");
   if (btn) {
@@ -2435,14 +2540,10 @@ async function applyImport() {
     btn.textContent = imp.source && imp.source.zip ? "Unpacking…" : "Creating…";
   } else render();
   try {
-    state.workspace = await api().ApplyImport(o);
+    enterWorkspace(await api().ApplyImport(o));
     if (state.workspace.error) throw new Error(state.workspace.error);
     toast("Workspace ready", `${state.workspace.project}: Start all to run it.`);
-    state.imp = null;
-    state.config = null;
-    state.services = [];
-    state.selected = null;
-    state.view = "welcome";
+
     await refreshWorkspace();
     render();
   } catch (e) {
@@ -2467,17 +2568,13 @@ async function openWorkspace(root) {
     if (!choice) return;
   }
   try {
-    state.workspace = await api().SwitchWorkspace(chk.target, choice.stopCurrent, choice.stop);
+    if (!await canLeave(true)) return;
+    enterWorkspace(await api().SwitchWorkspace(chk.target, choice.stopCurrent, choice.stop));
   } catch (e) {
     return toast("Could not open it", String(e), "error");
   }
   if (choice.stopCurrent || choice.stop.length) toast(`Stopping ${choice.stopCurrent ? chk.currentProject : "the containers"}`, "Their containers are kept: they start again as they were", "");
-  state.config = null;
-  state.services = [];
-  state.selected = null;
-  state.env.service = null;
-  state.logs.service = null;
-  state.view = "welcome";
+
   await refreshWorkspace();
   render();
 }
@@ -2540,10 +2637,14 @@ function askSwitch(chk) {
 
 async function loadProfiles() {
   if (!state.services.some((s) => (s.profiles || []).length)) { state.profiles = []; return; }
-  try { state.profiles = (await api().Profiles()) || []; } catch (e) { state.profiles = []; }
+  const epoch = workspaceEpoch;
+  let profiles;
+  try { profiles = await api().Profiles(); } catch (e) { profiles = []; }
+  if (epoch === workspaceEpoch) state.profiles = profiles || [];
 }
 
-async function onStatus(services) {
+async function onStatus(services, root) {
+  if (root && root !== state.workspace?.root) return;
   // The state was read: Docker answers.
   if ($("#banner").dataset.kind === "docker") setBanner("");
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
@@ -2551,9 +2652,11 @@ async function onStatus(services) {
   // Profiles are asked each time: turning one on or off may change no service's status (a service in
   // two profiles stays), and the chips must follow all the same.
   await loadProfiles();
+  if (root && root !== state.workspace?.root) return;
   if (leaveWelcome()) return render();
   if (JSON.stringify(state.services) === before && JSON.stringify(state.profiles) === profilesBefore) return;
-  if (state.view === "service" && profileHidden(svc(state.selected))) {
+  if (state.view === "service" && profileHidden(svc(state.selected)) && !serviceDirty()) {
+    resetService();
     state.selected = firstVisible();
     return render();
   }
@@ -2568,18 +2671,34 @@ function onTaskStart(t) {
   rerenderForTasks();
 }
 
+// Bound layout work as well as memory. The backend keeps a longer copy for export.
+const LIVE_OUTPUT = 32 * 1024;
+function taskTail(id) {
+  const value = state.taskOutput[id] || "";
+  return value.length > LIVE_OUTPUT ? "… Earlier output omitted. Save output in Activity for more.\n" + value.slice(-LIVE_OUTPUT) : value;
+}
+
 function onTaskOutput({ id, text }) {
-  state.taskOutput[id] = (state.taskOutput[id] || "") + text;
+  state.taskOutput[id] = ((state.taskOutput[id] || "") + text).slice(-LIVE_OUTPUT - 1);
+  if (state.hidden) return;
   if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
-  if (state.view === "service" && state.tab === "build") renderBuildOutput();
+  if (state.view === "service" && state.tab === "build" && lastTaskOf(state.selected)?.id === id) renderBuildOutput();
   if (typeof jobbarOutput === "function") jobbarOutput();
 }
 
 function onTaskDone(t) {
   const i = state.tasks.findIndex((x) => x.id === t.id);
   if (i >= 0) state.tasks[i] = t;
+  // Match the backend history limit, keeping running tasks regardless of age.
+  let completed = 0;
+  state.tasks = state.tasks.filter(job => {
+    if (job.running || ++completed <= 50) return true;
+    delete state.taskOutput[job.id];
+    if (state.selectedTask === job.id) state.selectedTask = null;
+    return false;
+  });
   if (t.error && t.error !== "cancelled") toast(`${t.title} failed`, t.error.split("\n")[0], "error");
-  if (t.service === state.env.service || t.service === "*") state.env.service = null;
+  if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   rerenderForTasks();
 }
 
@@ -2614,19 +2733,17 @@ document.addEventListener("click", async (ev) => {
   if (el.id === "gateway-link" && state.workspace) return api().OpenURL(state.workspace.gatewayUrl);
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
-    state.view = "service";
     if (state.selected !== d.select) {
+      if (!await canLeave(false)) return;
+      resetService();
       state.selected = d.select;
-      state.env.service = null;
-      state.files = { service: null };
-      state.yaml = { service: null };
-      SW.service = null;
     }
+    state.view = "service";
     return render();
   }
   if (d.view) {
     state.view = d.view;
-    if (d.view === "config") state.config = null;
+    if (d.view === "config" && !anyConfigDirty()) state.config = null;
     return render();
   }
   if (d.tab) {
@@ -2639,6 +2756,10 @@ document.addEventListener("click", async (ev) => {
     state.activityTab = "tasks";
     state.selectedTask = d.jobbarOpen;
     return render();
+  }
+  if (d.saveOutput) {
+    const output = await api().TaskOutput(d.saveOutput);
+    return call("SaveText", "task.log", output);
   }
   if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
   if (d.actTab) { state.activityTab = d.actTab; return renderActivity($("#main")); }
@@ -2705,6 +2826,10 @@ document.addEventListener("click", async (ev) => {
     state.trace = { url: d.traceUrl, data: null, loading: false };
     const gw = gatewayName();
     if (!(state.view === "service" && state.selected === gw && state.tab === "traefik")) {
+      if (gw !== state.selected) {
+        if (!await canLeave(false)) return;
+        resetService();
+      }
       state.view = "service"; state.selected = gw; state.tab = "traefik";
       render();
     }
@@ -2943,7 +3068,6 @@ document.addEventListener("change", (ev) => {
     render();
     return replan();
   }
-  if (t.id === "imp-keep" && state.imp) { state.imp.opts.keepVolumes = t.checked; return replan(); }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
   if (t.id === "keep-tray") { api().SetKeepInTray(t.checked); state.workspace.keepInTray = t.checked; }
@@ -2951,6 +3075,17 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm")) {
+    ev.preventDefault();
+    $("#service-search").focus();
+    $("#service-search").select();
+    return;
+  }
+  if (ev.target.id === "service-search") {
+    if (ev.key === "Escape") { ev.target.value = ""; renderSidebar(); }
+    if (ev.key === "Enter") $("#services [data-select]")?.click();
+    return;
+  }
   if (state.newFile) {
     if (ev.key === "Escape") { state.newFile = null; paintModal(); }
     if (ev.key === "Enter" && ev.target.tagName === "INPUT") { ev.preventDefault(); nfCreate(); }
@@ -3014,7 +3149,10 @@ window.addEventListener("resize", () => logViews().forEach(scheduleRows));
 // --- startup -------------------------------------------------------------------------------------------
 
 async function refreshWorkspace() {
-  state.workspace = await api().Workspace();
+  const epoch = workspaceEpoch;
+  const workspace = await api().Workspace();
+  if (epoch !== workspaceEpoch) return;
+  state.workspace = workspace;
   const err = state.workspace.dockerError || "";
   // An old docker compose is not over when Docker answers; Docker not answering is.
   setBanner(err, /^docker compose/i.test(err) ? "compose" : "docker");
@@ -3042,17 +3180,18 @@ async function boot() {
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);
   on("logs:output", ({ id, text }) => { if (id === state.logs.id) appendLog(text); });
-  on("logs:end", ({ id }) => {
+  on("logs:end", ({ id, error }) => {
     if (id !== state.logs.id) return;
     if (state.logs.rest) appendLog("\n");
+    state.logs.error = error || "";
     state.logs.ended = true;
     state.logs.id = null;
     paintLog();
     // Reconnects once the container runs again.
-    const name = state.logs.service;
+    const { service: name, stream } = state.logs;
     const retry = setInterval(() => {
       const s = svc(name);
-      if (state.logs.service !== name) return clearInterval(retry);
+      if (state.logs.service !== name || stream !== state.logs.stream) return clearInterval(retry);
       if (s && s.container && s.container.state === "running") {
         clearInterval(retry);
         state.logs.service = null;
@@ -3074,16 +3213,26 @@ async function boot() {
     const box = $("#keep-tray");
     if (box) box.checked = keep;
   });
-  on("window:hidden", () => { state.hidden = true; });
+  on("window:hidden", () => {
+    state.hidden = true;
+    const l = state.logs;
+    if (l.id) api().StopLogs(l.id);
+    l.stream++;
+    l.service = l.id = null;
+  });
   on("window:shown", () => {
     if (!state.hidden) return;
     state.hidden = false;
+    if (state.view === "service" && state.tab === "logs") renderTab();
+    if (state.view === "activity") paintTaskOutput(state.tasks.find(t => t.id === state.selectedTask));
+    if (typeof paintJobbar === "function") paintJobbar();
     refreshStats();
   });
   on("audit:entry", () => {
     if (state.view === "activity" && state.activityTab === "audit") loadAudit();
   });
 
+  $("#service-search").addEventListener("input", renderSidebar);
   await refreshWorkspace();
   state.tasks = (await api().Tasks()) || [];
   if (state.workspace.error) {
@@ -3104,7 +3253,10 @@ async function boot() {
 async function refreshStats() {
   if (state.hidden || !state.workspace || state.workspace.error) return;
   try {
-    state.stats = (await api().Stats()) || {};
+    const epoch = workspaceEpoch;
+    const stats = await api().Stats();
+    if (epoch !== workspaceEpoch) return;
+    state.stats = stats || {};
     renderSidebar();
     if (state.view === "service") refreshService();
   } catch (e) { /* stats are a nicety */ }

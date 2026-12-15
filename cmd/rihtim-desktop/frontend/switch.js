@@ -37,7 +37,9 @@ function swInputOf(draft) {
 }
 
 async function loadSwitch(name) {
+  const epoch = workspaceEpoch;
   const d = await api().LocalRun(name);
+  if (epoch !== workspaceEpoch || state.selected !== name) return;
   Object.assign(SW, { service: name, data: d, draft: swFromData(d), stale: false, error: "" });
 }
 
@@ -62,7 +64,7 @@ async function renderSwitch(body, s) {
   if (SW.service !== s.name) {
     body.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
     try { await loadSwitch(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
-    if (state.selected !== s.name || state.tab !== "switch") return;
+    if (!body.isConnected || state.selected !== s.name || state.tab !== "switch") return;
   }
   body.innerHTML = `<div class="scroll" id="sw">${switchHTML(s)}</div>`;
 }
@@ -141,13 +143,15 @@ function switchHTML(s) {
 }
 
 async function swSave() {
+  const draft = SW.draft;
   SW.saving = true;
   SW.error = "";
   paintSwitch();
   try {
-    await api().SaveLocalRun(SW.service, swInput());
+    await api().SaveLocalRun(SW.service, swInput(), state.workspace.root);
+    if (SW.draft !== draft) return;
     await loadSwitch(SW.service);
-    state.env.service = null;
+    if (!Object.keys(state.env.edits).length) state.env.service = null;
     toast("Saved to rihtim.yaml", `services.${SW.service}: the switch and the gateway take it now.`);
   } catch (e) {
     SW.error = String(e);

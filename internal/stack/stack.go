@@ -47,8 +47,10 @@ func isGenerated(c *config.Config, name string) bool {
 }
 
 type Stack struct {
-	Root  string
-	Store *state.Store
+	// Desktop users delete data explicitly, even for bundles and earlier imports.
+	KeepVolumesOnStart bool
+	Root               string
+	Store              *state.Store
 }
 
 // The engine's socket is asked once: it is the same for every workspace.
@@ -571,6 +573,10 @@ func (s *Stack) Down(ctx context.Context, out io.Writer) error {
 // a workspace marked fresh when it was made (state.MarkFresh), never one in use.
 func (s *Stack) installFresh(ctx context.Context, c *config.Config, st state.State, out io.Writer) error {
 	if cur, err := s.Store.Load(); err != nil || !cur.Fresh {
+		return err
+	}
+	if s.KeepVolumesOnStart {
+		_, err := s.Store.Update(func(st *state.State) { st.Fresh = false })
 		return err
 	}
 	before, err := docker.ProjectVolumes(ctx, c.Project)

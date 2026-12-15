@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -165,6 +166,14 @@ func TestComposeWithoutEnvResolutionReadsTheSame(t *testing.T) {
 
 // A docker compose older than Rıhtım needs is named, with what to do, before it is run on the project.
 func TestTooOldComposeSaysSo(t *testing.T) {
+	// Docker on Windows cannot execute the shell plugin used below.
+	if runtime.GOOS == "windows" {
+		_, err := validateComposeVersion("v2.20.0\r\n")
+		if err == nil || !strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), minComposeVersion) {
+			t.Fatalf("unexpected version error: %v", err)
+		}
+		return
+	}
 	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
 		t.Skip("docker compose is not installed")
 	}

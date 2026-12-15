@@ -286,7 +286,7 @@ func TestTrace(t *testing.T) {
 	// A chain's member defined nowhere: Traefik would turn the routers off.
 	path := filepath.Join(s.Root, "imports", "traefik", "dynamic", "middlewares.yml")
 	data, _ := os.ReadFile(path)
-	os.WriteFile(path, []byte(strings.Replace(string(data), "redirect-to-https:\n      redirectScheme", "redirect-elsewhere:\n      redirectScheme", 1)), 0o644)
+	os.WriteFile(path, []byte(strings.Replace(strings.ReplaceAll(string(data), "\r\n", "\n"), "redirect-to-https:\n      redirectScheme", "redirect-elsewhere:\n      redirectScheme", 1)), 0o644)
 	info = TraefikInfo{}
 	traefikFiles(c, &info)
 	missingMiddlewares(&info)

@@ -155,8 +155,8 @@ func (a *App) CreateVariant(o VariantOptions) (string, error) {
 	}
 	profiles := append([]string(nil), o.Profiles...)
 	sort.Strings(profiles)
-	// Its own data: the first start installs it afresh.
-	if _, err := state.NewStore(folder).Update(func(st *state.State) { st.Profiles, st.Fresh = profiles, true }); err != nil {
+	// Reuse existing volumes for this project, as with desktop imports.
+	if _, err := state.NewStore(folder).Update(func(st *state.State) { st.Profiles, st.Fresh = profiles, false }); err != nil {
 		return "", err
 	}
 	_ = workspaces.Add("", folder, false)

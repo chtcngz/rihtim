@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+func TestEventWriterBoundsRetainedTaskOutput(t *testing.T) {
+	w := &eventWriter{limit: 5}
+	for _, part := range []string{"ab", "cdef", "g"} {
+		if n, err := w.Write([]byte(part)); err != nil || n != len(part) {
+			t.Fatalf("write: %d %v", n, err)
+		}
+	}
+	if w.String() != "abcde" || w.pending.String() != "abcdefg" {
+		t.Fatalf("retained %q, pending %q", w.String(), w.pending.String())
+	}
+}
+
 func TestEventWriterLeavesOutWhatComesTooFast(t *testing.T) {
 	w := &eventWriter{max: 100}
 	w.Write([]byte("end of a line\n"))

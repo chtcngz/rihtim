@@ -178,7 +178,7 @@ func IsZip(path string) bool {
 
 // Extract unpacks a zip into target, which must be empty or missing. A zip of a single folder is
 // unpacked without it. Returns the manifest when it is a rihtim bundle.
-func Extract(zipPath, target string) (*Manifest, error) {
+func Extract(zipPath, target string, keepVolumes bool) (*Manifest, error) {
 	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty", target)
 	}
@@ -223,9 +223,8 @@ func Extract(zipPath, target string) (*Manifest, error) {
 			_ = json.Unmarshal(data, manifest)
 		}
 	}
-	// A bundle's .env.example becomes its .env on first open (stack.Open). A workspace new on this
-	// machine: its first start installs it afresh.
-	if err := state.MarkFresh(target); err != nil {
+	// The caller's first-start policy takes precedence over any state in the archive.
+	if _, err := state.NewStore(target).Update(func(st *state.State) { st.Fresh = !keepVolumes }); err != nil {
 		return manifest, err
 	}
 	return manifest, nil

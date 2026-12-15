@@ -228,6 +228,7 @@ func (a *App) open(root string) error {
 		return err
 	}
 	a.mu.Lock()
+	s.KeepVolumesOnStart = true
 	a.stack = s
 	a.settings.Workspace = s.Root
 	settings := a.settings
@@ -250,6 +251,18 @@ func (a *App) current() (*stack.Stack, error) {
 		return nil, errors.New("no workspace is open: make or open one with New workspace")
 	}
 	return a.stack, nil
+}
+
+// forSave binds a write to the workspace that supplied the draft.
+func (a *App) forSave(root string) (*stack.Stack, error) {
+	s, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	if root == "" || root != s.Root {
+		return nil, errors.New("workspace changed, reopen the file before saving")
+	}
+	return s, nil
 }
 
 // --- workspace -----------------------------------------------------------------------------------
@@ -523,6 +536,19 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			}
 		}
 		done := *t
+		// Keep running jobs and the latest 50 completed jobs per session.
+		var completed []task
+		for _, job := range a.tasks {
+			if !job.Running {
+				completed = append(completed, *job)
+			}
+		}
+		if len(completed) > 50 {
+			sortTasks(completed)
+			for _, old := range completed[50:] {
+				delete(a.tasks, old.ID)
+			}
+		}
 		a.mu.Unlock()
 		runtime.EventsEmit(a.ctx, "task:done", done)
 		a.trayRefresh()
@@ -1034,8 +1060,8 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 }
 
 // SaveEnvFile saves one of the services' env files; it applies on the next start or restart.
-func (a *App) SaveEnvFile(path, content string) error {
-	s, err := a.current()
+func (a *App) SaveEnvFile(path, content string, root string) error {
+	s, err := a.forSave(root)
 	if err != nil {
 		return err
 	}
@@ -1069,8 +1095,8 @@ func (a *App) CheckConfig(rihtim, env string) error {
 
 // SaveConfig saves rihtim.yaml and .env once they are valid together. The stack takes them on the
 // next operation; running containers are not touched.
-func (a *App) SaveConfig(rihtim, env string) error {
-	s, err := a.current()
+func (a *App) SaveConfig(rihtim, env string, root string) error {
+	s, err := a.forSave(root)
 	if err != nil {
 		return err
 	}
@@ -1219,8 +1245,8 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	if w.max > 0 && w.pending.Len() > w.max {
 		w.cut()
 	}
-	if w.limit > 0 && w.kept.Len() < w.limit {
-		w.kept.Write(p)
+	if remaining := w.limit - w.kept.Len(); remaining > 0 {
+		w.kept.Write(p[:min(len(p), remaining)])
 	}
 	return len(p), nil
 }
@@ -1394,6 +1420,7 @@ func (a *App) InspectImport(path string) (ImportSource, error) {
 
 // PlanImport works an import out without writing anything: the services, the gateway, rihtim.yaml.
 func (a *App) PlanImport(opts importer.Options) (*importer.Plan, error) {
+	opts.KeepVolumes = true
 	return importer.Make(opts)
 }
 
@@ -1403,7 +1430,7 @@ func (a *App) ApplyImport(opts importer.Options) (WorkspaceInfo, error) {
 		if opts.Target == "" {
 			return a.Workspace(), errors.New("a bundle needs a folder to be unpacked into")
 		}
-		if _, err := bundle.Extract(opts.Source, opts.Target); err != nil {
+		if _, err := bundle.Extract(opts.Source, opts.Target, true); err != nil {
 			return a.Workspace(), err
 		}
 		if config.FileIn(opts.Target) != "" {
@@ -1417,6 +1444,7 @@ func (a *App) ApplyImport(opts importer.Options) (WorkspaceInfo, error) {
 		// A zip of a compose project: imported where it was unpacked (a copy already).
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
+	opts.KeepVolumes = true
 	plan, err := importer.Make(opts)
 	if err != nil {
 		return a.Workspace(), err
@@ -1535,8 +1563,8 @@ func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 
 // SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
 // for a change of rihtim.yaml made anywhere else.
-func (a *App) SaveLocalRun(name string, in stack.LocalRunInput) error {
-	s, err := a.current()
+func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) error {
+	s, err := a.forSave(root)
 	if err != nil {
 		return err
 	}

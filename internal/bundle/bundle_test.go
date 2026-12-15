@@ -32,7 +32,7 @@ func TestZipRoundTrip(t *testing.T) {
 		t.Fatalf("manifest %+v", m)
 	}
 	target := filepath.Join(t.TempDir(), "w")
-	if _, err := Extract(zipPath, target); err != nil {
+	if _, err := Extract(zipPath, target, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(target, "envs", "s.env")); err != nil {
@@ -47,11 +47,18 @@ func TestZipRoundTrip(t *testing.T) {
 	if st, err := state.NewStore(target).Load(); err != nil || !st.Fresh || len(st.Profiles) > 0 {
 		t.Errorf("the unpacked workspace's state: %+v %v", st, err)
 	}
+	kept := t.TempDir()
+	if _, err := Extract(zipPath, kept, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := state.NewStore(kept).Load(); err != nil || st.Fresh {
+		t.Fatalf("keeping volumes must survive reopening the bundle: %+v %v", st, err)
+	}
 	example, _ := os.ReadFile(filepath.Join(target, ".env.example"))
 	if !strings.Contains(string(example), "DB_PASSWORD=\n") || !strings.Contains(string(example), "PORT=80") {
 		t.Errorf(".env.example: %s", example)
 	}
-	if _, err := Extract(zipPath, target); err == nil {
+	if _, err := Extract(zipPath, target, false); err == nil {
 		t.Error("extracting into a folder that is not empty must fail")
 	}
 }

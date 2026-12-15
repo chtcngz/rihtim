@@ -3,11 +3,13 @@ package stack
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -23,13 +25,7 @@ func TestInstallFresh(t *testing.T) {
 		t.Skip("docker compose is not installed")
 	}
 	root := t.TempDir()
-	project := "rihtim-fresh-" + strings.ToLower(filepath.Base(root))
-	project = strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
-			return r
-		}
-		return '-'
-	}, project)
+	project := fmt.Sprintf("rihtim-fresh-%d", time.Now().UnixNano())
 	write := func(name, content string) {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -62,6 +58,20 @@ func TestInstallFresh(t *testing.T) {
 	if vols, _ := docker.ProjectVolumes(ctx, project); len(vols) != 2 {
 		t.Fatalf("a workspace in use keeps its volumes: %v", vols)
 	}
+	s.KeepVolumesOnStart = true
+	if err := state.MarkFresh(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.installFresh(ctx, c, st, &out); err != nil {
+		t.Fatal(err)
+	}
+	if vols, err := docker.ProjectVolumes(ctx, project); err != nil || len(vols) != 2 {
+		t.Fatalf("desktop first start: %v %v", vols, err)
+	}
+	if saved, err := s.Store.Load(); err != nil || saved.Fresh {
+		t.Fatalf("fresh flag after desktop start: %v %v", saved.Fresh, err)
+	}
+	s.KeepVolumesOnStart = false
 	if err := state.MarkFresh(root); err != nil {
 		t.Fatal(err)
 	}
