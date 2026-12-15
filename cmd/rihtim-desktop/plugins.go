@@ -40,8 +40,8 @@ func (a *App) Extensions() []plugins.Status {
 	return a.plugins.List(a.ctx, a.extWorkspace())
 }
 
-// ExtensionHealth asks the running extension whether it reaches each of its Kafka connections
-// ("connected · 3 topics"), as AKHQ itself answers.
+// ExtensionHealth asks the running extension whether it reaches each of its connections, as it
+// answers itself: AKHQ its Kafka ("connected · 3 topics"), RedisInsight its Redis ("· 7 keys").
 func (a *App) ExtensionHealth(id string) []plugins.Health {
 	return a.plugins.Health(a.ctx, id, a.extWorkspace())
 }
