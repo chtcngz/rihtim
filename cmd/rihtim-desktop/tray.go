@@ -180,6 +180,7 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 		return false
 	}
 	runtime.WindowHide(ctx)
+	a.collector.SetIdle(true)
 	runtime.EventsEmit(ctx, "window:hidden")
 	go a.trayHint()
 	return true
@@ -207,6 +208,7 @@ func (a *App) trayHint() {
 func (a *App) showWindow() {
 	runtime.WindowShow(a.ctx)
 	runtime.WindowUnminimise(a.ctx)
+	a.collector.SetIdle(false)
 	runtime.EventsEmit(a.ctx, "window:shown")
 }
 

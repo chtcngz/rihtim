@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,6 +17,12 @@ const (
 	inspectCacheTTL        = 12 * time.Second
 	dfCacheTTL             = 25 * time.Second
 	maxStatWorkers         = 8
+	// sizeCacheTTL: size=1 makes the engine walk every container's writable layer, so it is asked
+	// for now and then, not on every pass.
+	sizeCacheTTL = 30 * time.Second
+	// idleInterval: with no window to show them, passes only keep the container list (tray, domains)
+	// current; no per-container stats and no sizes.
+	idleInterval = 15 * time.Second
 )
 
 // ContainerAlert highlights an unhealthy, crash-looping, or OOM-killed container.
@@ -24,7 +31,7 @@ type ContainerAlert struct {
 	Name         string `json:"name"`
 	Project      string `json:"project,omitempty"`
 	Service      string `json:"service,omitempty"`
-	Reason       string `json:"reason"` // unhealthy | crashloop | oom
+	Reason       string `json:"reason"` // unhealthy | crashloop | failed | oom
 	Status       string `json:"status"`
 	RestartCount int    `json:"restartCount,omitempty"`
 	ExitCode     int    `json:"exitCode,omitempty"`
@@ -32,8 +39,11 @@ type ContainerAlert struct {
 
 // ContainerHealthSummary groups abnormal container states for the Overview banner and summary tile.
 type ContainerHealthSummary struct {
-	Unhealthy   []ContainerAlert `json:"unhealthy"`
-	CrashLoop   []ContainerAlert `json:"crashLoop"`
+	Unhealthy []ContainerAlert `json:"unhealthy"`
+	CrashLoop []ContainerAlert `json:"crashLoop"`
+	// Exited with an error after restarts, and Docker starts it no more (on-failure:N gave up, or
+	// the developer stopped it while it crashed): down, not looping.
+	Failed      []ContainerAlert `json:"failed"`
 	OOMKilled   []ContainerAlert `json:"oomKilled"`
 	TotalAlerts int              `json:"totalAlerts"`
 }
@@ -82,6 +92,7 @@ type Snapshot struct {
 	Info        *Info                  `json:"info,omitempty"`
 	Containers  []Container            `json:"containers"`
 	Stats       []Stat                 `json:"stats"`
+	StatsPaused bool                   `json:"statsPaused,omitempty"` // idle: Stats left empty on purpose
 	DiskUsage   []Usage                `json:"diskUsage,omitempty"`
 	HistoryCPU  []float64              `json:"historyCpu"`
 	HistoryMem  []int64                `json:"historyMem"`
@@ -118,8 +129,18 @@ type StatsCollector struct {
 	inspectCache map[string]cachedInspect
 	dfUsage      []Usage
 	dfAt         time.Time
+	// Log sizes read by the helper container (Docker Desktop), by log path, for logSizesCtx.
+	logSizes     map[string]int64
+	logSizesCtx  string
+	logSizesNext time.Time
+	logSizesBusy bool
 	subs         map[chan Snapshot]struct{}
 	enrichFn     EnrichFunc
+	sizes        map[string][2]int64 // container id -> SizeRw, SizeRootFs
+	sizesAt      time.Time
+	lastPass     time.Time
+
+	idle atomic.Bool
 
 	triggerCh chan struct{}
 	stopOnce  sync.Once
@@ -160,12 +181,30 @@ func (sc *StatsCollector) Start(ctx context.Context) {
 		case <-sc.stopCh:
 			return
 		case <-ticker.C:
+			sc.mu.RLock()
+			last := sc.lastPass
+			sc.mu.RUnlock()
+			if sc.idle.Load() && time.Since(last) < idleInterval {
+				continue
+			}
 			sc.collectOnce(ctx)
 		case <-sc.triggerCh:
 			sc.collectOnce(ctx)
 		}
 	}
 }
+
+// SetIdle pauses the expensive part of collection (per-container stats, sizes) while nothing shows
+// it, e.g. the window is hidden in the tray, and slows the cadence to idleInterval. Leaving idle
+// collects at once.
+func (sc *StatsCollector) SetIdle(idle bool) {
+	if sc.idle.Swap(idle) && !idle {
+		sc.TriggerNow()
+	}
+}
+
+// Idle reports whether the collector is paused by SetIdle.
+func (sc *StatsCollector) Idle() bool { return sc.idle.Load() }
 
 // Stop stops the collector loop.
 func (sc *StatsCollector) Stop() {
@@ -198,6 +237,11 @@ func (sc *StatsCollector) ResetForContext() {
 	sc.inspectCache = map[string]cachedInspect{}
 	sc.dfUsage = nil
 	sc.dfAt = time.Time{}
+	sc.logSizes = nil
+	sc.logSizesCtx = ""
+	sc.logSizesNext = time.Time{}
+	sc.sizes = nil
+	sc.sizesAt = time.Time{}
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
 	hostAddr := "localhost"
@@ -291,6 +335,10 @@ func (sc *StatsCollector) broadcast(snap Snapshot) {
 func (sc *StatsCollector) collectOnce(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
+	idle := sc.idle.Load()
+	sc.mu.Lock()
+	sc.lastPass = time.Now()
+	sc.mu.Unlock()
 
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
@@ -312,6 +360,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		Health: ContainerHealthSummary{
 			Unhealthy: []ContainerAlert{},
 			CrashLoop: []ContainerAlert{},
+			Failed:    []ContainerAlert{},
 			OOMKilled: []ContainerAlert{},
 		},
 		TopDisk:  []DiskConsumer{},
@@ -330,7 +379,11 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		snap.Info = &info
 	}
 
-	containers, err := cl.ContainersAPI(ctx, true)
+	sc.mu.RLock()
+	sizesFresh := !sc.sizesAt.IsZero() && time.Since(sc.sizesAt) < sizeCacheTTL
+	sc.mu.RUnlock()
+	withSize := !idle && !sizesFresh
+	containers, err := cl.ContainersAPI(ctx, withSize)
 	if err != nil {
 		if infoErr != nil {
 			snap.Error = infoErr.Error()
@@ -341,6 +394,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		return
 	}
 	sortContainers(containers)
+	sc.applySizes(containers, withSize)
 
 	// Refresh cached disk usage periodically.
 	sc.mu.RLock()
@@ -365,15 +419,26 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		inspectByID[ins.ID] = ins
 	}
 
-	// Collect stats concurrently across running containers.
-	stats := sc.collectStats(ctx, cl, containers)
+	// Collect stats concurrently across running containers; not while idle.
+	var stats []Stat
+	if idle {
+		stats = []Stat{}
+		snap.StatsPaused = true
+	} else {
+		stats = sc.collectStats(ctx, cl, containers)
+	}
 	snap.Stats = stats
 
 	// Enrich container structs, compute health alerts and top disk consumers.
 	var topDisk []DiskConsumer
 	isLocalHost := act.Type == ContextLocal || act.Type == ContextUnix || act.Type == ContextNpipe
+	var logSizes map[string]int64
+	if desktop := isDesktopEngine(snap.Info); isLocalHost || desktop {
+		logSizes = sc.logSizesFor(cl, act.ID, inspects, !desktop, idle)
+	}
 	for i := range containers {
 		c := &containers[i]
+		failed := false
 		if ins, ok := inspectByID[c.ID]; ok {
 			c.RestartCount = ins.RestartCount
 			c.OOMKilled = ins.OOMKilled
@@ -382,10 +447,9 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 				c.Health = ins.Health
 			}
 			c.CrashLoop = isCrashLoop(c.State, ins)
-			if isLocalHost && ins.LogPath != "" {
-				if fi, statErr := os.Stat(ins.LogPath); statErr == nil {
-					c.LogSize = fi.Size()
-				}
+			failed = gaveUp(c.State, ins)
+			if size, ok := logSizes[ins.LogPath]; ok && ins.LogPath != "" {
+				c.LogSize = size
 			}
 		} else {
 			c.CrashLoop = c.State == "restarting"
@@ -409,6 +473,12 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 				Reason: "crashloop", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
 			})
 		}
+		if failed {
+			snap.Health.Failed = append(snap.Health.Failed, ContainerAlert{
+				ID: c.ID, Name: c.Name, Project: c.Project, Service: c.Service,
+				Reason: "failed", Status: c.Status, RestartCount: c.RestartCount, ExitCode: c.ExitCode,
+			})
+		}
 
 		bloat := c.SizeRw + c.LogSize
 		if bloat > 0 || c.SizeRootFs > 0 {
@@ -424,7 +494,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 			})
 		}
 	}
-	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.OOMKilled)
+	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.Failed) + len(snap.Health.OOMKilled)
 	snap.Containers = containers
 	snap.DomainsDirect = reachesContainers(isLocalHost, hostAddr, snap.Info)
 	snap.Domains = DomainTable(containers, hostAddr, snap.DomainsDirect)
@@ -452,8 +522,10 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		sumMem += s.Memory
 	}
 	sc.mu.Lock()
-	sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
-	sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
+	if !idle {
+		sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
+		sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
+	}
 	snap.HistoryCPU = append([]float64{}, sc.historyCPU...)
 	snap.HistoryMem = append([]int64{}, sc.historyMem...)
 	enrichFn := sc.enrichFn
@@ -468,6 +540,96 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	}
 
 	sc.commitSnapshot(snap)
+}
+
+// logSizesFor returns the sizes of the containers' log files, by path. They are read from this
+// computer when it has them (tryLocal: Linux, beside the engine). Otherwise (Docker Desktop keeps
+// them in its VM, or they are root's only) a helper container on the engine reads them, in the
+// background every logSizeTTL; until it answers the last sizes it read are used.
+func (sc *StatsCollector) logSizesFor(cl *Client, ctxID string, inspects []ContainerInspectSummary, tryLocal, idle bool) map[string]int64 {
+	var paths []string
+	for _, ins := range inspects {
+		if ins.LogPath != "" {
+			paths = append(paths, ins.LogPath)
+		}
+	}
+	sizes := make(map[string]int64, len(paths))
+	if len(paths) == 0 {
+		return sizes
+	}
+	if tryLocal {
+		missed := false
+		for _, p := range paths {
+			if fi, err := os.Stat(p); err == nil {
+				sizes[p] = fi.Size()
+			} else {
+				missed = true
+			}
+		}
+		if !missed {
+			return sizes
+		}
+	}
+
+	sc.mu.Lock()
+	if sc.logSizesCtx == ctxID {
+		for p, n := range sc.logSizes {
+			if _, ok := sizes[p]; !ok {
+				sizes[p] = n
+			}
+		}
+	}
+	// Not while idle (no window shows them): the last sizes stand.
+	start := !idle && !sc.logSizesBusy && (sc.logSizesCtx != ctxID || !time.Now().Before(sc.logSizesNext))
+	if start {
+		sc.logSizesBusy = true
+	}
+	sc.mu.Unlock()
+	if !start {
+		return sizes
+	}
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), logHelperBudget)
+		defer cancel()
+		got, err := cl.LogSizesViaHelper(ctx, paths)
+		sc.mu.Lock()
+		sc.logSizesBusy = false
+		if err != nil {
+			// The image cannot be pulled, or the engine refuses the helper: try again later.
+			sc.logSizesNext = time.Now().Add(2 * time.Minute)
+			if sc.logSizesCtx != ctxID {
+				sc.logSizes, sc.logSizesCtx = nil, ctxID
+			}
+			sc.mu.Unlock()
+			return
+		}
+		sc.logSizes, sc.logSizesCtx = got, ctxID
+		sc.logSizesNext = time.Now().Add(logSizeTTL)
+		sc.mu.Unlock()
+		sc.TriggerNow()
+	}()
+	return sizes
+}
+
+// applySizes keeps the containers' sizes: fresh ones (withSize) are remembered, otherwise the
+// remembered ones are filled in.
+func (sc *StatsCollector) applySizes(containers []Container, withSize bool) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if withSize {
+		sc.sizes = make(map[string][2]int64, len(containers))
+		for _, c := range containers {
+			sc.sizes[c.ID] = [2]int64{c.SizeRw, c.SizeRootFs}
+		}
+		sc.sizesAt = time.Now()
+		return
+	}
+	for i := range containers {
+		if sz, ok := sc.sizes[containers[i].ID]; ok {
+			containers[i].SizeRw, containers[i].SizeRootFs = sz[0], sz[1]
+		}
+	}
 }
 
 func (sc *StatsCollector) commitSnapshot(snap Snapshot) {
@@ -593,17 +755,22 @@ func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containe
 	return stats
 }
 
+// isCrashLoop: Docker restarts it now, or it runs again only moments after several restarts. A
+// container that is down for good is not looping, however often it restarted: see gaveUp.
 func isCrashLoop(state string, ins ContainerInspectSummary) bool {
 	if strings.EqualFold(state, "restarting") || ins.Restarting {
 		return true
 	}
-	if ins.RestartCount >= 3 && (!ins.Running || time.Since(ins.StartedAt) < 10*time.Minute) {
-		return true
+	return ins.Running && ins.RestartCount >= 3 && time.Since(ins.StartedAt) < 10*time.Minute
+}
+
+// gaveUp: it crashed, was restarted, and is down now with nothing to start it again, as a service
+// with restart: on-failure:5 is after its fifth try. Stopped by a signal (docker stop), or with Docker itself (255), is not a failure.
+func gaveUp(state string, ins ContainerInspectSummary) bool {
+	if ins.Running || ins.Restarting || strings.EqualFold(state, "restarting") || strings.EqualFold(state, "running") {
+		return false
 	}
-	if !ins.Running && ins.ExitCode != 0 && ins.RestartCount > 0 {
-		return true
-	}
-	return false
+	return ins.RestartCount > 0 && ins.ExitCode != 0 && ins.ExitCode != 143 && ins.ExitCode != 130 && ins.ExitCode != 255
 }
 
 func appendSampleFloat(buf []float64, v float64, limit int) []float64 {

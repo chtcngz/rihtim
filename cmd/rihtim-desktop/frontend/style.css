@@ -150,7 +150,7 @@ button { font: inherit; color: inherit; }
 ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-#app { display: grid; grid-template-columns: 272px 1fr; height: 100vh; }
+#app { display: grid; grid-template-columns: 272px 1fr; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; }
 
 /* --- sidebar --------------------------------------------------------------------------------- */
 .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
@@ -195,6 +195,7 @@ button { font: inherit; color: inherit; }
 .dot.host { background: var(--blue); box-shadow: 0 0 0 3px rgba(90, 169, 255, .15); }
 .dot.pinned { background: var(--amber); }
 .dot.down { background: var(--red); box-shadow: 0 0 0 3px rgba(240, 98, 109, .15); }
+.dot.restarting { background: var(--red); box-shadow: 0 0 0 3px rgba(240, 98, 109, .15); animation: pulse 1.2s infinite; }
 .dot.stopped { background: var(--gray); }
 .dot.missing { background: transparent; border: 1.5px solid var(--gray); }
 .dot.off { background: transparent; border: 1.5px dashed var(--border-hi); }
@@ -207,7 +208,7 @@ button { font: inherit; color: inherit; }
 .pill.docker { color: var(--green); background: rgba(62, 207, 142, .1); }
 .pill.host { color: var(--blue); background: rgba(90, 169, 255, .12); }
 .pill.pinned, .pill.starting { color: var(--amber); background: rgba(245, 184, 75, .12); }
-.pill.down { color: var(--red); background: rgba(240, 98, 109, .12); }
+.pill.down, .pill.restarting { color: var(--red); background: rgba(240, 98, 109, .12); }
 .badge { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: calc(11px * var(--fs)); font-weight: 600; text-align: center; }
 .hidden { display: none !important; }
 
@@ -609,16 +610,20 @@ table.dk-table tr.st-fail { --st: var(--red); }
 table.dk-table tr.st-fail td { background: rgba(240, 98, 109, .05); }
 table.dk-table tr.st-stop td:not(.acts) { opacity: .6; }
 table.dk-table tr.st-stop:hover td { opacity: 1; }
+table.dk-table tr.st-done td:not(.acts) { opacity: .75; }
+table.dk-table tr.st-done:hover td { opacity: 1; }
 .st-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 600 calc(11px * var(--fs)) var(--mono); white-space: nowrap; margin-right: 6px; }
 .st-badge.run { color: var(--green); background: rgba(62, 207, 142, .14); }
 .st-badge.warn { color: var(--amber); background: rgba(245, 184, 75, .16); }
 .st-badge.fail { color: var(--red); background: rgba(240, 98, 109, .16); }
 .st-badge.stop { color: var(--muted); background: var(--raised); }
+.st-badge.done { color: var(--green); background: rgba(62, 207, 142, .06); }
 table.dk-table td .st-badge + .sub { margin-top: 3px; }
 .st-count { margin-left: 10px; font-family: var(--mono); }
 .st-count.run { color: var(--green); }
 .st-count.stop { color: var(--muted); }
 .st-count.fail { color: var(--red); }
+.st-count.done { color: var(--green); }
 table.dk-table tr.grp td { background: var(--panel); padding-top: 10px; border-bottom-color: var(--border); }
 table.dk-table tr.grp .grp-toggle { color: var(--text); margin-right: 10px; }
 table.dk-table tr.grp .grp-toggle:hover { text-decoration: none; }
@@ -1056,6 +1061,23 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .br-modal .br-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 2px 10px; }
 .br-modal .br-item { align-items: flex-start; margin: 8px 0; }
 .br-modal .br-item input { margin-top: 3px; }
+/* --- job bar (jobbar.js): a long operation's progress, from any screen --------------------------- */
+.jobbar { grid-column: 1 / -1; background: var(--panel); border-top: 1px solid var(--border); position: relative; }
+.jobbar.hidden { display: none; }
+.jobbar-track { position: absolute; top: -1px; left: 0; right: 0; height: 2px; overflow: hidden; background: rgba(var(--ink), .06); }
+.jobbar-fill { position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); border-radius: 2px; animation: jobbar-slide 1.4s ease-in-out infinite; }
+@keyframes jobbar-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .jobbar-fill { animation: none; left: 0; width: 100%; opacity: .6; } }
+.jobbar-row { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 14px; min-height: 34px; }
+.jobbar-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 2px 0; color: var(--text); text-align: left; cursor: pointer; font-size: calc(12px * var(--fs)); }
+.jobbar-open:hover .jobbar-title { color: var(--accent-hi); }
+.jobbar.running .spinner { color: var(--accent); }
+.jobbar-title { font-weight: 600; white-space: nowrap; }
+.jobbar-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jobbar-line { flex: 1; min-width: 0; color: var(--faint); font-family: var(--mono); font-size: calc(11px * var(--fs)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jobbar-more { color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+.jobbar.done .ok { color: var(--green); }
+body.has-jobbar .toasts { bottom: 56px; }
 /* A container's details: what it runs, its logs, env, mounts, ports and networks. */
 .modal.dk-modal.dk-detail { width: 1100px; height: 82vh; }
 .modal-back:has(.dk-detail) { padding-top: 6vh; }

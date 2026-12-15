@@ -241,29 +241,6 @@ type Stat struct {
 	PIDs       int     `json:"pids"`
 }
 
-// Stats takes a second or two: docker samples the containers' CPU.
-func Stats(ctx context.Context) ([]Stat, error) {
-	out, err := output(ctx, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}")
-	if err != nil {
-		return nil, err
-	}
-	rows, err := jsonLines[struct{ ID, Name, CPUPerc, MemUsage, MemPerc, NetIO, BlockIO, PIDs string }](out)
-	if err != nil {
-		return nil, err
-	}
-	stats := make([]Stat, 0, len(rows))
-	for _, r := range rows {
-		mem, limit := pair(r.MemUsage)
-		rx, tx := pair(r.NetIO)
-		rd, wr := pair(r.BlockIO)
-		stats = append(stats, Stat{
-			ID: r.ID, Name: r.Name, CPU: percent(r.CPUPerc), Memory: mem, MemLimit: limit, MemPercent: percent(r.MemPerc),
-			NetRx: rx, NetTx: tx, BlockRead: rd, BlockWrite: wr, PIDs: atoi(r.PIDs),
-		})
-	}
-	return stats, nil
-}
-
 // ContainerAction is start, stop, restart, pause, unpause, kill or remove (forced: a running one too).
 func ContainerAction(ctx context.Context, action, id string) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {

@@ -207,7 +207,7 @@ func checkArchive(path string) error {
 // throwaway container.
 func defaultExtractVolume(ctx context.Context, volumeName string, r io.Reader) error {
 	var stderr bytes.Buffer
-	cmd := run.Command(ctx, "docker", "run", "--rm", "-i", "-v", volumeName+":/restore-dst", "alpine:latest",
+	cmd := run.Command(ctx, "docker", "run", "--rm", "-i", "-v", volumeName+":/restore-dst", archiveImage,
 		"sh", "-c", "find /restore-dst -mindepth 1 -delete && tar xzf - -C /restore-dst")
 	cmd.Stdin = r
 	cmd.Stderr = &stderr

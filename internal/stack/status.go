@@ -18,14 +18,17 @@ import (
 
 // Where a service answers now.
 const (
-	WhereDocker  = "docker"  // its container runs
-	WhereHost    = "host"    // the developer's process listens on its local port
-	WherePinned  = "pinned"  // pinned to the developer's machine, but nothing listens yet
-	WhereStopped = "stopped" // stopped by the developer
-	WhereDown    = "down"    // its container exists and does not run (exited, crashed, starting over)
-	WhereDone    = "done"    // its container ran and exited with 0: a one-shot job (an init, an import)
-	WhereMissing = "missing" // no container: the stack is down, or it was never started
-	WhereOff     = "off"     // not in the stack
+	WhereDocker = "docker" // its container runs
+	// Its container exited and Docker starts it again by its restart policy: a crash loop, or a
+	// service that waits for a dependency by restarting. Not up: nothing answers meanwhile.
+	WhereRestarting = "restarting"
+	WhereHost       = "host"    // the developer's process listens on its local port
+	WherePinned     = "pinned"  // pinned to the developer's machine, but nothing listens yet
+	WhereStopped    = "stopped" // stopped by the developer
+	WhereDown       = "down"    // its container exists and does not run (exited, crashed, starting over)
+	WhereDone       = "done"    // its container ran and exited with 0: a one-shot job (an init, an import)
+	WhereMissing    = "missing" // no container: the stack is down, or it was never started
+	WhereOff        = "off"     // not in the stack
 )
 
 type Container struct {
@@ -158,15 +161,18 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 }
 
 func where(s ServiceStatus) string {
-	running := s.Container != nil && (s.Container.State == "running" || s.Container.State == "restarting")
+	restarting := s.Container != nil && s.Container.State == "restarting"
+	running := s.Container != nil && s.Container.State == "running"
 	switch {
 	// The gateway tries the developer's machine first.
-	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !running):
+	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !(running || restarting)):
 		return WhereHost
 	case !s.Enabled:
 		return WhereOff
 	case s.Pinned:
 		return WherePinned
+	case restarting:
+		return WhereRestarting
 	case running:
 		return WhereDocker
 	case s.Stopped:
@@ -262,47 +268,6 @@ func imageInfo(ctx context.Context, image string) Image {
 type Stats struct {
 	CPU    string `json:"cpu"`
 	Memory string `json:"memory"`
-}
-
-// Stats are the running containers' CPU and memory, by service. docker stats takes a second or two.
-func (s *Stack) Stats(ctx context.Context) (map[string]Stats, error) {
-	c, _, err := s.Load()
-	if err != nil {
-		return nil, err
-	}
-	cs, err := containers(ctx, c.Project)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[string]string{}
-	args := []string{"stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"}
-	for name, ct := range cs {
-		if ct.State == "running" {
-			byID[ct.ID] = name
-			args = append(args, ct.ID)
-		}
-	}
-	result := map[string]Stats{}
-	if len(byID) == 0 {
-		return result, nil
-	}
-	out, err := run.Output(ctx, "", "docker", args...)
-	if err != nil {
-		return nil, err
-	}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) < 3 {
-			continue
-		}
-		for id, name := range byID {
-			if strings.HasPrefix(id, f[0]) || strings.HasPrefix(f[0], id) {
-				mem, _, _ := strings.Cut(f[2], " / ")
-				result[name] = Stats{CPU: f[1], Memory: mem}
-			}
-		}
-	}
-	return result, nil
 }
 
 // removeOff removes the containers of services that are off: started before they were turned off

@@ -45,9 +45,10 @@ func restoreManager(t *testing.T) (*Manager, *[]string) {
 		calls = append(calls, "start "+strings.Join(ids, ","))
 		return nil
 	}
-	m.archive = func(_ context.Context, vol string) ([]byte, error) {
+	m.archive = func(_ context.Context, vol string, w io.Writer) error {
 		calls = append(calls, "archive "+vol)
-		return []byte("current-" + vol), nil
+		_, err := io.WriteString(w, "current-"+vol)
+		return err
 	}
 	m.extract = func(_ context.Context, vol string, r io.Reader) error {
 		_, _ = io.Copy(io.Discard, r)

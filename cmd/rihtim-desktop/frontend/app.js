@@ -24,6 +24,7 @@ const WHERE = {
   pinned: "Pinned, not running",
   stopped: "Stopped",
   down: "Down",
+  restarting: "Restarting (crash loop)",
   done: "Completed",
   missing: "Not started",
   off: "Off",
@@ -115,7 +116,6 @@ function ago(iso) {
 
 function baseWhere(s) {
   if (s.where === "docker" && s.container && s.container.health === "starting") return "starting";
-  if (s.where === "docker" && s.container && s.container.state === "restarting") return "starting";
   return s.where;
 }
 
@@ -123,7 +123,7 @@ function baseWhere(s) {
 // yet is starting, not red: red is for a container that failed on its own.
 function displayWhere(s) {
   const w = baseWhere(s);
-  if ((w === "down" || w === "missing" || w === "stopped") && s.enabled && serviceStarting(s)) return "starting";
+  if ((w === "down" || w === "restarting" || w === "missing" || w === "stopped") && s.enabled && serviceStarting(s)) return "starting";
   return w;
 }
 
@@ -1645,7 +1645,7 @@ function fileHint(s, m) {
 }
 
 function restartButton(s) {
-  return !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+  return !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
 }
 
 async function fileOp(kind) {
@@ -1899,7 +1899,7 @@ async function yamlAction(kind) {
       for (const [id, text] of Object.entries(others)) if (y.drafts.hasOwnProperty(id)) y.drafts[id] = text;
       state.config = null;
       state.files = { service: null };
-      const restart = !s.generated && s.enabled && s.where === "docker" ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
       const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
       y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
       await refreshWorkspace();
@@ -2464,6 +2464,7 @@ function onTaskOutput({ id, text }) {
   state.taskOutput[id] = (state.taskOutput[id] || "") + text;
   if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
   if (state.view === "service" && state.tab === "build") renderBuildOutput();
+  if (typeof jobbarOutput === "function") jobbarOutput();
 }
 
 function onTaskDone(t) {
@@ -2476,6 +2477,7 @@ function onTaskDone(t) {
 
 function rerenderForTasks() {
   renderSidebar();
+  if (typeof paintJobbar === "function") paintJobbar();
   if (state.view === "activity") renderActivity($("#main"));
   else if (state.view === "service") {
     refreshService();
@@ -2522,6 +2524,12 @@ document.addEventListener("click", async (ev) => {
   if (d.tab) {
     if (d.tab === "files" && state.files.service === state.selected && state.files.draft === state.files.content) state.files.data = null;
     state.tab = d.tab;
+    return render();
+  }
+  if (d.jobbarOpen) {
+    state.view = "activity";
+    state.activityTab = "tasks";
+    state.selectedTask = d.jobbarOpen;
     return render();
   }
   if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
@@ -2967,14 +2975,15 @@ async function boot() {
   leaveWelcome();
   render();
   try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
-  setInterval(refreshStats, 5000);
+  // The collector samples the containers; each of its passes brings the services' share.
+  on("docker:snapshot", (snap) => { if (snap && !snap.statsPaused) refreshStats(); });
   setInterval(async () => {
     if (!state.workspace || !state.workspace.dockerError) return;
     await refreshWorkspace();
   }, 5000);
 }
 
-// The services' CPU and memory: docker stats, every 5 s while the window is there.
+// The services' CPU and memory, from the collector's last pass (no docker stats of its own).
 async function refreshStats() {
   if (state.hidden || !state.workspace || state.workspace.error) return;
   try {
