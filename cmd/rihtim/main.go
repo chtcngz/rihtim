@@ -62,6 +62,9 @@ The stack
 Services
   start|stop|restart <service>
                            a stopped service stays stopped: the switch does not start it again
+  recreate <service>       remove its container and create it afresh, keeping its volumes
+                           (picks up changed mounted files and variables a restart does not)
+  replace-realm <service>  Keycloak: import its realm files again, replacing the realms that exist
   update [service...] [--ref <ref>]
                            rebuild from the ref's latest commit (pull, for images) and restart
   build [service...] [--ref <ref>]
@@ -205,7 +208,7 @@ func run(args []string) error {
 			return enc.Encode(services)
 		}
 		return status(ctx, s)
-	case "start", "stop", "restart":
+	case "start", "stop", "restart", "recreate", "replace-realm":
 		if err := needs(1); err != nil {
 			return err
 		}
@@ -216,6 +219,10 @@ func run(args []string) error {
 				err = s.Start(ctx, out, name)
 			case "stop":
 				err = s.Stop(ctx, out, name)
+			case "recreate":
+				err = s.Recreate(ctx, out, name)
+			case "replace-realm":
+				err = s.ReplaceRealm(ctx, out, name)
 			default:
 				err = s.Restart(ctx, out, name)
 			}

@@ -1,4 +1,6 @@
-// The Restart dialog of a service, or of the whole stack: a plain restart, or, ticked, one that
+// The Restart dialog of a service, or of the whole stack, and a service's Recreate dialog (its
+// container removed and created afresh, picking up a changed mounted file or variable that a
+// restart does not; ticked, its volumes are deleted too, as a restart's are): a plain restart, or, ticked, one that
 // deletes the volumes first so it starts afresh. Deleting asks for the service's (the project's)
 // name typed in, as deleting a protected branch does: one click is not enough to lose the data.
 // Before that, it lists the volumes deleting would delete and those it keeps (another service's
@@ -20,7 +22,7 @@ function openRestartModal(target) {
   const ws = state.workspace || {};
   RS.target = target.stack
     ? { stack: true, word: ws.project || "", label: ws.project || "the stack" }
-    : { name: target.name, word: target.name, label: target.label || target.name };
+    : { name: target.name, word: target.name, label: target.label || target.name, recreate: !!target.recreate };
   RS.wipe = false; RS.typed = ""; RS.busy = false; RS.plan = null; RS.backup = true;
   paintRestartModal();
   loadRestartPlan();
@@ -144,10 +146,12 @@ function paintRestartModal(focus = "go") {
   }
   const what = t.stack ? "the stack" : `<b>${esc(t.label)}</b>`;
   el.innerHTML = `<div class="modal rs-modal">
-    <h2>Restart ${t.stack ? "the stack" : esc(t.label)}</h2>
+    <h2>${t.recreate ? "Recreate" : "Restart"} ${t.stack ? "the stack" : esc(t.label)}</h2>
     <p class="dim small">${t.stack
       ? "Every container of the stack is removed and every service that is on starts again."
-      : `${what} restarts; its other services are not touched.`}</p>
+      : t.recreate
+        ? `${what}'s container is removed and created afresh from its current configuration: a changed mounted file (a realm or config it imports on start), variable or compose setting is picked up. Its volumes are kept unless ticked below; the other services are not touched.`
+        : `${what} restarts; its other services are not touched.`}</p>
     <label class="check rs-wipe ${canWipe() ? "" : "disabled"}"><input type="checkbox" id="rs-wipe" ${RS.wipe ? "checked" : ""} ${canWipe() ? "" : "disabled"}>
       Also delete ${t.stack ? "the stack's data" : "its data"}${RS.plan && (RS.plan.delete || []).length
         ? ` (${RS.plan.delete.length} volume${RS.plan.delete.length === 1 ? "" : "s"})` : ""}</label>
@@ -156,13 +160,20 @@ function paintRestartModal(focus = "go") {
     ${RS.wipe ? `<div class="rs-type"><span class="small">To confirm, type <b class="mono selectable">${esc(t.word)}</b> below:</span>
         <input type="text" id="rs-typed" class="mono" value="${esc(RS.typed)}" spellcheck="false" autocomplete="off"></div>` : ""}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-rs="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-      <button class="btn ${RS.wipe ? "danger-solid" : "primary"}" data-rs="go" ${RS.busy || !restartConfirmed() ? "disabled" : ""}>${backingUp() ? "Back up, delete data and restart" : RS.wipe ? "Delete data and restart" : "↻ Restart"}</button></div>
+      <button class="btn ${RS.wipe ? "danger-solid" : "primary"}" data-rs="go" ${RS.busy || !restartConfirmed() ? "disabled" : ""}>${goLabel(t)}</button></div>
   </div>`;
   const input = $("#rs-typed");
   if (focus === "backup" && $("#rs-backup")) $("#rs-backup").focus();
   else if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
   else if (focus === "wipe") $("#rs-wipe").focus();
   else $('#rs-modal [data-rs="go"]').focus();
+}
+
+function goLabel(t) {
+  const verb = t.recreate ? "recreate" : "restart";
+  if (backingUp()) return `Back up, delete data and ${verb}`;
+  if (RS.wipe) return `Delete data and ${verb}`;
+  return t.recreate ? "⟲ Recreate" : "↻ Restart";
 }
 
 async function runRestart() {
@@ -174,7 +185,7 @@ async function runRestart() {
   closeRestartModal();
   if (t.stack) return task("RestartStack", wipe, backup, dir);
   if (wipe) return task("ResetService", t.name, backup, dir);
-  return task("Restart", t.name);
+  return task(t.recreate ? "Recreate" : "Restart", t.name);
 }
 
 async function chooseRestartBackupDir() {

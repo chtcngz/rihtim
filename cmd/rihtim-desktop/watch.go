@@ -29,7 +29,13 @@ type watcher struct {
 	stamp    string
 	switches map[string]string // as last applied
 	pending  bool              // a change not applied yet: its task could not start
+	// When the compose configuration was last read for what containers do not see yet (facts
+	// events): every factsEvery, and at once after an operation.
+	factsAt  time.Time
+	factsDue bool
 }
+
+const factsEvery = 10 * time.Second
 
 func newWatcher(a *App) *watcher {
 	return &watcher{app: a, pokes: make(chan struct{}, 1)}
@@ -56,6 +62,7 @@ func (w *watcher) run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		case <-w.pokes:
+			w.factsDue = true
 		}
 	}
 }
@@ -84,6 +91,11 @@ func (w *watcher) tick() {
 	}
 	w.failed = 0
 	runtime.EventsEmit(w.app.ctx, "status", services)
+	if w.factsDue || time.Since(w.factsAt) >= factsEvery {
+		w.factsDue = false
+		w.factsAt = time.Now()
+		runtime.EventsEmit(w.app.ctx, "facts", s.Facts(ctx))
+	}
 	w.app.trayServices(s.Root, services)
 	current := map[string]stack.ServiceStatus{}
 	for _, ss := range services {

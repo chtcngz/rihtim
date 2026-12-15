@@ -610,6 +610,10 @@ func auditActionFromTask(title string) string {
 		return "stop"
 	case strings.HasPrefix(title, "Restart "):
 		return "restart"
+	case strings.HasPrefix(title, "Recreate "):
+		return "recreate"
+	case strings.HasPrefix(title, "Replace the realms of "):
+		return "realm_import"
 	case strings.HasPrefix(title, "Pull "):
 		return "pull"
 	case strings.HasPrefix(title, "Turn on the profile "), strings.HasPrefix(title, "Turn off the profile "):
@@ -782,6 +786,30 @@ func (a *App) Restart(name string) (string, error) {
 	return a.start("Restart "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.Restart(ctx, out, name)
 	})
+}
+
+// Recreate creates a service's container afresh, keeping its volumes.
+func (a *App) Recreate(name string) (string, error) {
+	return a.start("Recreate "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.Recreate(ctx, out, name)
+	})
+}
+
+// ReplaceRealm imports a Keycloak service's realm files afresh, replacing the realms that exist,
+// and starts it in a new container.
+func (a *App) ReplaceRealm(name string) (string, error) {
+	return a.start("Replace the realms of "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.ReplaceRealm(ctx, out, name)
+	})
+}
+
+// Facts: what each running container does not see yet, and which services import realms.
+func (a *App) Facts() (stack.Facts, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.Facts{}, err
+	}
+	return s.Facts(a.ctx), nil
 }
 
 // Update rebuilds (or pulls) a service and restarts it; ref, if given, is kept as its ref once
