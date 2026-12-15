@@ -134,6 +134,9 @@ async function openBackupModal(preselectVolume) {
   paintBackupModal();
 }
 
+const BK_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+function bkDayLabel(d) { const f = BK_DAYS.find(([v]) => v === d); return f ? f[1] : d; }
+
 function newBackupJob(vol) {
   return {
     id: "",
@@ -194,6 +197,7 @@ function paintBackupModal() {
             <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>Every 6 hours</option>
             <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>Every 12 hours</option>
           </select>
+          ${e.schedule === "weekly" ? `<select id="bk-day" title="Day of the week">${BK_DAYS.map(([v, l]) => `<option value="${v}" ${(e.scheduleDay || "mon") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
           ${e.schedule === "daily" || e.schedule === "weekly" ? `<span class="dim small">at</span><input type="time" id="bk-time" required value="${esc(bkValidTime(e.scheduleTime) ? bkPadTime(e.scheduleTime) : "03:00")}" title="Time of day (24-hour)">` : ""}
           <span class="dim small">Keep</span>
           <input type="number" id="bk-ret" min="1" style="width:66px" value="${esc(e.retention || 7)}">
@@ -243,7 +247,7 @@ function paintBackupModal() {
         <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}
           ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">stops containers</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">⚠ live copy</span>`}</td>
         <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
-        <td class="small">${esc(j.schedule)}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
+        <td class="small">${esc(j.schedule)}${j.scheduleDay ? ` · ${esc(bkDayLabel(j.scheduleDay))}` : ""}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
         ${BK.running[j.id] ? `<td class="small bk-progress" data-bk-progress="${esc(j.id)}">${bkProgressHTML(j.id)}</td>`
           : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>`}
@@ -371,6 +375,7 @@ function readBackupForm() {
   }
   e.schedule = val("bk-sched") || "daily";
   e.scheduleTime = document.getElementById("bk-time") ? val("bk-time") : "";
+  e.scheduleDay = e.schedule === "weekly" ? (val("bk-day") || "mon") : "";
   e.retention = Math.max(1, Number(val("bk-ret")) || 7);
   e.stopContainers = chk("bk-stop");
   const dtype = val("bk-dest-type") || "local";

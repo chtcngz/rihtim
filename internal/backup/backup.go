@@ -51,6 +51,7 @@ type BackupJob struct {
 	Volumes      []string `json:"volumes"`
 	Schedule     string   `json:"schedule"` // hourly | daily | weekly | every:6h
 	ScheduleTime string   `json:"scheduleTime,omitempty"`
+	ScheduleDay  string   `json:"scheduleDay,omitempty"` // weekly only: mon | tue | wed | thu | fri | sat | sun
 	Retention    int      `json:"retention"`
 	// StopContainers stops the running containers that mount a volume while it is archived, and
 	// starts them again after: a database copied while it writes can be inconsistent on restore.
@@ -191,6 +192,18 @@ func (m *Manager) Save(job BackupJob) (BackupJob, error) {
 	}
 	if job.Retention <= 0 {
 		job.Retention = 7
+	}
+	if strings.EqualFold(strings.TrimSpace(job.Schedule), "weekly") {
+		day := strings.ToLower(strings.TrimSpace(job.ScheduleDay))
+		if day == "" {
+			day = "mon"
+		}
+		if _, ok := weekdays[day]; !ok {
+			return BackupJob{}, fmt.Errorf("unknown weekday %q for weekly backup", job.ScheduleDay)
+		}
+		job.ScheduleDay = day
+	} else {
+		job.ScheduleDay = ""
 	}
 	if job.Destination.Type == "" {
 		job.Destination.Type = "local"
@@ -647,11 +660,35 @@ func firstLine(s string, fallback error) string {
 	return s
 }
 
+var weekdays = map[string]time.Weekday{
+	"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
+	"thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday,
+}
+
+func sameDay(a, b time.Time) bool {
+	y1, m1, d1 := a.In(b.Location()).Date()
+	y2, m2, d2 := b.Date()
+	return y1 == y2 && m1 == m2 && d1 == d2
+}
+
 func isDue(job BackupJob, now time.Time) bool {
 	if _, _, ok := parseScheduleTime(job.ScheduleTime); !ok {
 		// A stored time that does not parse (saved before validation existed) is ignored,
 		// so the job runs on its plain interval instead of at midnight.
 		job.ScheduleTime = ""
+	}
+	sched := strings.ToLower(strings.TrimSpace(job.Schedule))
+	if sched == "weekly" {
+		if wd, ok := weekdays[strings.ToLower(strings.TrimSpace(job.ScheduleDay))]; ok {
+			// Runs once on the chosen weekday, at or after the chosen time.
+			if now.Weekday() != wd {
+				return false
+			}
+			if job.ScheduleTime != "" && !pastScheduleTimeToday(job.ScheduleTime, now) {
+				return false
+			}
+			return job.LastRun.IsZero() || !sameDay(job.LastRun, now)
+		}
 	}
 	if job.LastRun.IsZero() {
 		if job.ScheduleTime == "" {
@@ -659,11 +696,10 @@ func isDue(job BackupJob, now time.Time) bool {
 		}
 		return pastScheduleTimeToday(job.ScheduleTime, now)
 	}
-	sched := strings.ToLower(strings.TrimSpace(job.Schedule))
 	switch {
 	case sched == "hourly":
 		return now.Sub(job.LastRun) >= time.Hour
-	case sched == "weekly":
+	case sched == "weekly": // older jobs saved without a weekday
 		if job.ScheduleTime != "" {
 			return now.Sub(job.LastRun) >= 6*24*time.Hour && pastScheduleTimeToday(job.ScheduleTime, now)
 		}
@@ -679,9 +715,7 @@ func isDue(job BackupJob, now time.Time) bool {
 			if !pastScheduleTimeToday(job.ScheduleTime, now) {
 				return false
 			}
-			y1, m1, d1 := job.LastRun.In(now.Location()).Date()
-			y2, m2, d2 := now.Date()
-			return y1 != y2 || m1 != m2 || d1 != d2
+			return !sameDay(job.LastRun, now)
 		}
 		return now.Sub(job.LastRun) >= 24*time.Hour
 	}

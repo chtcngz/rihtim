@@ -95,6 +95,38 @@ func TestIsDueSchedules(t *testing.T) {
 	}
 }
 
+func TestIsDueWeeklyOnChosenDay(t *testing.T) {
+	fri := time.Date(2026, 12, 11, 10, 30, 0, 0, time.UTC) // a Friday
+	job := BackupJob{Schedule: "weekly", ScheduleDay: "fri", ScheduleTime: "09:00"}
+
+	if !isDue(job, fri) {
+		t.Error("weekly fri 09:00 should be due on Friday 10:30 when it never ran")
+	}
+	job.LastRun = fri.Add(-7 * 24 * time.Hour)
+	if !isDue(job, fri) {
+		t.Error("weekly fri should be due a week after last Friday's run")
+	}
+	job.LastRun = fri.Add(-2 * 24 * time.Hour) // a manual run on Wednesday
+	if !isDue(job, fri) {
+		t.Error("a manual run earlier in the week must not skip the chosen day")
+	}
+	job.LastRun = fri.Add(-30 * time.Minute)
+	if isDue(job, fri) {
+		t.Error("weekly already ran this Friday")
+	}
+	job.LastRun = time.Time{}
+	if isDue(job, fri.Add(-2*time.Hour)) {
+		t.Error("weekly should wait for 09:00 on Friday")
+	}
+	if isDue(job, fri.Add(24*time.Hour)) {
+		t.Error("weekly fri should not run on Saturday")
+	}
+	job.LastRun = fri.Add(-8 * 24 * time.Hour)
+	if isDue(job, fri.Add(-24*time.Hour)) {
+		t.Error("weekly fri should not run on Thursday even if a week has passed")
+	}
+}
+
 func TestUploadS3SigV4(t *testing.T) {
 	var authHeader, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
