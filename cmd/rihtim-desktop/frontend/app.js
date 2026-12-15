@@ -2464,6 +2464,7 @@ function onTaskOutput({ id, text }) {
   state.taskOutput[id] = (state.taskOutput[id] || "") + text;
   if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
   if (state.view === "service" && state.tab === "build") renderBuildOutput();
+  if (typeof jobbarOutput === "function") jobbarOutput();
 }
 
 function onTaskDone(t) {
@@ -2476,6 +2477,7 @@ function onTaskDone(t) {
 
 function rerenderForTasks() {
   renderSidebar();
+  if (typeof paintJobbar === "function") paintJobbar();
   if (state.view === "activity") renderActivity($("#main"));
   else if (state.view === "service") {
     refreshService();
@@ -2522,6 +2524,12 @@ document.addEventListener("click", async (ev) => {
   if (d.tab) {
     if (d.tab === "files" && state.files.service === state.selected && state.files.draft === state.files.content) state.files.data = null;
     state.tab = d.tab;
+    return render();
+  }
+  if (d.jobbarOpen) {
+    state.view = "activity";
+    state.activityTab = "tasks";
+    state.selectedTask = d.jobbarOpen;
     return render();
   }
   if (d.task) { state.selectedTask = d.task; return renderActivity($("#main")); }
