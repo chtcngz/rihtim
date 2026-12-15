@@ -285,3 +285,212 @@ document.addEventListener("keydown", (ev) => {
   const t = ev.target;
   if (ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && t.classList && t.classList.contains("code-input") && !t.readOnly) codeEnter(t, ev);
 }, true);
+
+// --- find in the text (Ctrl+F) ------------------------------------------------------------------------
+// The app runs without the browser's own find bar, so each editor has its own: Ctrl+F in the editor
+// opens it over the text, Enter / Shift+Enter (and F3 / Shift+F3) go to the next / previous match,
+// Escape closes it and leaves the match selected. Every match is marked under the text.
+
+const ED_FIND_MAX = 5000; // matches marked: more are counted, not drawn
+let edFindLast = "";      // the last search, for the next editor opened
+
+function edFindBar(ed) { return ed.querySelector(".code-find"); }
+
+// edFindOpen shows the editor's find bar, with the selected text (one line) or the last search in it.
+function edFindOpen(ed) {
+  const ta = ed.querySelector("textarea.code-input");
+  if (!ta) return;
+  let bar = edFindBar(ed);
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "code-find";
+    bar.innerHTML = `<input class="code-find-q" type="text" placeholder="Find" spellcheck="false" autocomplete="off" autocapitalize="off">
+      <span class="code-find-n"></span>
+      <button type="button" class="code-find-case" data-find="case" title="Match case" aria-pressed="false">Aa</button>
+      <button type="button" data-find="prev" title="Previous match (Shift+Enter)">↑</button>
+      <button type="button" data-find="next" title="Next match (Enter)">↓</button>
+      <button type="button" data-find="close" title="Close (Escape)">✕</button>`;
+    ed.querySelector(".code-area").appendChild(bar);
+    const marks = document.createElement("div");
+    marks.className = "findmarks";
+    ed.querySelector(".code-area").insertBefore(marks, ed.querySelector("pre.hl"));
+  }
+  const q = bar.querySelector(".code-find-q");
+  const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+  if (sel && !sel.includes("\n")) q.value = sel;
+  else if (!q.value) q.value = edFindLast;
+  q.focus();
+  q.select();
+  edFindRun(ed, ta.selectionStart, true);
+}
+
+// edFindClose takes the bar and the marks away; the caret goes back to the text, on the match.
+function edFindClose(ed) {
+  const bar = edFindBar(ed);
+  if (!bar) return;
+  bar.remove();
+  const marks = ed.querySelector(".findmarks");
+  if (marks) marks.remove();
+  ed._find = null;
+  const ta = ed.querySelector("textarea.code-input");
+  if (ta) { ta.focus(); codeCaret(ta); }
+}
+
+// edFindRun looks for the bar's text again; the current match is the first one at or after from.
+// select: the match is selected and scrolled to (not while the text itself is being typed in).
+function edFindRun(ed, from, select) {
+  const bar = edFindBar(ed), ta = ed.querySelector("textarea.code-input");
+  if (!bar || !ta) return;
+  const q = bar.querySelector(".code-find-q").value;
+  const matchCase = bar.querySelector(".code-find-case").getAttribute("aria-pressed") === "true";
+  edFindLast = q;
+  const hits = [];
+  if (q) {
+    const text = matchCase ? ta.value : ta.value.toLowerCase();
+    const needle = matchCase ? q : q.toLowerCase();
+    for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length)) hits.push(at);
+  }
+  let cur = hits.findIndex((h) => h >= from);
+  if (cur < 0) cur = hits.length ? 0 : -1;
+  ed._find = { q, hits, cur };
+  edFindShow(ed, ta, select);
+}
+
+// edFindGo moves to the next (dir 1) or previous (dir -1) match, round the end.
+function edFindGo(ed, dir) {
+  const f = ed._find, ta = ed.querySelector("textarea.code-input");
+  if (!f || !ta) return;
+  if (!f.hits.length) return edFindRun(ed, 0, true);
+  f.cur = (f.cur + dir + f.hits.length) % f.hits.length;
+  edFindShow(ed, ta, true);
+}
+
+// edFindShow writes the count, selects the current match and marks them all.
+function edFindShow(ed, ta, select) {
+  const f = ed._find, bar = edFindBar(ed);
+  if (!f || !bar) return;
+  const n = bar.querySelector(".code-find-n");
+  n.textContent = !f.q ? "" : f.hits.length ? `${f.cur + 1}/${f.hits.length}` : "No results";
+  bar.classList.toggle("none", !!f.q && !f.hits.length);
+  if (select && f.cur >= 0) {
+    const s = f.hits[f.cur];
+    ta.setSelectionRange(s, s + f.q.length);
+    edFindScroll(ed, ta, s);
+  }
+  edFindPaint(ed, ta);
+}
+
+// edCharWidth: px, one character of the editor's font.
+function edCharWidth(ed) {
+  const code = ed.querySelector("pre.hl code");
+  const c = edCharWidth.ctx || (edCharWidth.ctx = document.createElement("canvas").getContext("2d"));
+  const st = getComputedStyle(code);
+  c.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+  return c.measureText("0".repeat(100)).width / 100 || 7;
+}
+
+// edCol: the column the text up to at shows at, its tabs counted to their stops (tab-size 4).
+function edCol(text, lineStart, at) {
+  let col = 0;
+  for (let i = lineStart; i < at; i++) col = text[i] === "\t" ? col + 4 - (col % 4) : col + 1;
+  return col;
+}
+
+// edFindScroll brings the match at s into the textarea's view.
+function edFindScroll(ed, ta, s) {
+  const text = ta.value, lh = edLine(), cw = edCharWidth(ed);
+  const line = lineCount(text.slice(0, s)) - 1;
+  const lineStart = text.lastIndexOf("\n", s - 1) + 1;
+  const y = line * lh, x = edCol(text, lineStart, s) * cw;
+  if (y < ta.scrollTop || y + lh > ta.scrollTop + ta.clientHeight - ED_PAD * 2) ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
+  if (x < ta.scrollLeft || x + 40 > ta.scrollLeft + ta.clientWidth - 30) ta.scrollLeft = Math.max(0, x - ta.clientWidth / 3);
+  codeSync(ta);
+}
+
+// edFindPaint draws a mark under each match (the current one brighter).
+function edFindPaint(ed, ta) {
+  const f = ed._find, layer = ed.querySelector(".findmarks");
+  if (!f || !layer) return;
+  const text = ta.value, lh = edLine(), cw = edCharWidth(ed), len = f.q.length;
+  let html = "", line = 0, lineStart = 0, scanned = 0;
+  for (let k = 0; k < f.hits.length && k < ED_FIND_MAX; k++) {
+    const s = f.hits[k];
+    for (let i = text.indexOf("\n", scanned); i >= 0 && i < s; i = text.indexOf("\n", i + 1)) { line++; lineStart = i + 1; }
+    scanned = s;
+    const c0 = edCol(text, lineStart, s), c1 = edCol(text, lineStart, s + len);
+    html += `<div class="${k === f.cur ? "cur" : ""}" style="top:${ED_PAD + line * lh}px;left:${12 + c0 * cw}px;width:${Math.max(2, (c1 - c0) * cw)}px"></div>`;
+  }
+  layer.innerHTML = html;
+  layer.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+}
+
+// The marks move with the text's scroll; an edit looks again (without moving the selection).
+document.addEventListener("scroll", (ev) => {
+  const t = ev.target;
+  if (!t.classList || !t.classList.contains("code-input")) return;
+  const layer = t.closest(".code-editor") && t.closest(".code-editor").querySelector(".findmarks");
+  if (layer) layer.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
+}, true);
+
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (!t.classList) return;
+  if (t.classList.contains("code-find-q")) {
+    ev.stopPropagation(); // the screens' own input handlers go by ids this field does not have
+    const ed = t.closest(".code-editor"), ta = ed.querySelector("textarea.code-input");
+    const f = ed._find, back = f && f.cur >= 0 ? f.hits[f.cur] : ta.selectionStart;
+    return edFindRun(ed, back, true);
+  }
+  if (t.classList.contains("code-input")) {
+    const ed = t.closest(".code-editor");
+    if (ed && edFindBar(ed)) edFindRun(ed, t.selectionStart, false);
+  }
+}, true);
+
+document.addEventListener("mousedown", (ev) => {
+  // The buttons leave the focus where it is (in the find field or the text).
+  if (ev.target.closest && ev.target.closest(".code-find button")) ev.preventDefault();
+});
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest && ev.target.closest(".code-find [data-find]");
+  if (!b) return;
+  const ed = b.closest(".code-editor");
+  const a = b.dataset.find;
+  if (a === "close") return edFindClose(ed);
+  if (a === "case") {
+    b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    const f = ed._find;
+    return edFindRun(ed, f && f.cur >= 0 ? f.hits[f.cur] : 0, true);
+  }
+  edFindGo(ed, a === "next" ? 1 : -1);
+});
+
+// edFindTarget: the editor Ctrl+F is for. The one the focus is in; else, when the screen has a single
+// editor and nothing else to find in (a log's filter, the file browser's list), that one.
+function edFindTarget(t) {
+  const ed = t && t.closest && t.closest(".code-editor");
+  if (ed) return ed;
+  if (t && t.matches && t.matches("input, textarea, select, [contenteditable], .xterm *")) return null;
+  if (document.getElementById("dk-log-filter") || document.getElementById("log-filter") || document.getElementById("cf-filter")) return null;
+  const eds = [...document.querySelectorAll(".code-editor")].filter((e) => e.offsetParent !== null);
+  return eds.length === 1 ? eds[0] : null;
+}
+
+// Before the screens' own keys (the file browser's Ctrl+F goes to its list's filter, Escape closes a
+// dialog): in an editor these are the find bar's.
+window.addEventListener("keydown", (ev) => {
+  const mod = ev.ctrlKey || ev.metaKey, t = ev.target;
+  const take = (fn) => { ev.preventDefault(); ev.stopImmediatePropagation(); fn(); };
+  if (mod && !ev.altKey && !ev.shiftKey && (ev.key === "f" || ev.key === "F")) {
+    const ed = edFindTarget(t);
+    if (ed) return take(() => edFindOpen(ed));
+    return;
+  }
+  const ed = t && t.closest && t.closest(".code-editor");
+  if (!ed || !edFindBar(ed)) return;
+  if (ev.key === "F3") return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
+  if (!t.classList.contains("code-find-q")) return;
+  if (ev.key === "Enter") return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
+  if (ev.key === "Escape") return take(() => edFindClose(ed));
+}, true);
