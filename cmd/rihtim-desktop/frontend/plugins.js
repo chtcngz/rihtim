@@ -10,9 +10,9 @@ const EXT = {
   ws: {},           // id -> draft of the workspace's Kafka given by hand
   manual: {},       // id -> draft of the brokers added by hand
   port: {},         // id -> draft of the port
-  health: {},       // id -> { name -> Health } as AKHQ last answered; absent: not asked yet
+  health: {},       // id -> { name -> Health } as AKHQ (RedisInsight) last answered; absent: not asked yet
   probing: {},      // id -> a probe is under way
-  probeTries: {},   // id -> probes in a row while AKHQ is still starting
+  probeTries: {},   // id -> probes in a row while the extension is still starting
   portErr: {},      // id -> why the port was refused
   portCheck: {},    // id -> {port, free, why, suggest}: the typed port, checked as it is typed
 };
@@ -86,12 +86,20 @@ async function loadExtensions() {
   }
 }
 
-// extProbes: AKHQ is asked whether it reaches its Kafka (the others are not checked).
+// extProbes: the extension is asked whether it reaches what it connects to: AKHQ its Kafka,
+// RedisInsight its Redis.
 function extProbes(x) {
-  return x.installed && x.state === "running" && (x.needs || []).includes("kafka") && (x.connections || []).length > 0;
+  return x.installed && x.state === "running" && !!extNeed(x) && (x.connections || []).length > 0;
 }
 
-// extProbe asks AKHQ whether it reaches each connection's Kafka. While AKHQ is still starting it is
+// What a reached connection holds, in the extension's words: "3 topics" (Kafka), "7 keys" (Redis).
+function extHealthCount(x, n) {
+  const w = extNeed(x).key === "redis" ? "key" : "topic";
+  return `${n} ${w}${n === 1 ? "" : "s"}`;
+}
+function extHealthN(x, h) { return extNeed(x).key === "redis" ? h.keys || 0 : h.topics || 0; }
+
+// extProbe asks the extension whether it reaches each connection. While it is still starting it is
 // asked again a few seconds later, for up to about two minutes.
 async function extProbe(id) {
   if (EXT.probing[id]) return;
@@ -108,14 +116,17 @@ async function extProbe(id) {
   }
 }
 
-// extHealthTag: "connected · 3 topics", "cannot reach Kafka" or "checking…" for a connection.
+// extHealthTag: "connected · 3 topics" ("· 7 keys"), "cannot reach Kafka" ("Redis") or "checking…"
+// for a connection.
 function extHealthTag(x, c) {
   if (!extProbes(x)) return "";
+  const nd = extNeed(x);
   const h = (EXT.health[x.id] || {})[c.name];
-  if (!h) return `<span class="tag" title="Asking AKHQ whether it reaches this Kafka">checking…</span>`;
-  if (h.ok) return `<span class="tag on" title="AKHQ lists this Kafka's topics (internal topics left out)">● connected · ${h.topics} topic${h.topics === 1 ? "" : "s"}</span>`;
-  if (h.starting) return `<span class="tag" title="${esc(h.error || "")}">AKHQ is starting…</span>`;
-  return `<span class="tag bad" title="${esc(h.error || "")}">✕ cannot reach Kafka</span>`;
+  if (!h) return `<span class="tag" title="Asking ${esc(x.name)} whether it reaches this ${nd.name}">checking…</span>`;
+  const okTitle = nd.key === "redis" ? "RedisInsight reaches this Redis; keys on the whole server, every database counted" : "AKHQ lists this Kafka's topics (internal topics left out)";
+  if (h.ok) return `<span class="tag on" title="${esc(okTitle)}">● connected · ${extHealthCount(x, extHealthN(x, h))}</span>`;
+  if (h.starting) return `<span class="tag" title="${esc(h.error || "")}">${esc(x.name)} is starting…</span>`;
+  return `<span class="tag bad" title="${esc(h.error || "")}">✕ cannot reach ${nd.name}</span>`;
 }
 
 // extHealthSummary is one line for the card's top: every connection reached, or the first that is not.
@@ -127,18 +138,18 @@ function extHealthSummary(x) {
   if (!hs.length || hs.some((h) => h.starting)) return "";
   const bad = hs.filter((h) => !h.ok);
   if (!bad.length) {
-    const n = hs.reduce((a, h) => a + h.topics, 0);
-    return `<span class="tag on" title="AKHQ reaches every connection">connected · ${n} topic${n === 1 ? "" : "s"}</span>`;
+    const n = hs.reduce((a, h) => a + extHealthN(x, h), 0);
+    return `<span class="tag on" title="${esc(x.name)} reaches every connection">connected · ${extHealthCount(x, n)}</span>`;
   }
   return `<span class="tag bad" title="${esc(bad.map((h) => h.name + ": " + (h.error || "")).join("\n"))}">${bad.length === hs.length ? "not connected" : `${bad.length} of ${hs.length} not connected`}</span>`;
 }
 
-// Problems AKHQ gave for the connections it cannot reach, under the card.
+// Problems the extension gave for the connections it cannot reach, under the card.
 function extHealthProblems(x) {
   const by = EXT.health[x.id];
   if (!extProbes(x) || !by) return "";
   const bad = (x.connections || []).map((c) => by[c.name]).filter((h) => h && !h.ok && !h.starting);
-  return bad.map((h) => `<div class="note warn small">⚠ AKHQ cannot reach <span class="mono">${esc(h.name)}</span>: ${esc(h.error || "no answer")}</div>`).join("");
+  return bad.map((h) => `<div class="note warn small">⚠ ${esc(x.name)} cannot reach <span class="mono">${esc(h.name)}</span>: ${esc(h.error || "no answer")}</div>`).join("");
 }
 
 async function renderExtensions(main) {
