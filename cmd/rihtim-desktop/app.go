@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,6 +111,9 @@ func (a *App) startup(ctx context.Context) {
 		a.recordAudit(action, target, status, 0, detail)
 	}, func(id, title, body string) {
 		a.notify(id, title, body)
+	})
+	a.backups.SetProgressHook(func(p backup.RunProgress) {
+		runtime.EventsEmit(ctx, "backup:progress", p)
 	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
@@ -599,21 +603,118 @@ func (a *App) Reset() (string, error) {
 	})
 }
 
-// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh.
-func (a *App) RestartStack(wipe bool) (string, error) {
-	title := "Restart the stack"
+// RestartPlan is what a restart with the data deleted would delete and keep: of the service name,
+// of the whole stack when name is empty. The Restart dialog lists it before anything is deleted.
+func (a *App) RestartPlan(name string) (stack.VolumePlan, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.VolumePlan{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+	defer cancel()
+	if name == "" {
+		return s.StackVolumePlan(ctx)
+	}
+	return s.ServiceVolumePlan(ctx, name)
+}
+
+// RestartStack restarts the stack; wipe: its volumes are deleted first, so it starts afresh. With
+// no volume to delete it is a plain restart, and is logged as one. backupFirst (with wipe): each
+// volume it deletes is archived to backupDir (the default backup folder when empty) first, its
+// containers stopped for the copy; when a backup fails nothing is deleted.
+func (a *App) RestartStack(wipe, backupFirst bool, backupDir string) (string, error) {
+	var vols []string
 	if wipe {
+		plan, err := a.RestartPlan("")
+		switch {
+		case err != nil && backupFirst:
+			return "", fmt.Errorf("the volumes to back up could not be listed: %w", err)
+		case err == nil && len(plan.Delete) == 0:
+			wipe = false
+		case err == nil:
+			vols = plan.Delete
+		}
+	}
+	backupFirst = wipe && backupFirst
+	title := "Restart the stack"
+	if backupFirst {
+		title = "Reset the stack and start it (backed up, data deleted)"
+	} else if wipe {
 		title = "Reset the stack and start it (data deleted)"
 	}
 	return a.start(title, "*", true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		if backupFirst {
+			if err := a.backupBeforeDelete(ctx, out, vols, backupDir); err != nil {
+				return err
+			}
+		}
 		return s.RestartAll(ctx, out, wipe)
 	})
 }
 
-// ResetService deletes a service's volumes and starts it again.
-func (a *App) ResetService(name string) (string, error) {
-	return a.start("Reset "+name+" (data deleted)", name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+// ResetService deletes a service's volumes and starts it again. With no volume of its own to
+// delete it is a plain restart, and is logged as one: the Activity does not say data was deleted
+// when none was. backupFirst: as RestartStack's.
+func (a *App) ResetService(name string, backupFirst bool, backupDir string) (string, error) {
+	plan, err := a.RestartPlan(name)
+	if err != nil && backupFirst {
+		return "", fmt.Errorf("the volumes to back up could not be listed: %w", err)
+	}
+	if err == nil && len(plan.Delete) == 0 {
+		return a.Restart(name)
+	}
+	title := "Reset " + name + " (data deleted)"
+	if backupFirst {
+		title = "Reset " + name + " (backed up, data deleted)"
+	}
+	return a.start(title, name, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		if backupFirst {
+			if err := a.backupBeforeDelete(ctx, out, plan.Delete, backupDir); err != nil {
+				return err
+			}
+		}
 		return s.ResetService(ctx, out, name)
+	})
+}
+
+// backupBeforeDelete archives each volume to dir (the default backup folder when empty), stopping
+// the containers that use it for the copy, as "Back up now" does. The first failure stops it: the
+// reset that follows does not run, so nothing is deleted without its backup.
+func (a *App) backupBeforeDelete(ctx context.Context, out io.Writer, vols []string, dir string) error {
+	if strings.TrimSpace(dir) == "" {
+		dir = backup.DefaultBackupDir()
+	}
+	fmt.Fprintf(out, "Backing up %d volume(s) to %s before deleting them\n", len(vols), dir)
+	for _, v := range vols {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "  %s…\n", v)
+		art, err := a.backups.BackupVolumeNow(ctx, v, dir, true)
+		if err != nil {
+			return fmt.Errorf("backing up %s failed, so nothing was deleted: %w", v, err)
+		}
+		fmt.Fprintf(out, "  %s → %s (%s)\n", v, art.Location, docker.FormatBytes(art.Size))
+	}
+	fmt.Fprintln(out, "Backed up; deleting the data")
+	return nil
+}
+
+// BackupFolder is where "back up first" writes, unless another folder is chosen.
+func (a *App) BackupFolder() string {
+	return backup.DefaultBackupDir()
+}
+
+// ChooseBackupFolder opens a folder picker starting at current; "" when it was cancelled.
+func (a *App) ChooseBackupFolder(current string) (string, error) {
+	if strings.TrimSpace(current) == "" {
+		current = backup.DefaultBackupDir()
+	}
+	_ = os.MkdirAll(current, 0o755)
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:                "Folder for the backups",
+		DefaultDirectory:     current,
+		CanCreateDirectories: true,
 	})
 }
 
@@ -809,19 +910,6 @@ func (a *App) SaveText(suggestedName, text string) (string, error) {
 	return path, os.WriteFile(path, []byte(text), 0o644)
 }
 
-// Confirm asks a yes/no question in a native dialog.
-func (a *App) Confirm(title, message string) bool {
-	answer, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
-		Type:          runtime.QuestionDialog,
-		Title:         title,
-		Message:       message,
-		Buttons:       []string{"Yes", "No"},
-		DefaultButton: "No",
-		CancelButton:  "No",
-	})
-	return err == nil && answer == "Yes"
-}
-
 func (a *App) OpenURL(url string) {
 	runtime.BrowserOpenURL(a.ctx, url)
 }
@@ -964,6 +1052,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 	a.mu.Unlock()
 	go func() {
 		out := newEventWriter(a.ctx, "logs:output", id, 0)
+		out.max = maxLogBatch
 		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, Timestamps: true, NoPrefix: true}, name)
 		out.Close()
 		ended := ctx.Err() == nil
@@ -1034,8 +1123,14 @@ type eventWriter struct {
 	id    string
 	limit int
 
+	// max are the most bytes a batch sends (0: no limit): of a log that writes faster, the oldest
+	// lines of the moment are left out (cut), and a line in their place says how many.
+	max int
+
 	mu      sync.Mutex
 	pending bytes.Buffer
+	head    []byte // the batch's first line, before the ones left out
+	skipped int    // lines left out of the batch
 	kept    bytes.Buffer
 	done    chan struct{}
 	stopped chan struct{}
@@ -1051,6 +1146,9 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pending.Write(p)
+	if w.max > 0 && w.pending.Len() > w.max {
+		w.cut()
+	}
 	if w.limit > 0 && w.kept.Len() < w.limit {
 		w.kept.Write(p)
 	}
@@ -1072,10 +1170,50 @@ func (w *eventWriter) loop() {
 	}
 }
 
+// maxLogBatch are the most bytes of a service's log sent at a time (each 100 ms): some 2,000 lines,
+// 20,000 a second. More would keep the app's window busy showing them.
+const maxLogBatch = 256 << 10
+
+// cut leaves out the oldest whole lines pending, down to half of max. The batch's first line stays:
+// it can be the end of one the last batch began.
+func (w *eventWriter) cut() {
+	b := w.pending.Bytes()
+	if w.head == nil {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return
+		}
+		w.head = append([]byte{}, b[:i+1]...)
+		b = b[i+1:]
+	}
+	from := len(b) - w.max/2
+	if from < 0 {
+		from = 0
+	}
+	j := bytes.IndexByte(b[from:], '\n')
+	if j < 0 {
+		// One line past max: it waits for its end.
+		rest := append([]byte{}, b...)
+		w.pending.Reset()
+		w.pending.Write(rest)
+		return
+	}
+	upto := from + j + 1
+	w.skipped += bytes.Count(b[:upto], []byte{'\n'})
+	rest := append([]byte{}, b[upto:]...)
+	w.pending.Reset()
+	w.pending.Write(rest)
+}
+
 func (w *eventWriter) flush() {
 	w.mu.Lock()
-	text := w.pending.String()
+	text := string(w.head)
+	if w.skipped > 0 {
+		text += fmt.Sprintf("… %d lines left out: the log writes faster than they can be shown …\n", w.skipped)
+	}
+	text += w.pending.String()
 	w.pending.Reset()
+	w.head, w.skipped = nil, 0
 	w.mu.Unlock()
 	if text != "" {
 		runtime.EventsEmit(w.ctx, w.event, map[string]string{"id": w.id, "text": text})

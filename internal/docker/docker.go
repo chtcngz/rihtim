@@ -155,6 +155,7 @@ type Container struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
 	Image        string            `json:"image"`
+	ImageID      string            `json:"imageId,omitempty"` // the image it runs: another than its tag's now when the tag was pulled again
 	Command      string            `json:"command"`
 	State        string            `json:"state"`
 	Status       string            `json:"status"`
