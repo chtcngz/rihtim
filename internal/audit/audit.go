@@ -217,7 +217,7 @@ func matchesActionCategory(action, filter string) bool {
 	case "prune":
 		return a == "prune" || a == "auto_prune"
 	case "backup":
-		return a == "backup"
+		return a == "backup" || a == "restore"
 	case "context":
 		return a == "context_switch" || a == "context_save" || a == "context_delete"
 	case "alerts":

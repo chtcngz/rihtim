@@ -242,7 +242,7 @@ function paintBackupModal() {
         <button class="btn primary" data-bk-save ${BK.saving ? "disabled" : ""}>${BK.saving ? "Saving…" : "Save schedule"}</button>
       </div>
     </div>` : `<div class="bk-list">${BK.jobs.length ? `<table class="grid">
-      <tr><th>Job</th><th>Volumes</th><th>Schedule</th><th>Target</th><th>Last run</th><th></th></tr>
+      <tr><th>Job</th><th>Volumes</th><th>Schedule</th><th>Target</th><th>Last run</th><th>Next run</th><th></th></tr>
       ${BK.jobs.map((j) => `<tr>
         <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}
           ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">stops containers</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">⚠ live copy</span>`}</td>
@@ -250,9 +250,11 @@ function paintBackupModal() {
         <td class="small">${esc(j.schedule)}${j.scheduleDay ? ` · ${esc(bkDayLabel(j.scheduleDay))}` : ""}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
         ${BK.running[j.id] ? `<td class="small bk-progress" data-bk-progress="${esc(j.id)}">${bkProgressHTML(j.id)}</td>`
-          : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>`}
+          : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}${bkLastFolder(j)}</td>`}
+        <td class="small dim" title="${esc(j.nextRun ? new Date(j.nextRun).toLocaleString() : "")}">${bkNextRun(j)}</td>
         <td class="acts" style="white-space:nowrap;text-align:right">
           <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> Running…` : "▶ Run"}</button>
+          <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="Restore from a backup…">⟲</button>
           <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">✎</button>
           <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">🗑</button>
         </td>
@@ -358,6 +360,25 @@ if (window.runtime && window.runtime.EventsOn) {
       bkStartTicker();
     }
   });
+}
+
+// When the job runs next, as "in 3 h"; "off" for a job turned off.
+function bkNextRun(j) {
+  if (!j.enabled) return "off";
+  const t = Date.parse(j.nextRun || "");
+  if (!t) return "—";
+  const s = (t - Date.now()) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  if (s < 86400) return `in ${Math.floor(s / 3600)} h${Math.round((s % 3600) / 60) ? ` ${Math.round((s % 3600) / 60)} min` : ""}`;
+  const d = new Date(t);
+  return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+// A "show in folder" link to the last run's archives, when they are on this computer.
+function bkLastFolder(j) {
+  const f = (j.lastFiles || []).find((a) => a.location && !a.location.startsWith("s3://"));
+  return f ? `<br><button class="link small" style="white-space:nowrap" data-bk-reveal="${esc(f.location)}" title="${esc(f.location)}">📂 Show in folder</button>` : "";
 }
 
 function readBackupForm() {
@@ -512,7 +533,8 @@ document.addEventListener("click", async (ev) => {
     try {
       const arts = await api().RunBackupJobNow(d.bkRun);
       BK.jobs = (await api().BackupJobs()) || [];
-      toast("Backup finished", `${(arts || []).length} volume(s) archived`);
+      const local = (arts || []).find((a) => a.location && !a.location.startsWith("s3://"));
+      toastWithFolder("Backup finished", `${(arts || []).length} volume(s) archived`, local ? local.location : "");
     } catch (e) {
       BK.jobs = (await api().BackupJobs()) || [];
       toast("Backup failed", String(e), "error");
@@ -578,7 +600,7 @@ async function backupVolumeNow(volume, stop) {
   try {
     const art = await api().BackupVolumeNow(volume, "", stop);
     if (art && art.location) {
-      toast("Volume backed up", `${art.location} (${bytes(art.size)})${stop ? " · containers started again" : ""}`);
+      toastWithFolder("Volume backed up", `${art.location} (${bytes(art.size)})${stop ? " · containers started again" : ""}`, art.location);
     }
   } catch (e) {
     toast("Volume backup failed", String(e), "error");

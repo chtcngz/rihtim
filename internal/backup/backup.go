@@ -61,6 +61,8 @@ type BackupJob struct {
 	LastStatus     string            `json:"lastStatus,omitempty"` // ok | error
 	LastError      string            `json:"lastError,omitempty"`
 	LastFiles      []BackupArtifact  `json:"lastFiles,omitempty"`
+	// NextRun is when the scheduler runs the job next (see NextRun); List fills it, it is not saved.
+	NextRun *time.Time `json:"nextRun,omitempty"`
 }
 
 // archiveFunc writes a gzipped tar of the named volume to w as it is produced.
@@ -85,6 +87,8 @@ type Manager struct {
 	// startContainers starts them again.
 	stopUsers       func(ctx context.Context, volumeName string) ([]string, error)
 	startContainers func(ctx context.Context, ids []string) error
+	// extract empties volumeName and unpacks the tar.gz read from r into it.
+	extract func(ctx context.Context, volumeName string, r io.Reader) error
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -118,6 +122,7 @@ func NewManager(path string, ctxMgr *docker.ContextManager) *Manager {
 	m.archive = defaultArchiveVolume
 	m.stopUsers = defaultStopVolumeUsers
 	m.startContainers = defaultStartContainers
+	m.extract = defaultExtractVolume
 	m.load()
 	return m
 }
@@ -166,12 +171,19 @@ func (m *Manager) List() []BackupJob {
 	defer m.mu.RUnlock()
 	out := make([]BackupJob, len(m.jobs))
 	copy(out, m.jobs)
+	now := time.Now()
+	for i := range out {
+		if next := NextRun(out[i], now); !next.IsZero() {
+			out[i].NextRun = &next
+		}
+	}
 	return out
 }
 
 // Save creates or updates a BackupJob.
 func (m *Manager) Save(job BackupJob) (BackupJob, error) {
 	job.Name = strings.TrimSpace(job.Name)
+	job.NextRun = nil
 	if job.Name == "" {
 		return BackupJob{}, errors.New("backup job name is required")
 	}

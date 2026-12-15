@@ -941,6 +941,7 @@ function volumesHTML() {
         <td class="small dim">${esc(v.driver)}</td>
         <td class="acts">
           <button class="icon-btn" data-bk-now="${esc(v.name)}" title="Back up now (.tar.gz)">⤓</button>
+          <button class="icon-btn" data-bk-restore="${esc(v.name)}" title="Restore from a backup…">⟲</button>
           <button class="icon-btn" data-dk-inspect="volume" data-id="${esc(v.name)}" data-name="${esc(v.name)}" title="Inspect">{}</button>
           <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="In use: remove its containers first"` : `title="Remove: its data is lost"`}>🗑</button>
         </td></tr>`;
