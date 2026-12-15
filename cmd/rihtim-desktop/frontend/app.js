@@ -365,6 +365,7 @@ function serviceHeader(s) {
       a.push(`<button class="btn" data-op="restart-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Restart it; optionally deleting its data">↻ Restart…</button>`);
       if (running && s.container.id) a.push(`<button class="btn" data-tab="terminal" title="A shell in its container">&gt;_ Terminal</button>`);
       a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
+      a.push(`<button class="btn" data-op="recreate-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Remove its container and create it afresh: picks up a changed mounted file (a realm or config to import), variable or compose setting that a restart does not; optionally deleting its data">⟲ Recreate…</button>`);
       if (s.switch) {
         a.push(`<span class="sep"></span>`);
         a.push(`<button class="btn ${s.pinned ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="Keep the container stopped even while your process is not up: for debugging its startup">${s.pinned ? "✓ Kept on my machine" : "Keep on my machine"}</button>`);
@@ -2695,6 +2696,8 @@ document.addEventListener("click", async (ev) => {
     case "start": return task("Start", name);
     case "stop": return task("Stop", name);
     case "restart": return task("Restart", name);
+    case "recreate": return task("Recreate", name);
+    case "recreate-dialog": return openRestartModal({ name, label: s.label, recreate: true });
     case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
     case "restart-dialog": return openRestartModal({ name, label: s.label });
     case "pin": return task("Pin", name, !s.pinned);

@@ -439,6 +439,25 @@ func (s *Stack) Restart(ctx context.Context, out io.Writer, name string) error {
 	return s.compose(ctx, c, st, out, "restart", svc.Name)
 }
 
+// Recreate removes a service's container and creates it afresh from its current configuration
+// (docker compose up --force-recreate): what a restart does not pick up — a changed file mounted
+// into it, a changed variable, or an import its entrypoint only runs on a new container — is
+// applied. Its volumes are kept; it starts even when it was stopped.
+func (s *Stack) Recreate(ctx context.Context, out io.Writer, name string) error {
+	c, st, err := s.Load()
+	if err != nil {
+		return err
+	}
+	svc, err := service(c, name)
+	if err != nil {
+		return err
+	}
+	if IsLocal(svc, st) {
+		return fmt.Errorf("%s runs on your machine: restart it there", svc.Name)
+	}
+	return s.up(ctx, out, true, svc.Name)
+}
+
 // Pin keeps a service's container stopped while the developer runs it, even before its port opens
 // (debugging its startup).
 func (s *Stack) Pin(ctx context.Context, out io.Writer, name string) error {

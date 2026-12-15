@@ -610,6 +610,8 @@ func auditActionFromTask(title string) string {
 		return "stop"
 	case strings.HasPrefix(title, "Restart "):
 		return "restart"
+	case strings.HasPrefix(title, "Recreate "):
+		return "recreate"
 	case strings.HasPrefix(title, "Pull "):
 		return "pull"
 	case strings.HasPrefix(title, "Turn on the profile "), strings.HasPrefix(title, "Turn off the profile "):
@@ -781,6 +783,13 @@ func (a *App) Stop(name string) (string, error) {
 func (a *App) Restart(name string) (string, error) {
 	return a.start("Restart "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.Restart(ctx, out, name)
+	})
+}
+
+// Recreate creates a service's container afresh, keeping its volumes.
+func (a *App) Recreate(name string) (string, error) {
+	return a.start("Recreate "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+		return s.Recreate(ctx, out, name)
 	})
 }
 
