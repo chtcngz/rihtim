@@ -222,7 +222,7 @@ function renderSidebar() {
         <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
       </button>`;
     }).join("")}`;
-  }).join("");
+  }).join("") + (state.services.length ? dotLegend() : "");
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
   badge.textContent = running ? `${running} running` : state.unseenTasks;
@@ -246,6 +246,41 @@ function renderSidebar() {
   down.disabled = blocked || !anyRunning;
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : `■`;
   down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
+}
+
+// What the sidebar's dot colors mean, under the services: folded to one line, opened on a click
+// (kept open in the browser storage). Each service's dot also says it on hover.
+const DOT_LEGEND = [
+  ["docker", "Running in Docker"],
+  ["host", "Running on your machine instead of in Docker"],
+  ["starting", "Starting, or its health check has not passed yet"],
+  ["restarting", "Crashing and restarting again and again"],
+  ["down", "Failed: its container stopped with an error"],
+  ["pinned", "Pinned to your machine, not running there"],
+  ["done", "Completed: a one-off job that finished"],
+  ["stopped", "Stopped"],
+  ["missing", "Not started yet"],
+  ["off", "Turned off: not in the stack"],
+];
+
+function legendOpen() {
+  try { return localStorage.getItem("rihtim.legend") === "1"; } catch (e) { return false; }
+}
+
+function dotLegend() {
+  const open = legendOpen();
+  // Only the states this build shows: "restarting" comes with crash-loop detection.
+  const rows = DOT_LEGEND.filter(([cls]) => cls === "starting" || Object.prototype.hasOwnProperty.call(WHERE, cls));
+  return `<div class="dot-legend">
+    <button class="legend-toggle" data-legend-toggle title="${open ? "Hide" : "Show"} what the colors mean">
+      <span class="chev-g ${open ? "open" : ""}">▸</span>What the dots mean</button>
+    ${open ? `<ul>${rows.map(([cls, text]) => `<li><span class="dot ${cls}"></span><span>${esc(text)}</span></li>`).join("")}</ul>` : ""}
+  </div>`;
+}
+
+function toggleLegend() {
+  try { localStorage.setItem("rihtim.legend", legendOpen() ? "0" : "1"); } catch (e) { /* stays as it is */ }
+  renderSidebar();
 }
 
 // The sidebar's groups the developer folded, per workspace; kept in the browser storage.
@@ -2501,7 +2536,7 @@ document.addEventListener("click", async (ev) => {
   if (d.actTab) { state.activityTab = d.actTab; return renderActivity($("#main")); }
   if (d.auditCat !== undefined) { state.auditFilter.action = d.auditCat; return renderActivity($("#main")); }
   if (d.auditClear !== undefined) {
-    if (await api().Confirm("Clear audit log?", "Remove all recorded action history from disk?")) {
+    if (await askConfirm("Clear audit log?", "Remove all recorded action history from disk?")) {
       await api().ClearAuditLog();
       state.audit = [];
       toast("Audit log cleared");
@@ -2517,7 +2552,7 @@ document.addEventListener("click", async (ev) => {
   if (d.config) return configAction(d.config);
   if (d.file) {
     const f = state.files;
-    if (f.draft !== null && f.draft !== f.content && !(await api().Confirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
+    if (f.draft !== null && f.draft !== f.content && !(await askConfirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
     await loadFile(d.file);
     const top = $("#file-tree") ? $("#file-tree").scrollTop : 0;
     paintFiles();
@@ -2569,6 +2604,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.wsOpen) return openWorkspace(d.wsOpen);
   if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
+  if (d.legendToggle !== undefined) return toggleLegend();
   if (d.profile) {
     const p = state.profiles.find((x) => x.name === d.profile);
     const on = !(p && p.on);
@@ -2606,7 +2642,7 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.wsRemove) {
-    if (await api().Confirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
+    if (await askConfirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
       await call("RemoveWorkspace", d.wsRemove);
       return render();
     }
@@ -2650,7 +2686,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "restart-stack": return openRestartModal({ stack: true });
     case "reset":
-      if (await api().Confirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
+      if (await askConfirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
       return;
   }
 
@@ -2664,7 +2700,7 @@ document.addEventListener("click", async (ev) => {
     case "pin": return task("Pin", name, !s.pinned);
     case "enable": return task("Enable", name, true);
     case "disable":
-      if (await api().Confirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.")) return task("Enable", name, false);
+      if (await askConfirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.", { ok: "Turn off" })) return task("Enable", name, false);
       return;
   }
 

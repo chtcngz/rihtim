@@ -57,7 +57,7 @@ async function cfGo(dir, select = "") {
 // cfOpen shows file p (asked: the entry's own path, a link's for one) on the right.
 async function cfOpen(p, sel) {
   const f = dk.files;
-  if (cfDirty() && !(await api().Confirm("Discard the changes?", `${f.file.path} was changed and not saved.`))) return;
+  if (cfDirty() && !(await askConfirm("Discard the changes?", `${f.file.path} was changed and not saved.`))) return;
   f.sel = sel || "";
   f.asked = p;
   f.file = null;
@@ -317,7 +317,7 @@ async function cfRemove(p) {
   const f = dk.files;
   const e = f.entries.find((x) => cfJoin(f.dir, x.name) === p);
   const dir = e ? e.kind === "dir" : false;
-  if (!(await api().Confirm("Remove it from the container?", `${p}${dir ? " and all in it are" : " is"} removed for good.`))) return;
+  if (!(await askConfirm("Remove it from the container?", `${p}${dir ? " and all in it are" : " is"} removed for good.`))) return;
   try {
     await api().DockerRemovePath(f.id, p);
   } catch (err) { return toast(`Could not remove ${p}`, String(err), "error"); }

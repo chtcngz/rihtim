@@ -18,19 +18,20 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// RestartAll restarts the stack: its containers are removed, with every volume when wipe is set,
-// and every service on is started again (installed afresh when wiped: its database empty, its init
-// scripts run once more).
+// RestartAll restarts the stack. Its containers are created again and every service on is started
+// (docker compose up --force-recreate): their volumes are kept, anonymous ones too (an image's
+// VOLUME), which a down and up would leave behind, unused, with their data. With wipe, the stack is
+// removed with every volume first, and installed afresh: its database empty, its init scripts run
+// once more.
 func (s *Stack) RestartAll(ctx context.Context, out io.Writer, wipe bool) error {
 	if wipe {
 		if err := s.Reset(ctx, out); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "Volumes deleted; starting the stack afresh.")
-	} else if err := s.Down(ctx, out); err != nil {
-		return err
+		return s.Up(ctx, out)
 	}
-	return s.Up(ctx, out)
+	return s.up(ctx, out, true)
 }
 
 // VolumePlan is what deleting the data deletes and keeps, for the Restart dialog to show before

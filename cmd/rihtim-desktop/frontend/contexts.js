@@ -267,7 +267,7 @@ document.addEventListener("click", async (ev) => {
     if (item) return openContextModal(item);
   }
   if (d.ctxDel) {
-    if (!(await api().Confirm("Delete environment?", `Remove "${d.name}" from saved Docker environments?`))) return;
+    if (!(await askConfirm("Delete environment?", `Remove "${d.name}" from saved Docker environments?`))) return;
     try {
       await api().DeleteDockerContext(d.ctxDel);
       await ctxLoad();
