@@ -264,47 +264,6 @@ type Stats struct {
 	Memory string `json:"memory"`
 }
 
-// Stats are the running containers' CPU and memory, by service. docker stats takes a second or two.
-func (s *Stack) Stats(ctx context.Context) (map[string]Stats, error) {
-	c, _, err := s.Load()
-	if err != nil {
-		return nil, err
-	}
-	cs, err := containers(ctx, c.Project)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[string]string{}
-	args := []string{"stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"}
-	for name, ct := range cs {
-		if ct.State == "running" {
-			byID[ct.ID] = name
-			args = append(args, ct.ID)
-		}
-	}
-	result := map[string]Stats{}
-	if len(byID) == 0 {
-		return result, nil
-	}
-	out, err := run.Output(ctx, "", "docker", args...)
-	if err != nil {
-		return nil, err
-	}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) < 3 {
-			continue
-		}
-		for id, name := range byID {
-			if strings.HasPrefix(id, f[0]) || strings.HasPrefix(f[0], id) {
-				mem, _, _ := strings.Cut(f[2], " / ")
-				result[name] = Stats{CPU: f[1], Memory: mem}
-			}
-		}
-	}
-	return result, nil
-}
-
 // removeOff removes the containers of services that are off: started before they were turned off
 // (rihtim.yaml's enabled, or their profile).
 func (s *Stack) removeOff(ctx context.Context, c *config.Config, st state.State) {
