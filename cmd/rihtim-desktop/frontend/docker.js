@@ -253,9 +253,12 @@ function paintDocker(fromPush = false) {
     overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
   }[dk.tab]();
   // Only what changed is touched: a selection in the table, a hovered row and the scroll stay. The
-  // dialog (logs, inspect, files) is not painted here: it paints itself when its own data changes,
-  // so a push every few seconds does not move its scroll, its focus or the text being typed in it.
+  // dialogs for logs, inspect and files are not painted here: they paint themselves when their own
+  // data changes, so a push every few seconds does not move their scroll, their focus or the text
+  // being typed in them. A container's details show its live state and stats; that dialog repaints
+  // only when what it shows changed (its signature).
   morphHTML(inner, html);
+  if (dk.modal && dk.modal.kind === "detail") paintModalDk();
 }
 
 // morphHTML makes el's children those of html, keeping every node that is already the same: a node
