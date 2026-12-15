@@ -3,6 +3,8 @@ package backup
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,8 +22,9 @@ func TestBackupJobCRUDAndLocalRetention(t *testing.T) {
 	outDir := filepath.Join(dir, "archives")
 
 	mgr := NewManager(cfgPath, docker.NewContextManager(filepath.Join(dir, "contexts.json")))
-	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
-		return []byte("fake-tar-gz-" + vol), nil
+	mgr.archive = func(_ context.Context, vol string, w io.Writer) error {
+		_, err := io.WriteString(w, "fake-tar-gz-"+vol)
+		return err
 	}
 
 	job, err := mgr.Save(BackupJob{
@@ -92,6 +95,38 @@ func TestIsDueSchedules(t *testing.T) {
 	}
 }
 
+func TestIsDueWeeklyOnChosenDay(t *testing.T) {
+	fri := time.Date(2026, 12, 11, 10, 30, 0, 0, time.UTC) // a Friday
+	job := BackupJob{Schedule: "weekly", ScheduleDay: "fri", ScheduleTime: "09:00"}
+
+	if !isDue(job, fri) {
+		t.Error("weekly fri 09:00 should be due on Friday 10:30 when it never ran")
+	}
+	job.LastRun = fri.Add(-7 * 24 * time.Hour)
+	if !isDue(job, fri) {
+		t.Error("weekly fri should be due a week after last Friday's run")
+	}
+	job.LastRun = fri.Add(-2 * 24 * time.Hour) // a manual run on Wednesday
+	if !isDue(job, fri) {
+		t.Error("a manual run earlier in the week must not skip the chosen day")
+	}
+	job.LastRun = fri.Add(-30 * time.Minute)
+	if isDue(job, fri) {
+		t.Error("weekly already ran this Friday")
+	}
+	job.LastRun = time.Time{}
+	if isDue(job, fri.Add(-2*time.Hour)) {
+		t.Error("weekly should wait for 09:00 on Friday")
+	}
+	if isDue(job, fri.Add(24*time.Hour)) {
+		t.Error("weekly fri should not run on Saturday")
+	}
+	job.LastRun = fri.Add(-8 * 24 * time.Hour)
+	if isDue(job, fri.Add(-24*time.Hour)) {
+		t.Error("weekly fri should not run on Thursday even if a week has passed")
+	}
+}
+
 func TestUploadS3SigV4(t *testing.T) {
 	var authHeader, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +158,58 @@ func TestUploadS3SigV4(t *testing.T) {
 	}
 	if !strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(authHeader, "Signature=") {
 		t.Fatalf("unexpected SigV4 Authorization header: %q", authHeader)
+	}
+}
+
+func TestFailedArchiveLeavesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager("", nil)
+	mgr.archive = func(_ context.Context, _ string, w io.Writer) error {
+		_, _ = io.WriteString(w, "half an archive")
+		return errors.New("tar died")
+	}
+	if _, err := mgr.BackupVolumeNow(context.Background(), "pgdata", dir, false); err == nil {
+		t.Fatal("expected an error")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Fatalf("a failed backup left files behind: %v", entries)
+	}
+}
+
+func TestS3BackupStreamsThroughDisk(t *testing.T) {
+	payload := strings.Repeat("0123456789", 100_000) // 1 MB
+	var got []byte
+	var gotLen int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotLen = r.ContentLength
+		got, _ = io.ReadAll(r.Body)
+		if r.Header.Get("X-Amz-Content-Sha256") != sha256Hex([]byte(payload)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	mgr := NewManager("", nil)
+	mgr.archive = func(_ context.Context, _ string, w io.Writer) error {
+		for i := 0; i < len(payload); i += 4096 {
+			end := min(i+4096, len(payload))
+			if _, err := io.WriteString(w, payload[i:end]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	art, err := mgr.backupVolume(context.Background(), "pgdata", BackupDestination{
+		Type: "s3", S3Endpoint: srv.URL, S3Bucket: "b", S3AccessKey: "a", S3SecretKey: "s", S3PathStyle: true,
+	}, 0, mgr.archive)
+	if err != nil {
+		t.Fatalf("backupVolume: %v", err)
+	}
+	if string(got) != payload || gotLen != int64(len(payload)) || art.Size != int64(len(payload)) {
+		t.Fatalf("upload mismatch: got %d bytes, Content-Length %d, artifact size %d", len(got), gotLen, art.Size)
 	}
 }
 
@@ -170,7 +257,7 @@ func TestNeverRunJobOmitsLastRun(t *testing.T) {
 func TestRunJobReportsProgress(t *testing.T) {
 	dir := t.TempDir()
 	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
-	mgr.archive = func(ctx context.Context, v string) ([]byte, error) { return []byte("x"), nil }
+	mgr.archive = func(ctx context.Context, v string, w io.Writer) error { _, err := io.WriteString(w, "x"); return err }
 	job, err := mgr.Save(BackupJob{Name: "two", Volumes: []string{"a", "b"}, Destination: BackupDestination{Type: "local", LocalDir: dir}})
 	if err != nil {
 		t.Fatal(err)
@@ -239,9 +326,10 @@ func TestStopContainersDuringBackup(t *testing.T) {
 		events = append(events, "start "+strings.Join(ids, ","))
 		return nil
 	}
-	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+	mgr.archive = func(_ context.Context, vol string, w io.Writer) error {
 		events = append(events, "archive "+vol)
-		return []byte("x"), nil
+		_, err := io.WriteString(w, "x")
+		return err
 	}
 
 	// Live (default): containers are left alone.
@@ -263,9 +351,9 @@ func TestStopContainersDuringBackup(t *testing.T) {
 
 	// A failed copy still starts the containers again.
 	events = nil
-	mgr.archive = func(_ context.Context, vol string) ([]byte, error) {
+	mgr.archive = func(_ context.Context, vol string, w io.Writer) error {
 		events = append(events, "archive "+vol)
-		return nil, os.ErrPermission
+		return os.ErrPermission
 	}
 	job, err := mgr.Save(BackupJob{Name: "db", Volumes: []string{"pgdata"}, StopContainers: true, Destination: BackupDestination{Type: "local", LocalDir: dir}})
 	if err != nil {
