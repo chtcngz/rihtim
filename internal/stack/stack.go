@@ -224,6 +224,12 @@ func IsLocal(svc *config.Service, st state.State) bool {
 // created, so the switch has a container to start once theirs stops. Starting a service the
 // developer stopped makes the switch look after it again.
 func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
+	return s.up(ctx, out, false, names...)
+}
+
+// up is Up; recreate: running containers are created again too (docker compose up
+// --force-recreate), keeping their anonymous volumes, which compose hands to the new container.
+func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...string) error {
 	c, st, err := s.Load()
 	if err != nil {
 		return err
@@ -290,7 +296,11 @@ func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 		}
 		here = kept
 	}
-	args := append([]string{"up", "-d"}, here...)
+	args := []string{"up", "-d"}
+	if recreate {
+		args = append(args, "--force-recreate")
+	}
+	args = append(args, here...)
 	if len(names) == 0 {
 		// Containers of services turned off since.
 		args = append(args, "--remove-orphans")
