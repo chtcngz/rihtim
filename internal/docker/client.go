@@ -545,6 +545,7 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 		ID      string            `json:"Id"`
 		Names   []string          `json:"Names"`
 		Image   string            `json:"Image"`
+		ImageID string            `json:"ImageID"`
 		Command string            `json:"Command"`
 		State   string            `json:"State"`
 		Status  string            `json:"Status"`
@@ -575,6 +576,9 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 
 	out := make([]Container, 0, len(raw))
 	for _, r := range raw {
+		if r.Labels[HelperLabel] != "" {
+			continue
+		}
 		name := ""
 		if len(r.Names) > 0 {
 			name = strings.TrimPrefix(r.Names[0], "/")
@@ -626,6 +630,7 @@ func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container,
 			ID:         r.ID,
 			Name:       name,
 			Image:      r.Image,
+			ImageID:    r.ImageID,
 			Command:    r.Command,
 			State:      r.State,
 			Status:     r.Status,

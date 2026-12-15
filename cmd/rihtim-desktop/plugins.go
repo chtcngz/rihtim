@@ -105,14 +105,21 @@ func (a *App) SetExtensionManual(id string, conns []plugins.Connection) (string,
 	})
 }
 
-// SetExtensionPort moves the extension to another port on this machine.
+// SetExtensionPort moves the extension to another port on this machine. A port held is refused
+// before anything changes; one the container still cannot have is given back, as the card says.
 func (a *App) SetExtensionPort(id string, port int) (string, error) {
-	if err := a.plugins.SetPort(id, port); err != nil {
+	if err := a.plugins.CheckPort(a.ctx, id, port); err != nil {
 		return "", err
 	}
 	return a.extTask(id, fmt.Sprintf("move to port %d", port), func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error {
-		return a.plugins.Recreate(ctx, id, ws, out)
+		return a.plugins.SetPort(ctx, id, port, ws, out)
 	})
+}
+
+// CheckExtensionPort tells, while the port is typed, whether the extension can have it, and a
+// free port near it when not.
+func (a *App) CheckExtensionPort(id string, port int) plugins.PortCheck {
+	return a.plugins.ProbePort(a.ctx, id, port)
 }
 
 // extFollow keeps one follow at a time, and what the last failed one tried: it is not tried again

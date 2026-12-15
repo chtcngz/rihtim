@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
@@ -31,12 +33,6 @@ func (a *App) DockerContainers() ([]docker.Container, error) {
 	ctx, cancel := a.withTimeout(15 * time.Second)
 	defer cancel()
 	return docker.Containers(ctx)
-}
-
-func (a *App) DockerStats() ([]docker.Stat, error) {
-	ctx, cancel := a.withTimeout(20 * time.Second)
-	defer cancel()
-	return docker.Stats(ctx)
 }
 
 func (a *App) DockerObjects() (docker.Objects, error) {
@@ -198,4 +194,72 @@ func (a *App) DockerPrune(what string) (string, error) {
 	}
 	a.recordAudit("prune", what, "ok", time.Since(started), firstLine(out))
 	return out, nil
+}
+
+// DockerImageMeta inspects the images the containers run: when each was built, the digests it was
+// pulled by.
+func (a *App) DockerImageMeta(refs []string) map[string]docker.ImageMeta {
+	ctx, cancel := a.withTimeout(30 * time.Second)
+	defer cancel()
+	return docker.ImageMetas(ctx, refs)
+}
+
+// imageUpdates keeps what the registries answered for a while: asking each time would be slow, and
+// Docker Hub counts the requests.
+var imageUpdates = struct {
+	sync.Mutex
+	m map[string]docker.ImageUpdate
+}{m: map[string]docker.ImageUpdate{}}
+
+const imageUpdateTTL = 6 * time.Hour
+
+// DockerCheckImageUpdates asks the registries whether their tags name other images than the ones
+// here. Answers younger than imageUpdateTTL are kept, unless force.
+func (a *App) DockerCheckImageUpdates(refs []string, force bool) map[string]docker.ImageUpdate {
+	ctx, cancel := a.withTimeout(2 * time.Minute)
+	defer cancel()
+	metas := docker.ImageMetas(ctx, refs)
+	out := map[string]docker.ImageUpdate{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for ref, meta := range metas {
+		imageUpdates.Lock()
+		old, ok := imageUpdates.m[ref]
+		imageUpdates.Unlock()
+		if ok && !force && old.Error == "" {
+			if t, err := time.Parse(time.RFC3339, old.Checked); err == nil && time.Since(t) < imageUpdateTTL && sameDigests(old, meta) {
+				out[ref] = old
+				continue
+			}
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(ref string, meta docker.ImageMeta) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			u := docker.CheckImageUpdate(ctx, ref, meta)
+			mu.Lock()
+			out[ref] = u
+			mu.Unlock()
+			imageUpdates.Lock()
+			imageUpdates.m[ref] = u
+			imageUpdates.Unlock()
+		}(ref, meta)
+	}
+	wg.Wait()
+	return out
+}
+
+// sameDigests: a kept answer still holds while the image here is the one it was about (not pulled since).
+func sameDigests(u docker.ImageUpdate, meta docker.ImageMeta) bool {
+	if u.Built {
+		return len(meta.RepoDigests) == 0
+	}
+	for _, d := range meta.RepoDigests {
+		if strings.HasSuffix(d, "@"+u.Local) {
+			return true
+		}
+	}
+	return false
 }

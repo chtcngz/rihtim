@@ -489,6 +489,8 @@ func status(ctx context.Context, s *stack.Stack) error {
 			where = "stopped by you"
 		case stack.WhereDown:
 			where = "DOWN"
+		case stack.WhereRestarting:
+			where = "RESTARTING (crash loop)"
 		case stack.WhereDone:
 			where = "done (exited 0)"
 		}

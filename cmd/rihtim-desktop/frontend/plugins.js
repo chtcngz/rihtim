@@ -13,12 +13,50 @@ const EXT = {
   health: {},       // id -> { name -> Health } as AKHQ last answered; absent: not asked yet
   probing: {},      // id -> a probe is under way
   probeTries: {},   // id -> probes in a row while AKHQ is still starting
+  portErr: {},      // id -> why the port was refused
+  portCheck: {},    // id -> {port, free, why, suggest}: the typed port, checked as it is typed
 };
+
+let extPortTimer = null;
+
+// The port is checked a moment after typing stops: free (green), or taken and why (red), with a
+// free port near it to take.
+function extCheckPort(id, value) {
+  clearTimeout(extPortTimer);
+  const x = extFind(id);
+  const p = Number(value);
+  if (!x || String(value) === String(x.port) || !(p > 0)) { delete EXT.portCheck[id]; return extPaintPortCheck(id); }
+  extPortTimer = setTimeout(async () => {
+    let r;
+    try { r = await api().CheckExtensionPort(id, p); } catch (e) { return; }
+    if (String(EXT.port[id]) !== String(value)) return; // typed on since
+    EXT.portCheck[id] = r;
+    extPaintPortCheck(id);
+  }, 300);
+}
+
+function extPortCheckHTML(id) {
+  const c = EXT.portCheck[id];
+  if (!c || String(c.port) !== String(EXT.port[id])) return "";
+  if (c.free) return `<span class="small" style="color:var(--green)">● ${c.port} is free</span>`;
+  const why = (c.why || "taken").replace(/: choose another one$/, "");
+  return `<span class="small" style="color:var(--red)">● ${esc(why.replace(/^./, (ch) => ch.toUpperCase()))}</span>
+    ${c.suggest ? `<button class="btn" data-ext="port-suggest" data-id="${esc(id)}" data-port="${c.suggest}" title="A free port near it">Use ${c.suggest}</button>` : ""}`;
+}
+
+function extPaintPortCheck(id) {
+  const n = document.querySelector(`[data-extportcheck="${id}"]`);
+  if (n) n.innerHTML = extPortCheckHTML(id);
+  const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
+  const c = EXT.portCheck[id];
+  if (b && c && String(c.port) === String(EXT.port[id]) && !c.free) b.disabled = true;
+}
 
 const EXT_STATE = {
   running: ["on", "running"],
   created: ["", "starting"],
   stopped: ["", "stopped"],
+  failed: ["bad", "did not start"],
   waiting: ["warnt", "waiting"],
   absent: ["", "not installed"],
 };
@@ -137,7 +175,7 @@ function extCard(x) {
     ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Install</button>`
     : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">Open</button>` : ""}
        <button class="btn ${EXT.open[x.id] ? "on" : ""}" data-ext="settings" data-id="${esc(x.id)}">Settings</button>
-       ${x.state === "stopped"
+       ${x.state === "stopped" || x.state === "failed"
           ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>▶ Start</button>`
           : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="Stop it and keep it stopped, whatever the workspace">■ Stop</button>`}
        <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Uninstall</button>`;
@@ -146,7 +184,7 @@ function extCard(x) {
       <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
     <div class="dim">${esc(x.description)}</div>
     ${x.installed ? extConnections(x, conns) : extNeeds(x)}
-    ${x.problem ? `<div class="note warn small">⚠ ${esc(x.problem)}</div>` : ""}
+    ${x.problem ? `<div class="note ${x.state === "failed" ? "error" : "warn"} small">⚠ ${esc(x.problem)}</div>` : ""}
     ${busy ? "" : extHealthProblems(x)}
     ${x.installed && x.state === "waiting" && x.workspace && !EXT.open[x.id] ? extWorkspaceForm(x, true) : ""}
     <div class="row ext-acts">${acts}${x.installed && x.state === "running" ? `<span class="mono dim selectable">${esc(x.url)}</span>` : ""}</div>
@@ -185,22 +223,22 @@ function extWsBase(x) {
     x.workspaceKafka || {}, x.workspaceKafka ? {} : { network: f0 ? f0.network : (x.networks || [])[0] || "", bootstrap: f0 ? f0.bootstrap : "", password: f0 && f0.password ? f0.password : "" });
 }
 
-// extSame: two forms that would save the same connection (Redis's user and password included).
-function extKey(d) {
-  return JSON.stringify(Object.assign(connOf(d), { username: (d.username || "").trim(), password: d.password || "" }));
+// extKey: two forms with the same key would save the same connection.
+function extKey(d, x) {
+  return JSON.stringify(connOf(d, x));
 }
 
 // The form can be saved when it has an address and differs from what is in use: the address given
 // for the workspace, else the one found (saving that again would change nothing).
 function extWsCanSave(x, d) {
   if (!d || !(d.bootstrap || "").trim()) return false;
-  return extKey(d) !== extKey(extWsBase(x));
+  return extKey(d, x) !== extKey(extWsBase(x), x);
 }
 
 // The ones added by hand can be saved when the list differs from the one kept.
 function extManualCanSave(x) {
-  const draft = (EXT.manual[x.id] || []).filter((c) => (c.bootstrap || "").trim()).map(extKey);
-  return JSON.stringify(draft) !== JSON.stringify((x.manual || []).map(extKey));
+  const draft = (EXT.manual[x.id] || []).filter((c) => (c.bootstrap || "").trim()).map((c) => extKey(c, x));
+  return JSON.stringify(draft) !== JSON.stringify((x.manual || []).map((c) => extKey(c, x)));
 }
 
 function extSaveButtons(id) {
@@ -284,7 +322,8 @@ function extSettings(x) {
     <h2>Advanced</h2>
     <label class="field"><span>Port on this machine</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
       <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${String(port) === String(x.port) ? "disabled" : ""}>Change</button>
-      <span class="small dim">127.0.0.1 only</span></div></label>
+      <span class="small dim">127.0.0.1 only</span><span data-extportcheck="${esc(x.id)}" class="row" style="gap:6px">${extPortCheckHTML(x.id)}</span></div></label>
+    ${EXT.portErr[x.id] ? `<div class="note warn small" data-extporterr="${esc(x.id)}">⚠ ${esc(EXT.portErr[x.id])}</div>` : ""}
     ${x.config ? `<div class="small dim" style="margin:6px 0">${esc(x.configFile || "")}, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
   </div>`;
 }
@@ -296,13 +335,17 @@ async function extRefresh() {
   paintExtensions();
 }
 
-function connOf(d) {
+// connOf is a connection as it is saved, from a form's draft. x is the extension: Redis keeps its
+// user and password whatever the protocol, which is Kafka's alone.
+function connOf(d, x) {
+  const redis = !!x && (extNeed(x) || {}).key === "redis";
+  const sasl = !redis && (d.protocol || "").startsWith("SASL");
   return {
     name: (d.name || "").trim(), bootstrap: (d.bootstrap || "").trim(), network: d.network || "",
-    protocol: d.protocol || "PLAINTEXT", mechanism: (d.protocol || "").startsWith("SASL") ? (d.mechanism || "PLAIN") : "",
-    username: (d.protocol || "").startsWith("SASL") ? d.username || "" : "", password: (d.protocol || "").startsWith("SASL") ? d.password || "" : "",
-    schemaRegistry: (d.schemaRegistry || "").trim(),
-    tls: !!d.tls, db: Math.max(0, parseInt(d.db, 10) || 0),
+    protocol: redis ? "" : d.protocol || "PLAINTEXT", mechanism: sasl ? (d.mechanism || "PLAIN") : "",
+    username: redis || sasl ? (d.username || "").trim() : "", password: redis || sasl ? d.password || "" : "",
+    schemaRegistry: redis ? "" : (d.schemaRegistry || "").trim(),
+    tls: redis && !!d.tls, db: redis ? Math.max(0, parseInt(d.db, 10) || 0) : 0,
   };
 }
 
@@ -324,22 +367,22 @@ document.addEventListener("click", async (ev) => {
     case "start": return extCall("SetExtensionRunning", id, true);
     case "stop": return extCall("SetExtensionRunning", id, false);
     case "uninstall":
-      if (!(await api().Confirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the connections added by hand, the addresses given for workspaces) are removed."))) return;
+      if (!(await askConfirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the connections added by hand, the addresses given for workspaces) are removed."))) return;
       delete EXT.manual[id]; delete EXT.ws[id]; EXT.open[id] = false;
       return extCall("UninstallExtension", id);
     case "ws-save": {
-      const c = connOf(EXT.ws[id] || {});
+      const c = connOf(EXT.ws[id] || {}, x);
       if (!c.bootstrap || (x && !extWsCanSave(x, EXT.ws[id]))) return;
       delete EXT.ws[id];
       return extCall("SetExtensionWorkspaceKafka", id, c);
     }
     case "ws-clear": delete EXT.ws[id]; return extCall("SetExtensionWorkspaceKafka", id, null);
     case "ws-manual": {
-      const c = connOf(EXT.ws[id] || {});
+      const c = connOf(EXT.ws[id] || {}, x);
       if (!c.bootstrap) return;
       c.name = c.name || (x && x.workspace ? x.workspace : extNeed(x).key);
       c.network = "";
-      const list = (x ? x.manual || [] : []).map(connOf).concat([c]);
+      const list = (x ? x.manual || [] : []).map((m) => connOf(m, x)).concat([c]);
       delete EXT.ws[id]; delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
@@ -347,14 +390,26 @@ document.addEventListener("click", async (ev) => {
     case "m-remove": extManualDraft(x).splice(Number(b.dataset.i), 1); return paintExtensions();
     case "m-save": {
       if (x && !extManualCanSave(x)) return;
-      const list = extManualDraft(x).map(connOf).filter((c) => c.bootstrap);
+      const list = extManualDraft(x).map((m) => connOf(m, x)).filter((c) => c.bootstrap);
       delete EXT.manual[id];
       return extCall("SetExtensionManual", id, list);
     }
+    case "port-suggest": {
+      EXT.port[id] = b.dataset.port;
+      delete EXT.portErr[id];
+      EXT.portCheck[id] = { port: Number(b.dataset.port), free: true };
+      return paintExtensions();
+    }
     case "port": {
+      // A port held is refused before anything changes: say so beside it, and keep the draft.
       const p = Number(EXT.port[id]);
-      delete EXT.port[id];
-      return extCall("SetExtensionPort", id, p);
+      try {
+        await api().SetExtensionPort(id, p);
+        delete EXT.port[id]; delete EXT.portErr[id]; delete EXT.portCheck[id];
+      } catch (e) {
+        EXT.portErr[id] = String(e).replace(/^Error:\s*/, "").replace(/^./, (c) => c.toUpperCase()) + ".";
+      }
+      return extRefresh();
     }
   }
 });
@@ -377,9 +432,15 @@ function extInput(ev) {
     extSaveButtons(id);
   } else if (el.dataset.extport !== undefined) {
     EXT.port[id] = el.value;
+    if (EXT.portErr[id]) {
+      delete EXT.portErr[id];
+      const n = document.querySelector(`[data-extporterr="${id}"]`);
+      if (n) n.remove();
+    }
     const b = document.querySelector(`[data-ext="port"][data-id="${id}"]`);
     const x = extFind(id);
     if (b && x) b.disabled = String(el.value) === String(x.port) || !(Number(el.value) > 0);
+    extCheckPort(id, el.value);
   }
 }
 document.addEventListener("input", extInput);

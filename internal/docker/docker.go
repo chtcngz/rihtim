@@ -155,6 +155,7 @@ type Container struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
 	Image        string            `json:"image"`
+	ImageID      string            `json:"imageId,omitempty"` // the image it runs: another than its tag's now when the tag was pulled again
 	Command      string            `json:"command"`
 	State        string            `json:"state"`
 	Status       string            `json:"status"`
@@ -238,29 +239,6 @@ type Stat struct {
 	BlockRead  int64   `json:"blockRead"`
 	BlockWrite int64   `json:"blockWrite"`
 	PIDs       int     `json:"pids"`
-}
-
-// Stats takes a second or two: docker samples the containers' CPU.
-func Stats(ctx context.Context) ([]Stat, error) {
-	out, err := output(ctx, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}")
-	if err != nil {
-		return nil, err
-	}
-	rows, err := jsonLines[struct{ ID, Name, CPUPerc, MemUsage, MemPerc, NetIO, BlockIO, PIDs string }](out)
-	if err != nil {
-		return nil, err
-	}
-	stats := make([]Stat, 0, len(rows))
-	for _, r := range rows {
-		mem, limit := pair(r.MemUsage)
-		rx, tx := pair(r.NetIO)
-		rd, wr := pair(r.BlockIO)
-		stats = append(stats, Stat{
-			ID: r.ID, Name: r.Name, CPU: percent(r.CPUPerc), Memory: mem, MemLimit: limit, MemPercent: percent(r.MemPerc),
-			NetRx: rx, NetTx: tx, BlockRead: rd, BlockWrite: wr, PIDs: atoi(r.PIDs),
-		})
-	}
-	return stats, nil
 }
 
 // ContainerAction is start, stop, restart, pause, unpause, kill or remove (forced: a running one too).

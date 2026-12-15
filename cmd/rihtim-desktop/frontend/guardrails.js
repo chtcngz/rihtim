@@ -14,7 +14,9 @@ const BK = {
   jobs: [],
   open: false,
   editing: null, // null or BackupJob form object
-  running: {},   // jobId -> true
+  running: {},   // jobId -> {started, volume, index, total}
+  volQuery: "",
+  showAnon: false,
   saving: false,
   error: "",
   live: null,    // the "back up now" dialog of a volume that running containers use: {volume, users}
@@ -132,6 +134,9 @@ async function openBackupModal(preselectVolume) {
   paintBackupModal();
 }
 
+const BK_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+function bkDayLabel(d) { const f = BK_DAYS.find(([v]) => v === d); return f ? f[1] : d; }
+
 function newBackupJob(vol) {
   return {
     id: "",
@@ -181,13 +186,7 @@ function paintBackupModal() {
       <label class="field"><span>Job name</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="Nightly DB backup"></label>
       <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
       <div class="field" style="align-items:start"><span>Volumes</span>
-        <div class="bk-vols">${vols.length ? vols.map((v) => `<label class="bk-vol-row">
-            <input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${(e.volumes || []).includes(v.name) ? "checked" : ""}>
-            <span class="bk-vol-name mono" title="${esc(v.name)}">${esc(v.name)}</span>
-            ${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}
-            <span class="mono small dim">${bytes(v.size)}</span>
-          </label>`).join("")
-          : `<input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="pgdata, redis_data">`}</div>
+        ${vols.length ? bkVolumePicker(vols, e) : `<div class="bk-vols"><input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="pgdata, redis_data"></div>`}
       </div>
       <div class="field"><span>Schedule</span>
         <div class="bk-inline">
@@ -198,7 +197,8 @@ function paintBackupModal() {
             <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>Every 6 hours</option>
             <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>Every 12 hours</option>
           </select>
-          ${e.schedule === "daily" || e.schedule === "weekly" ? `<input type="text" id="bk-time" style="width:76px" value="${esc(e.scheduleTime || "03:00")}" placeholder="03:00" title="HH:MM">` : ""}
+          ${e.schedule === "weekly" ? `<select id="bk-day" title="Day of the week">${BK_DAYS.map(([v, l]) => `<option value="${v}" ${(e.scheduleDay || "mon") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+          ${e.schedule === "daily" || e.schedule === "weekly" ? `<span class="dim small">at</span><input type="time" id="bk-time" required value="${esc(bkValidTime(e.scheduleTime) ? bkPadTime(e.scheduleTime) : "03:00")}" title="Time of day (24-hour)">` : ""}
           <span class="dim small">Keep</span>
           <input type="number" id="bk-ret" min="1" style="width:66px" value="${esc(e.retention || 7)}">
           <span class="dim small">backups</span>
@@ -247,16 +247,117 @@ function paintBackupModal() {
         <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}
           ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">stops containers</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">⚠ live copy</span>`}</td>
         <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
-        <td class="small">${esc(j.schedule)}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
+        <td class="small">${esc(j.schedule)}${j.scheduleDay ? ` · ${esc(bkDayLabel(j.scheduleDay))}` : ""}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
-        <td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${j.lastRun ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>
+        ${BK.running[j.id] ? `<td class="small bk-progress" data-bk-progress="${esc(j.id)}">${bkProgressHTML(j.id)}</td>`
+          : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}</td>`}
         <td class="acts" style="white-space:nowrap;text-align:right">
-          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? "Running…" : "▶ Run"}</button>
+          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> Running…` : "▶ Run"}</button>
           <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">✎</button>
           <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">🗑</button>
         </td>
       </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.</div>`}</div>`}
   </div>`;
+  bkFilterVolumes();
+  if (Object.keys(BK.running).length) bkStartTicker();
+}
+
+function bkValidTime(t) {
+  return /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(t || "").trim());
+}
+
+function bkPadTime(t) {
+  const [h, m] = String(t).trim().split(":");
+  return `${h.padStart(2, "0")}:${m}`;
+}
+
+// Volume picker: a search box, anonymous (hash-named) volumes hidden unless asked for or already
+// selected, and selected volumes listed first.
+function bkVolumePicker(vols, e) {
+  const sel = new Set(e.volumes || []);
+  const anonCount = vols.filter((v) => v.anonymous && !sel.has(v.name)).length;
+  const sorted = [...vols].sort((a, b) => (sel.has(b.name) - sel.has(a.name)) || (a.anonymous - b.anonymous) || a.name.localeCompare(b.name));
+  return `<div class="bk-vol-picker">
+    <div class="bk-vol-tools">
+      <input type="search" id="bk-vol-q" placeholder="Search ${vols.length} volumes…" value="${esc(BK.volQuery)}" autocomplete="off">
+      ${anonCount ? `<label class="check small"><input type="checkbox" id="bk-vol-anon" ${BK.showAnon ? "checked" : ""}> Show ${anonCount} anonymous</label>` : ""}
+      <span class="dim small" id="bk-vol-count"></span>
+    </div>
+    <div class="bk-vols">${sorted.map((v) => `<label class="bk-vol-row${v.anonymous ? " anon" : ""}" data-name="${esc(v.name.toLowerCase())} ${esc((v.project || "").toLowerCase())}">
+        <input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${sel.has(v.name) ? "checked" : ""}>
+        <span class="bk-vol-name mono" title="${esc(v.name)}">${v.anonymous ? `${esc(v.name.slice(0, 12))}… <span class="tag">anonymous</span>` : esc(v.name)}</span>
+        ${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}
+        <span class="mono small dim">${bytes(v.size)}</span>
+      </label>`).join("")}
+      <div class="dim small bk-vol-empty" hidden>No volume matches.</div>
+    </div>
+  </div>`;
+}
+
+// Shows or hides picker rows without repainting, so typing keeps focus and ticked boxes.
+function bkFilterVolumes() {
+  const q = BK.volQuery.trim().toLowerCase();
+  let shown = 0, total = 0;
+  document.querySelectorAll("#bk-modal .bk-vol-row").forEach((row) => {
+    total++;
+    const checked = row.querySelector(".bk-vol-chk").checked;
+    const anonOk = BK.showAnon || !row.classList.contains("anon") || checked;
+    const show = anonOk && (!q || row.dataset.name.includes(q));
+    row.hidden = !show;
+    if (show) shown++;
+  });
+  const empty = document.querySelector("#bk-modal .bk-vol-empty");
+  if (empty) empty.hidden = shown > 0;
+  const cnt = document.getElementById("bk-vol-count");
+  if (cnt) {
+    const n = document.querySelectorAll("#bk-modal .bk-vol-chk:checked").length;
+    cnt.textContent = `${n} selected${shown < total ? ` · ${shown} of ${total} shown` : ""}`;
+  }
+}
+
+function bkProgressHTML(id) {
+  const r = BK.running[id];
+  if (!r) return "";
+  const secs = Math.floor((Date.now() - r.started) / 1000);
+  const elapsed = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const step = r.total ? `${r.index}/${r.total}${r.volume ? ` · <span class="mono">${esc(r.volume)}</span>` : ""}` : "starting";
+  const pct = r.total ? Math.round(((r.index - 1) / r.total) * 100) : 0;
+  return `<div class="bk-prog-line"><span class="spinner"></span> ${step} <span class="dim">${elapsed}</span></div>
+    <div class="bk-prog-bar"><div style="width:${pct}%"></div></div>`;
+}
+
+let bkTicker = null;
+function bkTick() {
+  const ids = Object.keys(BK.running);
+  if (!ids.length || !BK.open) { clearInterval(bkTicker); bkTicker = null; return; }
+  ids.forEach((id) => {
+    const cell = document.querySelector(`#bk-modal [data-bk-progress="${CSS.escape(id)}"]`);
+    if (cell) cell.innerHTML = bkProgressHTML(id);
+  });
+}
+function bkStartTicker() {
+  if (!bkTicker) bkTicker = setInterval(bkTick, 1000);
+}
+
+if (window.runtime && window.runtime.EventsOn) {
+  window.runtime.EventsOn("backup:progress", (p) => {
+    if (!p || !p.jobId) return;
+    if (p.done) {
+      // A manual run clears its own state when the call returns; a scheduled run ends here.
+      if (BK.running[p.jobId] && BK.running[p.jobId].scheduled) {
+        delete BK.running[p.jobId];
+        api().BackupJobs().then((jobs) => { BK.jobs = jobs || []; if (!BK.editing) paintBackupModal(); }).catch(() => {});
+      }
+      return;
+    }
+    const cur = BK.running[p.jobId];
+    const fresh = !cur;
+    BK.running[p.jobId] = { started: cur ? cur.started : Date.now(), scheduled: cur ? cur.scheduled : true, volume: p.volume, index: p.index, total: p.total };
+    if (BK.open && !BK.editing) {
+      if (fresh) paintBackupModal(); else bkTick();
+      bkStartTicker();
+    }
+  });
 }
 
 function readBackupForm() {
@@ -273,7 +374,8 @@ function readBackupForm() {
     e.volumes = val("bk-vols-csv").split(",").map((x) => x.trim()).filter(Boolean);
   }
   e.schedule = val("bk-sched") || "daily";
-  e.scheduleTime = val("bk-time");
+  e.scheduleTime = document.getElementById("bk-time") ? val("bk-time") : "";
+  e.scheduleDay = e.schedule === "weekly" ? (val("bk-day") || "mon") : "";
   e.retention = Math.max(1, Number(val("bk-ret")) || 7);
   e.stopContainers = chk("bk-stop");
   const dtype = val("bk-dest-type") || "local";
@@ -293,7 +395,12 @@ function readBackupForm() {
   return e;
 }
 
+document.addEventListener("input", (ev) => {
+  if (ev.target.id === "bk-vol-q") { BK.volQuery = ev.target.value; bkFilterVolumes(); }
+});
+
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "bk-vol-anon") { BK.showAnon = ev.target.checked; bkFilterVolumes(); return; }
   if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched" || ev.target.id === "bk-stop" || ev.target.classList.contains("bk-vol-chk")) && BK.editing) {
     readBackupForm();
     // Ticking a volume repaints the form (for the warning): keep the lists where they were scrolled.
@@ -375,6 +482,13 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.bkSave !== undefined) {
     const job = readBackupForm();
+    if (document.getElementById("bk-time") && !bkValidTime(job.scheduleTime)) {
+      BK.error = "Enter a valid time of day (HH:MM, 00:00 to 23:59).";
+      paintBackupModal();
+      const t = document.getElementById("bk-time");
+      if (t) t.focus();
+      return;
+    }
     BK.saving = true;
     BK.error = "";
     paintBackupModal();
@@ -391,8 +505,10 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.bkRun) {
-    BK.running[d.bkRun] = true;
+    const job = BK.jobs.find((x) => x.id === d.bkRun);
+    BK.running[d.bkRun] = { started: Date.now(), scheduled: false, volume: "", index: 0, total: job ? (job.volumes || []).length : 0 };
     paintBackupModal();
+    bkStartTicker();
     try {
       const arts = await api().RunBackupJobNow(d.bkRun);
       BK.jobs = (await api().BackupJobs()) || [];
@@ -406,7 +522,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.bkDel) {
-    if (!(await api().Confirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
+    if (!(await askConfirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
     try {
       await api().DeleteBackupJob(d.bkDel);
       BK.jobs = (await api().BackupJobs()) || [];
