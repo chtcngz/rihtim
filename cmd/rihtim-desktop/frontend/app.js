@@ -33,6 +33,9 @@ const WHERE = {
 const state = {
   workspace: null,
   services: [],
+  // What running containers do not see yet ({drift: {service: {files, config}}}), and the services
+  // that import Keycloak realms ({realm: {service: true}}): the facts event.
+  facts: { drift: {}, realm: {} },
   stats: {},
   hidden: false,          // the window is hidden in the tray: no stats are read meanwhile
   trayReady: false,       // the tray's icon is there (its event; the workspace's read says so too)
@@ -219,7 +222,7 @@ function renderSidebar() {
         : w === "host" ? `:${s.localPort}`
         : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
       return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}">
-        <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${meta}</span>
+        <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-mark" title="${esc(driftTitle(s))}">●</span>` : ""}${meta}</span>
       </button>`;
     }).join("")}`;
   }).join("") + (state.services.length ? dotLegend() : "");
@@ -366,6 +369,7 @@ function serviceHeader(s) {
       if (running && s.container.id) a.push(`<button class="btn" data-tab="terminal" title="A shell in its container">&gt;_ Terminal</button>`);
       a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
       a.push(`<button class="btn" data-op="recreate-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Remove its container and create it afresh: picks up a changed mounted file (a realm or config to import), variable or compose setting that a restart does not; optionally deleting its data">⟲ Recreate…</button>`);
+      if (state.facts.realm[s.name]) a.push(`<button class="btn" data-op="replace-realm" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Import the realm files of its import folder afresh, each realm replaced as a whole; its database is kept">⇪ Replace realms…</button>`);
       if (s.switch) {
         a.push(`<span class="sep"></span>`);
         a.push(`<button class="btn ${s.pinned ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="Keep the container stopped even while your process is not up: for debugging its startup">${s.pinned ? "✓ Kept on my machine" : "Keep on my machine"}</button>`);
@@ -386,6 +390,7 @@ function serviceHeader(s) {
       ${s.generated ? "" : `<span>${container}</span>`}
       ${img ? `<span>${img}</span>` : ""}
       ${stale}
+      ${driftBadge(s)}
       ${st ? `<span>CPU <b>${esc(st.cpu)}</b> · Memory <b>${esc(st.memory)}</b></span>` : ""}
       ${(s.profiles || []).length ? `<span>Profiles ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
       ${s.envOverrides ? `<span style="color:var(--amber)">${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed</span>` : ""}
@@ -415,6 +420,46 @@ function renderService(main) {
 }
 
 // Re-renders the header only: the tab below keeps its input and scroll.
+// driftOf: what the service's running container does not see yet, or null.
+function driftOf(s) {
+  const d = s && !s.generated && state.facts.drift[s.name];
+  return d && (d.config || (d.files || []).length) ? d : null;
+}
+
+function driftTitle(s) {
+  const d = driftOf(s);
+  if (!d) return "";
+  const files = d.files || [];
+  return [
+    d.config ? "Its compose configuration changed since the container was created: recreate it." : "",
+    files.length ? `Changed since it started:\n${files.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
+// driftAction: what the badge does. A changed realm file of a Keycloak service: replace the realms
+// (a restart skips a realm that exists); a changed configuration: recreate; a changed file: restart.
+function driftAction(s) {
+  const d = driftOf(s);
+  if (!d) return null;
+  if (state.facts.realm[s.name] && (d.files || []).some((f) => /\.json$/i.test(f))) return { op: "replace-realm", label: "Realm file changed · replace realms" };
+  if (d.config) return { op: "recreate-dialog", label: "Configuration changed · recreate" };
+  return { op: "restart", label: `${d.files.length === 1 ? "A mounted file" : `${d.files.length} mounted files`} changed · restart` };
+}
+
+function driftBadge(s) {
+  const a = driftAction(s);
+  if (!a || s.where === "host") return "";
+  return `<button class="tag warnt tag-btn" data-op="${a.op}" ${busy(s.name) ? "disabled" : ""} title="${esc(driftTitle(s))}">● ${esc(a.label)}</button>`;
+}
+
+function onFacts(f) {
+  const next = { drift: (f && f.drift) || {}, realm: (f && f.realm) || {} };
+  if (JSON.stringify(next) === JSON.stringify(state.facts)) return;
+  state.facts = next;
+  renderSidebar();
+  if (state.view === "service") refreshService();
+}
+
 function refreshService() {
   const s = svc(state.selected);
   if (!s || state.view !== "service") return;
@@ -2698,6 +2743,11 @@ document.addEventListener("click", async (ev) => {
     case "restart": return task("Restart", name);
     case "recreate": return task("Recreate", name);
     case "recreate-dialog": return openRestartModal({ name, label: s.label, recreate: true });
+    case "replace-realm":
+      if (await askConfirm(`Replace the realms of ${s.label}?`,
+        `${s.label} stops, and each realm file of its import folder is imported again: a realm that exists is deleted and created afresh from its file. Whatever is not in the file (users added by hand, sessions, changes made in the admin console) is gone. The database and its other realms are kept.\n\nThen ${s.label} starts in a new container.`,
+        { ok: "Replace realms" })) return task("ReplaceRealm", name);
+      return;
     case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
     case "restart-dialog": return openRestartModal({ name, label: s.label });
     case "pin": return task("Pin", name, !s.pinned);
@@ -2920,6 +2970,7 @@ function setBanner(text, kind) {
 
 async function boot() {
   on("status", onStatus);
+  on("facts", onFacts);
   on("status:error", (e) => setBanner(e, "docker"));
   on("config:changed", onConfigChanged);
   // Docker answers again: what the banner said is over.

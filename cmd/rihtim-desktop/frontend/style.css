@@ -172,6 +172,7 @@ button { font: inherit; color: inherit; }
 .svc .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc.off .name { color: var(--faint); }
 .svc .meta { font-size: calc(11px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.svc .drift-mark { color: var(--amber); font-size: calc(9px * var(--fs)); margin-right: 5px; }
 .svc .spin { color: var(--accent); }
 .sidebar-footer { border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; background: none; border-radius: 6px; cursor: pointer; text-align: left; }
