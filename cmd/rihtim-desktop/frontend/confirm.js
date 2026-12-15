@@ -6,6 +6,9 @@
 // opts.ok names the button that says yes, opts.danger paints it red. Left out, both follow the
 // title's first word: "Remove …?" gets a red Remove button, "Turn X on?" a Yes button.
 //
+// Layout, as every dialog of the app: Cancel on the left, the action on the right (red when it
+// deletes or stops something).
+//
 // Keyboard: Enter presses the focused button, Escape and Tab do what they do in a dialog. A
 // dangerous question opens with Cancel focused, so Enter alone deletes nothing. While it is open,
 // keys and clicks stop at the dialog: the dialog under it (a container's, say) stays open.
@@ -31,8 +34,8 @@ function askConfirm(title, message, opts = {}) {
     back.innerHTML = `<div class="modal cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-title">
       <h2 id="cf-title">${esc(title)}</h2>
       <div class="cf-body selectable">${body}</div>
-      <div class="row cf-actions"><span class="spacer" style="flex:1"></span>
-        <button class="btn" data-cf="no">Cancel</button>
+      <div class="row cf-actions"><button class="btn" data-cf="no">Cancel</button>
+        <span class="spacer" style="flex:1"></span>
         <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>
     </div>`;
     const before = document.activeElement;
