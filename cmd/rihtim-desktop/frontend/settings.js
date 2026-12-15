@@ -226,7 +226,7 @@ document.addEventListener("click", async (ev) => {
   const action = el.dataset.dsEngine;
   if (action === "stop") {
     const n = dsRunning();
-    if (!(await api().Confirm(`Stop ${dsEngineLabel(ds.data)}?`, `${n ? `${n} running container(s) will stop` : "No container is running"}. Nothing is deleted.`))) return;
+    if (!(await askConfirm(`Stop ${dsEngineLabel(ds.data)}?`, `${n ? `${n} running container(s) will stop` : "No container is running"}. Nothing is deleted.`))) return;
   }
   let again = false;
   if (action === "restart") {
