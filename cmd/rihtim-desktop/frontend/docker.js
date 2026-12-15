@@ -760,7 +760,7 @@ function paintDetailModal(host) {
   const image = c ? c.image : cfg.Image;
   const b = c && dk.busy[c.id];
   const head = `<div class="row dt-head">
-      <span class="dot ${{ run: "docker", warn: "pinned", fail: "down", stop: "stopped" }[st.cls]}"></span>
+      <span class="dot ${{ run: "docker", warn: "pinned", fail: "down", stop: "stopped", done: "done" }[st.cls]}"></span>
       <div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2>${c && c.service ? `<div class="dim small mono selectable">${esc(c.name)}${c.project ? ` · ${esc(c.project)}` : ""}</div>` : ""}</div>
       <span class="st-badge ${st.cls}">${esc(st.label)}</span>
       <span class="spacer" style="flex:1"></span>
