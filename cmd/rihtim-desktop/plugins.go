@@ -40,6 +40,12 @@ func (a *App) Extensions() []plugins.Status {
 	return a.plugins.List(a.ctx, a.extWorkspace())
 }
 
+// ExtensionHealth asks the running extension whether it reaches each of its Kafka connections
+// ("connected · 3 topics"), as AKHQ itself answers.
+func (a *App) ExtensionHealth(id string) []plugins.Health {
+	return a.plugins.Health(a.ctx, id, a.extWorkspace())
+}
+
 func (a *App) extTask(id, what string, op func(ctx context.Context, ws *plugins.Workspace, out *eventWriter) error) (string, error) {
 	// Something changed: a follow that failed may be tried again.
 	extFollow.Lock()
