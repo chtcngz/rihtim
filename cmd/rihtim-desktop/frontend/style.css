@@ -1113,3 +1113,19 @@ body.has-jobbar .toasts { bottom: 56px; }
 .code-editor .code-find button { width: auto; min-width: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--muted-2); cursor: pointer; }
 .code-editor .code-find button:hover { background: rgba(var(--ink), .08); color: var(--text); }
 .code-editor .code-find button[aria-pressed="true"] { background: rgba(106, 166, 255, .22); color: var(--accent-hi); }
+
+/* sidebar: grouped by compose profile, each header with its profile's switch */
+.group-by { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; font-size: calc(11px * var(--fs)); color: var(--faint); }
+.group-by > span { flex: 1; }
+.group-by .gb { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 5px; padding: 1px 8px; font-size: calc(11px * var(--fs)); cursor: pointer; }
+.group-by .gb:hover { color: var(--text); }
+.group-by .gb.on { color: var(--accent); border-color: var(--accent); background: rgba(var(--ink), .03); }
+.group-head { display: flex; align-items: center; gap: 4px; }
+.group-head .group-toggle { flex: 1; min-width: 0; }
+.group-toggle.profile-off .gname { text-decoration: line-through; opacity: .75; }
+.pswitch { flex: none; position: relative; width: 26px; height: 14px; margin: 8px 6px 0 0; border-radius: 999px; border: 1px solid var(--border); background: rgba(var(--ink), .06); cursor: pointer; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pswitch .knob { position: absolute; left: 2px; top: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--faint); transition: left .12s; }
+.pswitch.on { background: rgba(62, 207, 142, .25); border-color: rgba(62, 207, 142, .55); }
+.pswitch.on .knob { left: 13px; background: var(--green); }
+.pswitch:disabled { opacity: .5; cursor: default; }
+.pswitch .spinner { width: 9px; height: 9px; }
