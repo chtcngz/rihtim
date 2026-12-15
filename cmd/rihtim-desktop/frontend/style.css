@@ -1099,3 +1099,16 @@ body.has-jobbar .toasts { bottom: 56px; }
 .cf-modal .cf-actions { gap: 8px; margin-top: 16px; }
 .cf-modal .btn:focus-visible, .cf-modal .btn:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cf-modal .btn.danger-solid:focus-visible, .cf-modal .btn.danger-solid:focus { outline-color: var(--red); }
+
+/* the editor's find bar (editor.js) and its marks under the text */
+.code-editor .findmarks { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.code-editor .findmarks > div { position: absolute; height: var(--ed-line); border-radius: 2px; background: rgba(245, 184, 75, .25); }
+.code-editor .findmarks > div.cur { background: rgba(245, 184, 75, .55); box-shadow: 0 0 0 1px rgba(245, 184, 75, .9); }
+.code-editor .code-find { position: absolute; top: 6px; right: 18px; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-hi); border-radius: 6px; background: var(--panel-2); box-shadow: var(--shadow); font-size: calc(12px * var(--fs)); }
+.code-editor .code-find input.code-find-q { width: 200px; padding: 3px 7px; font: calc(12px * var(--fs)) var(--mono); }
+.code-editor .code-find.none input.code-find-q { border-color: rgba(240, 98, 109, .7); }
+.code-editor .code-find .code-find-n { min-width: 64px; padding: 0 6px; color: var(--muted); text-align: center; white-space: nowrap; }
+.code-editor .code-find.none .code-find-n { color: var(--err-text); }
+.code-editor .code-find button { width: auto; min-width: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--muted-2); cursor: pointer; }
+.code-editor .code-find button:hover { background: rgba(var(--ink), .08); color: var(--text); }
+.code-editor .code-find button[aria-pressed="true"] { background: rgba(106, 166, 255, .22); color: var(--accent-hi); }
