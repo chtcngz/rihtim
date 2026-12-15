@@ -183,7 +183,7 @@ async function runRestart() {
   const backup = wipe && backingUp();
   const dir = RS.dir;
   closeRestartModal();
-  if (t.stack) return task("RestartStack", wipe, backup, dir);
+  if (t.stack) return stackTask("RestartStack", wipe, backup, dir);
   if (wipe) return task("ResetService", t.name, backup, dir);
   return task(t.recreate ? "Recreate" : "Restart", t.name);
 }
