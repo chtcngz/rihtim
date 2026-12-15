@@ -161,6 +161,22 @@ async function task(fn, ...args) {
   }
 }
 
+// Starts an operation on the whole stack (Start all, Update, Restart, Stop) and opens it in Activity:
+// its output is what the developer watches next.
+async function stackTask(fn, ...args) {
+  let id;
+  try {
+    id = await api()[fn](...args);
+  } catch (e) {
+    return toast("Could not start", String(e), "error");
+  }
+  if (!id) return;
+  state.view = "activity";
+  state.activityTab = "tasks";
+  state.selectedTask = id;
+  render();
+}
+
 // --- rendering: sidebar ----------------------------------------------------------------------------
 
 // A service of compose profiles that are all off is not in the stack (as with docker compose): not
@@ -2712,8 +2728,8 @@ document.addEventListener("click", async (ev) => {
   switch (d.action) {
     case "up": return startAll();
     case "new-variant": return openVariantModal();
-    case "down": return task("Down");
-    case "update-all": return task("UpdateAll");
+    case "down": return stackTask("Down");
+    case "update-all": return stackTask("UpdateAll");
     case "new-workspace": newImport(); state.view = "import"; return render();
     case "migrate": return startMigrate();
     case "export-zip": {

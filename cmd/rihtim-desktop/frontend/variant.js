@@ -131,10 +131,10 @@ document.addEventListener("keydown", (ev) => {
 async function startAll() {
   let clashes = [];
   try { clashes = (await api().CheckStart()) || []; } catch (e) { /* started as before */ }
-  if (!clashes.length) return task("Up");
+  if (!clashes.length) return stackTask("Up");
   const choice = await askPortClash(clashes);
-  if (choice === "stop") return task("UpStopping", [...new Set(clashes.map((c) => c.containerId).filter(Boolean))]);
-  if (choice === "anyway") return task("Up");
+  if (choice === "stop") return stackTask("UpStopping", [...new Set(clashes.map((c) => c.containerId).filter(Boolean))]);
+  if (choice === "anyway") return stackTask("Up");
 }
 
 function askPortClash(clashes) {
