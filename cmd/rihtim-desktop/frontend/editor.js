@@ -289,32 +289,42 @@ document.addEventListener("keydown", (ev) => {
 // --- find in the text (Ctrl+F) ------------------------------------------------------------------------
 // The app runs without the browser's own find bar, so each editor has its own: Ctrl+F in the editor
 // opens it over the text, Enter / Shift+Enter (and F3 / Shift+F3) go to the next / previous match,
-// Escape closes it and leaves the match selected. Every match is marked under the text.
+// Escape closes it and leaves the match selected. Every match is marked under the text. Ctrl+R (as in
+// IntelliJ) opens it with a second line to replace: Enter there replaces the match and goes to the next,
+// Ctrl+Alt+Enter replaces them all. A replace is one step of the text's undo (Ctrl+Z).
 
 const ED_FIND_MAX = 5000; // matches marked: more are counted, not drawn
+const ED_REPLACE_TYPED = 100; // lines: a replace-all over more goes in at once (the browser types line by line)
 let edFindLast = "";      // the last search, for the next editor opened
 
 function edFindBar(ed) { return ed.querySelector(".code-find"); }
 
 // edFindOpen shows the editor's find bar, with the selected text (one line) or the last search in it.
-function edFindOpen(ed) {
+// replace: with its replace line (not in a read-only editor); Ctrl+F on an open one hides that line.
+function edFindOpen(ed, replace = false) {
   const ta = ed.querySelector("textarea.code-input");
   if (!ta) return;
   let bar = edFindBar(ed);
   if (!bar) {
     bar = document.createElement("div");
     bar.className = "code-find";
-    bar.innerHTML = `<input class="code-find-q" type="text" placeholder="Find" spellcheck="false" autocomplete="off" autocapitalize="off">
+    bar.innerHTML = `<div class="code-find-f"><input class="code-find-q" type="text" placeholder="Find" spellcheck="false" autocomplete="off" autocapitalize="off">
       <span class="code-find-n"></span>
       <button type="button" class="code-find-case" data-find="case" title="Match case" aria-pressed="false">Aa</button>
       <button type="button" data-find="prev" title="Previous match (Shift+Enter)">↑</button>
       <button type="button" data-find="next" title="Next match (Enter)">↓</button>
-      <button type="button" data-find="close" title="Close (Escape)">✕</button>`;
+      <button type="button" data-find="close" title="Close (Escape)">✕</button></div>
+      <div class="code-find-r">
+        <input class="code-find-rq" type="text" placeholder="Replace" spellcheck="false" autocomplete="off" autocapitalize="off">
+        <button type="button" data-find="replace" title="Replace this match and go to the next (Enter)">Replace</button>
+        <button type="button" data-find="all" title="Replace every match (Ctrl+Alt+Enter)">Replace all</button>
+      </div>`;
     ed.querySelector(".code-area").appendChild(bar);
     const marks = document.createElement("div");
     marks.className = "findmarks";
     ed.querySelector(".code-area").insertBefore(marks, ed.querySelector("pre.hl"));
   }
+  bar.classList.toggle("replacing", replace && !ta.readOnly);
   const q = bar.querySelector(".code-find-q");
   const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
   if (sel && !sel.includes("\n")) q.value = sel;
@@ -322,6 +332,90 @@ function edFindOpen(ed) {
   q.focus();
   q.select();
   edFindRun(ed, ta.selectionStart, true);
+}
+
+// edEdit puts str in place of the text from s to e as if typed, so that Ctrl+Z takes it back; the
+// focus goes back where it was.
+function edEdit(ta, s, e, str) {
+  const back = document.activeElement, top = ta.scrollTop, left = ta.scrollLeft;
+  ta.focus({ preventScroll: true });
+  ta.setSelectionRange(s, e);
+  let ok = false;
+  try { ok = str ? document.execCommand("insertText", false, str) : s === e || document.execCommand("delete"); } catch (_) { ok = false; }
+  if (!ok) {
+    ta.setRangeText(str, s, e, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  ta.scrollTop = top;
+  ta.scrollLeft = left;
+  if (back && back !== ta && back.isConnected) back.focus({ preventScroll: true });
+}
+
+// edReplace replaces the current match and goes to the next one.
+function edReplace(ed) {
+  const f = ed._find, bar = edFindBar(ed), ta = ed.querySelector("textarea.code-input");
+  if (!f || !bar || !ta || ta.readOnly) return;
+  if (f.cur < 0) return edFindRun(ed, 0, true);
+  const s = f.hits[f.cur], r = bar.querySelector(".code-find-rq").value;
+  edEdit(ta, s, s + f.q.length, r);
+  edFindRun(ed, s + r.length, true);
+}
+
+// edReplaceAll replaces every match, as one edit. Over many lines the browser would put the text in
+// line by line, seconds on a big file, so then it goes in at once and its undo is the editor's own
+// (edUndoKey): one step back, the edits before it are no longer undone.
+function edReplaceAll(ed) {
+  const f = ed._find, bar = edFindBar(ed), ta = ed.querySelector("textarea.code-input");
+  if (!f || !bar || !ta || ta.readOnly || !f.hits.length) return;
+  const r = bar.querySelector(".code-find-rq").value, before = ta.value, n = f.hits.length;
+  let out = "", last = 0;
+  for (const h of f.hits) { out += before.slice(last, h) + r; last = h + f.q.length; }
+  out += before.slice(last);
+  const first = f.hits[0], end = f.hits[n - 1] + f.q.length;
+  const lines = lineCount(before.slice(first, end));
+  if (lines <= ED_REPLACE_TYPED) {
+    // Short: typed in like any edit, so that Ctrl+Z goes on back through the earlier ones too.
+    edEdit(ta, first, end, out.slice(first, out.length - (before.length - end)));
+    ta.setSelectionRange(first, first);
+  } else {
+    edSetText(ta, out, first);
+    ta._edUndo = { before, after: out, at: first };
+    ta._edRedo = null;
+  }
+  edFindRun(ed, first, false);
+  bar.querySelector(".code-find-n").textContent = `${n} replaced`;
+  bar.classList.remove("none");
+}
+
+// edSetText puts the whole text in, the caret at at, the scroll where it was.
+function edSetText(ta, text, at) {
+  const top = ta.scrollTop, left = ta.scrollLeft;
+  ta.value = text;
+  ta.setSelectionRange(at, at);
+  ta.scrollTop = top;
+  ta.scrollLeft = left;
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// edUndoKey: Ctrl+Z right after a replace-all takes it back, Ctrl+Y (Ctrl+Shift+Z) puts it in again.
+// Any other edit since leaves the keys to the browser.
+function edUndoKey(ta, ev) {
+  const k = ev.key.toLowerCase(), redo = k === "y" || (k === "z" && ev.shiftKey);
+  if (!redo && k === "z" && ta._edUndo && ta.value === ta._edUndo.after) {
+    const u = ta._edUndo;
+    ta._edUndo = null;
+    ta._edRedo = u;
+    edSetText(ta, u.before, u.at);
+    return true;
+  }
+  if (redo && ta._edRedo && ta.value === ta._edRedo.before) {
+    const u = ta._edRedo;
+    ta._edRedo = null;
+    ta._edUndo = u;
+    edSetText(ta, u.after, u.at);
+    return true;
+  }
+  return false;
 }
 
 // edFindClose takes the bar and the marks away; the caret goes back to the text, on the match.
@@ -435,6 +529,7 @@ document.addEventListener("scroll", (ev) => {
 document.addEventListener("input", (ev) => {
   const t = ev.target;
   if (!t.classList) return;
+  if (t.classList.contains("code-find-rq")) return ev.stopPropagation();
   if (t.classList.contains("code-find-q")) {
     ev.stopPropagation(); // the screens' own input handlers go by ids this field does not have
     const ed = t.closest(".code-editor"), ta = ed.querySelector("textarea.code-input");
@@ -458,6 +553,8 @@ document.addEventListener("click", (ev) => {
   const ed = b.closest(".code-editor");
   const a = b.dataset.find;
   if (a === "close") return edFindClose(ed);
+  if (a === "replace") return edReplace(ed);
+  if (a === "all") return edReplaceAll(ed);
   if (a === "case") {
     b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
     const f = ed._find;
@@ -487,10 +584,28 @@ window.addEventListener("keydown", (ev) => {
     if (ed) return take(() => edFindOpen(ed));
     return;
   }
+  if (mod && !ev.altKey && !ev.shiftKey && (ev.key === "r" || ev.key === "R")) {
+    const ed = edFindTarget(t);
+    if (ed) return take(() => edFindOpen(ed, true));
+    return;
+  }
+  if (mod && !ev.altKey && (ev.key === "z" || ev.key === "Z" || ev.key === "y" || ev.key === "Y") && t.classList && t.classList.contains("code-input") && !t.readOnly) {
+    if (edUndoKey(t, ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    return;
+  }
   const ed = t && t.closest && t.closest(".code-editor");
-  if (!ed || !edFindBar(ed)) return;
+  const bar = ed && edFindBar(ed);
+  if (!bar) return;
   if (ev.key === "F3") return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
-  if (!t.classList.contains("code-find-q")) return;
-  if (ev.key === "Enter") return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
+  const inFind = t.classList.contains("code-find-q"), inReplace = t.classList.contains("code-find-rq");
+  if (!inFind && !inReplace) return;
   if (ev.key === "Escape") return take(() => edFindClose(ed));
+  // Tab goes between the two fields, over the buttons.
+  if (ev.key === "Tab" && bar.classList.contains("replacing") && (inFind ? !ev.shiftKey : ev.shiftKey)) {
+    return take(() => { const o = bar.querySelector(inFind ? ".code-find-rq" : ".code-find-q"); o.focus(); o.select(); });
+  }
+  if (ev.key !== "Enter") return;
+  if (inReplace && mod && ev.altKey) return take(() => edReplaceAll(ed));
+  if (inReplace && !ev.shiftKey && !mod) return take(() => edReplace(ed));
+  return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
 }, true);
