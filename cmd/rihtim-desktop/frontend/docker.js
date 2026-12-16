@@ -199,7 +199,7 @@ function renderToolbar() {
   const seg = (kind, opts) => `<div class="seg">${opts.map(([k, t]) => `<button class="${dk.show[kind] === k ? "on" : ""}" data-dk-show="${kind}:${k}">${t}</button>`).join("")}</div>`;
   let html = "";
   if (dk.tab === "containers") {
-    html = `${search}${seg("containers", [["all", "All"], ["running", "Running"], ["stopped", "Stopped"]])}<span class="spacer"></span>
+    html = `${search}${seg("containers", [["all", "All"], ["running", "Running"], ["paused", "Paused"], ["stopped", "Stopped"]])}<span class="spacer"></span>
       <span class="dim small" id="dk-summary"></span>
       <button class="btn" data-dk-updates ${dk.updatesChecking ? "disabled" : ""} title="Ask the registries whether the containers' image tags have newer images. Nothing is pulled.">${dk.updatesChecking ? "Checking…" : "⟳ Check for updates"}</button>
       <button class="btn" data-dk-prune="containers" title="Remove every stopped container">Remove stopped</button>`;
@@ -553,8 +553,10 @@ function grpStates(items) {
   const run = items.filter((c) => c.state === "running").length;
   const should = items.length - n.done;
   const all = run === should;
-  const stopped = items.length - run - n.fail - n.done;
+  const paused = items.filter((c) => c.state === "paused").length;
+  const stopped = items.length - run - n.fail - n.done - paused;
   return (should ? `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}" title="${run} of ${should} running">${run}/${should} running</span>` : "")
+    + (paused ? `<span class="st-badge warn">${paused} paused</span>` : "")
     + (n.done ? `<span class="st-badge done" title="One-shot jobs that ran and exited with 0">${n.done} completed</span>` : "")
     + (n.fail ? `<span class="st-badge fail">${n.fail} failed</span>` : "")
     + (stopped > 0 && run ? `<span class="st-badge stop">${stopped} stopped</span>` : "");
@@ -564,7 +566,7 @@ function containersHTML() {
   if (!dk.containers) return down() || `<div class="note">Loading…</div>`;
   dkLoadImageMeta();
   const show = dk.show.containers;
-  const list = dk.containers.filter((c) => (show === "all" || (show === "running" ? c.state === "running" : c.state !== "running"))
+  const list = dk.containers.filter((c) => (show === "all" || (show === "stopped" ? c.state !== "running" && c.state !== "paused" : c.state === show))
     && matches(c.name, c.image, c.project, c.service, c.id));
   const groups = [];
   for (const c of list) {
@@ -659,10 +661,15 @@ function containerRow(c) {
 
 async function dkLoadImageMeta(force) {
   if (dk.imageMetaLoading || !dk.containers) return;
-  const refs = [...new Set(dk.containers.map((c) => c.image).filter(Boolean))].filter((r) => force || !(r in dk.imageMeta));
+  const refs = [...new Set(dk.containers.map((c) => c.image).filter(Boolean))].filter((r) => force || !dk.imageMeta[r] || dk.imageMeta[r].retryAt <= Date.now());
   if (!refs.length) return;
   dk.imageMetaLoading = true;
-  try { Object.assign(dk.imageMeta, (await api().DockerImageMeta(refs)) || {}); } catch (e) { /* the column stays without them */ }
+  const cache = dk.imageMeta;
+  try { Object.assign(cache, (await api().DockerImageMeta(refs)) || {}); } catch (e) { /* retry on a later refresh */ }
+  // A repaint requests missing metadata again. Back off on both partial and failed responses.
+  for (const ref of refs) {
+    if (!cache[ref] || cache[ref].retryAt) cache[ref] = { retryAt: Date.now() + 15000 };
+  }
   dk.imageMetaLoading = false;
   paintDocker();
 }
@@ -799,7 +806,7 @@ function paintDetailModal(host) {
       <span class="st-badge ${st.cls}">${esc(st.label)}</span>
       <span class="spacer" style="flex:1"></span>
       ${!c ? "" : b ? `<span class="spin">●</span>` : `
-        ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">■ Stop</button>` : `<button class="btn" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">▶ Start</button>`}
+        ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">■ Stop</button>` : `<button class="btn" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">▶ ${c.state === "paused" ? "Resume" : "Start"}</button>`}
         <button class="btn" data-dk-act="restart" data-id="${esc(c.id)}" ${on ? "" : "disabled"}>↻ Restart</button>
         <button class="btn" data-dk-files="${esc(c.id)}" data-name="${esc(name)}">Files</button>
         <button class="btn" data-dk-inspect="container" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="docker inspect's full JSON">{} JSON</button>`}

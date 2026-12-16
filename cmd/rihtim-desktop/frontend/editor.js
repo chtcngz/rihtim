@@ -92,14 +92,14 @@ function langOf(name) {
   }[ext] || "plain";
 }
 
-function highlight(text, lang) {
+function highlight(text, lang, final = true) {
   if (text.length > ED_MAX_COLORED) return edEsc(text);
   const line = LANGS[lang] || LANGS.plain;
   // A file written on Windows ends its lines with \r\n: the rules see the line without the \r (in
   // JavaScript `.` and `$` stop before it, so no key of a CRLF file was colored).
   const color = (l) => (l.endsWith("\r") ? line(l.slice(0, -1)) : line(l));
   // A last empty line still takes its height under the textarea.
-  return text.split("\n").map(color).join("\n") + (text.endsWith("\n") ? " " : "");
+  return text.split("\n").map(color).join("\n") + (final && text.endsWith("\n") ? " " : "");
 }
 
 // The languages the editor checks as they are typed (the same check a save does), by the name the
@@ -181,6 +181,40 @@ function codeProblem(ed, ta, problem) {
 
 const pending = new WeakSet();
 
+// Tokenization is line-local. Keep unchanged spans so typing in a long file
+// doesn't rebuild thousands of tokens or change the textarea's layout.
+const coloredBlocks = new WeakMap();
+function refreshHighlight(code, text, lang) {
+  if (text.length < 4096 || text.length > ED_MAX_COLORED) {
+    coloredBlocks.delete(code);
+    code.innerHTML = highlight(text, lang);
+    return;
+  }
+  const old = coloredBlocks.get(code);
+  if (!old) code.replaceChildren();
+  const blocks = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = start;
+    for (let i = 0; i < 128; i++) {
+      const newline = text.indexOf("\n", end);
+      end = newline < 0 ? text.length : newline + 1;
+      if (end === text.length) break;
+    }
+    const block = text.slice(start, end);
+    const index = blocks.length;
+    const final = end === text.length;
+    if (!old || old.lang !== lang || old.blocks[index] !== block || final !== (index === old.blocks.length - 1)) {
+      const span = code.children[index] || code.appendChild(document.createElement("span"));
+      span.innerHTML = highlight(block, lang, final);
+    }
+    blocks.push(block);
+    start = end;
+  }
+  while (code.children.length > blocks.length) code.lastElementChild.remove();
+  coloredBlocks.set(code, { lang, blocks });
+}
+
 // codeRefresh colors the text again after an edit (once per frame).
 function codeRefresh(ta) {
   if (pending.has(ta)) return;
@@ -189,7 +223,7 @@ function codeRefresh(ta) {
     pending.delete(ta);
     const ed = ta.closest(".code-editor");
     if (!ed) return;
-    ed.querySelector("pre.hl code").innerHTML = highlight(ta.value, ed.dataset.lang);
+    refreshHighlight(ed.querySelector("pre.hl code"), ta.value, ed.dataset.lang);
     const n = lineCount(ta.value);
     const g = ed.querySelector(".gutter-inner");
     if (g.dataset.n !== String(n)) {

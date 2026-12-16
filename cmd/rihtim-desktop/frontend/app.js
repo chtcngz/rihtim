@@ -631,7 +631,19 @@ function renderLogs(body, s) {
     ${logBoxHTML(l)}`;
   if (state.hidden) return;
   if (l.service !== s.name) startLogs(s.name);
-  else paintLog(l);
+  else {
+    if (l.pending) {
+      const text = l.pending.join("");
+      l.pending = null;
+      l.pendingSize = 0;
+      appendLog(text + (l.ended && !text.endsWith("\n") ? "\n" : ""));
+    }
+    paintLog(l);
+    if (l.savedTop != null) {
+      $("#log").scrollTop = l.savedTop;
+      l.savedTop = null;
+    }
+  }
 }
 
 function logNote(s) {
@@ -645,7 +657,7 @@ async function startLogs(name) {
   if (l.id) api().StopLogs(l.id);
   l.error = "";
   const stream = l.stream + 1;
-  Object.assign(l, { id: null, service: name, stream, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
+  Object.assign(l, { id: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
   paintLog(l);
   try {
     const id = await api().StartLogs(name, 1000);
@@ -973,11 +985,32 @@ function paintRows(l, shift = 0) {
   if (Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
 }
 
+// Keep a bounded raw tail off screen. Defer parsing, filtering and painting until the tab returns.
+function receiveLog(text) {
+  const l = state.logs;
+  if (!state.hidden && state.view === "service" && state.tab === "logs" && state.selected === l.service) return appendLog(text);
+  const limit = 1024 * 1024;
+  (l.pending ||= []).push(text);
+  l.pendingSize = (l.pendingSize || 0) + text.length;
+  if (l.pendingSize > limit || l.pending.length >= 1024) {
+    const raw = l.pending.join("");
+    if (raw.length > limit) {
+      const cut = raw.indexOf("\n", raw.length - limit / 2);
+      l.rest = "— earlier background output omitted —\n";
+      l.pending = [cut < 0 ? raw.slice(-limit / 2) : raw.slice(cut + 1)];
+    } else l.pending = [raw];
+    l.pendingSize = l.pending[0].length;
+  }
+}
+
 function appendLog(text) {
   const l = state.logs;
   // The text comes in batches that can end inside a line: its start waits for the rest.
   const raws = (l.rest + text).split("\n");
   l.rest = raws.pop();
+  if (raws.length > MAX_OLDER_LINES) {
+    raws.splice(0, raws.length - MAX_OLDER_LINES + 1, "— earlier output omitted —");
+  }
   showAdded(l, addLines(l, raws));
 }
 
@@ -1574,7 +1607,7 @@ function enterWorkspace(workspace) {
   resetService();
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
-  Object.assign(l, { stream: l.stream + 1, id: null, service: null, lines: [], view: [], held: [], rest: "", error: "" });
+  Object.assign(l, { stream: l.stream + 1, id: null, service: null, pending: null, pendingSize: 0, savedTop: null, lines: [], view: [], held: [], rest: "", error: "" });
   Object.assign(state, {
     workspace, imp: null, config: null, configDraft: null, configTab: "rihtim", services: [], selected: null,
     tabs: {}, branches: {}, branchMenu: { service: null, filter: "", active: -1, loading: false },
@@ -3198,10 +3231,10 @@ async function boot() {
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);
-  on("logs:output", ({ id, text }) => { if (id === state.logs.id) appendLog(text); });
+  on("logs:output", ({ id, text }) => { if (id === state.logs.id) receiveLog(text); });
   on("logs:end", ({ id, error }) => {
     if (id !== state.logs.id) return;
-    if (state.logs.rest) appendLog("\n");
+    if (state.logs.rest && !state.logs.pending) receiveLog("\n");
     state.logs.error = error || "";
     state.logs.ended = true;
     state.logs.id = null;
@@ -3235,7 +3268,13 @@ async function boot() {
   on("window:hidden", () => {
     state.hidden = true;
     const l = state.logs;
+    if (l.paused || !l.follow) {
+      l.savedTop = $("#log")?.scrollTop;
+      return;
+    }
     if (l.id) api().StopLogs(l.id);
+    l.pending = null;
+    l.pendingSize = 0;
     l.stream++;
     l.service = l.id = null;
   });

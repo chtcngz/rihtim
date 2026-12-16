@@ -79,7 +79,7 @@
   --border: #dcdfe6;
   --text: #1d2129;
   --muted: #5a6170;
-  --faint: #8a909c;
+  --faint: #626c7e;
   --accent: #2f6fdb;
   --green: #18945c;
   --blue: #2f78d6;
@@ -186,7 +186,7 @@ button { font: inherit; color: inherit; }
 .app-version { font-size: calc(10.5px * var(--fs)); color: var(--faint); padding: 0 8px 2px; user-select: text; }
 .sidebar-footer { position: relative; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.look-btn { flex: none; width: 24px; height: 22px; margin-right: 4px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--faint); cursor: pointer; font-size: calc(13px * var(--fs)); line-height: 1; }
+.look-btn { flex: none; width: 24px; height: 24px; margin-right: 4px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--faint); cursor: pointer; font-size: calc(13px * var(--fs)); line-height: 1; }
 .look-btn:hover, .look-btn.open { color: var(--text); border-color: var(--border); background: var(--raised); }
 .look-menu { position: absolute; left: 8px; right: 8px; bottom: calc(100% - 4px); z-index: 30; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); display: grid; gap: 9px; }
 .look-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; color: var(--muted); }
@@ -361,7 +361,7 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 720px; padding: 10px 16px; border-radius: var(--radius); background: var(--banner-bg); border: 1px solid rgba(240, 98, 109, .5); color: var(--err-text); box-shadow: var(--shadow); }
 .banner:not(.hidden) { display: flex; align-items: flex-start; gap: 12px; }
 .banner-text { flex: 1; overflow-wrap: anywhere; }
-.banner-close { background: none; border: 0; color: inherit; font-size: calc(18px * var(--fs)); line-height: 1; padding: 0 2px; cursor: pointer; opacity: .7; }
+.banner-close { min-width: 24px; min-height: 24px; background: none; border: 0; color: inherit; font-size: calc(18px * var(--fs)); line-height: 1; padding: 0 2px; cursor: pointer; opacity: .7; }
 .banner-close:hover { opacity: 1; }
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { width: 340px; padding: 11px 14px; border-radius: var(--radius); background: var(--raised); border: 1px solid var(--border); box-shadow: var(--shadow); animation: slide .18s ease-out; }
@@ -471,6 +471,7 @@ svg.fo { flex: none; width: 16px; height: 16px; color: var(--icon); }
 .file-head .fi { width: 18px; height: 18px; }
 
 /* the code editor: a textarea over its colored copy, with line numbers (IntelliJ's dark theme; its light one in the light theme) */
+:root[data-theme="light"] .code-editor { --faint: #8a909c; }
 :root[data-theme="dark"] .code-editor { --muted: #8a91a3; --faint: #5c6375; --hint: #6f737a; }
 .code-editor { flex: 1; min-height: 160px; display: flex; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); overflow: hidden; }
 .code-editor .gutter { flex: none; width: calc(var(--digits, 2) * 1ch + 30px); font: var(--ed-font) var(--mono); overflow: hidden; background: var(--code-bg); border-right: 1px solid var(--code-line); }
