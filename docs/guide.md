@@ -1,0 +1,158 @@
+# Rıhtım Detailed Guide
+
+This guide covers the desktop application, Docker Engine management, extensions, gateway internals, and advanced workspace workflows in detail.
+
+---
+
+## Importing & Workspaces
+
+### Workspace Location & Copy Semantics
+
+New workspaces are created inside the **workspaces folder** (default: `Documents\Rihtim`, following your OS Documents folder including OneDrive). You can change it via:
+
+- **Desktop:** **Workspaces → Change…**
+- **CLI:** `rihtim workspaces home <folder>` (`--default` to reset)
+- **Env override:** `RIHTIM_WORKSPACES`
+
+If the folder is inside a cloud-synced directory (such as OneDrive), Rıhtım warns you to keep mounted files *"always available on this device"*.
+
+- **New workspace (default):** Copies the project into `<workspaces>/<name>` (`<name>-2` if taken, or `--to <folder>`), excluding `.git`, `node_modules`, `.idea`, `.gradle`, `.venv`, old `.rihtim/`, and `rihtim.yaml`. Edits in the app only affect the copy — the original project is untouched. Services whose build context is inside a Git repository are built from that repo (`build.repo`).
+- **In-place (`--in-place` / "This folder itself"):** Writes `rihtim.yaml` next to your Compose file. Edits in the app modify the project's own files directly.
+
+Workspaces are tracked in `%APPDATA%\rihtim\workspaces.json` (on Windows) or your user config directory. Use `rihtim workspaces` to list them and `-C <name>` to target one by name.
+
+### Volumes on First Start
+
+- **Desktop:** The first start preserves existing Docker volumes. Workspaces sharing the same Compose project name can reuse the same data. Choose a different project name for isolated data, or use **Delete data…** to wipe volumes intentionally.
+- **CLI:** The first start of a workspace created with `rihtim import` may remove leftover volumes for that project. Pass `--keep-volumes` during import to preserve them.
+- **In-place migration (`migrate`):** Always preserves existing data.
+
+### Deriving a Workspace from Another
+
+You can derive a new workspace from the currently open one (**＋ New workspace… → From `<name>`**). Services, files, and gateway configuration stay in the base workspace and are read from it on every run, while the derived workspace gets its own Compose project (containers and volumes), profiles, state (`.rihtim/state.json`), and optional image overrides:
+
+```yaml
+base: C:\work\shop
+project: shop-pg17
+images:
+  postgres: postgis/postgis:17-3.5
+```
+
+Because derived workspaces publish the same ports as their base, **Start all** detects any running containers holding those ports (across any project) and offers **Stop those and start** or **Start anyway**.
+
+### Switching Workspaces
+
+Switching workspaces does not stop the currently running one. If the newly selected workspace has port conflicts with running containers, Rıhtım lists them and offers:
+
+- **Stop … and switch** — stops the previous workspace with `compose stop` (preserving containers) and optionally stops other conflicting containers.
+- **Switch, leave it running** — leaves existing containers running.
+- **Cancel**
+
+### Migrating Older Workspaces (`rihtim migrate`)
+
+Earlier versions of Rıhtım converted Compose files into `rihtim.yaml`. Legacy workspaces continue to work, or you can migrate them to native Compose mode with:
+
+```bash
+rihtim -C <workspace> migrate [-f <file>]... [--dry-run]
+```
+
+Or click **Older workspace: let docker compose read the project →** in the sidebar. Your project name, disabled services, and build repo/branch settings are preserved, and the previous file is backed up as `rihtim.yaml.bak`. Settings that only existed in the old `rihtim.yaml` (manually added env vars or volumes) should be moved to your Compose files if needed.
+
+---
+
+## Desktop App: Service Tabs
+
+Clicking any service opens:
+
+| Tab | Description |
+|---|---|
+| **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. |
+| **Environment** | Resolved environment variables with source attribution (which `.env` or `env_file` each value comes from). |
+| **Build / Image** | Rebuild, pull, or switch Git branch for repo-backed services. |
+| **Files** | IDE-style project tree of every workspace file the service reads: its Compose file, `extends` base, `env_file`s, and bind mounts (`./imports/jasper/jasper.sh → /jasper.sh` and mounted folders). Edit text files with syntax highlighting and line numbers (`Ctrl+S`), swap binaries with **Replace…**, or add new files/mounts/env files with **＋**. Compose files are validated with `docker compose` before saving. Files outside the workspace are read-only. |
+| **YAML** | Edit the service's section in its Compose file and `rihtim.yaml` independently (validated before saving), side-by-side with the final merged Compose output. |
+| **Terminal** | Interactive TTY (`bash` or `sh`) directly inside the container. |
+| **Traefik** *(gateway only)* | Inspect static config, dynamic files, labels, Rıhtım routes (live host vs. container target), all live Traefik routers/entrypoints (via dashboard port), and **Apply** to recreate the gateway after static config changes. |
+
+One-shot init containers that exit with code `0` display as **Completed** and do not keep **Start all** enabled.
+
+---
+
+## Docker Engine View
+
+The **Docker** section in the bottom-left manages the entire Docker Engine independently of workspaces:
+
+- **Overview:** Live CPU & memory (3-minute chart), container counts, network I/O, `docker system df` breakdown with reclaimable space and one-click prune, engine info, and top resource consumers.
+- **This computer:** Host per-core CPU, memory & swap, network throughput, uptime, drive usage (including Docker Desktop's disk image), and top memory processes.
+- **Disk warnings:** Quiet sidebar notices when the system drive or Docker disk image drops below 15% or 20 GB free, or when Docker has >10 GB reclaimable. Configurable via **⚙ Warnings** (set to `0` to disable). Dismissed warnings reappear if the condition worsens.
+- **Containers:** Grouped by Compose project. Start, stop, restart, pause, remove, view logs, `inspect`, or click published ports. Project-level remove behaves like `compose down` even without a Compose file (stops containers, removes anonymous volumes and project networks, preserves named volumes and images). Destructive actions are audit-logged.
+- **Merged Project Logs:** Click `≡` on a project row to merge all container logs chronologically with colored service prefixes. Toggle services via chips (double-click to isolate). Streams stay connected across restarts and `compose up` recreations with `"stopped"` / `"started"` markers. Loads the last 1,000, 5,000, or 20,000 lines.
+- **Container Filesystem (`📁`):** Browse files (sortable/filterable, breadcrumb bar with `Ctrl+L` and `Alt+↑`), edit text files in place (`Ctrl+S`, preserving owner/permissions), download binaries or folders (`.tar`), upload files, create files/folders, and delete items. Shows storage backing (writable layer, volume, bind mount, or tmpfs). Works on stopped containers and distroless images via the Engine archive API (deletion requires a running container with a shell).
+- **Local `.localhost` Domains:** Every running HTTP container automatically gets `<service>.<project>.localhost` and `<container>.localhost` via Rıhtım's built-in `127.0.0.1:7080` proxy (no `hosts` file edits; preserves `Host` headers and WebSockets). On native Linux (non-rootless, non-VM), unpublished ports are also reachable. Customize with labels `rihtim.domain.port=8080` and `rihtim.domain=shop`, or change/disable the proxy port in **Settings**. Visit `http://localhost:7080/` to list all active links.
+- **Images / Volumes / Networks:** Inspect sizes, usage, re-pull, remove, and prune unused resources.
+- **Terminal:** Tabbed TTY sessions (`Ctrl+Shift+C/V`, right-click paste, copy-on-select, `Ctrl +/−` font size, `Ctrl+Tab` switch tabs) connected directly to the Docker Engine API (Windows named pipe, Unix socket, `DOCKER_HOST`, or active `docker context`).
+- **Docker Settings:** Configure Docker Desktop settings (autostart, containerd store, TCP 2375, Resource Saver, subnet, proxy, host networking, WSL integration, Kubernetes, etc.), `.wslconfig` (CPU/memory/swap), and `daemon.json`, plus start/stop/restart Docker. Changes are batched and applied safely with **Apply and restart…** (backups saved to `%APPDATA%\rihtim\docker-backups`, last 10 kept). On Linux without Docker Desktop, `daemon.json` and engine service control are shown.
+
+### Linux Notes
+
+Docker Desktop is not required on Linux — standard Docker Engine (including rootless setups) works out of the box via `docker context`. Services running in your IDE should listen on `0.0.0.0` so the gateway can reach them.
+
+---
+
+## Extensions
+
+The **Extensions** page installs shared tools in an independent `rihtim-common` project (bound to `127.0.0.1` only, stored under `%APPDATA%\rihtim\common\`):
+
+### AKHQ (Kafka UI — `http://localhost:8085`)
+
+- Automatically discovers Kafka services (`apache`, `confluent`, `bitnami`, `redpanda`, or `KAFKA_ADVERTISED_LISTENERS`) in the active workspace, selects the inter-container listener (e.g. `INTERNAL://kafka:29092`), and attaches to that Docker network.
+- Automatically switches networks and updates config when you switch workspaces, and detaches cleanly during workspace Stop/Reset/Restart so Docker can remove networks.
+- If no Kafka service is detected, shows a per-workspace address form.
+- Manually added brokers (**Settings → Brokers added by hand**) persist across workspaces; `localhost` addresses are automatically translated to `host.docker.internal`.
+
+### RedisInsight (Redis UI — `http://localhost:5540`)
+
+- Automatically discovers `redis`, `redis-stack`, `valkey`, `keydb`, and `dragonfly` services in the active workspace, reading `--port`, `--requirepass`, and `REDIS_PASSWORD`.
+- Pre-configures connections via `generated/databases.json` and accepts terms automatically, so **Open** jumps straight to the key browser.
+- Automatically updates when switching workspaces while preserving manually added servers.
+
+---
+
+## System Tray & Appearance
+
+### System Tray
+
+Available on Windows and Linux desktops with a status area (KDE, Xfce, Cinnamon, GNOME with AppIndicator):
+
+- **Status dot:** Blue (idle), green (running), amber (a container exited unexpectedly), red (Docker unreachable).
+- **Minimize to tray:** Closing the window keeps watchers (crash notifications, auto-restart after Docker restarts), auto-prune, scheduled backups, and webhooks active while pausing `docker stats` polling. Toggle via the tray menu (**Keep running when the window closes**) or **Configuration → Keep in tray**.
+- **Menu:** Open Rıhtım, workspace status summary, **Start all** / **Stop all**, Docker status, and **Quit Rıhtım**.
+- *(Note: macOS and status-area-less Linux desktops quit when the window closes.)*
+
+### Appearance
+
+Click **◐** at the bottom of the sidebar to switch between **Dark** (default), **Light**, and **System** themes, and adjust font size (12–16 px, or `Ctrl +` / `Ctrl −` / `Ctrl 0`). Syntax highlighting, logs, terminals, and the Windows title bar all update together.
+
+---
+
+## Gateway: Traefik Internals
+
+`gateway.kind` supports `traefik` (default), `caddy` (legacy), or `none`:
+
+- Rıhtım merges the project's static config with `gateway.static` and Rıhtım's providers into `.rihtim/generated/traefik/traefik.yml`.
+- If the project's Docker provider has no `constraints`, Rıhtım adds ``Label(`com.docker.compose.project`,`<project>`)`` to isolate it from other Compose projects.
+- The **switch** container polls each configured `local_port` every 2 seconds and updates the file-provider route live (no Traefik restart). When `switch: true`, it also stops the Docker container while your local process is running so consumer groups and background workers don't collide.
+- When `dashboard_port` is set, Rıhtım exposes a dedicated `rihtim-api` entrypoint (`:18080`, bound to `127.0.0.1` only) without modifying the project's `api.insecure` setting.
+- Configure per-route `router:` options (`entrypoints`, `tls`, `middlewares`) when using HTTPS or custom middleware chains.
+
+---
+
+## Rıhtım's Generated Override
+
+Rıhtım writes only minimal additions into `.rihtim/generated/override.yaml`:
+- Disabled services (`profiles: [rihtim-off]`) and dropped `depends_on` references to them
+- Gateway static config, ports, and the `switch` container
+- `host.docker.internal` mapping
+- App-overridden environment variables, alternate image tags, and Git branch builds
+
+Requires **Docker Compose ≥ 2.27** (`!override`/`!reset` tags and accurate `env_file` resolution in `include`/`extends`).
