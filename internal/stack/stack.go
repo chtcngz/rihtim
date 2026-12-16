@@ -326,7 +326,9 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 	if len(held) > 0 {
 		return heldError(c, held)
 	}
-	fmt.Fprintf(out, "Gateway: http://localhost:%d\n", c.Gateway.Port)
+	if c.Gateway.Kind != config.NoGateway {
+		fmt.Fprintf(out, "Gateway: http://localhost:%d\n", c.Gateway.Port)
+	}
 	return nil
 }
 

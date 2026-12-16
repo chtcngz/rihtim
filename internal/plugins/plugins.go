@@ -460,17 +460,6 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 			s.State = "running"
 		case inst.Stopped:
 			s.State = "stopped"
-		case id != "" && (cstate == "exited" || cstate == "dead" || (cstate == "created" && startError(ctx, id) != "")):
-			// Not "starting": docker made the container and could not start it (a port taken…),
-			// or it stopped by itself.
-			s.State = "failed"
-			if s.Problem == "" {
-				if why := startError(ctx, id); why != "" {
-					s.Problem = "Its container did not start: " + why
-				} else {
-					s.Problem = "Its container stopped by itself (" + cstate + "): see its logs."
-				}
-			}
 		case p.need() != "" && len(conns) == 0:
 			s.State = "waiting"
 			what, added := needName(p.need()), "a broker"
@@ -481,6 +470,17 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 				s.Problem = fmt.Sprintf("No workspace is open and no %s was added by hand.", strings.TrimPrefix(added, "a "))
 			} else {
 				s.Problem = fmt.Sprintf("No %s was found in the workspace %s. Give its address, or add %s by hand.", what, ws.Project, added)
+			}
+		case id != "" && (cstate == "exited" || cstate == "dead" || (cstate == "created" && startError(ctx, id) != "")):
+			// Not "starting": docker made the container and could not start it (a port taken…),
+			// or it stopped by itself.
+			s.State = "failed"
+			if s.Problem == "" {
+				if why := startError(ctx, id); why != "" {
+					s.Problem = "Its container did not start: " + why
+				} else {
+					s.Problem = "Its container stopped by itself (" + cstate + "): see its logs."
+				}
 			}
 		default:
 			s.State = "created"

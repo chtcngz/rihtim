@@ -156,8 +156,10 @@ async function call(fn, ...args) {
 async function task(fn, ...args) {
   try {
     await api()[fn](...args);
+    return true;
   } catch (e) {
     toast("Could not start", String(e), "error");
+    return false;
   }
 }
 
@@ -195,7 +197,9 @@ function firstVisible() {
 
 function renderSidebar() {
   const ws = state.workspace;
-  $("#gateway-link").textContent = ws && ws.gatewayUrl ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
+  const gateway = ws && ws.gatewayKind !== "none" && ws.gatewayUrl;
+  $("#gateway-link").hidden = !gateway;
+  $("#gateway-link").textContent = gateway ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
@@ -1582,6 +1586,7 @@ function enterWorkspace(workspace) {
 
 function configDirty() {
   const d = state.configDraft, c = state.config;
+  if (state.configTab === "example") return false;
   if (state.configTab.startsWith("file:")) return d[state.configTab] !== c[state.configTab];
   return d.rihtim !== c.rihtim || d.env !== c.env;
 }
@@ -1592,7 +1597,14 @@ async function configAction(kind) {
   const msg = $("#config-msg");
   const tab = state.configTab;
   try {
-    if (tab.startsWith("file:") && kind !== "check") {
+    if (kind === "check" && (tab.startsWith("file:") || tab === "example")) {
+      const path = tab === "example" ? ".env.example" : tab.slice(5);
+      const content = tab === "example" ? state.config.example : d[tab];
+      await api().CheckText(path, content, true);
+      if (tab === "example" || d[tab] === content) msg.innerHTML = `<div class="note info">${esc(path)} is valid.</div>`;
+      return;
+    }
+    if (tab.startsWith("file:")) {
       if (kind === "save") {
         const content = d[tab];
         await api().SaveEnvFile(tab.slice(5), content, state.config.root);
@@ -2263,7 +2275,7 @@ async function traceURL(url) {
 
 async function traefikAction(kind) {
   if (kind === "apply") {
-    await task("RecreateGateway");
+    if (!await task("RecreateGateway")) return;
     toast("Recreating the gateway", "Its configuration is written afresh; routes answer again in a few seconds.");
     setTimeout(() => { if (state.tab === "traefik") renderTab(); }, 4000);
     return;
@@ -2736,7 +2748,7 @@ document.addEventListener("click", async (ev) => {
   const name = state.selected;
 
   if (el.id === "workspace") { state.view = "workspaces"; return render(); }
-  if (el.id === "gateway-link" && state.workspace) return api().OpenURL(state.workspace.gatewayUrl);
+  if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) return api().OpenURL(state.workspace.gatewayUrl);
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
     if (state.selected !== d.select) {
@@ -2947,7 +2959,7 @@ document.addEventListener("click", async (ev) => {
     case "pin": return task("Pin", name, !s.pinned);
     case "enable": return task("Enable", name, true);
     case "disable":
-      if (await askConfirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.", { ok: "Turn off" })) return task("Enable", name, false);
+      if (await askConfirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.", { ok: "Turn off", danger: true })) return task("Enable", name, false);
       return;
   }
 
@@ -3038,6 +3050,7 @@ document.addEventListener("input", (ev) => {
   if (t.id === "imp-target" && state.imp) { state.imp.opts.target = t.value; return replan(); }
   if (t.id === "config-text" && state.configTab !== "example") {
     state.configDraft[state.configTab] = t.value;
+    $("#config-msg").replaceChildren();
     const dirty = configDirty();
     $("[data-config=save]").disabled = !dirty;
     $("[data-config=revert]").disabled = !dirty;

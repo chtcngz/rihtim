@@ -33,7 +33,7 @@ function askConfirm(title, message, opts = {}) {
     back.className = "modal-back cf-back";
     back.innerHTML = `<div class="modal cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-title">
       <h2 id="cf-title">${esc(title)}</h2>
-      <div class="cf-body selectable">${body}</div>
+      <div class="confirm-message selectable">${body}</div>
       <div class="row cf-actions"><button class="btn" data-cf="no">Cancel</button>
         <span class="spacer" style="flex:1"></span>
         <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>

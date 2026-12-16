@@ -312,9 +312,11 @@ func (a *App) Workspace() WorkspaceInfo {
 	}
 	info.Project = c.Project
 	info.Base, info.BaseProject = c.Base, c.BaseProject
-	info.GatewayURL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
+	if c.Gateway.Kind != config.NoGateway {
+		info.GatewayURL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
+	}
 	info.GatewayKind = c.Gateway.Kind
-	if c.Gateway.DashboardPort > 0 {
+	if c.Gateway.Kind != config.NoGateway && c.Gateway.DashboardPort > 0 {
 		info.DashboardURL = fmt.Sprintf("http://localhost:%d/dashboard/", c.Gateway.DashboardPort)
 	}
 	info.Developer = c.Vars[config.DeveloperVar]

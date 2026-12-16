@@ -170,7 +170,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s: %d services, project %s, gateway http://localhost:%d\n", config.FileName, len(c.Services), c.Project, c.Gateway.Port)
+		fmt.Printf("%s: %d services, project %s", config.FileName, len(c.Services), c.Project)
+		if c.Gateway.Kind != config.NoGateway {
+			fmt.Printf(", gateway http://localhost:%d", c.Gateway.Port)
+		}
+		fmt.Println()
 		return nil
 	case "generate":
 		c, st, err := s.Load()

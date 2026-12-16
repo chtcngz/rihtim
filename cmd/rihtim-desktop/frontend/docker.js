@@ -838,7 +838,7 @@ function paintDetailModal(host) {
     const hidden = env.filter(([k]) => SECRET_KEY.test(k)).length;
     body = `<div class="row small">${hidden ? `<span class="dim">${hidden} value${hidden === 1 ? " looks" : "s look"} secret and ${hidden === 1 ? "is" : "are"} hidden.</span>
         <button class="link small" data-dk-reveal>${d.reveal ? "Hide them" : "Show them"}</button>` : ""}
-        <span class="spacer" style="flex:1"></span><button class="btn small-btn" data-dk-copy-env>Copy as .env</button></div>
+        <span class="spacer" style="flex:1"></span><button class="btn small-btn" data-dk-copy-env>${hidden && !d.reveal ? "Copy masked .env" : "Copy as .env"}</button></div>
       <div class="dt-scroll"><table class="grid dt-table"><tr><th>Variable</th><th>Value</th></tr>
       ${env.map(([k, v]) => `<tr><td class="mono small selectable">${esc(k)}</td><td class="mono small selectable dt-val">${SECRET_KEY.test(k) && !d.reveal ? `<span class="dim">••••••••</span>` : esc(v) || `<span class="dim">(empty)</span>`}</td></tr>`).join("")}
       </table></div>`;
@@ -1213,7 +1213,11 @@ document.addEventListener("click", async (ev) => {
   if (d.dkReveal !== undefined) { dk.detail.reveal = !dk.detail.reveal; return paintModalDk(); }
   if (d.dkCopyEnv !== undefined) {
     const env = ((dk.detail && dk.detail.inspect && dk.detail.inspect.Config) || {}).Env || [];
-    await api().CopyText(env.join("\n") + "\n");
+    const values = dk.detail.reveal ? env : env.map(line => {
+      const i = line.indexOf("=");
+      return i >= 0 && SECRET_KEY.test(line.slice(0, i)) ? line.slice(0, i + 1) + "********" : line;
+    });
+    await api().CopyText(values.join("\n") + "\n");
     return toast("Copied", `${env.length} variables`);
   }
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
@@ -1288,6 +1292,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.dkRmn) {
+    if (!(await askConfirm("Remove the network?", `${d.name || d.dkRmn} will be removed from this Docker engine.`))) return;
     if (await dkAction("DockerRemoveNetwork", d.dkRmn)) { toast("Network removed", d.name); dkLoadNetworks(); }
     return;
   }
