@@ -232,13 +232,16 @@ function renderSidebar() {
   const empty = query && !groups.length ? '<div class="note">No matching services.</div>' : "";
   morphHTML($("#services"), migrate + groupBy + profiles + groups.map((g) => {
     const p = g.profile;
-    // An off profile lists nothing (its services are not in the stack): only its header and switch.
-    const closed = (p && !p.on && !g.items.length) || (!query && folded.includes(g.key));
+    // An off profile starts folded and opens only when the developer unfolds it (kept as "open:<key>");
+    // its services are not in the stack, so unfolded it names them instead of listing them.
+    const off = !!p && !p.on;
+    const foldKey = off ? "open:" + g.key : g.key;
+    const closed = off ? !query && !folded.includes(foldKey) : !query && folded.includes(g.key);
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
-    const count = p && !p.on ? `${p.services.length} off` : `${up}/${g.items.length}`;
-    const toggle = `<button class="group-title group-toggle ${p && !p.on ? "profile-off" : ""}" data-group-toggle="${esc(g.key)}" title="${closed ? "Show" : "Hide"} its services${g.note ? ` — ${esc(g.note)}` : ""}">
+    const count = off ? `${p.services.length} off` : `${up}/${g.items.length}`;
+    const toggle = `<button class="group-title group-toggle ${off ? "profile-off" : ""}" data-group-toggle="${esc(foldKey)}" title="${closed ? "Show" : "Hide"} its services${g.note ? ` — ${esc(g.note)}` : ""}">
       <span class="chev-g ${closed ? "" : "open"}">▸</span><span class="gname">${esc(g.name)}</span>
-      <span class="gcount">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}${count}</span>
+      <span class="gdots">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}</span><span class="gcount">${count}</span>
     </button>`;
     const header = !p ? toggle : `<div class="group-head">${toggle}
       <button class="pswitch ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
@@ -246,6 +249,7 @@ function renderSidebar() {
     </div>`;
     return `
     ${header}
+    ${!closed && off && !g.items.length ? `<div class="group-off-note">Off: ${esc(p.services.join(", ") || "no services")}. Turn it on to add them to the stack.</div>` : ""}
     ${closed ? "" : g.items.map((s) => {
       const st = state.stats[s.name];
       const w = displayWhere(s);
@@ -332,13 +336,15 @@ function fileGroups() {
 }
 
 // The sidebar's groups by compose profile: the services in no profile first (always in the stack),
-// then one group per profile. A service in two profiles is listed under both.
+// then one group per profile, the off ones last. A service in two profiles is listed under both.
 function profileGroups() {
   const shown = state.services.filter((s) => !profileHidden(s));
   const groups = [];
   const none = shown.filter((s) => !(s.profiles || []).length);
   if (none.length) groups.push({ key: "profile:", name: "No profile", note: "always in the stack", items: none });
-  for (const p of state.profiles) {
+  // The profiles that are on first, the off ones at the bottom (each keeps its order otherwise).
+  const ordered = [...state.profiles.filter((p) => p.on), ...state.profiles.filter((p) => !p.on)];
+  for (const p of ordered) {
     groups.push({ key: "profile:" + p.name, name: p.name, profile: p, items: shown.filter((s) => (s.profiles || []).includes(p.name)) });
   }
   return groups;
