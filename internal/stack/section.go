@@ -164,6 +164,31 @@ func (s *Stack) SaveYAML(name, id, text string, check bool) error {
 	return replaceChecked(c.Root, sec.File, data, out, check)
 }
 
+// CheckYAMLText tells whether text reads as YAML in place of one of the service's entries (id:
+// compose or rihtim), with the anchors of its file in reach; quick: docker compose is not asked.
+func (s *Stack) CheckYAMLText(name, id, text string) error {
+	c, _, err := s.Load()
+	if err != nil {
+		return err
+	}
+	secs, err := sections(c, name)
+	if err != nil {
+		return err
+	}
+	for _, sec := range secs {
+		if sec.ID != id {
+			continue
+		}
+		data, err := os.ReadFile(sec.File)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		_, err = config.ReplaceSection(data, text, strings.Split(sec.Path, ".")...)
+		return err
+	}
+	return fmt.Errorf("%s has no %s entry", name, id)
+}
+
 // replaceChecked writes a compose file of the workspace and keeps it once docker compose reads the
 // project with it (check: puts the old one back either way).
 func replaceChecked(root, file string, old, data []byte, check bool) error {
