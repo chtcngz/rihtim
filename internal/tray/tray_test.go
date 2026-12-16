@@ -13,6 +13,13 @@ import (
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
+func TestPausedService(t *testing.T) {
+	v := Make(Input{Workspace: "demo", Read: true, Services: []stack.ServiceStatus{svc("worker", stack.WherePaused, true, "paused")}})
+	if v.Stack != "demo: 0 of 1 up, 1 paused" || v.CanStart || !v.CanStop || v.Level == Warn {
+		t.Fatalf("paused service: %+v", v)
+	}
+}
+
 func svc(name, where string, enabled bool, state string) stack.ServiceStatus {
 	s := stack.ServiceStatus{Name: name, Where: where, Enabled: enabled}
 	if state != "" {

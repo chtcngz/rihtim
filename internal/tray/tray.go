@@ -54,6 +54,7 @@ type View struct {
 type Summary struct {
 	On     int // services that are on
 	Up     int // of them, those that answer: in Docker, on the developer's machine, a job that finished
+	Paused int // deliberately suspended, still stoppable
 	Failed int // of them, those whose container stopped on its own
 	// A container of the stack runs: there is something to stop.
 	AnyRunning bool
@@ -64,7 +65,7 @@ type Summary struct {
 func Summarize(services []stack.ServiceStatus) Summary {
 	s := Summary{AllUp: len(services) > 0}
 	for _, svc := range services {
-		if c := svc.Container; c != nil && (c.State == "running" || c.State == "restarting") {
+		if c := svc.Container; c != nil && (c.State == "running" || c.State == "restarting" || c.State == "paused") {
 			s.AnyRunning = true
 		}
 		if !svc.Enabled {
@@ -74,6 +75,8 @@ func Summarize(services []stack.ServiceStatus) Summary {
 		switch svc.Where {
 		case stack.WhereDocker, stack.WhereHost, stack.WhereDone:
 			s.Up++
+		case stack.WherePaused:
+			s.Paused++
 		case stack.WherePinned:
 		case stack.WhereDown, stack.WhereRestarting:
 			s.Failed++
@@ -119,6 +122,9 @@ func Make(in Input) View {
 		v.Stack = in.Workspace + ": no service is on"
 	default:
 		v.Stack = fmt.Sprintf("%s: %d of %d up", in.Workspace, sum.Up, sum.On)
+		if sum.Paused > 0 {
+			v.Stack += fmt.Sprintf(", %d paused", sum.Paused)
+		}
 		switch {
 		case sum.Failed == 1:
 			v.Stack += ", 1 stopped on its own"

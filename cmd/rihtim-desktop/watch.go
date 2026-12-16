@@ -178,6 +178,10 @@ func changes(before, after map[string]stack.ServiceStatus) []change {
 			out = append(out, change{id, now.Label + " → Docker", "Your process stopped; its container runs again."})
 		case was.Where == stack.WhereHost && now.Where == stack.WherePinned:
 			out = append(out, change{id, now.Label + " is nowhere", "Your process stopped and the service is pinned to your machine."})
+		case now.Where == stack.WherePaused && was.Where == stack.WhereDocker:
+			out = append(out, change{id, now.Label + " paused", "Resume the container to continue."})
+		case now.Where == stack.WhereDocker && was.Where == stack.WherePaused:
+			out = append(out, change{id, now.Label + " resumed", "Its container is running again."})
 		case now.Where == stack.WhereDone && was.Where == stack.WhereDocker:
 			out = append(out, change{id, now.Label + " finished", "Its job ran and exited with 0."})
 		case now.Where == stack.WhereDown && was.Where == stack.WhereDocker && now.Container != nil:

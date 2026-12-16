@@ -22,6 +22,7 @@ const (
 	// Its container exited and Docker starts it again by its restart policy: a crash loop, or a
 	// service that waits for a dependency by restarting. Not up: nothing answers meanwhile.
 	WhereRestarting = "restarting"
+	WherePaused     = "paused"  // frozen by Docker, still holds its ports
 	WhereHost       = "host"    // the developer's process listens on its local port
 	WherePinned     = "pinned"  // pinned to the developer's machine, but nothing listens yet
 	WhereStopped    = "stopped" // stopped by the developer
@@ -161,16 +162,19 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 }
 
 func where(s ServiceStatus) string {
+	paused := s.Container != nil && s.Container.State == "paused"
 	restarting := s.Container != nil && s.Container.State == "restarting"
 	running := s.Container != nil && s.Container.State == "running"
 	switch {
 	// The gateway tries the developer's machine first.
-	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !(running || restarting)):
+	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !(running || restarting || paused)):
 		return WhereHost
 	case !s.Enabled:
 		return WhereOff
 	case s.Pinned:
 		return WherePinned
+	case paused:
+		return WherePaused
 	case restarting:
 		return WhereRestarting
 	case running:

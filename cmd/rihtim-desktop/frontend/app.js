@@ -22,6 +22,7 @@ const WHERE = {
   docker: "Docker",
   host: "Your machine",
   pinned: "Pinned, not running",
+  paused: "Paused",
   stopped: "Stopped",
   down: "Down",
   restarting: "Restarting (crash loop)",
@@ -91,9 +92,9 @@ function serviceBusy(s) {
     if (t.service === s.name) return true;
     if (t.service !== "*") continue;
     if (t.title === "Start the stack") {
-      if (s.enabled && !["docker", "host", "pinned", "done"].includes(baseWhere(s))) return true;
+      if (s.enabled && !["docker", "host", "pinned", "done", "paused"].includes(baseWhere(s))) return true;
     } else if (t.title === "Stop the stack") {
-      if (s.container && (s.container.state === "running" || s.container.state === "restarting")) return true;
+      if (s.container && (s.container.state === "running" || s.container.state === "restarting" || s.container.state === "paused")) return true;
     } else if (t.title === "Update the built services") {
       if (s.enabled && s.built) return true;
     } else if (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")) {
@@ -274,15 +275,15 @@ function renderSidebar() {
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
   const blocked = !ws || !!ws.error || busy("*");
   // Everything that is on answers (in Docker, or on the developer's machine): nothing to start.
-  const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done"].includes(s.where));
-  const anyRunning = state.services.some((s) => s.container && (s.container.state === "running" || s.container.state === "restarting"));
+  const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done", "paused"].includes(s.where));
+  const anyRunning = state.services.some((s) => s.container && (s.container.state === "running" || s.container.state === "restarting" || s.container.state === "paused"));
   const up = $("[data-action=up]"), upd = $("[data-action=update-all]"), down = $("[data-action=down]");
   const startingStack = state.tasks.some((t) => t.running && t.title === "Start the stack");
   const updatingStack = state.tasks.some((t) => t.running && t.title === "Update the built services");
   const stoppingStack = state.tasks.some((t) => t.running && t.title === "Stop the stack");
   up.disabled = blocked || allUp;
   up.innerHTML = startingStack ? `<span class="spinner"></span> Starting…` : `▶ Start all`;
-  up.title = allUp ? "Everything that is on runs" : "Start every service that is on; builds images it lacks";
+  up.title = allUp ? "No services to start" : "Start every service that is on; builds images it lacks";
   upd.disabled = blocked;
   upd.innerHTML = updatingStack ? `<span class="spinner"></span> Updating…` : `⟳ Update`;
   const restart = $("[data-action=restart-stack]");
@@ -302,6 +303,7 @@ const DOT_LEGEND = [
   ["down", "Failed: its container stopped with an error"],
   ["pinned", "Pinned to your machine, not running there"],
   ["done", "Completed: a one-off job that finished"],
+  ["paused", "Paused in Docker; resume to continue"],
   ["stopped", "Stopped"],
   ["missing", "Not started yet"],
   ["off", "Turned off: not in the stack"],
@@ -435,7 +437,9 @@ function serviceHeader(s) {
   const isBusy = busy(s.name);
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
-  if (!s.generated) {
+  if (s.where === "paused" && s.container?.id) {
+    a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>▶ Resume</button>`);
+  } else if (!s.generated) {
     if (!s.enabled) {
       a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>Turn on</button>`);
       for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="Every service of the profile">Turn on the profile ${esc(p)}</button>`);
