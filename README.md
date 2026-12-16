@@ -1,4 +1,13 @@
+<p align="center">
+  <img src="banner.png" alt="Rıhtım" width="100%">
+</p>
+
 # ⚓ Rıhtım
+
+[![Build](https://github.com/chtcngz/rihtim/actions/workflows/build.yml/badge.svg)](https://github.com/chtcngz/rihtim/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/chtcngz/rihtim)](https://github.com/chtcngz/rihtim/releases/latest)
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A workspace manager for your Docker Compose projects. Point Rıhtım at a Compose project and it creates a
 **workspace**: all services run in Docker behind a single gateway (Traefik); when you start a service
@@ -18,6 +27,20 @@ rihtim -C golge-stack up                 # everything in Docker, behind Traefik
 rihtim -C golge-stack export zip golge.zip   # move to another machine
 rihtim import golge.zip                  # ...and open it there
 ```
+
+## Install
+
+Download the prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, or **Linux**
+from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest).
+
+Or install the CLI directly with Go (1.26+):
+
+```bash
+go install github.com/chtcngz/rihtim/cmd/rihtim@latest
+```
+
+**Requirements:** Docker with Docker Compose ≥ 2.27. On Linux, `rihtim-desktop` requires WebKitGTK 4.1
+(`libgtk-3`, `libwebkit2gtk-4.1`).
 
 ## Import: workspace from a Compose project
 

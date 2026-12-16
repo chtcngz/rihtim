@@ -9,3 +9,5 @@ bin/
 # go build run inside a command folder leaves its binary there.
 /cmd/rihtim/rihtim
 /cmd/rihtim-desktop/rihtim-desktop
+# IDE files.
+.idea/
