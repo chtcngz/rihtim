@@ -127,14 +127,8 @@ func (s *Stack) Facts(ctx context.Context) Facts {
 	if err != nil {
 		return f
 	}
-	hashes := map[string]string{}
-	if h, ok := s.composeOutput(ctx, c, "config", "--hash", "*"); ok {
-		for _, line := range strings.Split(h, "\n") {
-			if name, sum, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-				hashes[name] = sum
-			}
-		}
-	}
+	hashes := s.configHashes(ctx, c)
+	labels := map[string]string{} // service -> its container's config-hash label
 	for _, line := range strings.Split(strings.TrimSpace(insp), "\n") {
 		parts := strings.Split(line, "\t")
 		if len(parts) < 3 {
@@ -154,14 +148,17 @@ func (s *Stack) Facts(ctx context.Context) Facts {
 		if err != nil {
 			continue
 		}
-		var d Drift
-		if want := hashes[name]; want != "" && parts[2] != "" && want != parts[2] {
-			d.Config = true
+		if parts[2] != "" {
+			labels[name] = parts[2]
 		}
-		d.Files = changedMounts(svc, started)
-		if d.Config || len(d.Files) > 0 {
-			f.Drift[name] = d
+		if files := changedMounts(svc, started); len(files) > 0 {
+			f.Drift[name] = Drift{Files: files}
 		}
+	}
+	for name := range configDrift(c, hashes, labels) {
+		d := f.Drift[name]
+		d.Config = true
+		f.Drift[name] = d
 	}
 	return f
 }

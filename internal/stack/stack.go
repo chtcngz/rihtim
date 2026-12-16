@@ -315,6 +315,7 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		if err := s.compose(ctx, c, st, out, args...); err != nil {
 			return err
 		}
+		s.recordConfigHashes(ctx, c, here)
 	}
 	if len(there) > 0 {
 		if err := s.compose(ctx, c, st, io.Discard, append([]string{"create"}, there...)...); err != nil {
