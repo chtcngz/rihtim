@@ -754,8 +754,12 @@ table.dk-table td.small, table.dk-disk td:first-child { white-space: nowrap; }
 /* sidebar groups that fold */
 .group-toggle { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; cursor: pointer; text-align: left; border-radius: 5px; }
 .group-toggle:hover { color: var(--muted); background: rgba(var(--ink), .02); }
-.group-toggle .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group-toggle .gcount { display: inline-flex; align-items: center; gap: 3px; text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+/* The name keeps its width; a folded group's status dots take only what is left and clip on the left. */
+.group-toggle .gname { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-toggle .gdots { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; }
+.group-toggle .gdots .dot { flex: none; }
+.group-toggle .gcount { flex: none; display: inline-flex; align-items: center; gap: 3px; text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.group-off-note { padding: 2px 8px 8px 24px; color: var(--faint); font-size: calc(12px * var(--fs)); line-height: 1.4; }
 .chev-g { display: inline-block; width: 10px; font-size: calc(9px * var(--fs)); transition: transform .1s; }
 .chev-g.open { transform: rotate(90deg); }
 .dot.mini { width: 6px; height: 6px; box-shadow: none; }
