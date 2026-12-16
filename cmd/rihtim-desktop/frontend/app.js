@@ -2110,7 +2110,7 @@ function paintYaml() {
     <div class="editor">
       <div id="yaml-msg">${y.msg || ""}</div>
       ${sec
-        ? `${codeEditor({ id: "yaml-text", text: y.drafts[sec.id], lang: "yaml" })}
+        ? `${codeEditor({ id: "yaml-text", text: y.drafts[sec.id], lang: "yaml", entry: { service: s.name, id: sec.id } })}
           <div class="row">
             <button class="btn primary" data-yaml="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
             <button class="btn" data-yaml="check">Check</button>

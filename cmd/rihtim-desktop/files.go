@@ -87,6 +87,16 @@ func (a *App) CheckServiceYAML(name, id, text string) error {
 	return s.SaveYAML(name, id, text, true)
 }
 
+// CheckServiceYAMLText tells whether a service's entry reads as YAML, its file's anchors in reach:
+// the editor checks as it is typed in.
+func (a *App) CheckServiceYAMLText(name, id, text string) error {
+	s, err := a.current()
+	if err != nil {
+		return err
+	}
+	return s.CheckYAMLText(name, id, text)
+}
+
 // SaveServiceYAML puts the entry back into its file; the rest of the file stays as it is.
 func (a *App) SaveServiceYAML(name, id, text, root string) error {
 	s, err := a.forSave(root)

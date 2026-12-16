@@ -120,12 +120,14 @@ function gutterText(n) {
 
 // codeEditor is the editor's markup; the textarea keeps the id given (the app's handlers go by it).
 // check: the file's name, for its syntax check (yml, json, .env...); by default the language's. env:
-// an env file whatever its name.
-function codeEditor({ id = "", text = "", lang = "plain", readonly = false, check = "", env = false }) {
+// an env file whatever its name. entry: { service, id } when the text is one entry of a service's
+// file: it is checked in that file, whose anchors (<<: *infra-env) it may use.
+function codeEditor({ id = "", text = "", lang = "plain", readonly = false, check = "", env = false, entry = null }) {
   const n = lineCount(text);
   env = env || lang === "env";
   const name = readonly ? "" : check || ED_CHECK[lang] || (env ? ".env" : "");
-  return `<div class="code-editor" data-lang="${lang}" ${name ? `data-check="${edEsc(name)}" data-check-env="${env ? 1 : ""}"` : ""} style="--digits:${String(n).length}">
+  const ent = !readonly && entry ? `data-check-service="${edEsc(entry.service)}" data-check-entry="${edEsc(entry.id)}"` : "";
+  return `<div class="code-editor" data-lang="${lang}" ${name ? `data-check="${edEsc(name)}" data-check-env="${env ? 1 : ""}"` : ""} ${ent} style="--digits:${String(n).length}">
     <div class="gutter"><div class="gutter-inner">${gutterText(n)}</div></div>
     <div class="code-area">
       <div class="curline"></div>
@@ -154,7 +156,8 @@ function codeCheck(ta, delay = 350) {
     checkSeq.set(ta, seq);
     let problem = "";
     try {
-      await app.CheckText(ed.dataset.check, ta.value, !!ed.dataset.checkEnv);
+      if (ed.dataset.checkEntry && app.CheckServiceYAMLText) await app.CheckServiceYAMLText(ed.dataset.checkService, ed.dataset.checkEntry, ta.value);
+      else await app.CheckText(ed.dataset.check, ta.value, !!ed.dataset.checkEnv);
     } catch (e) {
       problem = String(e && e.message ? e.message : e);
     }

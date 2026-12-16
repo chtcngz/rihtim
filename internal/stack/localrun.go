@@ -353,7 +353,11 @@ func serviceSettings(data []byte, name string) (config.ServiceSettings, error) {
 		return set, err
 	}
 	var entry map[string]config.ServiceSettings
-	if err := yaml.Unmarshal([]byte(text), &entry); err != nil {
+	doc, err := config.ParseSection(data, text)
+	if err == nil {
+		err = doc.Decode(&entry)
+	}
+	if err != nil {
 		return set, fmt.Errorf("services.%s of rihtim.yaml: %w", name, err)
 	}
 	return entry[name], nil
@@ -377,8 +381,8 @@ func writeLocalRun(data []byte, name string, in LocalRunInput) ([]byte, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+	doc, err := config.ParseSection(data, text)
+	if err != nil {
 		return nil, fmt.Errorf("services.%s of rihtim.yaml: %w", name, err)
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || len(doc.Content[0].Content) != 2 {
@@ -426,7 +430,7 @@ func writeLocalRun(data []byte, name string, in LocalRunInput) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {

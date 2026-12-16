@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -41,8 +43,8 @@ func ReplaceSection(data []byte, text string, path ...string) ([]byte, error) {
 		return nil, errors.New("no section")
 	}
 	key := path[len(path)-1]
-	var node yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &node); err != nil {
+	node, err := ParseSection(data, text)
+	if err != nil {
 		return nil, err
 	}
 	if len(node.Content) != 1 || node.Content[0].Kind != yaml.MappingNode || len(node.Content[0].Content) != 2 {
@@ -196,8 +198,8 @@ func AppendItem(data []byte, entry []string, list []string, item string) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+	doc, err := ParseSection(data, text)
+	if err != nil {
 		return nil, err
 	}
 	m := doc.Content[0].Content[1]
@@ -239,7 +241,7 @@ func AppendItem(data []byte, entry []string, list []string, item string) ([]byte
 	var buf strings.Builder
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, err
 	}
 	enc.Close()
@@ -373,4 +375,77 @@ func yamlScalar(s string) string {
 
 func strconvQuote(s string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
+}
+
+// anchorsKey holds, at the top of a section's text, the anchors of the file it comes from.
+const anchorsKey = "__rihtim_file_anchors__"
+
+// ParseSection reads text, an entry cut out of data (as Section gives it), with the anchors data
+// defines in reach: an entry may use one written elsewhere in its file (<<: *infra-env), which the
+// entry alone does not have. The node is text's document, its aliases resolved.
+func ParseSection(data []byte, text string) (*yaml.Node, error) {
+	var doc yaml.Node
+	err := yaml.Unmarshal([]byte(text), &doc)
+	if err == nil || !strings.Contains(err.Error(), "unknown anchor") {
+		return &doc, err
+	}
+	var file yaml.Node
+	if yaml.Unmarshal(data, &file) != nil {
+		return nil, err
+	}
+	var anchored []*yaml.Node
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n == nil || n.Kind == yaml.AliasNode {
+			return
+		}
+		if n.Anchor != "" {
+			anchored = append(anchored, n)
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(&file)
+	if len(anchored) == 0 {
+		return nil, err
+	}
+	pre := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: anchorsKey},
+		{Kind: yaml.SequenceNode, Tag: "!!seq", Content: anchored},
+	}}
+	var buf strings.Builder
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if enc.Encode(pre) != nil || enc.Close() != nil {
+		return nil, err
+	}
+	prefix := buf.String()
+	var with yaml.Node
+	if werr := yaml.Unmarshal([]byte(prefix+text), &with); werr != nil {
+		if strings.Contains(werr.Error(), "unknown anchor") {
+			return nil, err // one the file does not have either: said with text's own line numbers
+		}
+		return nil, shiftLines(werr, strings.Count(prefix, "\n"))
+	}
+	if len(with.Content) != 1 || with.Content[0].Kind != yaml.MappingNode || len(with.Content[0].Content) < 2 {
+		return nil, err
+	}
+	m := with.Content[0]
+	m.Content = m.Content[2:]
+	return &with, nil
+}
+
+var lineRe = regexp.MustCompile(`line (\d+)`)
+
+// shiftLines takes n off the line numbers of a YAML error.
+func shiftLines(err error, n int) error {
+	msg := lineRe.ReplaceAllStringFunc(err.Error(), func(s string) string {
+		v, _ := strconv.Atoi(strings.TrimPrefix(s, "line "))
+		if v > n {
+			v -= n
+		}
+		return "line " + strconv.Itoa(v)
+	})
+	return errors.New(msg)
 }
