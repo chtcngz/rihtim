@@ -76,6 +76,14 @@ function gtList(f, file) {
 }
 
 // gtOpen opens a file (a WorkspaceFile, or a recent file) and selects pos ({ line from 1, col, len }).
+// A file at a line: a compose file's line belongs to the service whose entry holds it, which it opens at.
+function gtAt(file, line) {
+  const blocks = file.blocks || [];
+  let owner = "";
+  for (const b of blocks) if (b.line <= line) owner = b.service;
+  return owner && owner !== file.service && svc(owner) ? { ...file, service: owner } : file;
+}
+
 async function gtOpen(file, pos) {
   gtClose();
   if (file.config) {
@@ -532,7 +540,7 @@ function gtFindRun(delay = 120, keepSel = false) {
 
 function gtFindPaint(sel = 0) {
   const g = gt, r = g.result;
-  g.rows = r.matches.filter((m) => !g.excluded.has(gtMatchKey(m))).map((m) => ({ m, x: g.byPath.get(m.path) || { path: m.path, rel: m.path } }));
+  g.rows = r.matches.filter((m) => !g.excluded.has(gtMatchKey(m))).map((m) => ({ m, x: gtAt(g.byPath.get(m.path) || { path: m.path, rel: m.path }, m.line) }));
   const n = g.rows.length, out = r.matches.length - n;
   const files = new Set(g.rows.map((row) => row.m.path)).size;
   g.back.querySelector(".gt-count").textContent = n || out
@@ -799,7 +807,7 @@ function gtAllPaint() {
   if (tab === "text") {
     const hit = g.text.get(raw);
     if (raw.length >= 2 && !hit) gtAllText(raw);
-    groups.push(["Text", hit && hit.matches ? hit.matches.slice(0, n).map((m) => ({ type: "text", m, x: (g.byPath && g.byPath.get(m.path)) || { path: m.path, rel: m.path } })) : [], hit && hit.matches ? hit.matches.length : 0, raw.length >= 2 && !hit, hit && hit.error]);
+    groups.push(["Text", hit && hit.matches ? hit.matches.slice(0, n).map((m) => ({ type: "text", m, x: gtAt((g.byPath && g.byPath.get(m.path)) || { path: m.path, rel: m.path }, m.line) })) : [], hit && hit.matches ? hit.matches.length : 0, raw.length >= 2 && !hit, hit && hit.error]);
   }
   g.rows = [];
   let html = "";
@@ -920,7 +928,7 @@ function gtPick() {
     gtClose();
     return row.a.run();
   }
-  if (g.kind === "files") return gtOpen(row.x, g.line ? { line: g.line, col: 0, len: 0 } : null);
+  if (g.kind === "files") return gtOpen(g.line ? gtAt(row.x, g.line) : row.x, g.line ? { line: g.line, col: 0, len: 0 } : null);
   if (g.kind === "services") return gtService(row.s.name);
   return gtOpen(row.x, null);
 }

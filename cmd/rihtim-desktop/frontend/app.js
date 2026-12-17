@@ -711,8 +711,9 @@ const LOG_FORMATS = [
   [String.raw`(\d+:[A-Z] )(\d+ \w{3} \d{4} [\d:.]+)( )([.*#-])( )(.*)`, ["pid", "time", "", "level", "", "msg"]],
   // Caddy: {"level":"info","ts":1796921769.4,"msg":"message",...}
   [String.raw`(\{"level":")(\w+)(",.*?"msg":")((?:[^"\\]|\\.)*)(".*)`, ["dim", "level", "dim", "msg", "dim"]],
-  // Anything else that starts with a time: its level if it names one, none otherwise.
-  [String.raw`(\[?${LOG_TIME}\]?)(.{0,80}?\b)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL)(\b.*)`, ["time", "", "level", "msg"]],
+  // Anything else that starts with a time: its level if it names one, none otherwise (Traefik and
+  // zerolog write the short names: 2026-12-10T16:56:09Z WRN message).
+  [String.raw`(\[?${LOG_TIME}\]?)(.{0,80}?\b)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL|TRC|DBG|INF|WRN|ERR|FTL)(\b.*)`, ["time", "", "level", "msg"]],
   [String.raw`(${LOG_TIME})( .*)`, ["time", "msg"]],
   // initdb: warning: message; a tool's own output, so the lines after it are not its rest
   [String.raw`([\w./-]+: )(warning|error|fatal)(: .*)`, ["", "level", "msg"], "alone"],
@@ -740,10 +741,48 @@ function parseLine(text, before) {
     const level = at < 0 ? "" : LOG_LEVELS[m[at + 1].toUpperCase()] || before;
     return { text, level, next: alone ? "" : level, parts: parts.map((cls, i) => [cls, m[i + 1] || ""]) };
   }
+  const json = jsonLine(text);
+  if (json) return json;
   // An exception nobody logged (printStackTrace) is an error whatever was above it.
   const level = before !== "warn" && EXCEPTION.test(text) ? "error" : before;
   const frame = /^(\s+at .*\()([^()]*)(\).*)$/.exec(text);
   return { text, level, next: level, parts: frame ? [["frame", frame[1]], ["source", frame[2]], ["frame", frame[3]]] : [["msg", text]] };
+}
+
+// Pino and bunyan write their levels as numbers.
+const JSON_LEVEL_NUMBERS = { 10: "trace", 20: "debug", 30: "info", 40: "warn", 50: "error", 60: "error" };
+const JSON_LEVEL = /"(?:level|lvl|severity|levelname|log\.level|@l)"\s*:\s*(?:"([A-Za-z]+)"|(\d+))/i;
+const JSON_MSG = /"(?:msg|message|@m|@mt)"\s*:\s*"((?:[^"\\]|\\.)*)"/i;
+
+// A structured log line (logback's or zap's JSON, pino, logrus, Serilog's compact JSON): a record of
+// its own, never the rest of the line above, whether or not it names a level. Its level and message
+// stand out; the rest is dimmed.
+function jsonLine(text) {
+  const t = text.trim();
+  if (!t.startsWith("{") || !t.endsWith("}")) return null;
+  try { if (typeof JSON.parse(t) !== "object") return null; } catch { return null; }
+  const lv = JSON_LEVEL.exec(text);
+  const level = !lv ? "" : lv[1] ? LOG_LEVELS[lv[1].toUpperCase()] || "" : JSON_LEVEL_NUMBERS[lv[2]] || "";
+  const marks = [];
+  if (lv) {
+    const value = lv[1] || lv[2];
+    const at = lv.index + lv[0].lastIndexOf(value);
+    marks.push([at, at + value.length, "level"]);
+  }
+  const msg = JSON_MSG.exec(text);
+  if (msg && msg[1]) {
+    const at = msg.index + msg[0].length - 1 - msg[1].length;
+    if (!marks.some(([a, b]) => at < b && a < at + msg[1].length)) marks.push([at, at + msg[1].length, "msg"]);
+  }
+  marks.sort((a, b) => a[0] - b[0]);
+  const parts = [];
+  let from = 0;
+  for (const [a, b, cls] of marks) {
+    parts.push(["dim", text.slice(from, a)], [cls, text.slice(a, b)]);
+    from = b;
+  }
+  parts.push(["dim", text.slice(from)]);
+  return { text, level, next: level, parts: parts.filter(([, s]) => s) };
 }
 
 // Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.

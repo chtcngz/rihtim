@@ -3,7 +3,9 @@ package stack
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,5 +142,58 @@ func TestReplaceAt(t *testing.T) {
 	got, n, err := ReplaceAt("ğa a\na a\n", FindQuery{Text: "a"}, "b", []MatchAt{{Line: 1, Col: 3}, {Line: 2, Col: 0}, {Line: 3, Col: 0}})
 	if err != nil || got != "ğa b\nb a\n" || n != 2 {
 		t.Errorf("only the places given: %q %d %v", got, n, err)
+	}
+}
+
+// A file several services read opens at the one it is named for, a compose file's line at the service
+// whose entry holds it, and a search scoped to any of them finds it.
+func TestSharedWorkspaceFiles(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../examples/event-platform")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.WorkspaceFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byRel := map[string]WorkspaceFile{}
+	for _, f := range files {
+		byRel[f.Rel] = f
+	}
+	gen := byRel["scripts/log-generator.sh"]
+	if gen.Service != "log-generator" || gen.Services[0] != "log-generator" || !slices.Contains(gen.Services, "kafka-init") {
+		t.Errorf("scripts/log-generator.sh: %+v", gen)
+	}
+	if f := byRel["scripts/kafka-consumer.sh"]; f.Service != f.Services[0] || len(f.Services) < 5 {
+		t.Errorf("a script no service is named for opens at the first that reads it: %+v", f)
+	}
+	compose := byRel["docker-compose.yml"]
+	if len(compose.Blocks) < 15 || compose.Blocks[0].Service != "traefik" {
+		t.Fatalf("the compose file's services: %+v", compose.Blocks)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "docker-compose.yml"))
+	lines := strings.Split(string(data), "\n")
+	for _, b := range compose.Blocks {
+		if strings.TrimSpace(lines[b.Line-1]) != b.Service+":" {
+			t.Errorf("%s does not start on line %d: %q", b.Service, b.Line, lines[b.Line-1])
+		}
+	}
+	kept, err := FindQuery{Service: "order-consumer"}.Filter(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rels []string
+	for _, f := range kept {
+		rels = append(rels, f.Rel)
+	}
+	if !slices.Contains(rels, "scripts/kafka-consumer.sh") || !slices.Contains(rels, "docker-compose.yml") {
+		t.Errorf("order-consumer's files: %v", rels)
 	}
 }

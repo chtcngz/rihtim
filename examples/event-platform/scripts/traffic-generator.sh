@@ -1,7 +1,8 @@
 #!/bin/sh
-# Calls the stack's HTTP services in a loop and logs status and time of each call; a target that
-# is down shows up as status 000.
-TARGETS=${TARGETS:-"http://echo-api/ http://web/ http://keycloak:8080/auth/realms/demo/.well-known/openid-configuration"}
+# Calls the stack's HTTP services through the gateway (the traefik service, which logs each request)
+# in a loop and logs status and time of each call; a target that is down shows up as status 000.
+GATEWAY=${GATEWAY:-http://traefik}
+TARGETS=${TARGETS:-"$GATEWAY/api/echo $GATEWAY/ $GATEWAY/auth/realms/demo/.well-known/openid-configuration"}
 while true; do
   for url in $TARGETS; do
     out=$(curl -s -o /dev/null -m 5 -w '%{http_code} %{time_total}' "$url")
