@@ -295,15 +295,15 @@ func errOutside(path string) error {
 }
 
 // writable finds the mount of a file to be written: in the workspace only.
-func (s *Stack) writable(path string) (Mount, error) {
+func (s *Stack) writable(path string) (*config.Config, Mount, error) {
 	c, m, err := s.owner(path)
 	if err != nil {
-		return m, err
+		return nil, m, err
 	}
 	if !within(c.Root, filepath.Clean(path)) {
-		return m, errOutside(path)
+		return nil, m, errOutside(path)
 	}
-	return m, nil
+	return c, m, nil
 }
 
 // owner finds the mount a file of the app's choosing belongs to: only those are read and written.
@@ -350,7 +350,7 @@ func (s *Stack) ReadFile(path string) (string, error) {
 
 // WriteFile saves a service's text file in place, once it reads as its kind (env, YAML, JSON).
 func (s *Stack) WriteFile(path, content string) error {
-	m, err := s.writable(path)
+	c, m, err := s.writable(path)
 	if err != nil {
 		return err
 	}
@@ -360,7 +360,7 @@ func (s *Stack) WriteFile(path, content string) error {
 	if err := CheckText(path, content, m.Kind == "env"); err != nil {
 		return err
 	}
-	if c, _, err := s.Load(); err == nil && c.IsCompose() && isComposeInput(c, path) {
+	if c.IsCompose() && isComposeInput(c, path) {
 		// A compose file of the project: kept once docker compose reads the project with it.
 		old, err := os.ReadFile(path)
 		if err != nil {
@@ -369,7 +369,8 @@ func (s *Stack) WriteFile(path, content string) error {
 		return replaceChecked(c.Root, path, old, []byte(content), false)
 	}
 	err = writeInPlace(path, []byte(content))
-	config.ForgetModel()
+	// Only a file docker compose reads (an env file) makes the next load ask it again.
+	config.ForgetModelOf(path)
 	return err
 }
 
@@ -384,7 +385,7 @@ func isComposeInput(c *config.Config, path string) bool {
 
 // ReplaceFile copies another file over a service's file (a new export.zip), in place.
 func (s *Stack) ReplaceFile(path, from string) error {
-	m, err := s.writable(path)
+	_, m, err := s.writable(path)
 	if err != nil {
 		return err
 	}
@@ -396,7 +397,7 @@ func (s *Stack) ReplaceFile(path, from string) error {
 		return err
 	}
 	err = writeInPlace(path, data)
-	config.ForgetModel()
+	config.ForgetModelOf(path)
 	return err
 }
 

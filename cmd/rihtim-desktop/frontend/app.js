@@ -1629,11 +1629,34 @@ function configDirty() {
   return d.rihtim !== c.rihtim || d.env !== c.env;
 }
 
+// A save that waits on docker compose (it reads the project with the new file) takes seconds: its
+// button says so at once, and takes no second click meanwhile.
+function showSaving(sel) {
+  const b = $(sel);
+  if (!b) return;
+  b.disabled = true;
+  b.textContent = "Saving…";
+}
+
+// The button back as it was, where no repaint put a new one in its place.
+function doneSaving(sel, dirty) {
+  const b = $(sel);
+  if (!b || b.textContent !== "Saving…") return;
+  b.textContent = "Save (Ctrl+S)";
+  b.disabled = !dirty;
+}
+
+let configSaving = false;
+
 async function configAction(kind) {
   const d = state.configDraft;
-  if (!state.config || !d || (kind === "save" && !configDirty())) return;
+  if (!state.config || !d || (kind === "save" && (!configDirty() || configSaving))) return;
   const msg = $("#config-msg");
   const tab = state.configTab;
+  if (kind === "save") {
+    configSaving = true;
+    showSaving("[data-config=save]");
+  }
   try {
     if (kind === "check" && (tab.startsWith("file:") || tab === "example")) {
       const path = tab === "example" ? ".env.example" : tab.slice(5);
@@ -1662,15 +1685,23 @@ async function configAction(kind) {
       await api().SaveConfig(rihtim, env, state.config.root);
       if (state.configDraft !== d) return;
       Object.assign(state.config, { rihtim, env });
-      await refreshWorkspace();
-      render();
+      // Saved: said now, not once the workspace is read again.
       toast("Configuration saved", "It applies on the next start, update or restart.");
+      configSaving = false;
+      render();
+      await refreshWorkspace();
+      if (state.configDraft === d) render();
     } else if (kind === "revert") {
       Object.assign(d, { rihtim: state.config.rihtim, env: state.config.env });
       render();
     }
   } catch (e) {
     msg.innerHTML = `<div class="note error">${esc(e)}</div>`;
+  } finally {
+    if (kind === "save") {
+      configSaving = false;
+      doneSaving("[data-config=save]", configDirty());
+    }
   }
 }
 
@@ -1898,9 +1929,12 @@ async function fileOp(kind) {
   const file = allFiles(f.data).find((x) => x.path === f.path);
   if (!file || !s) return;
   if (kind === "revert") { f.draft = f.content; f.msg = ""; return paintFiles(); }
+  if (f.saving) return;
   try {
     const { path, draft } = f;
     if (f.root !== state.workspace.root || !fileDirty()) return;
+    f.saving = true;
+    showSaving("[data-file-op=save]");
     await api().SaveFile(path, draft, f.root);
     if (state.files !== f || f.path !== path) return;
     f.content = draft;
@@ -1908,6 +1942,8 @@ async function fileOp(kind) {
     f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
   } catch (e) {
     f.msg = `<div class="note error">${esc(e)}</div>`;
+  } finally {
+    f.saving = false;
   }
   const ta = $("#file-text");
   const pos = ta ? [ta.selectionStart, ta.scrollTop, ta.scrollLeft] : null;
@@ -2141,9 +2177,16 @@ async function yamlAction(kind) {
       y.msg = `<div class="note info">Valid: the workspace loads with it.</div>`;
     } else if (kind === "save") {
       y.saving = true;
+      showSaving("[data-yaml=save]");
       const saved = y.drafts[sec.id];
       await api().SaveServiceYAML(s.name, sec.id, saved, y.root);
       if (state.yaml !== y) return;
+      // Saved: said now; the entries and what docker compose gets for them are read again after.
+      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+      const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
+      y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
+      sec.text = saved;
+      if (state.tab === "yaml") paintYaml();
       const fresh = { service: y.service, view: y.view };
       await loadYaml(fresh);
       if (state.yaml !== y) return;
@@ -2155,9 +2198,6 @@ async function yamlAction(kind) {
       y.drafts = fresh.drafts;
       if (!anyConfigDirty()) state.config = null;
       if (!fileDirty()) state.files = { service: null };
-      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
-      const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
-      y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
       await refreshWorkspace();
     }
   } catch (e) {
@@ -3074,7 +3114,7 @@ document.addEventListener("input", (ev) => {
   if (t.id === "file-text") {
     state.files.draft = t.value;
     const dirty = state.files.draft !== state.files.content;
-    document.querySelectorAll("[data-file-op]").forEach((b) => (b.disabled = !dirty));
+    document.querySelectorAll("[data-file-op]").forEach((b) => (b.disabled = !dirty || !!state.files.saving));
     return;
   }
   if (t.id === "yaml-text") {
@@ -3082,7 +3122,7 @@ document.addEventListener("input", (ev) => {
     if (!sec) return;
     state.yaml.drafts[sec.id] = t.value;
     const dirty = yamlDirty(state.yaml);
-    document.querySelectorAll("[data-yaml=save],[data-yaml=revert]").forEach((b) => (b.disabled = !dirty));
+    document.querySelectorAll("[data-yaml=save],[data-yaml=revert]").forEach((b) => (b.disabled = !dirty || (b.dataset.yaml === "save" && state.yaml.saving)));
     return;
   }
   if (t.id === "imp-name" && state.imp) { state.imp.opts.name = t.value; return replan(); }
@@ -3091,7 +3131,7 @@ document.addEventListener("input", (ev) => {
     state.configDraft[state.configTab] = t.value;
     $("#config-msg").replaceChildren();
     const dirty = configDirty();
-    $("[data-config=save]").disabled = !dirty;
+    $("[data-config=save]").disabled = !dirty || configSaving;
     $("[data-config=revert]").disabled = !dirty;
   }
 });

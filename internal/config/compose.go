@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -208,6 +209,20 @@ type composeModel struct {
 var modelCache struct {
 	sync.Mutex
 	entries map[string]cachedModel
+	// The runs of docker compose config under way, by project: a load that comes meanwhile waits
+	// for the run's result instead of starting docker compose again (the app loads the workspace
+	// from several places at once, and after a save all of them miss the cache together).
+	flights map[string]*modelFlight
+	// gen moves with ForgetModel: a run started before it is not joined, nor kept, after it.
+	gen uint64
+}
+
+// modelFlight is a run of docker compose config under way; done closes once model or err is set.
+type modelFlight struct {
+	gen   uint64
+	done  chan struct{}
+	model []byte
+	err   error
 }
 
 type cachedModel struct {
@@ -241,22 +256,83 @@ func readComposeModel(c *Config) (*composeModel, error) {
 	modelCache.Unlock()
 	envHash := hashEnv()
 	if ok && cached.key == inputsKey(cached.inputs, envHash) {
-		var m composeModel
-		if err := json.Unmarshal(cached.model, &m); err == nil {
-			m.Scan = sc
-			return &m, nil
+		if m, err := modelOf(cached.model, sc); err == nil {
+			return m, nil
 		}
 	}
 
+	// One run of docker compose for the loads that come together.
+	modelCache.Lock()
+	if f, ok := modelCache.flights[cacheID]; ok && f.gen == modelCache.gen {
+		modelCache.Unlock()
+		<-f.done
+		if f.err != nil {
+			return nil, f.err
+		}
+		return modelOf(f.model, sc)
+	}
+	if modelCache.flights == nil {
+		modelCache.flights = map[string]*modelFlight{}
+	}
+	f := &modelFlight{gen: modelCache.gen, done: make(chan struct{})}
+	modelCache.flights[cacheID] = f
+	modelCache.Unlock()
+	defer func() {
+		modelCache.Lock()
+		if modelCache.flights[cacheID] == f {
+			delete(modelCache.flights, cacheID)
+		}
+		modelCache.Unlock()
+		close(f.done)
+	}()
+	m, inputs, err := runComposeModel(c, sc)
+	if err != nil {
+		f.err = err
+		return nil, err
+	}
+	data, err := json.Marshal(struct {
+		Resolved   map[string]any
+		Unresolved map[string]any
+	}{m.Resolved, m.Unresolved})
+	if err != nil {
+		// Not shareable (it does not happen: the model came from JSON): the ones waiting get why.
+		f.err = err
+		return m, nil
+	}
+	f.model = data
+	modelCache.Lock()
+	// Read before a ForgetModel: the files may have changed under it, it is not kept.
+	if f.gen == modelCache.gen {
+		if modelCache.entries == nil {
+			modelCache.entries = map[string]cachedModel{}
+		}
+		modelCache.entries[cacheID] = cachedModel{key: inputsKey(inputs, envHash), model: data, inputs: inputs}
+	}
+	modelCache.Unlock()
+	return m, nil
+}
+
+// modelOf is a copy of a model kept as JSON, with the caller's scan.
+func modelOf(data []byte, sc scan) (*composeModel, error) {
+	var m composeModel
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	m.Scan = sc
+	return &m, nil
+}
+
+// runComposeModel runs docker compose config on the project: the model, and the files compose read.
+func runComposeModel(c *Config, sc scan) (*composeModel, []string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	// A docker compose too old says so in words, not with an error of a flag it does not know.
 	if err := composeNewEnough(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	profiles, err := composeOutput(ctx, c, "config", "--profiles")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	base := []string{}
 	for _, p := range strings.Fields(profiles) {
@@ -280,18 +356,18 @@ func readComposeModel(c *Config) (*composeModel, error) {
 	}()
 	wg.Wait()
 	if errUnresolved != nil {
-		return nil, errUnresolved
+		return nil, nil, errUnresolved
 	}
 	if errResolved != nil {
-		return nil, errResolved
+		return nil, nil, errResolved
 	}
 	m := &composeModel{Scan: sc}
 	if m.Resolved, err = decodeModel(resolved); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if withEnvFiles {
 		if m.Unresolved, err = decodeModel(unresolved); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		// docker compose before 2.35 has no --no-env-resolution: the env files and the inline
@@ -310,18 +386,7 @@ func readComposeModel(c *Config) (*composeModel, error) {
 			inputs = append(inputs, f.path)
 		}
 	}
-	if data, err := json.Marshal(struct {
-		Resolved   map[string]any
-		Unresolved map[string]any
-	}{m.Resolved, m.Unresolved}); err == nil {
-		modelCache.Lock()
-		if modelCache.entries == nil {
-			modelCache.entries = map[string]cachedModel{}
-		}
-		modelCache.entries[cacheID] = cachedModel{key: inputsKey(inputs, envHash), model: data, inputs: inputs}
-		modelCache.Unlock()
-	}
-	return m, nil
+	return m, inputs, nil
 }
 
 // ForgetModel drops what was read of the workspace's compose project: the next load reads it again.
@@ -329,7 +394,39 @@ func readComposeModel(c *Config) (*composeModel, error) {
 func ForgetModel() {
 	modelCache.Lock()
 	modelCache.entries = nil
+	modelCache.gen++
 	modelCache.Unlock()
+}
+
+// ForgetModelOf is ForgetModel for a change of one file: only when docker compose read it (a compose
+// file, an env file). A file compose does not read (one a container mounts) keeps the model, so
+// saving it does not cost a run of docker compose.
+func ForgetModelOf(path string) {
+	path = filepath.Clean(path)
+	modelCache.Lock()
+	defer modelCache.Unlock()
+	// A run under way may read the file either way: it is not kept.
+	forget := len(modelCache.flights) > 0
+	for _, e := range modelCache.entries {
+		for _, f := range e.inputs {
+			if samePathName(f, path) {
+				forget = true
+			}
+		}
+	}
+	if forget {
+		modelCache.entries = nil
+		modelCache.gen++
+	}
+}
+
+// samePathName tells whether two cleaned paths name the same file (Windows and macOS: case aside).
+func samePathName(a, b string) bool {
+	a = filepath.Clean(a)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func inputsKey(files []string, envHash string) string {
