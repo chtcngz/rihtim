@@ -4,6 +4,8 @@
 // indentation, a replace, a fold) and goes back past it. Each edit keeps the text before it, with its
 // folds and selection; typing in a row (letters, or deleting) is one step, as in IntelliJ.
 //
+// The keys below are the defaults; Settings › Keymap changes them (keymap.js).
+//
 //   Ctrl+Z / Ctrl+Shift+Z        undo / redo
 //   Ctrl+D                       duplicate the line (or the selection)
 //   Ctrl+Y (⌘⌫)                  delete the line
@@ -21,7 +23,6 @@
 //   Ctrl+C / Ctrl+X, nothing selected: copy / cut the line (pasted again above the caret's line)
 "use strict";
 
-const ED_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 const ED_UNDO_MAX = 1000;          // steps kept
 const ED_UNDO_CHARS = 40_000_000;  // characters kept over all the steps (the oldest go first)
 const ED_MERGE_MS = 2000;          // typing within this of the last key is the same step
@@ -593,40 +594,13 @@ document.addEventListener("paste", (ev) => {
 
 // --- the keys -------------------------------------------------------------------------------------------------
 
-// edLetter: the letter a key types (by the layout; else by its place on the keyboard).
-function edLetter(ev) {
-  const k = ev.key && ev.key.length === 1 ? ev.key.toLowerCase() : "";
-  if (/^[a-z]$/.test(k)) return k;
-  return ev.code && ev.code.startsWith("Key") ? ev.code.slice(3).toLowerCase() : k;
-}
-
-// edKey: what a key does in an editor ("" : nothing of these).
+// edKey: what a key does in an editor ("" : nothing of these). The keys are the keymap's (keymap.js),
+// which the user can change in Settings › Keymap.
+const ED_ACTS = ["undo", "redo", "duplicate", "deleteLine", "toggleCase", "lineComment", "blockComment", "lineUp",
+  "lineDown", "stmtUp", "stmtDown", "extend", "shrink", "gotoLine", "join", "newLineBelow", "newLineAbove", "indent",
+  "unindent", "home", "homeSelect", "scrollUp", "scrollDown"];
 function edKey(ev) {
-  const mod = ED_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-  const none = !ev.ctrlKey && !ev.metaKey && !ev.altKey;
-  const L = edLetter(ev), k = ev.key, sh = ev.shiftKey, alt = ev.altKey;
-  const slash = ev.code === "Slash" || ev.code === "NumpadDivide";
-  if (mod && !alt && L === "z") return sh ? "redo" : "undo";
-  if (mod && !alt && !sh && L === "d") return "duplicate";
-  if (!ED_MAC && mod && !alt && !sh && L === "y") return "deleteLine";
-  if (ED_MAC && mod && !alt && !sh && k === "Backspace") return "deleteLine";
-  if (mod && !alt && sh && L === "u") return "toggleCase";
-  if (mod && (slash || k === "/")) {
-    if (ED_MAC ? alt : sh && slash) return "blockComment";
-    return alt ? "" : "lineComment";
-  }
-  if (alt && sh && !ev.ctrlKey && !ev.metaKey && (k === "ArrowUp" || k === "ArrowDown")) return k === "ArrowUp" ? "lineUp" : "lineDown";
-  if (mod && sh && !alt && (k === "ArrowUp" || k === "ArrowDown")) return k === "ArrowUp" ? "stmtUp" : "stmtDown";
-  if (ED_MAC ? alt && !sh && !ev.metaKey && !ev.ctrlKey && (k === "ArrowUp" || k === "ArrowDown") : mod && !alt && L === "w") {
-    return (ED_MAC ? k === "ArrowUp" : !sh) ? "extend" : "shrink";
-  }
-  if (mod && !alt && !sh && L === (ED_MAC ? "l" : "g")) return "gotoLine";
-  if ((ED_MAC ? ev.ctrlKey && !ev.metaKey : mod) && sh && !alt && L === "j") return "join";
-  if (k === "Enter" && sh && !ev.ctrlKey && !ev.metaKey && !alt) return "newLineBelow";
-  if (k === "Enter" && !sh && (ED_MAC ? ev.metaKey && alt : ev.ctrlKey && alt)) return "newLineAbove";
-  if (k === "Tab" && none) return sh ? "unindent" : "indent";
-  if (k === "Home" && none) return sh ? "homeSelect" : "home";
-  if (!ED_MAC && mod && !alt && !sh && (k === "ArrowUp" || k === "ArrowDown")) return k === "ArrowUp" ? "scrollUp" : "scrollDown";
+  for (const act of ED_ACTS) if (kmIs(ev, "editor." + act)) return act;
   return "";
 }
 

@@ -205,10 +205,8 @@ function firstVisible() {
 
 function renderSidebar() {
   const ws = state.workspace;
-  const gateway = ws && ws.gatewayKind !== "none" && ws.gatewayUrl;
-  $("#gateway-link").hidden = !gateway;
-  $("#gateway-link").textContent = gateway ? "Gateway" : "";
-  $("#gateway-link").title = gateway ? `${ws.gatewayUrl} · its routes in the Traefik tab` : "";
+  $("#settings-link").classList.toggle("selected", state.view === "settings");
+  $("#settings-link").title = `Settings: the keymap${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
@@ -403,6 +401,7 @@ function render() {
   if (state.view === "import") return renderImport(main);
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
+  if (state.view === "settings") return renderPrefs(main);
 }
 
 // Leaves the welcome screen for the services once the workspace is known to load and has some; tells
@@ -2955,18 +2954,6 @@ document.addEventListener("click", async (ev) => {
   const d = el.dataset;
   const name = state.selected;
 
-  if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) {
-    // The gateway's root is often nobody's route (a 404): its Traefik tab lists the routes instead.
-    const gw = gatewayName();
-    if (gw !== state.selected) {
-      if (!await canLeave(false)) return;
-      resetService();
-      state.selected = gw;
-    }
-    state.view = "service";
-    state.tab = "traefik";
-    return render();
-  }
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
     if (state.selected !== d.select) {
@@ -3316,9 +3303,8 @@ document.addEventListener("change", (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
-  const mod = ev.ctrlKey || ev.metaKey;
   // Ctrl+K opens the services' popup (goto.js); here only when another dialog is open over the screen.
-  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
+  if (kmIs(ev, "nav.services") && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
     ev.preventDefault();
     $("#service-search").focus();
     $("#service-search").select();
@@ -3336,10 +3322,11 @@ document.addEventListener("keydown", (ev) => {
   }
   if (ev.key === "Enter" && ev.target.id === "trace-url") { ev.preventDefault(); return traceURL(ev.target.value); }
   const find = $("#dk-log-filter") || $("#log-filter");
-  if (mod && ev.key === "f" && find) { ev.preventDefault(); find.focus(); find.select(); }
-  if (mod && ev.key === "s" && state.view === "config") { ev.preventDefault(); configAction("save"); }
-  if (mod && ev.key === "s" && state.view === "service" && state.tab === "files" && $("#file-text") && !$("#file-text").readOnly) { ev.preventDefault(); fileOp("save"); }
-  if (mod && ev.key === "s" && state.view === "service" && state.tab === "yaml" && $("#yaml-text")) { ev.preventDefault(); yamlAction("save"); }
+  if (kmIs(ev, "files.filter") && find) { ev.preventDefault(); find.focus(); find.select(); }
+  const save = kmIs(ev, "files.save");
+  if (save && state.view === "config") { ev.preventDefault(); configAction("save"); }
+  if (save && state.view === "service" && state.tab === "files" && $("#file-text") && !$("#file-text").readOnly) { ev.preventDefault(); fileOp("save"); }
+  if (save && state.view === "service" && state.tab === "yaml" && $("#yaml-text")) { ev.preventDefault(); yamlAction("save"); }
   if (ev.target.id === "ref-input" && state.branchMenu.service === state.selected) {
     const m = state.branchMenu, shown = matchingBranches();
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {

@@ -6,6 +6,7 @@
   <title>Rıhtım</title>
   <link rel="stylesheet" href="vendor/xterm.css">
   <link rel="stylesheet" href="style.css">
+  <script src="keymap.js"></script>
   <script src="appearance.js"></script>
 </head>
 <body>
@@ -13,7 +14,7 @@
     <aside class="sidebar">
       <header class="brand">
         <div class="logo"><span class="anchor">⚓</span>Rıht<span>ım</span></div>
-        <button class="link small" id="gateway-link" title="The gateway's routes, in its Traefik tab"></button>
+        <button class="link small" id="settings-link" data-view="settings" title="Settings: the keymap">Settings</button>
       </header>
       <div class="stack-actions">
         <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks">▶ Start all</button>
@@ -60,6 +61,7 @@
   <script src="variant.js"></script>
   <script src="confirm.js"></script>
   <script src="goto.js"></script>
+  <script src="prefs.js"></script>
   <script src="restart.js"></script>
   <script src="switch.js"></script>
   <script src="plugins.js"></script>

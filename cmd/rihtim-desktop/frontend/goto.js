@@ -261,7 +261,7 @@ function gtScore(q, x) {
 }
 
 async function gtFiles() {
-  const g = gtShell("files", `<div class="gt-head"><span class="gt-title">Files</span><span class="gt-sub">${GT_KEY.mod}N</span></div>
+  const g = gtShell("files", `<div class="gt-head"><span class="gt-title">Files</span><span class="gt-sub">${kmShort("nav.gotoFile")}</span></div>
     <input type="text" class="gt-q" placeholder="File name (name:line goes to the line)" spellcheck="false" autocomplete="off">
     <div class="gt-list">${loadingNote("Reading the files…")}</div>`);
   const q = g.back.querySelector(".gt-q");
@@ -310,7 +310,7 @@ function gtFilesPaint() {
 // --- Ctrl+K: a service -------------------------------------------------------------------------------------
 
 function gtServices() {
-  const g = gtShell("services", `<div class="gt-head"><span class="gt-title">Services</span><span class="gt-sub">${GT_KEY.mod}K</span></div>
+  const g = gtShell("services", `<div class="gt-head"><span class="gt-title">Services</span><span class="gt-sub">${kmShort("nav.services")}</span></div>
     <input type="text" class="gt-q" placeholder="Service name, image or profile" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   const q = g.back.querySelector(".gt-q");
@@ -369,8 +369,8 @@ function gtServicesPaint(first = false) {
 // --- Ctrl+E: the files worked on last --------------------------------------------------------------------
 
 function gtRecentOpen() {
-  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">Recent Files</span><span class="gt-sub">${GT_KEY.mod}E · the last ${GT_RECENT_MAX}</span><span class="spacer"></span>
-      <label class="check gt-sub" title="Only the files saved from the app (${GT_KEY.mod}E again)"><input type="checkbox" class="gt-edited"> Show edited only</label></div>
+  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">Recent Files</span><span class="gt-sub">${kmShort("nav.recentFiles")} · the last ${GT_RECENT_MAX}</span><span class="spacer"></span>
+      <label class="check gt-sub" title="Only the files saved from the app (${kmShort("nav.recentFiles")} again)"><input type="checkbox" class="gt-edited"> Show edited only</label></div>
     <input type="text" class="gt-q" placeholder="Type to filter" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   const q = g.back.querySelector(".gt-q");
@@ -454,7 +454,7 @@ function gtFindOpen(replace) {
   const tog = (k, label, title, key) => `<button class="gt-tog ${gtFind[k] ? "on" : ""}" data-gt-tog="${k}" title="${title} (${GT_KEY.alt}${key})">${label}</button>`;
   const scopes = [["", "All files"], ["@config", "Configuration"], ...(state.services || []).map((s) => [s.name, s.label])];
   const g = gtShell("find", `<div class="gt-head"><span class="gt-title">${replace ? "Replace in Files" : "Find in Files"}</span><span class="gt-sub gt-count"></span><span class="spacer"></span>
-      <span class="gt-sub">${GT_KEY.mod}${GT_KEY.shift}F find · ${GT_KEY.mod}${GT_KEY.shift}R replace</span></div>
+      <span class="gt-sub">${kmShort("nav.findInFiles")} find · ${kmShort("nav.replaceInFiles")} replace</span></div>
     <div class="gt-frow">
       <label>In <select class="gt-scope">${scopes.map(([v, l]) => `<option value="${esc(v)}" ${v === gtFind.service ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
       <label>File mask <input type="text" class="gt-mask" placeholder="*.yml, !*.env" spellcheck="false" autocomplete="off"></label>
@@ -711,13 +711,11 @@ function gtToggle(k) {
 
 const GT_TABS = [["all", "All"], ["services", "Services"], ["files", "Files"], ["actions", "Actions"], ["text", "Text"]];
 const gtEvery = { tab: "all", q: "" };
-let gtShiftAt = 0; // the last lone Shift press: a second within 350 ms opens Search Everywhere
 
 // gtActions: what the app does, by name: its screens, the stack's buttons, the popups, the open
 // service's tabs.
 function gtActions() {
   const click = (sel) => () => { const el = document.querySelector(sel); if (el && !el.disabled) el.click(); };
-  const K = GT_KEY;
   const out = [
     { label: "Start all", hint: "every service that is on", run: click('[data-action="up"]') },
     { label: "Update all", hint: "rebuild and pull, then restart", run: click('[data-action="update-all"]') },
@@ -728,11 +726,13 @@ function gtActions() {
     { label: "Activity", hint: "screen: tasks and audit log", run: click('[data-view="activity"]') },
     { label: "Configuration", hint: "screen: rihtim.yaml and .env", run: click('[data-view="config"]') },
     { label: "Workspaces", hint: "screen", run: click('[data-view="workspaces"]') },
-    { label: "Find in Files", hint: `${K.mod}${K.shift}F`, run: () => gtFindOpen(false) },
-    { label: "Replace in Files", hint: `${K.mod}${K.shift}R`, run: () => gtFindOpen(true) },
-    { label: "Go to File", hint: `${K.mod}N`, run: () => gtFiles() },
-    { label: "Recent Files", hint: `${K.mod}E`, run: () => gtRecentOpen() },
-    { label: "Go to Service", hint: `${K.mod}K`, run: () => gtServices() },
+    { label: "Settings", hint: `screen: the keymap${kmShort("view.settings") ? " · " + kmShort("view.settings") : ""}`, run: click('[data-view="settings"]') },
+    { label: "Keymap", hint: "Settings › Keymap: change the shortcuts", run: click('[data-view="settings"]') },
+    { label: "Find in Files", hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
+    { label: "Replace in Files", hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
+    { label: "Go to File", hint: kmShort("nav.gotoFile"), run: () => gtFiles() },
+    { label: "Recent Files", hint: kmShort("nav.recentFiles"), run: () => gtRecentOpen() },
+    { label: "Go to Service", hint: kmShort("nav.services"), run: () => gtServices() },
   ];
   const s = svc(state.selected);
   if (s) {
@@ -745,7 +745,7 @@ function gtActions() {
 
 function gtAllOpen() {
   const tabs = GT_TABS.map(([k, l]) => `<button class="gt-tab ${k === gtEvery.tab ? "on" : ""}" data-gt-tab="${k}">${l}</button>`).join("");
-  const g = gtShell("all", `<div class="gt-head gt-tabs">${tabs}<span class="spacer"></span><span class="gt-sub">${GT_KEY.shift}${GT_KEY.shift.replace("+", "")} · Tab: next tab</span></div>
+  const g = gtShell("all", `<div class="gt-head gt-tabs">${tabs}<span class="spacer"></span><span class="gt-sub">${kmShort("nav.searchEverywhere")} · Tab: next tab</span></div>
     <input type="text" class="gt-q" placeholder="Services, files, actions and text" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   g.seq = 0;
@@ -941,23 +941,20 @@ async function gtService(name) {
 const gtUsable = () => state.workspace && state.workspace.root && !state.workspace.error;
 
 window.addEventListener("keydown", (ev) => {
-  // Shift twice: Search Everywhere.
-  if (ev.key === "Shift" && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-    const now = Date.now();
-    if (now - gtShiftAt < 350 && !(gt && gt.kind === "all") && !document.querySelector(".modal-back:not(.gt-back)") && gtUsable()) {
-      gtShiftAt = 0;
-      gtAllOpen();
-      return;
-    }
-    gtShiftAt = now;
-  } else if (ev.key !== "Shift") gtShiftAt = 0;
-  const mod = GT_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-  if (mod && !ev.altKey) {
-    const kind = ev.shiftKey ? { KeyF: "find", KeyR: "replace" }[ev.code] : { KeyN: "files", KeyE: "recent", KeyK: "services" }[ev.code];
-    // Another dialog open (a question, a container's files): its keys. A terminal keeps Ctrl+E, Ctrl+N and Ctrl+K.
+  // The keys are the keymap's (keymap.js, Settings › Keymap). Shift twice: Search Everywhere.
+  const kinds = { "nav.searchEverywhere": "all", "nav.findInFiles": "find", "nav.replaceInFiles": "replace", "nav.gotoFile": "files", "nav.recentFiles": "recent", "nav.services": "services" };
+  const id = Object.keys(kinds).find((k) => kmIs(ev, k));
+  const kind = id && kinds[id];
+  if (kind === "all") {
+    if (!(gt && gt.kind === "all") && !document.querySelector(".modal-back:not(.gt-back)") && gtUsable()) gtAllOpen();
+    return;
+  }
+  if (kind) {
+    // Another dialog open (a question, a container's files): its keys. A terminal keeps its keys
+    // without Shift (Ctrl+E, Ctrl+N, Ctrl+K…).
     const other = document.querySelector(".modal-back:not(.gt-back)");
     const term = !GT_MAC && !ev.shiftKey && ev.target && ev.target.closest && ev.target.closest(".xterm");
-    if (kind && !other && !term) {
+    if (!other && !term) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
       if (!gtUsable()) return toast("No workspace", "Open a workspace first: the search goes through its files.");
