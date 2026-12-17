@@ -75,8 +75,8 @@ function settingsToolbarHTML() {
   return `<span class="dot ${d.running ? "docker" : ""}"></span>
     <span>${dsEngineLabel(d)} ${ds.task ? `<span class="dim">· ${esc(ds.task)}… <button class="link" data-view="activity">Activity</button></span>` : d.running ? "runs" : "is stopped"}</span>
     ${d.running
-      ? `<button class="btn" data-ds-engine="restart" ${busy}>↻ Restart</button><button class="btn danger" data-ds-engine="stop" ${busy}>■ Stop</button>`
-      : `<button class="btn primary" data-ds-engine="start" ${busy}>▶ Start</button>`}
+      ? `<button class="btn" data-ds-engine="restart" ${busy}>${IC.restart}Restart</button><button class="btn danger" data-ds-engine="stop" ${busy}>${IC.stop}Stop</button>`
+      : `<button class="btn primary" data-ds-engine="start" ${busy}>${IC.play}Start</button>`}
     <span class="spacer"></span>
     ${n ? `<span class="dim small">${n} change${n > 1 ? "s" : ""}</span><button class="btn" data-ds-discard ${busy}>Discard</button>` : ""}
     <button class="btn primary" data-ds-apply ${n && !ds.task ? "" : "disabled"} title="${d.running ? "Restarts engine to apply daemon.json / WSL changes" : "Saved for next start"}">${d.running ? "Apply and restart…" : "Save"}</button>`;

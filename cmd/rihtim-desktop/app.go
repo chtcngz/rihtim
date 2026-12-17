@@ -164,6 +164,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	closeAllHostTerminals()
 	if icon := a.notificationIcon(); icon != nil {
 		icon.quit()
 	}

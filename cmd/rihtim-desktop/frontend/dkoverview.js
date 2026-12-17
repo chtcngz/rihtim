@@ -18,7 +18,7 @@ const AL_KINDS = {
 };
 const AL_ORDER = ["crash", "gaveup", "unhealthy", "closed"];
 
-const al = { ignored: alLoadIgnored(), showIgnored: false };
+const al = { ignored: alLoadIgnored(), showIgnored: false, qlCollapsed: false, qlShowStopped: false };
 
 function alLoadIgnored() {
   try { return new Set(JSON.parse(localStorage.getItem(AL_KEY) || "[]")); } catch (e) { return new Set(); }
@@ -92,8 +92,8 @@ function alarmRowHTML(a, ignored) {
     <span class="small dim al-detail" title="${esc(a.status || "")}">${esc(detail)}</span>
     <span class="spacer"></span>
     ${busy ? `<span class="spin">●</span>` : `<span class="al-acts">
-      <button class="btn small-btn" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}">≡ Logs</button>
-      <button class="btn small-btn" data-dk-act="${k.act}" data-id="${esc(a.id)}">${k.actLabel}</button>
+      <button class="btn small-btn" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}">${IC.logs}Logs</button>
+      <button class="btn small-btn" data-dk-act="${k.act}" data-id="${esc(a.id)}">${k.act === "start" ? IC.play : IC.restart}${k.act === "start" ? "Start" : "Restart"}</button>
       ${ignored ? `<button class="btn small-btn" data-al-unignore="${esc(a.key)}" title="Alarm about it again">Unignore</button>`
         : `<button class="btn small-btn" data-al-ignore="${esc(a.key)}" title="Hide it until it recovers or happens again">Ignore</button>`}
     </span>`}
@@ -135,12 +135,15 @@ function alarmStripHTML() {
 
 // --- Quick Links -----------------------------------------------------------------------------------------
 
-// The links of each compose project together; a stopped container's are dimmed and open nothing.
+// The links of each compose project together; active links shown by default, stopped ones toggled on demand.
 function quickLinksHTML() {
   const links = dk.quickLinks || [];
   if (!links.length) return "";
+  const upTotal = links.filter((l) => l.running).length;
+  const stoppedTotal = links.length - upTotal;
+  const visible = al.qlShowStopped ? links : links.filter((l) => l.running);
   const groups = new Map();
-  for (const l of links) {
+  for (const l of visible) {
     const p = l.project || "";
     if (!groups.has(p)) groups.set(p, []);
     groups.get(p).push(l);
@@ -157,12 +160,19 @@ function quickLinksHTML() {
         ${kind(l)}<span class="ql-label">${esc(l.label)}</span>
         ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}</span>`;
   return `<div class="card quick-links">
-    <h2>Quick Links / Routes <span class="hint">by project · Traefik routes, containers' local names and exposed ports · stopped ones are dimmed</span></h2>
-    ${list.map((g) => `<div class="ql-group${g.up ? "" : " down"}">
+    <div class="ql-head-row ${al.qlCollapsed ? "collapsed" : ""}">
+      <button class="ql-toggle" data-ql-collapse aria-expanded="${!al.qlCollapsed}">
+        <span>${al.qlCollapsed ? "▸" : "▾"}</span>Active Quick Links
+      </button>
+      ${upTotal ? `<span class="tag on">${upTotal} running</span>` : `<span class="tag">none running</span>`}
+      <span class="spacer" style="flex:1"></span>
+      ${stoppedTotal ? `<button class="link small" data-ql-stopped>${al.qlShowStopped ? "Hide stopped" : `Show ${stoppedTotal} stopped`}</button>` : ""}
+    </div>
+    ${al.qlCollapsed ? "" : (list.length ? list.map((g) => `<div class="ql-group${g.up ? "" : " down"}">
       <div class="ql-ghead"><b>${g.project ? esc(g.project) : "Other"}</b>
         <span class="small dim">${g.up === g.links.length ? `${g.up} link${g.up === 1 ? "" : "s"}` : g.up ? `${g.up} of ${g.links.length} up` : "stopped"}</span></div>
       <div class="ql-list">${g.links.map(item).join("")}</div>
-    </div>`).join("")}
+    </div>`).join("") : `<div class="small dim">No active links right now.${stoppedTotal ? ` Click <b>Show ${stoppedTotal} stopped</b> to inspect stopped routes and ports.` : ""}</div>`)}
   </div>`;
 }
 
@@ -284,12 +294,14 @@ document.addEventListener("click", (ev) => {
     if (b && !b.disabled) return closePrunePreview(b.dataset.pv === "go");
     return;
   }
-  const el = ev.target.closest("[data-al-ignore],[data-al-unignore],[data-al-show]");
+  const el = ev.target.closest("[data-al-ignore],[data-al-unignore],[data-al-show],[data-ql-collapse],[data-ql-stopped]");
   if (!el) return;
   const d = el.dataset;
   if (d.alIgnore) { for (const k of d.alIgnore.split(" ")) al.ignored.add(k); alSaveIgnored(); }
   else if (d.alUnignore) { al.ignored.delete(d.alUnignore); alSaveIgnored(); }
   else if (d.alShow !== undefined) al.showIgnored = !al.showIgnored;
+  else if (d.qlCollapse !== undefined) al.qlCollapsed = !al.qlCollapsed;
+  else if (d.qlStopped !== undefined) { al.qlShowStopped = !al.qlShowStopped; al.qlCollapsed = false; }
   paintDocker();
 });
 

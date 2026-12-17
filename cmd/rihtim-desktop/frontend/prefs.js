@@ -5,7 +5,7 @@
 "use strict";
 
 const PF = {
-  tab: "keymap",
+  tab: "general", // general | appearance | keymap
   q: "",          // the search in the actions' names
   byKey: "",      // the key the list is filtered by ("Find by shortcut")
   folded: new Set(),
@@ -13,11 +13,19 @@ const PF = {
   finding: false, // recording the key to filter by
 };
 
+const PF_TABS = [["general", "General"], ["appearance", "Appearance"], ["keymap", "Keymap"]];
+
 function renderPrefs(main) {
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Settings</h1><span class="full-name">The app's own settings, kept on this computer</span></div><div style="height:14px"></div></div>
-    <div class="tabs"><button class="tab ${PF.tab === "keymap" ? "active" : ""}" data-pf-tab="keymap">Keymap</button></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>App Settings</h1><span class="full-name">Desktop preferences, appearance and keyboard shortcuts kept on this computer</span></div></div>
+    <div class="tabs">${PF_TABS.map(([k, l]) => `<button class="tab ${PF.tab === k ? "active" : ""}" data-pf-tab="${k}">${l}</button>`).join("")}</div>
     <div class="body" id="pf-body"></div>`;
   paintPrefs();
+  if (PF.tab === "general" && !state.home && typeof loadHome === "function") {
+    loadHome().then(() => { if (state.view === "settings" && PF.tab === "general") paintPrefs(); });
+  }
+  if (PF.tab === "general" && typeof htLoadShells === "function") {
+    htLoadShells();
+  }
 }
 
 function paintPrefs() {
@@ -25,10 +33,113 @@ function paintPrefs() {
   if (!body || state.view !== "settings") return;
   const focus = document.activeElement && document.activeElement.id === "pf-q";
   const sc = body.querySelector(".scroll"), top = sc ? sc.scrollTop : 0;
-  body.innerHTML = pfKeymap();
+  body.innerHTML = PF.tab === "general" ? pfGeneral() : PF.tab === "appearance" ? pfAppearance() : pfKeymap();
   const s = body.querySelector(".scroll");
   if (s) s.scrollTop = top;
-  if (focus) { const q = document.getElementById("pf-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  if (focus) { const q = document.getElementById("pf-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+}
+
+function pfGeneral() {
+  const ws = state.workspace || {};
+  const home = state.home;
+  const th = typeof hlThresholds === "function" ? hlThresholds() : null;
+  const htMode = typeof htPrefs === "object" ? htPrefs.mode : "embedded";
+  const htShell = typeof htPrefs === "object" ? htPrefs.shell : "auto";
+  const htStyle = typeof htPrefs === "object" ? htPrefs.style : "warp";
+  const shells = typeof htShells === "function" ? htShells() : [];
+  const termKey = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
+  return `<div class="scroll"><div class="pf-cards">
+    <div class="pf-card">
+      <h2>Desktop &amp; Tray</h2>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Desktop notifications</b><span>Notify when a container crashes unexpectedly or a background task finishes</span></div>
+        <label class="check"><input type="checkbox" id="notif" ${ws.notifications ? "checked" : ""}> Enabled</label>
+      </div>
+      ${ws.tray || state.trayReady ? `<div class="pf-row">
+        <div class="pf-row-info"><b>Keep running in system tray</b><span>Closing the window hides Rıhtım in the tray so crash watchers, auto-prune and backups keep running. Quit Rıhtım is in the tray menu.</span></div>
+        <label class="check"><input type="checkbox" id="keep-tray" ${ws.keepInTray ? "checked" : ""}> Keep in tray</label>
+      </div>` : ""}
+    </div>
+    <div class="pf-card">
+      <h2>Workspace Terminal ${termKey ? `<span class="dim small mono" style="font-weight:400;margin-left:6px">${esc(termKey)}</span>` : ""}</h2>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Open mode</b><span>Run local shells inside Rıhtım's resizable bottom panel, or launch your system's external terminal window directly.</span></div>
+        <div class="seg">
+          <button class="${htMode !== "external" ? "on" : ""}" data-ht-pref-mode="embedded">Embedded in Rıhtım</button>
+          <button class="${htMode === "external" ? "on" : ""}" data-ht-pref-mode="external">External terminal</button>
+        </div>
+      </div>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Default shell</b><span>Shell started when you open a workspace terminal. You can pick any installed shell anytime from the terminal's + ▾ menu.</span></div>
+        <select id="ht-pref-shell" style="min-width:190px">
+          <option value="auto" ${htShell === "auto" ? "selected" : ""}>Auto${shells.length ? ` (${esc(shells[0].name)})` : ""}</option>
+          ${shells.map((sh) => `<option value="${esc(sh.id)}" ${htShell === sh.id ? "selected" : ""}>${esc(sh.name)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Color palette &amp; typography</b><span>Warp style uses JetBrains Mono with airy line spacing and high-contrast Warp ANSI colors in both workspace and container terminals.</span></div>
+        <div class="seg">
+          <button class="${htStyle !== "rihtim" ? "on" : ""}" data-ht-pref-style="warp">✦ Warp</button>
+          <button class="${htStyle === "rihtim" ? "on" : ""}" data-ht-pref-style="rihtim">Rıhtım Classic</button>
+        </div>
+      </div>
+    </div>
+    <div class="pf-card">
+      <h2>Workspaces Folder</h2>
+      <div class="pf-row">
+        <div class="pf-row-info">
+          <b>Default location for imported projects and unpacked bundles</b>
+          <span class="mono selectable">${home ? esc(home.dir) : "Loading…"} ${home && home.isDefault ? `<span class="tag">default</span>` : ""}</span>
+        </div>
+        <div class="row">
+          ${home ? `<button class="btn" data-reveal="${esc(home.dir)}">${IC.folder}Folder</button>` : ""}
+          <button class="btn" data-home="choose">Change…</button>
+          ${home && !home.isDefault ? `<button class="btn" data-home="reset" title="${esc(home.default)}">Default</button>` : ""}
+        </div>
+      </div>
+      ${home && home.synced ? `<div class="note warn small" style="margin:0">This folder is cloud-synced (OneDrive/Dropbox). Keep mounted files <i>Always keep on this device</i> or choose a local folder outside sync.</div>` : ""}
+    </div>
+    <div class="pf-card">
+      <h2>Disk &amp; Cleanup Warnings</h2>
+      <div class="pf-row">
+        <div class="pf-row-info">
+          <b>Sidebar health notices</b>
+          <span>${th ? `Warn when a drive has under ${th.driveWarnPct}% / ${th.driveWarnGB} GB free, or Docker can reclaim over ${th.dockerWarnGB} GB.` : "Configure when low disk space and reclaimable Docker storage show alerts."}</span>
+        </div>
+        <button class="btn" data-health-settings>Configure thresholds…</button>
+      </div>
+    </div>
+  </div></div>`;
+}
+
+function pfAppearance() {
+  const curTheme = typeof look === "object" ? look.theme : "dark";
+  const curSize = typeof look === "object" ? look.size : 13;
+  const defSize = typeof LOOK_DEFAULT === "number" ? LOOK_DEFAULT : 13;
+  return `<div class="scroll"><div class="pf-cards">
+    <div class="pf-card">
+      <h2>Theme</h2>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Color mode</b><span>Updates syntax highlighting, logs, container terminals and the window title bar together. You can also toggle quickly from ◐ at the bottom of the sidebar.</span></div>
+        <div class="seg">
+          <button class="${curTheme === "dark" ? "on" : ""}" data-look-theme="dark">Dark</button>
+          <button class="${curTheme === "light" ? "on" : ""}" data-look-theme="light">Light</button>
+          <button class="${curTheme === "system" ? "on" : ""}" data-look-theme="system">System</button>
+        </div>
+      </div>
+    </div>
+    <div class="pf-card">
+      <h2>Typography &amp; Scale</h2>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>Interface text size</b><span>Scales UI text and code editor lines (12–16 px). Shortcuts: Ctrl + / − / 0.</span></div>
+        <div class="seg">
+          <button data-look-size="-1" ${curSize <= 12 ? "disabled" : ""} title="Smaller (Ctrl −)">A−</button>
+          <button data-look-size="0" class="${curSize === defSize ? "on" : ""}" title="Reset to default (Ctrl 0)">${curSize}px</button>
+          <button data-look-size="1" ${curSize >= 16 ? "disabled" : ""} title="Larger (Ctrl +)">A+</button>
+        </div>
+      </div>
+    </div>
+  </div></div>`;
 }
 
 // pfMatches: whether an action is shown, for the search and the key filtered by.
@@ -201,6 +312,8 @@ document.addEventListener("click", (ev) => {
     return pfApply(d.kmDlg === "remove");
   }
   if (state.view !== "settings") return;
+  if (d.htPrefMode && typeof htSetPref === "function") return htSetPref({ mode: d.htPrefMode });
+  if (d.htPrefStyle && typeof htSetPref === "function") return htSetPref({ style: d.htPrefStyle });
   if (d.pfTab) { PF.tab = d.pfTab; return renderPrefs(document.getElementById("main")); }
   if (d.pfFold) {
     if (PF.folded.has(d.pfFold)) PF.folded.delete(d.pfFold); else PF.folded.add(d.pfFold);
@@ -231,6 +344,12 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "pf-q") { PF.q = ev.target.value; paintPrefs(); }
 });
 
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "ht-pref-shell" && typeof htSetPref === "function") {
+    htSetPref({ shell: ev.target.value });
+  }
+});
+
 // Leaving the page stops a "Find by shortcut" that waits for its key.
 document.addEventListener("click", () => {
   if (PF.finding && state.view !== "settings") { PF.finding = false; KM.recorder = null; }
@@ -245,5 +364,6 @@ window.addEventListener("keydown", (ev) => {
   render();
 }, true);
 
-// The keys a button's title names change with the keymap.
+// The keys a button's title names change with the keymap; appearance changes sync the Appearance tab.
 document.addEventListener("keymap:change", () => { if (typeof renderSidebar === "function" && state.workspace !== undefined) renderSidebar(); });
+document.addEventListener("look:change", () => { if (typeof state !== "undefined" && state.view === "settings" && PF.tab === "appearance") paintPrefs(); });

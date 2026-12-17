@@ -146,9 +146,9 @@ function paintFilesModal(host) {
       <div class="cf-side">
         <div class="cf-tools">
           <input id="cf-filter" type="search" placeholder="Filter this folder" value="${esc(f.filter)}" spellcheck="false">
-          <button class="icon-btn" data-cf-new="file" title="New file">＋</button>
-          <button class="icon-btn" data-cf-new="dir" title="New folder">${SVG_FOLDER}</button>
-          <button class="btn" data-cf-upload title="Put files of this computer in this folder">Upload…</button>
+          <button class="icon-btn" data-cf-new="file" title="New file">${IC.plus}</button>
+          <button class="icon-btn" data-cf-new="dir" title="New folder">${IC.folder}</button>
+          <button class="btn" data-cf-upload title="Put files of this computer in this folder">${IC.upload}Upload…</button>
         </div>
         <div class="cf-list" id="cf-list"></div>
       </div>
@@ -173,7 +173,7 @@ function paintCfBar() {
   const parts = f.dir.split("/").filter(Boolean);
   const m = f.dir && cfMount(f.dir);
   el.innerHTML = `<button class="icon-btn" data-cf-go="${esc(cfParent(f.dir))}" title="Up (Alt+↑)" ${f.dir && f.dir !== "/" ? "" : "disabled"}>↑</button>
-    <button class="icon-btn" data-cf-reload title="Read the folder again">↻</button>
+    <button class="icon-btn" data-cf-reload title="Read the folder again">${IC.restart}</button>
     ${f.editing ? `<input id="cf-path" class="mono" value="${esc(f.dir)}" spellcheck="false" autocomplete="off">`
       : `<div class="cf-crumbs" data-cf-edit title="Click to type a path (Ctrl+L)">
         <button class="crumb" data-cf-go="/">/</button>${parts.map((p, i) => `<button class="crumb" data-cf-go="${esc("/" + parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join(`<span class="sep">/</span>`)}
@@ -218,8 +218,8 @@ function paintCfRows() {
     return `<div class="cf-row k-${e.kind} ${f.sel === e.name ? "selected" : ""}" data-cf-entry="${esc(e.name)}">
       ${cfIcon(e)}<span class="n">${esc(e.name)}${e.link ? `<span class="hint"> → ${esc(e.link)}</span>` : ""}${m ? " " + cfMountTag(m) : ""}</span>
       <span class="cf-acts">
-        <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? "Download as a .tar…" : "Download…"}">⤓</button>
-        <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="Remove"` : `disabled title="${noRm}"`}>🗑</button>
+        <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? "Download as a .tar…" : "Download…"}">${IC.download}</button>
+        <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="Remove"` : `disabled title="${noRm}"`}>${IC.trash}</button>
       </span>
       <span class="sz">${e.kind === "file" ? bytes(e.size) : ""}</span>
       <span class="mt">${cfTime(e.mtime)}</span>
@@ -247,8 +247,8 @@ function paintCfPane() {
       ${file && real !== f.asked ? `<span class="dim small">→ <span class="mono selectable">${esc(real)}</span></span>` : ""}
       ${file ? `<span class="dim small mono">${bytes(file.size)} · ${esc(file.mode)}</span>` : ""}
       <span class="spacer"></span>
-      <button class="btn" data-cf-down="${esc(real)}" ${file ? "" : "disabled"}>Download…</button>
-      <button class="btn" data-cf-rm="${esc(real)}" ${file && !f.noShell ? "" : `disabled title="${cfNoRemove()}"`}>Delete</button>
+      <button class="btn" data-cf-down="${esc(real)}" ${file ? "" : "disabled"}>${IC.download}Download…</button>
+      <button class="btn danger" data-cf-rm="${esc(real)}" ${file && !f.noShell ? "" : `disabled title="${cfNoRemove()}"`}>${IC.trash}Delete</button>
     </div>`;
   if (f.reading) { el.innerHTML = `${head}${loadingNote("Reading…")}`; return; }
   if (!file) { el.innerHTML = `${head}${f.msg}`; return; }

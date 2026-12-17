@@ -12,33 +12,45 @@
 <body>
   <div id="app">
     <aside class="sidebar">
+      <div class="sidebar-resizer" id="sidebar-resizer" title="Drag to resize sidebar (double-click to reset)"></div>
       <header class="brand">
         <div class="logo"><span class="anchor">⚓</span>Rıht<span>ım</span></div>
-        <button class="link small" id="settings-link" data-view="settings" title="Settings: the keymap">Settings</button>
+        <button class="kbd-btn" id="everywhere-kbd" data-everywhere title="Search Everywhere: services, files, actions and text">Shift×2</button>
       </header>
+      <div id="ws-switcher" class="ws-switch-wrap"></div>
       <div class="stack-actions">
-        <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks">▶ Start all</button>
-        <button class="btn" data-action="update-all" title="Rebuild the built services from their refs' latest commits, and restart them">⟳ Update</button>
-        <button class="btn icon" data-action="restart-stack" title="Restart the stack; optionally deleting its data">↻</button>
-        <button class="btn icon" data-action="down" title="Stop the stack, keeping its data">■</button>
+        <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks"><svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>Start all</button>
+        <button class="btn" data-action="update-all" title="Rebuild the built services from their refs' latest commits, and restart them"><svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Update</button>
+        <button class="btn icon" data-action="restart-stack" title="Restart the stack; optionally deleting its data" aria-label="Restart stack"><svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="btn icon danger" data-action="down" title="Stop the stack, keeping its data" aria-label="Stop stack"><svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg></button>
       </div>
-      <input type="search" id="service-search" placeholder="Filter the services" aria-label="Find a service" autocomplete="off">
+      <div class="search-wrap">
+        <span class="search-ic"><svg class="ic-sm" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <input type="search" id="service-search" placeholder="Filter services…" aria-label="Find a service" autocomplete="off">
+        <button class="kbd-btn" id="service-jump-kbd" data-jump-services title="Jump to a service (Ctrl+K)">Ctrl+K</button>
+      </div>
       <nav id="services" class="services"></nav>
       <div id="health" class="health hidden"></div>
       <footer class="sidebar-footer">
-        <button class="nav-item" data-view="docker" title="The whole engine: containers, images, volumes, networks, disk, CPU and memory"><span class="nav-icon">◈</span>Docker<span id="health-dot" class="health-dot hidden"></span></button>
-        <button class="nav-item" data-view="extensions" title="Shared services every workspace can use: AKHQ…"><span class="nav-icon">⧉</span>Extensions</button>
-        <button class="nav-item" data-view="activity"><span class="nav-icon">≡</span>Activity<span id="activity-badge" class="badge hidden"></span></button>
-        <button class="nav-item" data-view="config"><span class="nav-icon">⚙</span>Configuration</button>
-        <button class="nav-item" data-view="workspaces"><span class="nav-icon">▤</span>Workspaces</button>
+        <div class="nav-sec">Workspace</div>
+        <button class="nav-item" data-view="config" title="Workspace configuration: rihtim.yaml and .env"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM5.5 6h5M5.5 9h5M5.5 11.5h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Configuration</button>
+        <button class="nav-item" data-view="activity" title="Running tasks and persistent audit log"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M2 8h2.8l1.8-4.5 2.8 9 1.8-4.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Activity<span id="activity-badge" class="badge hidden"></span></button>
+        <button class="nav-item" id="hostterm-link" data-hostterm-toggle title="Workspace terminal (Ctrl+T)"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M2.6 4.4L6.4 8l-3.8 3.6M7.8 11.6h5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Terminal<span id="hostterm-dot" class="nav-run-dot hidden" title="Active terminal session running"></span><span id="hostterm-kbd" class="nav-kbd">Ctrl+T</span></button>
+        <div class="nav-sec spaced">System</div>
+        <button class="nav-item" data-view="docker" title="The whole engine: containers, images, volumes, networks, disk, CPU and memory"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="12" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>Docker Engine<span id="health-dot" class="health-dot hidden"></span></button>
+        <button class="nav-item" data-view="extensions" title="Shared services every workspace can use: AKHQ, RedisInsight…"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 2.2h3.6v3.6H6.2zM2.2 6.2h3.6v3.6H2.2zM10.2 6.2h3.6v3.6h-3.6zM6.2 10.2h3.6v3.6H6.2z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg></span>Extensions</button>
+        <button class="nav-item" id="settings-link" data-view="settings" title="App settings: General, Appearance and Keymap"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.9M8 12.3v1.9M1.8 8h1.9M12.3 8h1.9M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>App Settings</button>
         <div class="foot-row">
           <div class="app-version" id="app-version" title="The version of Rıhtım"></div>
-          <button class="look-btn" id="look-btn" title="Appearance: theme and text size">◐</button>
+          <button class="look-btn" id="look-btn" title="Quick appearance: theme and text size">◐</button>
         </div>
         <div class="look-menu hidden" id="look-menu"></div>
       </footer>
     </aside>
-    <main id="main"></main>
+    <div class="workspace-col">
+      <main id="main"></main>
+      <section id="hostterm" class="ht-drawer hidden" aria-label="Workspace Terminal"></section>
+    </div>
     <div id="jobbar" class="jobbar hidden"></div>
   </div>
   <div id="banner" class="banner hidden"></div>
@@ -54,6 +66,7 @@
   <script src="cfiles.js"></script>
   <script src="contexts.js"></script>
   <script src="terminal.js"></script>
+  <script src="hostterm.js"></script>
   <script src="health.js"></script>
   <script src="guardrails.js"></script>
   <script src="bkrestore.js"></script>

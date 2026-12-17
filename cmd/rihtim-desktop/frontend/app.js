@@ -73,7 +73,59 @@ const state = {
   config: null,           // {rihtim, env, example}
   configTab: "rihtim",
   configDraft: null,
+  wsMenuOpen: false,      // sidebar workspace switcher dropdown
+  svcMenuOpen: false,     // service header Restart split menu
+  cfgExportOpen: false,   // configuration header Export menu
 };
+
+// Shared crisp 14px stroke SVG icons (used across sidebar, service header, Docker tables, logs, modals).
+const IC = {
+  play: `<svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>`,
+  stop: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg>`,
+  pause: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3" width="3.2" height="10" rx="1" fill="currentColor"/><rect x="9.3" y="3" width="3.2" height="10" rx="1" fill="currentColor"/></svg>`,
+  restart: `<svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  update: `<svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  recreate: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 5.5L8 2.5l5.5 3v5L8 13.5l-5.5-3zM8 8.5v5M2.5 5.5L8 8.5l5.5-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  logs: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h8M2.5 12h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  terminal: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 4.5L6.5 8l-4 3.5M8 11.5h5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  folder: `<svg class="ic" viewBox="0 0 16 16"><path d="M1.8 4.2A1.4 1.4 0 0 1 3.2 2.8h3l1.5 1.5h5.1a1.4 1.4 0 0 1 1.4 1.4v6.5a1.4 1.4 0 0 1-1.4 1.4H3.2a1.4 1.4 0 0 1-1.4-1.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  file: `<svg class="ic" viewBox="0 0 16 16"><path d="M4 2.2h5.2L12.8 5.8v8H4zM9 2.2v3.8h3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  json: `<svg class="ic" viewBox="0 0 16 16"><path d="M5.5 3.2C4 3.2 4 4.8 4 6.2S3 8 2.5 8c.5 0 1.5 0 1.5 1.8s0 3 1.5 3M10.5 3.2C12 3.2 12 4.8 12 6.2S13 8 13.5 8c-.5 0-1.5 0-1.5 1.8s0 3-1.5 3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>`,
+  trash: `<svg class="ic" viewBox="0 0 16 16"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.8 4.5l.6 8.6h5.2l.6-8.6" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  more: `<svg class="ic" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.25" fill="currentColor"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/><circle cx="12.5" cy="8" r="1.25" fill="currentColor"/></svg>`,
+  copy: `<svg class="ic" viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="8.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.45"/><path d="M3 10.8V3.6A1.4 1.4 0 0 1 4.4 2.2h6.8" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>`,
+  download: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.5v7.8M4.8 7.4L8 10.6l3.2-3.2M3 13.2h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  upload: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 10.5V2.7M4.8 5.6L8 2.4l3.2 3.2M3 13.2h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  restore: `<svg class="ic" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  edit: `<svg class="ic" viewBox="0 0 16 16"><path d="M10.8 2.8l2.4 2.4L5.6 12.8 2.8 13.2l.4-2.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  plus: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  switchIde: `<svg class="ic" viewBox="0 0 16 16"><rect x="2.2" y="3" width="11.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.45"/><path d="M1.5 13h13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  external: `<svg class="ic-sm" viewBox="0 0 16 16"><path d="M6.5 3.5H3.5v9h9v-3M9.5 2.5h4v4M13.3 2.7L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  anchor: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5.6v7.6M5 8h6M3.2 10a4.8 4.8 0 0 0 9.6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  clock: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.45"/><path d="M8 5v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  power: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.4v5.2M5 4.2a4.8 4.8 0 1 0 6 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+};
+
+// Shape + color accessible status indicator for sidebar rows and legend.
+function statusIconHTML(w) {
+  const inner = w === "host" ? `<svg width="9" height="9" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M1 13h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
+    : (w === "down" || w === "restarting") ? "!"
+    : (w === "paused" || w === "pinned") ? "‖"
+    : w === "done" ? "✓" : "";
+  return `<span class="st-ic ${w}">${inner}</span>`;
+}
+
+// Compact memory format for sidebar rows (full CPU + Mem stays in the row tooltip).
+function compactMem(mem) {
+  if (!mem) return "";
+  return String(mem).replace(/\s*(MiB|MB)$/i, "M").replace(/\s*(GiB|GB)$/i, "G").replace(/\s*(KiB|KB)$/i, "K").replace(/\.0([KMG])$/, "$1");
+}
+
+function shortPath(p) {
+  if (!p) return "";
+  const parts = String(p).replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts.length > 3 ? "…/" + parts.slice(-3).join("/") : parts.join("/");
+}
 
 // --- helpers -------------------------------------------------------------------------------------
 
@@ -203,10 +255,84 @@ function firstVisible() {
   return s ? s.name : null;
 }
 
+function renderWorkspaceSwitcher() {
+  const host = $("#ws-switcher");
+  if (!host) return;
+  const ws = state.workspace || {};
+  const enabled = state.services.filter((s) => s.enabled && !profileHidden(s));
+  const up = enabled.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
+  const anyFail = enabled.some((s) => ["down", "restarting"].includes(displayWhere(s)));
+  const dotCls = ws.error ? "down" : anyFail ? "down" : up > 0 ? "docker" : enabled.length ? "stopped" : "missing";
+  const name = ws.project || (ws.root ? baseName(ws.root) : "No workspace");
+  const subParts = [];
+  if (ws.baseProject) subParts.push(`from ${ws.baseProject}`);
+  if (ws.error) subParts.push("cannot load");
+  else if (!state.statusLoaded && ws.root) subParts.push("loading…");
+  else if (enabled.length) subParts.push(`${up}/${enabled.length} running`);
+  else if (ws.root) subParts.push("no services");
+  else subParts.push("click to create or open");
+  const curRoot = (ws.root || "").toLowerCase();
+  const wsKey = kmShort("nav.workspaces");
+  const list = state.workspaces || [];
+  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="Active workspace: ${esc(ws.root || "none")}${wsKey ? ` (${wsKey})` : ""}">
+      <span class="dot ${dotCls}"></span>
+      <span class="ws-switch-info">
+        <span class="ws-switch-name">${esc(name)}</span>
+        <span class="ws-switch-sub">${esc(subParts.join(" · "))}</span>
+      </span>
+      <span class="ws-switch-chev">▾</span>
+    </button>
+    ${state.wsMenuOpen ? `<div class="ws-switch-menu" role="menu">
+      <div class="ws-menu-head">Workspaces</div>
+      ${list.length ? list.map((w) => {
+        const isCur = w.root.toLowerCase() === curRoot;
+        return `<button class="ws-menu-item ${isCur ? "current" : ""} ${w.missing ? "missing" : ""}" ${isCur || w.missing ? "" : `data-ws-open="${esc(w.root)}"`} ${isCur ? 'data-ws-close-menu' : ""} ${w.missing ? "disabled" : ""}>
+          <span class="dot ${isCur ? dotCls : w.missing ? "off" : "missing"}"></span>
+          <span class="ws-menu-body">
+            <span class="ws-menu-top"><b>${esc(w.name)}</b>${w.base ? `<span class="tag">from ${esc(w.base)}</span>` : ""}${isCur ? `<span class="tag on" style="margin-left:auto">open</span>` : ""}${w.missing ? `<span class="tag">missing</span>` : ""}</span>
+            <span class="ws-menu-path">${esc(shortPath(w.root))}</span>
+          </span>
+        </button>`;
+      }).join("") : `<div class="small dim" style="padding:6px 8px">No workspaces saved yet.</div>`}
+      <div class="ws-menu-sep"></div>
+      <button class="ws-menu-act accent" data-action="new-workspace">${IC.plus}New workspace…</button>
+      <button class="ws-menu-act" data-view="workspaces">${IC.folder}Manage workspaces…</button>
+    </div>` : ""}`;
+}
+
+async function toggleWsMenu(open) {
+  state.wsMenuOpen = open !== undefined ? open : !state.wsMenuOpen;
+  renderWorkspaceSwitcher();
+  if (state.wsMenuOpen) {
+    try {
+      state.workspaces = (await api().Workspaces()) || [];
+      if (state.wsMenuOpen) renderWorkspaceSwitcher();
+    } catch (e) { /* keep cached list */ }
+  }
+}
+
 function renderSidebar() {
   const ws = state.workspace;
-  $("#settings-link").classList.toggle("selected", state.view === "settings");
-  $("#settings-link").title = `Settings: the keymap${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
+  const setLink = $("#settings-link");
+  if (setLink) {
+    setLink.classList.toggle("selected", state.view === "settings");
+    setLink.title = `App settings: General, Appearance and Keymap${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
+  }
+  const evKbd = $("#everywhere-kbd");
+  if (evKbd) {
+    const sk = kmShort("nav.searchEverywhere");
+    evKbd.textContent = sk === "Shift Shift" ? "Shift×2" : (sk || "Search");
+    evKbd.title = `Search Everywhere: services, files, actions and text${sk ? ` (${sk})` : ""}`;
+  }
+  const svcKbd = $("#service-jump-kbd");
+  if (svcKbd) {
+    const sk = kmShort("nav.services");
+    svcKbd.textContent = sk || "Ctrl+K";
+    svcKbd.title = `Jump to a service${sk ? ` (${sk})` : ""}`;
+  }
+  renderWorkspaceSwitcher();
+  if (typeof htSyncSidebar === "function") htSyncSidebar();
+  if (typeof htWorkspaceChanged === "function") htWorkspaceChanged();
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
@@ -269,11 +395,12 @@ function renderSidebar() {
       const w = displayWhere(s);
       const isSvcBusy = serviceBusy(s);
       const meta = isSvcBusy ? `<span class="spinner"></span>`
-        : w === "host" ? `:${s.localPort}`
-        : st ? `${esc(st.cpu)} · ${esc(st.memory)}` : "";
+        : w === "host" ? `<span style="color:var(--blue)">:${s.localPort}</span>`
+        : st ? esc(compactMem(st.memory)) : "";
       const also = byProfile && p ? (s.profiles || []).filter((x) => x !== p.name) : [];
-      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${also.length ? ` · also in ${esc(also.join(", "))}` : ""}">
-        <span class="dot ${w}"></span><span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-mark" title="${esc(driftTitle(s))}">●</span>` : ""}${meta}</span>
+      const statTip = st ? ` · CPU ${st.cpu}, Mem ${st.memory}` : "";
+      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${esc(statTip)}${also.length ? ` · also in ${esc(also.join(", "))}` : ""}">
+        ${statusIconHTML(w)}<span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-pill" title="${esc(driftTitle(s))}">↻</span>` : ""}${meta}</span>
       </button>`;
     }).join("")}`;
   }).join("") + (state.services.length ? dotLegend() : "") + empty);
@@ -291,14 +418,14 @@ function renderSidebar() {
   const updatingStack = state.tasks.some((t) => t.running && t.title === "Update the built services");
   const stoppingStack = state.tasks.some((t) => t.running && t.title === "Stop the stack");
   up.disabled = blocked || allUp;
-  up.innerHTML = startingStack ? `<span class="spinner"></span> Starting…` : `▶ Start all`;
-  up.title = allUp ? "No services to start" : "Start every service that is on; builds images it lacks";
+  up.innerHTML = startingStack ? `<span class="spinner"></span>Starting…` : allUp ? `✓ All running` : `${IC.play}Start all`;
+  up.title = allUp ? "All enabled services are already running" : "Start every service that is on; builds images it lacks";
   upd.disabled = blocked;
-  upd.innerHTML = updatingStack ? `<span class="spinner"></span> Updating…` : `⟳ Update`;
+  upd.innerHTML = updatingStack ? `<span class="spinner"></span>Updating…` : `${IC.update}Update`;
   const restart = $("[data-action=restart-stack]");
   if (restart) restart.disabled = blocked || !state.services.some((s) => s.enabled);
   down.disabled = blocked || !anyRunning;
-  down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : `■`;
+  down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
   down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
 }
 
@@ -327,9 +454,9 @@ function dotLegend() {
   // Only the states this build shows: "restarting" comes with crash-loop detection.
   const rows = DOT_LEGEND.filter(([cls]) => cls === "starting" || Object.prototype.hasOwnProperty.call(WHERE, cls));
   return `<div class="dot-legend">
-    <button class="legend-toggle" data-legend-toggle title="${open ? "Hide" : "Show"} what the colors mean">
-      <span class="chev-g ${open ? "open" : ""}">▸</span>What the dots mean</button>
-    ${open ? `<ul>${rows.map(([cls, text]) => `<li><span class="dot ${cls}"></span><span>${esc(text)}</span></li>`).join("")}</ul>` : ""}
+    <button class="legend-toggle" data-legend-toggle title="${open ? "Hide" : "Show"} what the indicators mean">
+      <span class="chev-g ${open ? "open" : ""}">▸</span>Status legend</button>
+    ${open ? `<ul>${rows.map(([cls, text]) => `<li>${statusIconHTML(cls)}<span>${esc(text)}</span></li>`).join("")}</ul>` : ""}
   </div>`;
 }
 
@@ -448,23 +575,44 @@ function serviceHeader(s) {
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
   if (s.where === "paused" && s.container?.id) {
-    a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>▶ Resume</button>`);
+    a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>${IC.play}Resume</button>`);
   } else if (!s.generated) {
     if (!s.enabled) {
-      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>Turn on</button>`);
-      for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="Every service of the profile">Turn on the profile ${esc(p)}</button>`);
+      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>${IC.power}Turn on</button>`);
+      for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="Every service of the profile">Turn on profile ${esc(p)}</button>`);
     } else {
-      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>■ Stop</button>`);
-      else a.push(`<button class="btn primary" data-op="start" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>▶ ${s.where === "done" ? "Run again" : "Start"}</button>`);
-      a.push(`<button class="btn" data-op="restart-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Restart it; optionally deleting its data">↻ Restart…</button>`);
-      a.push(`<button class="btn" data-op="update" ${isBusy ? "disabled" : ""} title="${s.built ? "Rebuild from " + esc(s.desiredRef) + "'s latest commit and restart" : "Pull the image again and restart"}">⟳ Update</button>`);
-      a.push(`<button class="btn" data-op="recreate-dialog" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Remove its container and create it afresh: picks up a changed mounted file (a realm or config to import), variable or compose setting that a restart does not; optionally deleting its data">⟲ Recreate…</button>`);
-      if (state.facts.realm[s.name]) a.push(`<button class="btn" data-op="replace-realm" ${isBusy || s.where === "host" || s.pinned ? "disabled" : ""} title="Import the realm files of its import folder afresh, each realm replaced as a whole; its database is kept">⇪ Replace realms…</button>`);
+      const noContainerOps = isBusy || s.where === "host" || s.pinned;
+      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}Stop</button>`);
+      else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>${IC.play}${s.where === "done" ? "Run again" : "Start"}</button>`);
+      // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
+      a.push(`<div class="split-btn">
+        <button class="btn" data-op="restart" ${noContainerOps ? "disabled" : ""} title="Quick restart keeping its container and data">${IC.restart}Restart</button>
+        <button class="btn split-caret" data-svc-menu ${isBusy ? "disabled" : ""} aria-haspopup="menu" aria-expanded="${!!state.svcMenuOpen}" title="More lifecycle actions: reset data, recreate, update">▾</button>
+        ${state.svcMenuOpen ? `<div class="pop-menu" role="menu">
+          <button class="pop-item" data-op="restart-dialog" ${noContainerOps ? "disabled" : ""}>
+            <span class="pt">${IC.restart}Restart &amp; reset data…</span>
+            <span class="ps">Restart container; optionally wipe its volumes</span>
+          </button>
+          <button class="pop-item" data-op="recreate-dialog" ${noContainerOps ? "disabled" : ""}>
+            <span class="pt">${IC.recreate}Recreate container…</span>
+            <span class="ps">Pick up changed mounts, env or compose config</span>
+          </button>
+          <button class="pop-item" data-op="update" ${isBusy ? "disabled" : ""}>
+            <span class="pt">${IC.update}${s.built ? `Rebuild from ${esc(s.desiredRef)}` : "Pull latest image &amp; restart"}</span>
+            <span class="ps">${s.built ? "Build from latest commit and restart" : "Pull tag again and restart container"}</span>
+          </button>
+          ${state.facts.realm[s.name] ? `<div class="pop-sep"></div><button class="pop-item" data-op="replace-realm" ${noContainerOps ? "disabled" : ""}>
+            <span class="pt">${IC.upload}Replace Keycloak realms…</span>
+            <span class="ps">Re-import realm JSON files; database is kept</span>
+          </button>` : ""}
+        </div>` : ""}
+      </div>`);
       if (s.switch) {
         a.push(`<span class="sep"></span>`);
-        a.push(`<button class="btn ${s.pinned ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="Keep the container stopped even while your process is not up: for debugging its startup">${s.pinned ? "✓ Kept on my machine" : "Keep on my machine"}</button>`);
+        const ideState = s.pinned ? "Pinned" : s.where === "host" ? `Active :${s.localPort}` : `Auto${s.localPort ? ` :${s.localPort}` : ""}`;
+        a.push(`<button class="btn ${s.pinned || s.where === "host" ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="${s.pinned ? "Container stays stopped for local IDE debugging — click to hand back to auto switching" : "Pin container stopped even while your IDE process is not running (for startup debugging)"}">${IC.switchIde}IDE Mode: ${esc(ideState)}</button>`);
       }
-      a.push(`<span class="sep"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="Take it out of the stack: its container is removed">Turn off</button>`);
+      a.push(`<span class="spacer"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="Take it out of the stack: its container is removed">${IC.power}Turn off</button>`);
     }
   }
   return `<div class="head">
@@ -472,8 +620,8 @@ function serviceHeader(s) {
       <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}
       <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span>
       <span class="spacer"></span>
-      ${s.url ? `<button class="link" data-open="${esc(s.url)}">${esc(s.url)} ↗</button><button class="link small" data-trace-url="${esc(s.url)}" title="Follow a request through the route and its middlewares: the path the service gets">trace</button>` : ""}
-      ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ↗</button>` : ""}
+      ${s.url ? `<button class="link mono small" data-open="${esc(s.url)}">${esc(s.url)} ${IC.external}</button><button class="btn small-btn ghost" data-trace-url="${esc(s.url)}" title="Follow a request through the route and its middlewares: the path the service gets">Trace route</button>` : ""}
+      ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ${IC.external}</button>` : ""}
     </div>
     <div class="facts">
       ${s.where === "host" ? `<span>Your process on port <b>${s.localPort}</b>${s.switch ? "; its container is stopped" : ""}</span>` : ""}
@@ -611,20 +759,45 @@ function logOf(id) {
   return id ? logViews().find((l) => id === l.box || id.startsWith(l.box + "-")) : null;
 }
 
+function logMatchCountText(l) {
+  const total = l.lines.filter((line) => !line.note).length;
+  if (!total) return "";
+  if (l.filter || l.level) {
+    const shown = l.view.filter((line) => !line.note && !line.ctx).length;
+    return `${shown.toLocaleString()} / ${total.toLocaleString()}`;
+  }
+  return `${total.toLocaleString()}`;
+}
+
+function paintLogCount(l) {
+  const el = $(`#${l.box}-count`);
+  if (el) el.textContent = logMatchCountText(l);
+  const ctx = $(`#${l.box}-context`);
+  if (ctx) ctx.classList.toggle("inactive", !l.filter);
+}
+
 function logToolbar(l) {
   const b = l.box;
+  const bad = filterError(l);
   return `<div class="toolbar">
-      <input type="search" id="${b}-filter" placeholder="${l.regex ? "Regex filter" : "Filter"} (Ctrl+F)" value="${esc(l.filter)}" class="${filterError(l) ? "invalid" : ""}" title="${esc(filterError(l))}">
-      <label class="check toggle" title="The filter as a regular expression (JavaScript, case-insensitive)"><input type="checkbox" id="${b}-regex" ${l.regex ? "checked" : ""}> .*</label>
-      <select id="${b}-context" title="Lines shown around each line that matches the filter">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `±${n} lines` : "Matches only"}</option>`).join("")}</select>
-      <select id="${b}-level" title="The lines shown, by their level">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <div class="log-search-box ${bad ? "invalid" : ""}" id="${b}-search-box" title="${esc(bad)}">
+        <input type="search" id="${b}-filter" placeholder="${l.regex ? "Regex filter" : "Filter logs"} (Ctrl+F)" value="${esc(l.filter)}" class="${bad ? "invalid" : ""}" title="${esc(bad)}">
+        <span class="log-match-count" id="${b}-count">${esc(logMatchCountText(l))}</span>
+        <button class="gt-tog ${l.regex ? "on" : ""}" id="${b}-regex" data-log-toggle="regex" data-box="${b}" aria-pressed="${!!l.regex}" title="Regular expression (JavaScript, case-insensitive)">.*</button>
+      </div>
+      <select id="${b}-level" title="Show lines by log level">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <select id="${b}-context" class="log-ctx-select ${l.filter ? "" : "inactive"}" title="Lines shown around each line that matches the filter">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `±${n} lines` : "Matches only"}</option>`).join("")}</select>
       <span class="spacer"></span>
-      <label class="check" title="When Docker got each line, in your time"><input type="checkbox" id="${b}-time" ${l.time ? "checked" : ""}> Time</label>
-      <label class="check"><input type="checkbox" id="${b}-follow" ${l.follow ? "checked" : ""}> Follow</label>
-      <button class="btn" data-log="pause" data-box="${b}" id="${b}-pause">${pauseLabel(l)}</button>
-      <label class="check"><input type="checkbox" id="${b}-wrap" ${l.wrap ? "checked" : ""}> Wrap</label>
-      <button class="btn" data-log="clear" data-box="${b}">Clear</button>
-      <button class="btn" data-log="save" data-box="${b}">Save…</button>
+      <div class="seg" role="group" aria-label="Log display options">
+        <button class="${l.time ? "on" : ""}" id="${b}-time" data-log-toggle="time" data-box="${b}" aria-pressed="${!!l.time}" title="Show Docker timestamps in your local time">Time</button>
+        <button class="${l.wrap ? "on" : ""}" id="${b}-wrap" data-log-toggle="wrap" data-box="${b}" aria-pressed="${!!l.wrap}" title="Wrap long lines">Wrap</button>
+        <button class="${l.follow ? "on" : ""}" id="${b}-follow" data-log-toggle="follow" data-box="${b}" aria-pressed="${!!l.follow}" title="Auto-scroll to newest lines">Follow</button>
+      </div>
+      <button class="btn small-btn ${l.paused ? "primary" : ""}" data-log="pause" data-box="${b}" id="${b}-pause">${pauseLabel(l)}</button>
+      <span class="sep"></span>
+      <button class="icon-btn" data-log="copy" data-box="${b}" title="Copy visible log lines">${IC.copy}</button>
+      <button class="icon-btn" data-log="save" data-box="${b}" title="Save log to file…">${IC.download}</button>
+      <button class="icon-btn danger-hover" data-log="clear" data-box="${b}" title="Clear log view">${IC.trash}</button>
     </div>`;
 }
 
@@ -960,6 +1133,7 @@ function paintLog(l = state.logs) {
   paintOlder(l);
   paintRows(l);
   paintJump(l);
+  paintLogCount(l);
   fillLog(l);
 }
 
@@ -1104,6 +1278,7 @@ function showAdded(l, lines) {
   if (empty && l.view.length) paintLog(l);
   else if (empty) empty.innerHTML = emptyLog(l);
   else scheduleRows(l);
+  paintLogCount(l);
 }
 
 // Drops the first lines; the ones in view stay where they are.
@@ -1204,9 +1379,9 @@ function prependLog(raws) {
 // --- pause, the lines that came meanwhile, and how fast they come
 
 function pauseLabel(l) {
-  if (!l.paused) return `<span title="Stop the view while the lines that come wait">⏸ Pause</span>`;
+  if (!l.paused) return `<span title="Stop the view while incoming lines wait">${IC.pause}Pause</span>`;
   const n = (l.held || []).filter((line) => !line.note).length + (l.heldOut || 0);
-  return `▶ Resume${n ? ` · ${n.toLocaleString()} new` : ""}`;
+  return `${IC.play}Resume${n ? ` · ${n.toLocaleString()} new` : ""}`;
 }
 
 function paintPause(l) {
@@ -1244,10 +1419,16 @@ function paintJump(l) {
   if (n) b.textContent = `↓ ${n.toLocaleString()} new line${n === 1 ? "" : "s"} · jump to the end`;
 }
 
+function syncLogToggleBtn(id, on) {
+  const b = $(`#${id}`);
+  if (!b) return;
+  b.classList.toggle("on", !!on);
+  b.setAttribute("aria-pressed", String(!!on));
+}
+
 function jumpToEnd(l) {
   l.follow = true;
-  const box = $(`#${l.box}-follow`);
-  if (box) box.checked = true;
+  syncLogToggleBtn(`${l.box}-follow`, true);
   paintJump(l);
   paintRows(l);
 }
@@ -1515,7 +1696,7 @@ function renderActivity(main) {
   const isAudit = state.activityTab === "audit";
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "Running tasks and the latest 50 completed tasks"}</span></div><div style="height:14px"></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "Running tasks and the latest 50 completed tasks"}</span></div></div>
     <div class="tabs">
       <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">Live Tasks${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
       <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">Audit Log</button>
@@ -1596,13 +1777,23 @@ async function renderConfig(main) {
   const file = state.configTab.startsWith("file:") ? (state.config.envFiles || []).find((f) => "file:" + f.path === state.configTab) : null;
   const ws = state.workspace || {};
   main.innerHTML = `<div class="head">
-      <div class="title-row"><h1>Configuration</h1><span class="full-name selectable">${esc(state.config.root)}</span><span class="spacer"></span>
-        <label class="check"><input type="checkbox" id="notif" ${ws.notifications ? "checked" : ""}> Notifications</label>
-        ${ws.tray || state.trayReady ? `<label class="check" title="Closing the window hides it in the tray: the stack stays watched, auto-prune and backups go on. Quit Rıhtım is in the tray icon's menu."><input type="checkbox" id="keep-tray" ${ws.keepInTray ? "checked" : ""}> Keep in tray</label>` : ""}
-        <button class="btn" data-action="export-zip" title="The workspace with every file it uses, for another machine (.env left out)">Export bundle…</button>
-        <button class="btn" data-action="export-compose" title="A plain docker compose project that runs without Rıhtım">Export compose…</button>
-        <button class="btn" data-view="workspaces">Workspaces…</button>
-        <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">Delete data…</button></div>
+      <div class="title-row"><h1>Configuration</h1>
+        <button class="path-pill" data-reveal="${esc(state.config.root)}" title="Open folder: ${esc(state.config.root)}">${IC.folder}<span>${esc(shortPath(state.config.root))}</span>${IC.external}</button>
+        <span class="spacer"></span>
+        <div class="pop-wrap">
+          <button class="btn" data-cfg-export aria-haspopup="menu" aria-expanded="${!!state.cfgExportOpen}">${IC.download}Export ▾</button>
+          <div class="pop-menu right ${state.cfgExportOpen ? "" : "hidden"}" id="cfg-export-menu" role="menu">
+            <button class="pop-item" data-action="export-zip">
+              <span class="pt">${IC.download}Export .zip bundle…</span>
+              <span class="ps">Portable workspace with secrets stripped (.env left out)</span>
+            </button>
+            <button class="pop-item" data-action="export-compose">
+              <span class="pt">${IC.file}Export standalone Compose…</span>
+              <span class="ps">Plain docker compose project that runs without Rıhtım</span>
+            </button>
+          </div>
+        </div>
+        <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">${IC.trash}Delete data…</button></div>
       <div class="facts">${(ws.composeFiles || []).length
         ? `<span>Services: <b>${esc(ws.composeFiles.join(", "))}</b> (docker compose reads them as they are; each service's Files and YAML tabs edit them)</span><span>Rıhtım's settings: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`
         : `<span>Services, builds, routes and environments: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`}<span>Your values and keys: <b>.env</b> (yours)</span>${ws.gatewayKind ? `<span>Gateway: <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
@@ -1676,6 +1867,7 @@ function enterWorkspace(workspace) {
     tabs: {}, branches: {}, branchMenu: { service: null, filter: "", active: -1, loading: false },
     stats: {}, profiles: [], facts: { drift: {}, realm: {} }, view: "welcome",
     traefik: { data: null, error: "", loading: false }, trace: { url: "", data: null, loading: false },
+    wsMenuOpen: false, svcMenuOpen: false, cfgExportOpen: false,
   });
   render();
 }
@@ -2436,11 +2628,11 @@ async function renderWorkspaces(main) {
   await loadHome();
   if (state.view !== "workspaces") return;
   const cur = (state.workspace && state.workspace.root || "").toLowerCase();
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Workspaces</h1>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>Workspaces</h1>
       <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
       <span class="spacer"></span>
-      <button class="btn primary" data-action="new-workspace" title="From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens">＋ New workspace…</button></div><div style="height:14px"></div></div>
-    <div class="scroll" style="border-top:1px solid var(--border)">
+      <button class="btn primary" data-action="new-workspace" title="From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens">${IC.plus}New workspace…</button></div></div>
+    <div class="scroll">
       ${state.home ? `<div class="ws-home">
         <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
         <div class="row"><span class="mono selectable">${esc(state.home.dir)}</span>${state.home.isDefault ? `<span class="tag">default</span>` : ""}
@@ -2456,9 +2648,9 @@ async function renderWorkspaces(main) {
           <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">from ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
           <div class="acts">
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
-            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
-            <button class="btn danger" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
-            <button class="btn danger-solid" data-ws-delete="${esc(w.root)}" title="Delete it and all it left: its folder, containers, volumes, built images and backup jobs">Delete…</button>
+            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>${IC.folder}Folder</button>
+            <button class="btn ghost" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
+            <button class="btn danger" data-ws-delete="${esc(w.root)}" title="Delete it and all it left: its folder, containers, volumes, built images and backup jobs">${IC.trash}Delete…</button>
           </div>
           <div class="p selectable">${esc(w.root)}</div>
         </div>`).join("")}</div>` : `<div class="note">No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.</div>`}
@@ -2696,9 +2888,9 @@ function renderImport(main) {
   let body;
   if (!src) {
     body = `<div class="choices">
-        <button class="choice" data-imp-pick="folder"><b>📁 A folder</b><span>A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.</span></button>
-        <button class="choice" data-imp-pick="file"><b>📄 A compose file or a bundle</b><span>One docker-compose.yml, or a .zip exported by Rıhtım on another machine.</span></button>
-        ${base ? `<button class="choice" data-action="new-variant"><b>⚓ From ${esc(base)}</b><span>The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.</span></button>` : ""}
+        <button class="choice" data-imp-pick="folder"><b>${IC.folder} A folder</b><span>A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.</span></button>
+        <button class="choice" data-imp-pick="file"><b>${IC.file} A compose file or a bundle</b><span>One docker-compose.yml, or a .zip exported by Rıhtım on another machine.</span></button>
+        ${base ? `<button class="choice" data-action="new-variant"><b>${IC.anchor} From ${esc(base)}</b><span>The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.</span></button>` : ""}
       </div>${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}`;
   } else if (src.zip) {
     body = `<div class="field"><span>Bundle</span><span class="mono selectable">${esc(src.path)}</span></div>
@@ -2744,9 +2936,9 @@ function renderImport(main) {
   const prev = main.querySelector("#imp-scroll");
   const top = prev && imp.scrolledFor === src ? prev.scrollTop : 0;
   imp.scrolledFor = src;
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>New workspace</h1>
-      <span class="full-name">${src ? "A docker compose project becomes a Rıhtım workspace" : "What is it made from?"}</span></div><div style="height:14px"></div></div>
-    <div class="scroll" id="imp-scroll" style="border-top:1px solid var(--border)">${body}</div>`;
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>New workspace</h1>
+      <span class="full-name">${src ? "A docker compose project becomes a Rıhtım workspace" : "What is it made from?"}</span></div></div>
+    <div class="scroll" id="imp-scroll">${body}</div>`;
   paintImportPreview();
   $("#imp-scroll").scrollTop = top;
 }
@@ -2807,6 +2999,7 @@ async function applyImport() {
     toast("Workspace ready", `${state.workspace.project}: Start all to run it.`);
 
     await refreshWorkspace();
+    api().Workspaces().then((list) => { state.workspaces = list || []; renderWorkspaceSwitcher(); }).catch(() => {});
     render();
   } catch (e) {
     imp.applying = false;
@@ -2979,8 +3172,18 @@ function rerenderForTasks() {
 
 // --- user input ----------------------------------------------------------------------------------------
 
+function paintCfgExport() {
+  const m = $("#cfg-export-menu");
+  if (m) m.classList.toggle("hidden", !state.cfgExportOpen);
+  const b = $("[data-cfg-export]");
+  if (b) b.setAttribute("aria-expanded", String(!!state.cfgExportOpen));
+}
+
 document.addEventListener("mousedown", (ev) => {
   if (!ev.target.closest(".combo, [data-branches]")) closeBranches();
+  if (state.wsMenuOpen && !ev.target.closest("#ws-switcher")) { state.wsMenuOpen = false; renderWorkspaceSwitcher(); }
+  if (state.svcMenuOpen && !ev.target.closest(".split-btn")) { state.svcMenuOpen = false; if (state.view === "service") refreshService(); }
+  if (state.cfgExportOpen && !ev.target.closest(".pop-wrap")) { state.cfgExportOpen = false; paintCfgExport(); }
 });
 
 document.addEventListener("click", async (ev) => {
@@ -2993,8 +3196,36 @@ document.addEventListener("click", async (ev) => {
   const d = el.dataset;
   const name = state.selected;
 
+  if ("wsMenu" in d) return toggleWsMenu();
+  if ("wsCloseMenu" in d) { state.wsMenuOpen = false; return renderWorkspaceSwitcher(); }
+  if ("svcMenu" in d) { state.svcMenuOpen = !state.svcMenuOpen; return refreshService(); }
+  if ("cfgExport" in d) { state.cfgExportOpen = !state.cfgExportOpen; return paintCfgExport(); }
+  if ("everywhere" in d) {
+    if (typeof gtAllOpen === "function" && typeof gtUsable === "function" && gtUsable()) return gtAllOpen();
+    return $("#service-search")?.focus();
+  }
+  if ("jumpServices" in d) {
+    if (typeof gtServices === "function" && typeof gtUsable === "function" && gtUsable()) return gtServices();
+    const box = $("#service-search");
+    if (box) { box.focus(); box.select(); }
+    return;
+  }
+  if (d.logToggle) {
+    const l = logOf(d.box) || state.logs;
+    const what = d.logToggle;
+    l[what] = !l[what];
+    syncLogToggleBtn(`${l.box}-${what}`, l[what]);
+    if (what === "follow") { paintJump(l); if (l.follow) paintLog(l); }
+    else if (what === "regex") { paintFilter(l); paintLog(l); }
+    else if (what === "wrap") { $("#" + l.box)?.classList.toggle("wrap", l.wrap); paintRows(l); }
+    else if (what === "time") { paintLog(l); }
+    return;
+  }
+
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
+    state.wsMenuOpen = false;
+    state.svcMenuOpen = false;
     if (state.selected !== d.select) {
       if (!await canLeave(false)) return;
       resetService();
@@ -3004,6 +3235,9 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.view) {
+    state.wsMenuOpen = false;
+    state.svcMenuOpen = false;
+    state.cfgExportOpen = false;
     state.view = d.view;
     if (d.view === "config" && !anyConfigDirty()) state.config = null;
     return render();
@@ -3097,7 +3331,7 @@ document.addEventListener("click", async (ev) => {
     }
     return traceURL();
   }
-  if (d.wsOpen) return openWorkspace(d.wsOpen);
+  if (d.wsOpen) { state.wsMenuOpen = false; return openWorkspace(d.wsOpen); }
   if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
   if (d.groupBy) return setGroupBy(d.groupBy);
   if (d.legendToggle !== undefined) return toggleLegend();
@@ -3168,9 +3402,11 @@ document.addEventListener("click", async (ev) => {
     case "new-variant": return openVariantModal();
     case "down": return stackTask("Down");
     case "update-all": return stackTask("UpdateAll");
-    case "new-workspace": newImport(); state.view = "import"; return render();
+    case "new-workspace": state.wsMenuOpen = false; newImport(); state.view = "import"; return render();
     case "migrate": return startMigrate();
     case "export-zip": {
+      state.cfgExportOpen = false;
+      paintCfgExport();
       try {
         const path = await api().ExportZip(false);
         if (path) toast("Bundle written", path + " — import it on another machine.");
@@ -3178,6 +3414,8 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     case "export-compose": {
+      state.cfgExportOpen = false;
+      paintCfgExport();
       try {
         const dir = await api().ExportCompose();
         if (dir) toast("Compose project written", dir + " — docker compose -f rihtim-compose.yaml up -d");
@@ -3191,6 +3429,7 @@ document.addEventListener("click", async (ev) => {
   }
 
   const s = svc(name);
+  if (d.op && state.svcMenuOpen) { state.svcMenuOpen = false; refreshService(); }
   switch (d.op) {
     case "start": return task("Start", name);
     case "stop": return task("Stop", name);
@@ -3217,6 +3456,10 @@ document.addEventListener("click", async (ev) => {
     if (d.log === "pause") return setPaused(l, !l.paused);
     if (d.log === "jump") return jumpToEnd(l);
     if (d.log === "older") return loadOlder();
+    if (d.log === "copy") {
+      await call("CopyText", logText(l, l.view));
+      return toast("Copied", `${l.view.filter((x) => !x.note).length.toLocaleString()} visible log lines`);
+    }
     if (d.log === "save") return call("SaveText", `${l.saveAs || name}.log`, logText(l, l.lines));
   }
 
@@ -3342,6 +3585,16 @@ document.addEventListener("change", (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    if (state.wsMenuOpen) { state.wsMenuOpen = false; renderWorkspaceSwitcher(); return; }
+    if (state.svcMenuOpen) { state.svcMenuOpen = false; if (state.view === "service") refreshService(); return; }
+    if (state.cfgExportOpen) { state.cfgExportOpen = false; paintCfgExport(); return; }
+  }
+  if (kmIs(ev, "nav.workspaces") && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
+    ev.preventDefault();
+    toggleWsMenu();
+    return;
+  }
   // Ctrl+K opens the services' popup (goto.js); here only when another dialog is open over the screen.
   if (kmIs(ev, "nav.services") && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
     ev.preventDefault();
@@ -3394,8 +3647,7 @@ document.addEventListener("scroll", (ev) => {
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
   if (atEnd !== l.follow) {
     l.follow = atEnd;
-    const box = $(`#${l.box}-follow`);
-    if (box) box.checked = atEnd;
+    syncLogToggleBtn(`${l.box}-follow`, atEnd);
     paintJump(l);
   }
   scheduleRows(l);
@@ -3409,7 +3661,40 @@ function paintFilter(l) {
   const bad = filterError(l);
   box.classList.toggle("invalid", !!bad);
   box.title = bad;
-  box.placeholder = `${l.regex ? "Regex filter" : "Filter"} (Ctrl+F)`;
+  box.placeholder = `${l.regex ? "Regex filter" : "Filter logs"} (Ctrl+F)`;
+  const wrap = $(`#${l.box}-search-box`);
+  if (wrap) { wrap.classList.toggle("invalid", !!bad); wrap.title = bad; }
+  paintLogCount(l);
+}
+
+// Sidebar drag-to-resize (220px..360px), remembered across runs; double-click resets to 268px.
+function initSidebarResizer() {
+  const handle = $("#sidebar-resizer");
+  const root = document.documentElement;
+  const saved = Number(localStorage.getItem("rihtim.sidebarWidth") || 0);
+  if (saved >= 220 && saved <= 360) root.style.setProperty("--sidebar-w", saved + "px");
+  if (!handle) return;
+  handle.addEventListener("dblclick", () => {
+    root.style.removeProperty("--sidebar-w");
+    try { localStorage.removeItem("rihtim.sidebarWidth"); } catch (e) {}
+  });
+  handle.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    document.body.classList.add("sb-resizing");
+    const move = (e) => {
+      const w = Math.max(220, Math.min(360, Math.round(e.clientX)));
+      root.style.setProperty("--sidebar-w", w + "px");
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move, true);
+      window.removeEventListener("mouseup", up, true);
+      document.body.classList.remove("sb-resizing");
+      const cur = parseInt(getComputedStyle(root).getPropertyValue("--sidebar-w"), 10);
+      if (cur >= 220 && cur <= 360) try { localStorage.setItem("rihtim.sidebarWidth", String(cur)); } catch (e) {}
+    };
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
+  });
 }
 
 // The rows in view of a log depend on its size.
@@ -3475,7 +3760,7 @@ async function boot() {
   // The icon can come after the workspace was read: the flag outlives a workspace read without it.
   on("tray:ready", () => {
     state.trayReady = true;
-    if (state.view === "config") render();
+    if (state.view === "settings" && typeof paintPrefs === "function") paintPrefs();
   });
   on("tray:keep", (keep) => {
     if (state.workspace) state.workspace.keepInTray = keep;
@@ -3507,12 +3792,14 @@ async function boot() {
     if (state.view === "activity" && state.activityTab === "audit") loadAudit();
   });
 
+  initSidebarResizer();
   $("#service-search").addEventListener("input", renderSidebar);
   // The first reads side by side: the services' status (the longest, docker ps and the images) does
   // not wait for the workspace, nor the window for it: the shell shows, the services fill in.
   const status = api().Status();
   status.catch(() => { /* the banner says why */ });
   const tasks = api().Tasks();
+  api().Workspaces().then((list) => { state.workspaces = list || []; renderWorkspaceSwitcher(); }).catch(() => {});
   await refreshWorkspace();
   state.tasks = (await tasks) || [];
   if (state.workspace.error) {

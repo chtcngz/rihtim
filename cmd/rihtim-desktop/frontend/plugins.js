@@ -204,11 +204,11 @@ function paintExtensions(main = $("#main")) {
   const index = [...main.querySelectorAll(fields)].indexOf(active);
   const keep = main.querySelector(".scroll");
   const top = keep ? keep.scrollTop : 0;
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Extensions</h1>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>Extensions</h1>
       <span class="full-name">Shared services every workspace can use. They keep running when you switch workspaces.</span>
       <span class="spacer"></span>
-      <button class="btn" data-ext="refresh" title="Read their state again">↻</button></div><div style="height:14px"></div></div>
-    <div class="scroll" style="border-top:1px solid var(--border)">
+      <button class="btn icon" data-ext="refresh" title="Read their state again">${IC.restart}</button></div></div>
+    <div class="scroll">
       <div class="ext-grid">${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
   const sc = main.querySelector(".scroll");
@@ -238,13 +238,13 @@ function extCard(x) {
   const busy = extensionBusy(x.id);
   const conns = x.connections || [];
   const acts = !x.installed
-    ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Install</button>`
-    : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">Open</button>` : ""}
+    ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.download}Install</button>`
+    : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">Open ${IC.external}</button>` : ""}
        <button class="btn ${EXT.open[x.id] ? "on" : ""}" data-ext="settings" data-id="${esc(x.id)}">Settings</button>
        ${x.state === "stopped" || x.state === "failed"
-          ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>▶ Start</button>`
-          : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="Stop it and keep it stopped, whatever the workspace">■ Stop</button>`}
-       <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>Uninstall</button>`;
+          ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.play}Start</button>`
+          : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="Stop it and keep it stopped, whatever the workspace">${IC.stop}Stop</button>`}
+       <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.trash}Uninstall</button>`;
   return `<div class="ext-card ${x.installed ? "installed" : ""}">
     <div class="ext-top"><span class="ext-name">${esc(x.name)}</span><span class="tag">${esc(x.version)}</span>
       <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>

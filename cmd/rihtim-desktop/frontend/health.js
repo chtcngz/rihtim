@@ -166,6 +166,7 @@ function saveHealthSettings() {
   paintHealthSettings();
   paintHealth();
   if (typeof paintDocker === "function") paintDocker();
+  if (typeof paintPrefs === "function" && state.view === "settings") paintPrefs();
   toast("Warning thresholds saved");
 }
 

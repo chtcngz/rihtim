@@ -169,11 +169,11 @@ const DK_TABS = [["overview", "Overview"], ["computer", "This computer"], ["cont
 
 function renderDocker(main) {
   main.innerHTML = `<div class="head">
-      <div class="title-row"><h1>Docker</h1>
+      <div class="title-row"><h1>Docker Engine</h1>
         <div class="ctx-slot" id="dk-sub">${typeof contextSwitcherHTML === "function" ? contextSwitcherHTML() : (dk.info ? `${esc(dk.info.os)} · Engine ${esc(dk.info.version)}` : "The whole engine, every project")}</div>
         <span class="spacer"></span>
-        <button class="btn" data-dk-refresh title="Read everything again">↻ Refresh</button>
-      </div><div style="height:14px"></div>
+        <button class="btn" data-dk-refresh title="Read everything again">${IC.restart}Refresh</button>
+      </div>
     </div>
     <div class="tabs">${DK_TABS.map(([k, t]) => `<button class="tab ${dk.tab === k ? "active" : ""}" data-dk-tab="${k}">${t}<span class="tab-count" id="dk-count-${k}"></span></button>`).join("")}</div>
     <div id="dk-toolbar"></div>
@@ -201,21 +201,21 @@ function renderToolbar() {
   if (dk.tab === "containers") {
     html = `${search}${seg("containers", [["all", "All"], ["running", "Running"], ["paused", "Paused"], ["stopped", "Stopped"]])}<span class="spacer"></span>
       <span class="dim small" id="dk-summary"></span>
-      <button class="btn" data-dk-updates ${dk.updatesChecking ? "disabled" : ""} title="Ask the registries whether the containers' image tags have newer images. Nothing is pulled.">${dk.updatesChecking ? "Checking…" : "⟳ Check for updates"}</button>
-      <button class="btn" data-dk-prune="containers" title="Remove every stopped container">Remove stopped</button>`;
+      <button class="btn" data-dk-updates ${dk.updatesChecking ? "disabled" : ""} title="Ask the registries whether the containers' image tags have newer images. Nothing is pulled.">${dk.updatesChecking ? `<span class="spinner"></span>Checking…` : `${IC.update}Check for updates`}</button>
+      <button class="btn danger" data-dk-prune="containers" title="Remove every stopped container">${IC.trash}Remove stopped</button>`;
   } else if (dk.tab === "images") {
     html = `${search}${seg("images", [["all", "All"], ["used", "In use"], ["unused", "Unused"], ["dangling", "Dangling"]])}<span class="spacer"></span>
       <span class="dim small" id="dk-summary"></span>
       <button class="btn" data-dk-prune="images" title="Untagged layers left behind by builds and pulls">Remove dangling</button>
-      <button class="btn danger" data-dk-prune="images-all" title="Every image no container uses, stopped ones included">Remove unused</button>`;
+      <button class="btn danger" data-dk-prune="images-all" title="Every image no container uses, stopped ones included">${IC.trash}Remove unused</button>`;
   } else if (dk.tab === "volumes") {
     html = `${search}${seg("volumes", [["all", "All"], ["used", "In use"], ["unused", "Unused"], ["anonymous", "Anonymous"]])}<span class="spacer"></span>
       <span class="dim small" id="dk-summary"></span>
-      <button class="btn" data-bk-open title="Configure automated local or S3 volume backups">⏱ Backup schedules…</button>
-      <button class="btn danger" data-dk-prune="volumes" title="Every volume no container uses: its data is lost">Remove unused</button>`;
+      <button class="btn" data-bk-open title="Configure automated local or S3 volume backups">${IC.clock}Backup schedules…</button>
+      <button class="btn danger" data-dk-prune="volumes" title="Every volume no container uses: its data is lost">${IC.trash}Remove unused</button>`;
   } else if (dk.tab === "networks") {
     html = `${search}<span class="spacer"></span><span class="dim small" id="dk-summary"></span>
-      <button class="btn" data-dk-prune="networks" title="Every network no container uses">Remove unused</button>`;
+      <button class="btn danger" data-dk-prune="networks" title="Every network no container uses">${IC.trash}Remove unused</button>`;
   } else if (dk.tab === "settings") {
     html = settingsToolbarHTML();
   }
@@ -503,9 +503,9 @@ function overviewHTML() {
           <td class="mono dim">${bytes(s.blockRead)} / ${bytes(s.blockWrite)}</td>
           <td class="mono dim">${s.pids}</td>
           <td class="acts">${b ? `<span class="spin">●</span>` : `<span class="row-acts">
-            <button class="icon-btn" data-dk-logs="${esc(s.id)}" data-name="${esc(s.name)}" title="Logs">≡</button>
-            <button class="icon-btn term-btn" data-term-open="${esc(s.id)}" data-name="${esc(disp)}" title="Terminal (exec)">&gt;_</button>
-            <button class="icon-btn" data-dk-act="restart" data-id="${esc(s.id)}" title="Restart">↻</button>
+            <button class="icon-btn" data-dk-logs="${esc(s.id)}" data-name="${esc(s.name)}" title="Logs">${IC.logs}</button>
+            <button class="icon-btn term-btn" data-term-open="${esc(s.id)}" data-name="${esc(disp)}" title="Terminal (exec)">${IC.terminal}</button>
+            <button class="icon-btn" data-dk-act="restart" data-id="${esc(s.id)}" title="Restart">${IC.restart}</button>
           </span>`}</td></tr>`;
       }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? "No running container in this stack." : "No container is running.") : "Measuring…"}</div>`}</div>`;
 
@@ -598,12 +598,13 @@ function containersHTML() {
     return `<tr class="grp"><td colspan="7">
         <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : "Standalone containers"}</b></button>
         ${grpStates(g.items)}<span class="dim small">${run ? `CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
-      </td><td class="acts">${dk.busy["project:" + g.key] ? `<span class="spin">●</span>` : `
-        ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="Their logs together, live">≡</button>` : ""}
-        ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">▶</button>` : ""}
-        ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="Stop them all">■</button>` : ""}
-        ${g.key ? `<button class="icon-btn" data-dk-group="restart" data-ids="${esc(ids)}" title="Restart them all${run < g.items.length ? ", the stopped ones too" : ""}">↻</button>
-          <button class="icon-btn danger-hover" data-dk-prm="${esc(g.key)}" data-count="${all}" title="Remove the project, as compose down: its ${all} container${all === 1 ? "" : "s"} and its networks. Named volumes and images are kept.">🗑</button>` : ""}`}
+      </td><td class="acts">${dk.busy["project:" + g.key] ? `<span class="spin">●</span>` : `<span class="ct-acts">
+        ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="Their logs together, live">${IC.logs}</button>` : ""}
+        ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="Start them all">${IC.play}</button>` : ""}
+        ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="Stop them all">${IC.stop}</button>` : ""}
+        ${g.key ? `<button class="icon-btn" data-dk-group="restart" data-ids="${esc(ids)}" title="Restart them all${run < g.items.length ? ", the stopped ones too" : ""}">${IC.restart}</button>
+          <span class="act-sep"></span>
+          <button class="icon-btn danger-hover" data-dk-prm="${esc(g.key)}" data-count="${all}" title="Remove the project, as compose down: its ${all} container${all === 1 ? "" : "s"} and its networks. Named volumes and images are kept.">${IC.trash}</button>` : ""}</span>`}
       </td></tr>
       ${closed ? "" : g.items.map(containerRow).join("")}`;
   }).join("");
@@ -643,17 +644,15 @@ function containerRow(c) {
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
     <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span><div class="sub dim">${esc(c.status)}</div></td>
-    <td class="acts">${b ? `<span class="spin">●</span>` : `
-      ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">■</button>`
-        : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">▶</button>`
-        : `<button class="icon-btn" data-dk-act="start" data-id="${c.id}" title="Start">▶</button>`}
-      <button class="icon-btn" data-dk-act="restart" data-id="${c.id}" title="Restart" ${on ? "" : "disabled"}>↻</button>
-      ${on ? `<button class="icon-btn" data-dk-act="pause" data-id="${c.id}" title="Pause">⏸</button>` : ""}
-      ${on ? `<button class="icon-btn term-btn" data-term-open="${c.id}" data-name="${esc(c.service || c.name)}" title="Open a terminal in it">&gt;_</button>` : ""}
-      <button class="icon-btn" data-dk-logs="${c.id}" data-name="${esc(c.name)}" title="Logs">≡</button>
-      <button class="icon-btn fo-btn" data-dk-files="${c.id}" data-name="${esc(c.service || c.name)}" title="Its files: browse, edit, download, upload">${SVG_FOLDER}</button>
-      <button class="icon-btn" data-dk-inspect="container" data-id="${c.id}" data-name="${esc(c.name)}" title="Inspect">{}</button>
-      <button class="icon-btn danger-hover" data-dk-act="remove" data-id="${c.id}" data-name="${esc(c.name)}" title="Remove the container (and its anonymous volumes)">🗑</button>`}
+    <td class="acts">${b ? `<span class="spin">●</span>` : `<span class="ct-acts">
+      ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">${IC.stop}</button>`
+        : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">${IC.play}</button>`
+        : `<button class="icon-btn" data-dk-act="start" data-id="${c.id}" title="Start">${IC.play}</button>`}
+      <button class="icon-btn" data-dk-logs="${c.id}" data-name="${esc(c.name)}" title="Logs">${IC.logs}</button>
+      ${on ? `<button class="icon-btn term-btn" data-term-open="${c.id}" data-name="${esc(c.service || c.name)}" title="Open a terminal in it">${IC.terminal}</button>`
+        : `<button class="icon-btn fo-btn" data-dk-files="${c.id}" data-name="${esc(c.service || c.name)}" title="Browse files (archive)">${IC.folder}</button>`}
+      <span class="act-sep"></span>
+      <button class="icon-btn" data-dk-more="${esc(c.id)}" aria-haspopup="menu" title="More actions: restart, pause, files, inspect, remove">${IC.more}</button></span>`}
     </td></tr>`;
 }
 
@@ -806,10 +805,10 @@ function paintDetailModal(host) {
       <span class="st-badge ${st.cls}">${esc(st.label)}</span>
       <span class="spacer" style="flex:1"></span>
       ${!c ? "" : b ? `<span class="spin">●</span>` : `
-        ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">■ Stop</button>` : `<button class="btn" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">▶ ${c.state === "paused" ? "Resume" : "Start"}</button>`}
-        <button class="btn" data-dk-act="restart" data-id="${esc(c.id)}" ${on ? "" : "disabled"}>↻ Restart</button>
-        <button class="btn" data-dk-files="${esc(c.id)}" data-name="${esc(name)}">Files</button>
-        <button class="btn" data-dk-inspect="container" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="docker inspect's full JSON">{} JSON</button>`}
+        ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">${IC.stop}Stop</button>` : `<button class="btn primary" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">${IC.play}${c.state === "paused" ? "Resume" : "Start"}</button>`}
+        <button class="btn" data-dk-act="restart" data-id="${esc(c.id)}" ${on ? "" : "disabled"}>${IC.restart}Restart</button>
+        <button class="btn" data-dk-files="${esc(c.id)}" data-name="${esc(name)}">${IC.folder}Files</button>
+        <button class="btn" data-dk-inspect="container" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="docker inspect's full JSON">${IC.json}JSON</button>`}
       <button class="btn" data-dk-close>Close</button></div>
     <div class="tabs dt-tabs">${DT_TABS.map(([k, t]) => `<button class="tab ${d.tab === k ? "active" : ""}" data-dk-dtab="${k}">${t}${counts[k] ? `<span class="tab-count"> ${counts[k]}</span>` : ""}</button>`).join("")}</div>`;
   let body;
@@ -910,11 +909,11 @@ function imagesHTML() {
         <td class="mono small dim" title="Not shared with other images: what removing it frees">${bytes(im.unique)}</td>
         <td class="small dim">${esc(im.since)}</td>
         <td class="small">${im.containers ? `<span class="tag on" title="${esc(users.map((c) => c.name).join(", "))}">${im.containers} container${im.containers > 1 ? "s" : ""}</span>` : im.dangling ? `<span class="tag warnt">dangling</span>` : `<span class="tag">unused</span>`}</td>
-        <td class="acts"><div class="act-group">
-          ${im.dangling ? "" : `<button class="act-btn pull" data-dk-pull="${esc(ref)}" data-pop="Pull ${esc(ref)} again: downloads the latest image of this tag. Containers keep the old one until they are recreated."><span class="ai">⤓</span>Pull</button>`}
-          <button class="act-btn inspect" data-dk-inspect="image" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" data-pop="Inspect: the image's full JSON (layers, env, entrypoint, labels)."><span class="ai">{}</span>Inspect</button>
-          <button class="act-btn remove" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" data-pop="${im.containers ? `Remove: used by ${im.containers} container${im.containers > 1 ? "s" : ""}; they keep running but cannot be recreated without it.` : `Remove: frees ${bytes(im.unique)}; it is pulled or built again when needed.`}"><span class="ai">🗑</span>Remove</button>
-        </div></td></tr>`;
+        <td class="acts"><span class="ct-acts">
+          ${im.dangling ? "" : `<button class="btn small-btn" data-dk-pull="${esc(ref)}" data-pop="Pull ${esc(ref)} again: downloads the latest image of this tag. Containers keep the old one until they are recreated.">${IC.download}Pull</button>`}
+          <button class="icon-btn" data-dk-inspect="image" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" data-pop="Inspect: the image's full JSON (layers, env, entrypoint, labels).">${IC.json}</button>
+          <button class="icon-btn danger-hover" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" data-pop="${im.containers ? `Remove: used by ${im.containers} container${im.containers > 1 ? "s" : ""}; they keep running but cannot be recreated without it.` : `Remove: frees ${bytes(im.unique)}; it is pulled or built again when needed.`}">${IC.trash}</button>
+        </span></td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -946,12 +945,13 @@ function volumesHTML() {
         <td><div class="row" style="flex-wrap:nowrap">${meter(v.size, max)}<span class="mono small">${bytes(v.size)}</span></div></td>
         <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : v.links ? `${v.links} container(s)` : `<span class="tag">unused</span>`}</td>
         <td class="small dim">${esc(v.driver)}</td>
-        <td class="acts">
-          <button class="icon-btn" data-bk-now="${esc(v.name)}" title="Back up now (.tar.gz)">⤓</button>
-          <button class="icon-btn" data-bk-restore="${esc(v.name)}" title="Restore from a backup…">⟲</button>
-          <button class="icon-btn" data-dk-inspect="volume" data-id="${esc(v.name)}" data-name="${esc(v.name)}" title="Inspect">{}</button>
-          <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="In use: remove its containers first"` : `title="Remove: its data is lost"`}>🗑</button>
-        </td></tr>`;
+        <td class="acts"><span class="ct-acts">
+          <button class="icon-btn" data-bk-now="${esc(v.name)}" title="Back up now (.tar.gz)">${IC.download}</button>
+          <button class="icon-btn" data-bk-restore="${esc(v.name)}" title="Restore from a backup…">${IC.restore}</button>
+          <button class="icon-btn" data-dk-inspect="volume" data-id="${esc(v.name)}" data-name="${esc(v.name)}" title="Inspect">${IC.json}</button>
+          <span class="act-sep"></span>
+          <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="In use: remove its containers first"` : `title="Remove: its data is lost"`}>${IC.trash}</button>
+        </span></td></tr>`;
     }).join("")}</table>`;
 }
 
@@ -972,10 +972,10 @@ function networksHTML() {
         <td class="small dim">${esc(n.scope)}</td>
         <td class="small">${n.project ? `<span class="tag">${esc(n.project)}</span>` : n.builtin ? `<span class="tag">docker</span>` : ""}</td>
         <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : `<span class="dim">none</span>`}</td>
-        <td class="acts">
-          <button class="icon-btn" data-dk-inspect="network" data-id="${esc(n.id)}" data-name="${esc(n.name)}" title="Inspect">{}</button>
-          <button class="icon-btn danger-hover" data-dk-rmn="${esc(n.id)}" data-name="${esc(n.name)}" ${n.builtin || users.length ? `disabled title="${n.builtin ? "Docker's own" : "In use"}"` : `title="Remove"`}>🗑</button>
-        </td></tr>`;
+        <td class="acts"><span class="ct-acts">
+          <button class="icon-btn" data-dk-inspect="network" data-id="${esc(n.id)}" data-name="${esc(n.name)}" title="Inspect">${IC.json}</button>
+          <button class="icon-btn danger-hover" data-dk-rmn="${esc(n.id)}" data-name="${esc(n.name)}" ${n.builtin || users.length ? `disabled title="${n.builtin ? "Docker's own" : "In use"}"` : `title="Remove"`}>${IC.trash}</button>
+        </span></td></tr>`;
     }).join("")}</table>`;
 }
 

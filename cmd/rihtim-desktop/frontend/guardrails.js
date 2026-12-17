@@ -8,6 +8,7 @@ const GR = {
   pruning: false,
   testing: false,
   saving: false,
+  dirty: false,
 };
 
 const BK = {
@@ -34,12 +35,25 @@ async function grLoad() {
   try {
     GR.cfg = await api().GuardrailsConfig();
     GR.error = "";
+    GR.dirty = false;
   } catch (e) {
     GR.error = String(e);
   }
   if (state.view === "docker" && dk.tab === "settings" && typeof paintSettings === "function") {
     paintSettings();
   }
+}
+
+function grUpdateSavebar() {
+  const bar = $("#gr-savebar");
+  if (!bar) return;
+  bar.classList.toggle("dirty", GR.dirty);
+  const lbl = bar.querySelector(".gr-dirty-label");
+  if (lbl) lbl.textContent = GR.dirty ? "Unsaved guardrail changes" : "Guardrails are up to date";
+  const save = bar.querySelector("[data-gr-save]");
+  if (save) save.disabled = GR.saving || !GR.dirty;
+  const disc = bar.querySelector("[data-gr-discard]");
+  if (disc) disc.disabled = GR.saving || !GR.dirty;
 }
 
 function grFormConfig() {
@@ -91,8 +105,7 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>Dry run only (log without deleting)</span></label></div>
       ${ap.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last check: ${esc(ago(ap.lastRun))}${ap.lastFreedBytes ? ` · freed <b>${bytes(ap.lastFreedBytes)}</b>` : ""}${ap.lastError ? ` · <span class="bad-text">${esc(ap.lastError)}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px">
-        <button class="btn primary" data-gr-save ${GR.saving ? "disabled" : ""}>Save Guardrails</button>
-        <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? "Checking…" : "Run prune check now"}</button>
+        <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? `<span class="spinner"></span>Checking…` : `${IC.play}Run prune check now`}</button>
       </div>
     </div>
 
@@ -112,10 +125,15 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="ds-row"><span>Cooldown</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">seconds per container</span></label></div>
       ${ca.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last alert: ${esc(ago(ca.lastSent))}${ca.lastError ? ` · <span class="bad-text">${esc(ca.lastError)}</span>` : " · delivered"}</div>` : ""}
       <div class="row" style="margin-top:12px">
-        <button class="btn primary" data-gr-save ${GR.saving ? "disabled" : ""}>Save Guardrails</button>
-        <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? "Sending…" : "Send test webhook"}</button>
+        <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? `<span class="spinner"></span>Sending…` : "Send test webhook"}</button>
       </div>
     </div>
+  </div>
+  <div class="gr-savebar ${GR.dirty ? "dirty" : ""}" id="gr-savebar">
+    <span class="gr-dirty-label">${GR.dirty ? "Unsaved guardrail changes" : "Guardrails are up to date"}</span>
+    <span class="spacer"></span>
+    <button class="btn" data-gr-discard ${GR.saving || !GR.dirty ? "disabled" : ""}>Discard</button>
+    <button class="btn primary" data-gr-save ${GR.saving || !GR.dirty ? "disabled" : ""}>${GR.saving ? `<span class="spinner"></span>Saving…` : "Save Guardrails"}</button>
   </div>`;
 }
 
@@ -252,12 +270,12 @@ function paintBackupModal() {
         ${BK.running[j.id] ? `<td class="small bk-progress" data-bk-progress="${esc(j.id)}">${bkProgressHTML(j.id)}</td>`
           : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}${bkLastFolder(j)}</td>`}
         <td class="small dim" title="${esc(j.nextRun ? new Date(j.nextRun).toLocaleString() : "")}">${bkNextRun(j)}</td>
-        <td class="acts" style="white-space:nowrap;text-align:right">
-          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> Running…` : "▶ Run"}</button>
-          <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="Restore from a backup…">⟲</button>
-          <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">✎</button>
-          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">🗑</button>
-        </td>
+        <td class="acts" style="white-space:nowrap;text-align:right"><span class="ct-acts">
+          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> Running…` : `${IC.play}Run`}</button>
+          <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="Restore from a backup…">${IC.restore}</button>
+          <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">${IC.edit}</button>
+          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">${IC.trash}</button>
+        </span></td>
       </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.</div>`}</div>`}
   </div>`;
   bkFilterVolumes();
@@ -378,7 +396,7 @@ function bkNextRun(j) {
 // A "show in folder" link to the last run's archives, when they are on this computer.
 function bkLastFolder(j) {
   const f = (j.lastFiles || []).find((a) => a.location && !a.location.startsWith("s3://"));
-  return f ? `<br><button class="link small" style="white-space:nowrap" data-bk-reveal="${esc(f.location)}" title="${esc(f.location)}">📂 Show in folder</button>` : "";
+  return f ? `<br><button class="link small" style="white-space:nowrap" data-bk-reveal="${esc(f.location)}" title="${esc(f.location)}">${IC.folder} Show in folder</button>` : "";
 }
 
 function readBackupForm() {
@@ -417,10 +435,12 @@ function readBackupForm() {
 }
 
 document.addEventListener("input", (ev) => {
-  if (ev.target.id === "bk-vol-q") { BK.volQuery = ev.target.value; bkFilterVolumes(); }
+  if (ev.target.id === "bk-vol-q") { BK.volQuery = ev.target.value; bkFilterVolumes(); return; }
+  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.dirty = true; grUpdateSavebar(); }
 });
 
 document.addEventListener("change", (ev) => {
+  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.dirty = true; grUpdateSavebar(); return; }
   if (ev.target.id === "bk-vol-anon") { BK.showAnon = ev.target.checked; bkFilterVolumes(); return; }
   if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched" || ev.target.id === "bk-stop" || ev.target.classList.contains("bk-vol-chk")) && BK.editing) {
     readBackupForm();
@@ -433,15 +453,21 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("click", async (ev) => {
   if (ev.target.id === "bk-modal") { BK.open = false; BK.editing = null; return paintBackupModal(); }
-  const el = ev.target.closest("[data-gr-save],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now],[data-bk-browse]");
+  const el = ev.target.closest("[data-gr-save],[data-gr-discard],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now],[data-bk-browse]");
   if (!el || el.disabled) return;
   const d = el.dataset;
 
+  if (d.grDiscard !== undefined) {
+    GR.dirty = false;
+    paintSettings();
+    return;
+  }
   if (d.grSave !== undefined) {
     GR.saving = true;
     paintSettings();
     try {
       GR.cfg = await api().SaveGuardrailsConfig(grFormConfig());
+      GR.dirty = false;
       toast("Guardrails saved");
     } catch (e) {
       toast("Could not save guardrails", String(e), "error");

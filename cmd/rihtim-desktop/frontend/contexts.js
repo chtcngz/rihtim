@@ -61,8 +61,8 @@ function contextSwitcherHTML() {
             </span>
           </button>
           ${c.builtin ? "" : `<span class="ctx-item-acts">
-            <button class="icon-btn" data-ctx-edit="${esc(c.id)}" title="Edit environment">✎</button>
-            <button class="icon-btn danger-hover" data-ctx-del="${esc(c.id)}" data-name="${esc(c.name)}" title="Delete environment">🗑</button>
+            <button class="icon-btn" data-ctx-edit="${esc(c.id)}" title="Edit environment">${IC.edit}</button>
+            <button class="icon-btn danger-hover" data-ctx-del="${esc(c.id)}" data-name="${esc(c.name)}" title="Delete environment">${IC.trash}</button>
           </span>`}
         </div>`;
       }).join("")}

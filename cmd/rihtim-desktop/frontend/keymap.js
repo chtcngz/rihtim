@@ -71,6 +71,7 @@ const KM_DEFS = [
   ["nav.gotoFile", "nav", "global", "Go to file", ["Mod+N"]],
   ["nav.recentFiles", "nav", "global", "Recent files", ["Mod+E"]],
   ["nav.services", "nav", "global", "Go to service", ["Mod+K"]],
+  ["nav.workspaces", "nav", "global", "Switch workspace", ["Mod+Shift+W"]],
   ["files.save", "files", "view", "Save", ["Mod+S"]],
   ["files.filter", "files", "view", "Find in the logs, filter the files", ["Mod+F"]],
   ["files.editPath", "files", "view", "Type a container path", ["Mod+L"]],
@@ -79,6 +80,7 @@ const KM_DEFS = [
   ["view.smaller", "view", "global", "Decrease text size", ["Mod+-", "Mod+Num -"]],
   ["view.reset", "view", "global", "Reset text size (and an editor's zoom)", ["Mod+0", "Mod+Num 0"]],
   ["view.settings", "view", "global", "Settings", ["Mod+Alt+S"]],
+  ["view.terminal", "view", "global", "Workspace terminal", ["Mod+T"]],
 ];
 
 // Shown in the keymap, not changed there: a mouse key, and keys every dialog has.

@@ -17,12 +17,26 @@ const TERM_THEME_LIGHT = {
   black: "#2b313b", red: "#c4314b", green: "#1d7a3e", yellow: "#8a6100", blue: "#2160c4", magenta: "#8a3fb5", cyan: "#13707c", white: "#8a919c",
   brightBlack: "#6e7581", brightRed: "#d6455e", brightGreen: "#26914c", brightYellow: "#a07400", brightBlue: "#3274db", brightMagenta: "#9c52c7", brightCyan: "#1a8592", brightWhite: "#a3a9b3",
 };
-const termTheme = () => (document.documentElement.dataset.theme === "light" ? TERM_THEME_LIGHT : TERM_THEME);
+const termClassicTheme = () => (document.documentElement.dataset.theme === "light" ? TERM_THEME_LIGHT : TERM_THEME);
+const termTheme = () => {
+  if (typeof htPrefs === "object" && htPrefs.style !== "rihtim" && typeof HT_WARP_DARK === "object") {
+    return document.documentElement.dataset.theme === "light" ? HT_WARP_LIGHT : HT_WARP_DARK;
+  }
+  return termClassicTheme();
+};
 
-// The theme changed (appearance.js): the open terminals take its colors.
+// The theme changed (appearance.js or hostterm.js): the open terminals take its colors and spacing.
 function termRetheme() {
   if (typeof T === "undefined") return;
-  for (const s of T.sessions) s.term.options.theme = termTheme();
+  const warp = typeof htPrefs === "object" && htPrefs.style !== "rihtim";
+  const th = termTheme();
+  for (const s of T.sessions) {
+    s.term.options.theme = th;
+    s.term.options.lineHeight = warp ? 1.42 : 1.22;
+    s.term.options.minimumContrastRatio = warp ? 4.5 : 1;
+    s.term.options.drawBoldTextInBrightColors = warp;
+  }
+  fitActive();
 }
 
 const termPrefs = (() => {
@@ -51,10 +65,11 @@ function newSession(container, name, service) {
   const s = { key: ++T.seq, container, name, service, id: null, status: "connecting", code: null, shell: termPrefs.shell, user: termPrefs.user };
   s.el = document.createElement("div");
   s.el.className = "term-host";
+  const warp = typeof htPrefs === "object" && htPrefs.style !== "rihtim";
   s.term = new Terminal({
-    theme: termTheme(), fontFamily: '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace',
-    fontSize: termPrefs.font, lineHeight: 1.22, letterSpacing: 0, cursorBlink: true, cursorStyle: "bar", cursorWidth: 2,
-    scrollback: 10000, smoothScrollDuration: 80, drawBoldTextInBrightColors: false, minimumContrastRatio: 1,
+    theme: termTheme(), fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace',
+    fontSize: termPrefs.font, lineHeight: warp ? 1.42 : 1.22, letterSpacing: 0, cursorBlink: true, cursorStyle: "bar", cursorWidth: 2,
+    scrollback: 10000, smoothScrollDuration: 80, drawBoldTextInBrightColors: warp, minimumContrastRatio: warp ? 4.5 : 1,
     allowProposedApi: false, rightClickSelectsWord: false,
   });
   s.fit = new FitAddon.FitAddon();

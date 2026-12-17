@@ -125,7 +125,7 @@ function toastWithFolder(title, body, path, label = "Show in folder") {
   const el = document.createElement("div");
   el.className = "toast";
   el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}
-    ${path ? `<div class="tb"><button class="link small" data-bk-reveal="${esc(path)}">📂 ${esc(label)}</button></div>` : ""}`;
+    ${path ? `<div class="tb"><button class="link small" data-bk-reveal="${esc(path)}">${IC.folder} ${esc(label)}</button></div>` : ""}`;
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), path ? 12000 : 5000);
 }
