@@ -584,7 +584,16 @@ func (m *Manager) writeFiles(p Plugin, inst *Installed) error {
 
 func (m *Manager) compose(ctx context.Context, id string, out io.Writer, args ...string) error {
 	full := append([]string{"compose", "-p", Project, "-f", "compose.yml"}, args...)
-	return run.Stream(ctx, m.pluginDir(id), out, "docker", full...)
+	// Each extension has its own file in the same project. Its siblings are
+	// intentional, even on hosts configured to remove Compose orphans.
+	cmd := run.Command(ctx, "docker", full...)
+	cmd.Dir = m.pluginDir(id)
+	cmd.Env = append(cmd.Environ(), "COMPOSE_REMOVE_ORPHANS=false", "COMPOSE_IGNORE_ORPHANS=true")
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		return run.Error("docker", full, err, "")
+	}
+	return nil
 }
 
 // Uninstall removes the extension's container and its folder; its settings go too.

@@ -1607,6 +1607,7 @@ function resetService() {
 
 function enterWorkspace(workspace) {
   workspaceEpoch++;
+  if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
   $("#service-search").value = "";
   resetService();
   const l = state.logs;
@@ -2723,6 +2724,7 @@ function onTaskStart(t) {
   state.tasks.unshift(t);
   state.taskOutput[t.id] = "";
   if (state.view !== "activity") state.unseenTasks++;
+  if (state.view === "extensions") paintExtensions();
   rerenderForTasks();
 }
 

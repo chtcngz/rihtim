@@ -1035,11 +1035,12 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .btn.danger-solid:disabled { opacity: .45; cursor: default; }
 
 /* Extensions (plugins.js) */
-.ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 12px; align-items: start; }
-.ext-card { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); }
+.ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; align-items: start; }
+.ext-card, .ext-conns, .ext-form { grid-template-columns: minmax(0, 1fr); }
+.ext-card { min-width: 0; overflow-wrap: anywhere; container-type: inline-size; display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); }
 .ext-card.installed { border-color: var(--border-hi); }
 .ext-card .note { margin: 0; }
-.ext-top { display: flex; align-items: center; gap: 6px; }
+.ext-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ext-top .spacer { flex: 1; }
 .ext-name { font-weight: 600; font-size: calc(15px * var(--fs)); margin-right: 4px; }
 .ext-conns { display: grid; gap: 4px; }
@@ -1050,7 +1051,12 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .ext-settings h2 { margin: 16px 0 8px; }
 .ext-form { display: grid; gap: 8px; margin: 8px 0; }
 .ext-form.inline, .ext-form.manual { padding: 10px 12px; border-radius: 6px; border: 1px dashed var(--border-hi); }
-.ext-form .field { margin: 0; grid-template-columns: 140px 1fr; }
+.ext-card .field { grid-template-columns: 140px minmax(0, 1fr); }
+.ext-card .field > *, .ext-conn > *, .ext-settings, .ext-conf { min-width: 0; max-width: 100%; }
+.ext-form .field { margin: 0; }
+@container (max-width: 400px) {
+  .ext-card .field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 .ext-form .field select, .ext-form .field input:not([type=checkbox]) { width: 100%; }
 .ext-conf { max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-family: var(--mono); font-size: calc(12px * var(--fs)); color: var(--pre-text); }
 .bk-vol-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
