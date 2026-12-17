@@ -403,6 +403,20 @@ func deleteWorkspaceCmd(args []string) error {
 	} else if d.SharedWith != "" {
 		fmt.Printf("  (its containers and volumes are kept: %s runs the same compose project)\n", d.SharedWith)
 	}
+	ctx := context.Background()
+	if d.Project != "" && d.SharedWith == "" {
+		var running []string
+		if list, err := docker.Containers(ctx); err == nil {
+			for _, c := range list {
+				if c.Project == d.Project && (c.State == "running" || c.State == "restarting") {
+					running = append(running, c.Name)
+				}
+			}
+		}
+		if len(running) > 0 {
+			fmt.Printf("  its running services are stopped first: %s\n", strings.Join(running, ", "))
+		}
+	}
 	if !*yes {
 		fmt.Print("This cannot be undone. Delete it? [y/N] ")
 		var answer string
@@ -412,7 +426,6 @@ func deleteWorkspaceCmd(args []string) error {
 			return nil
 		}
 	}
-	ctx := context.Background()
 	if d.Project != "" && d.SharedWith == "" {
 		volumes, _ := docker.ProjectVolumes(ctx, d.Project)
 		res, err := docker.PurgeProject(ctx, d.Project, nil)

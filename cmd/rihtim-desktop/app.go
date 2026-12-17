@@ -1380,13 +1380,76 @@ func (a *App) RemoveWorkspace(root string) error {
 
 // PlanDeleteWorkspace tells what deleting a workspace takes away, deleting nothing: shown in the
 // question asked first.
-func (a *App) PlanDeleteWorkspace(root string) (workspaces.Deletion, error) {
-	return workspaces.PlanDelete(root)
+func (a *App) PlanDeleteWorkspace(root string) (WorkspaceDeletion, error) {
+	d, err := workspaces.PlanDelete(root)
+	if err != nil {
+		return WorkspaceDeletion{Deletion: d}, err
+	}
+	ctx, cancel := a.withTimeout(15 * time.Second)
+	defer cancel()
+	return WorkspaceDeletion{Deletion: d, Open: a.isOpen(d.Root), Running: runningOf(ctx, d)}, nil
+}
+
+// WorkspaceDeletion is what deleting a workspace takes away, and what it stops first.
+type WorkspaceDeletion struct {
+	workspaces.Deletion
+	// It is the open workspace: it is closed first (its running tasks stopped).
+	Open bool `json:"open"`
+	// Its running containers: stopped first.
+	Running []string `json:"running"`
+}
+
+// isOpen tells whether root is the open workspace.
+func (a *App) isOpen(root string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.stack != nil && strings.EqualFold(filepath.Clean(a.stack.Root), filepath.Clean(root))
+}
+
+// runningOf are the running containers of a workspace's compose project ("" when another
+// workspace runs it too: they are kept).
+func runningOf(ctx context.Context, d workspaces.Deletion) []string {
+	if d.Project == "" || d.SharedWith != "" {
+		return nil
+	}
+	list, err := docker.Containers(ctx)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, c := range list {
+		if c.Project == d.Project && (c.State == "running" || c.State == "restarting") {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+// closeWorkspace closes the open workspace: its running tasks are stopped, and no workspace is
+// open after it.
+func (a *App) closeWorkspace() {
+	a.mu.Lock()
+	for _, t := range a.tasks {
+		if t.Running && t.cancel != nil {
+			t.cancel()
+		}
+	}
+	a.stack = nil
+	a.settings.Workspace = ""
+	settings := a.settings
+	a.mu.Unlock()
+	saveSettings(settings)
+	runtime.WindowSetTitle(a.ctx, "Rıhtım")
+	a.trayWorkspace("")
 }
 
 // WorkspaceDeleted is what DeleteWorkspace did, and the workspace open after it.
 type WorkspaceDeleted struct {
 	docker.ProjectPurged
+	// The running containers stopped before they were removed.
+	Stopped []string `json:"stopped"`
+	// It was the open workspace, and is closed.
+	Closed bool `json:"closed"`
 	// Backup jobs left with no volume, deleted.
 	BackupJobs []string `json:"backupJobs"`
 	// What could not be removed (Docker not running...): the rest is removed all the same.
@@ -1418,20 +1481,13 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}()
 
-	// The open workspace is closed: nothing reads its folder while it goes.
-	a.mu.Lock()
-	open := a.stack != nil && strings.EqualFold(filepath.Clean(a.stack.Root), filepath.Clean(d.Root))
-	if open {
-		a.stack = nil
-		a.settings.Workspace = ""
+	// The open workspace is closed first: nothing runs in it or reads its folder while it goes.
+	if a.isOpen(d.Root) {
+		a.closeWorkspace()
+		res.Closed = true
 	}
-	settings := a.settings
-	a.mu.Unlock()
-	if open {
-		saveSettings(settings)
-		runtime.WindowSetTitle(a.ctx, "Rıhtım")
-		a.trayWorkspace("")
-	}
+	// Its running services are stopped (then removed with the rest).
+	running := runningOf(ctx, d)
 
 	var volumes []string
 	switch {
@@ -1446,6 +1502,15 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 			}
 		})
 		res.ProjectPurged = purged
+		removed := map[string]bool{}
+		for _, c := range purged.Containers {
+			removed[c] = true
+		}
+		for _, c := range running {
+			if removed[c] {
+				res.Stopped = append(res.Stopped, c)
+			}
+		}
 		if err != nil {
 			res.Warnings = append(res.Warnings, "Docker: "+err.Error())
 		}
@@ -1465,7 +1530,7 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	}
 
 	err = workspaces.DeleteFiles(d)
-	status, detail := "ok", fmt.Sprintf("%d containers, %d volumes, %d images", len(res.Containers), len(res.Volumes), len(res.Images))
+	status, detail := "ok", fmt.Sprintf("%d stopped, %d containers, %d volumes, %d images", len(res.Stopped), len(res.Containers), len(res.Volumes), len(res.Images))
 	if err != nil {
 		status, detail = "error", err.Error()
 	} else if len(res.Warnings) > 0 {

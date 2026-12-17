@@ -2414,6 +2414,10 @@ async function deleteWorkspace(root) {
   if ((plan.variants || []).length) {
     return toast("Delete its variants first", plan.variants.join("\n"), "error");
   }
+  const first = [];
+  if (plan.open) first.push(`${plan.name} is the open workspace: it is closed first, and its running tasks are stopped.`);
+  const running = plan.running || [];
+  if (running.length) first.push(`Its ${running.length} running service${running.length === 1 ? " is" : "s are"} stopped first: ${running.join(", ")}.`);
   const lines = [];
   if (plan.wholeFolder) lines.push(`• The folder ${plan.root}, with all in it`);
   else if ((plan.files || []).length) lines.push(`• Rıhtım's files in ${plan.root} (${plan.files.map(baseName).join(", ")}); the project's own files are kept`);
@@ -2422,20 +2426,26 @@ async function deleteWorkspace(root) {
     lines.push("• Its backup jobs (backup files already made are kept)");
   }
   lines.push("• Its place in the workspaces list");
-  let msg = lines.join("\n");
+  let msg = (first.length ? first.join("\n") + "\n\nThen deleted:\n" : "") + lines.join("\n");
   if (plan.sharedWith) msg += `\n\nIts containers and volumes are kept: ${plan.sharedWith} runs the same compose project.`;
   msg += "\n\nThis cannot be undone.";
   if (!(await askConfirm(`Delete ${plan.name}?`, msg))) return;
-  const wasOpen = state.workspace && (state.workspace.root || "").toLowerCase() === root.toLowerCase();
   toast(`Deleting ${plan.name}…`, "");
   let res;
-  try { res = await api().DeleteWorkspace(root); } catch (e) { toast("Could not delete it", String(e), "error"); return render(); }
+  try { res = await api().DeleteWorkspace(root); } catch (e) {
+    toast("Could not delete it", String(e), "error");
+    // It was closed before what failed.
+    if (plan.open) { try { enterWorkspace(await api().Workspace()); } catch (e2) { /* the banner says why */ } state.view = "workspaces"; }
+    return render();
+  }
   const n = (a) => (a || []).length;
-  const gone = [`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`];
+  const gone = [];
+  if (n(res.stopped)) gone.push(`stopped ${n(res.stopped)} services`);
+  gone.push(`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`);
   if (n(res.backupJobs)) gone.push(`${n(res.backupJobs)} backup jobs`);
   if (n(res.warnings)) toast(`${plan.name} is deleted, with warnings`, res.warnings.join("\n"), "error");
-  else toast(`${plan.name} is deleted`, "Removed " + gone.join(", "));
-  if (wasOpen) {
+  else toast(`${plan.name} is deleted`, (res.closed ? "Closed it, " : "") + gone.join(", "));
+  if (res.closed) {
     enterWorkspace(res.workspace);
     state.view = "workspaces";
   }
