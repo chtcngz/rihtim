@@ -3303,7 +3303,8 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
-  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm")) {
+  // Ctrl+K opens the services' popup (goto.js); here only when another dialog is open over the screen.
+  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
     ev.preventDefault();
     $("#service-search").focus();
     $("#service-search").select();
