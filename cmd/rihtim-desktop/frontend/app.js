@@ -205,7 +205,6 @@ function renderSidebar() {
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
     : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
-  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
   const byProfile = groupByProfile();
   const query = $("#service-search").value.trim().toLowerCase();
   let groups = byProfile ? profileGroups() : fileGroups();
@@ -2881,12 +2880,11 @@ document.addEventListener("click", async (ev) => {
   const add = ev.target.closest("[data-new-in]");
   if (add) { ev.stopPropagation(); return newFileDialog(add.dataset.newIn); }
   if (ev.target.id === "modal") { state.newFile = null; return paintModal(); }
-  const el = ev.target.closest("button, [data-open], #workspace");
+  const el = ev.target.closest("button, [data-open]");
   if (!el) return;
   const d = el.dataset;
   const name = state.selected;
 
-  if (el.id === "workspace") { state.view = "workspaces"; return render(); }
   if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) return api().OpenURL(state.workspace.gatewayUrl);
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
