@@ -14,8 +14,11 @@
 
 name: event-platform
 
+# The loops are shell scripts: with init, sh is not PID 1 and stops at once on docker stop instead of
+# being killed after the 10 s timeout.
 x-worker: &worker
   restart: unless-stopped
+  init: true
   volumes:
     - ./scripts:/scripts:ro
 
@@ -120,6 +123,7 @@ services:
   kafka-init:
     image: apache/kafka:${KAFKA_VERSION:-3.9.0}
     restart: "no"
+    init: true
     entrypoint: ["/bin/sh", "/scripts/kafka-init.sh"]
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
@@ -304,6 +308,7 @@ services:
   redis-subscriber:
     image: redis:${REDIS_VERSION:-7.4.1-alpine}
     restart: unless-stopped
+    init: true
     entrypoint: ["redis-cli", "-h", "redis", "SUBSCRIBE", "events"]
     depends_on:
       redis:
@@ -333,7 +338,8 @@ services:
     environment:
       LOG_FORMAT: ${LOG_FORMAT:-json}
 
-  # Calls echo-api, web and Keycloak in a loop and logs each answer's status and time.
+  # Calls echo-api, web and Keycloak through the gateway in a loop and logs each answer's status and
+  # time; Traefik's access log shows the same requests.
   traffic-generator:
     <<: *worker
     image: curlimages/curl:${CURL_VERSION:-8.11.1}
