@@ -1,5 +1,5 @@
 // Package tray is what the desktop app's icon in the notification area tells: how the open workspace
-// and Docker are, in a few words and in the color of the icon's dot. Showing it (the icon, its menu)
+// and Docker are, in a few words and in the color of the icon's anchor. Showing it (the icon, its menu)
 // is the app's.
 package tray
 
@@ -9,7 +9,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
-// Level is how things stand: the color of the icon's dot.
+// Level is how things stand: the color of the icon's anchor.
 type Level int
 
 const (

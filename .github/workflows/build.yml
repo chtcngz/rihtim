@@ -110,6 +110,17 @@ jobs:
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
+      # On macOS the desktop app goes in an .app bundle: its name and icon in the Dock and Finder.
+      - name: macOS app bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="dist/Rihtim.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          mv dist/rihtim-desktop "$app/MacOS/rihtim-desktop"
+          cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
+          sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); a push to
       # another branch only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
@@ -133,7 +144,7 @@ jobs:
         run: |
           mkdir -p release
           for dir in artifacts/*; do
-            (cd "$dir" && zip -q "../../release/$(basename "$dir").zip" *)
+            (cd "$dir" && zip -qry "../../release/$(basename "$dir").zip" .)
           done
       # On main the tag is made here, at the commit built. A tag made with the workflow's token
       # starts no run of its own, so the release is not made twice.

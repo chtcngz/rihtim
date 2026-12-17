@@ -18,7 +18,7 @@ import (
 )
 
 // The icon in the notification area (Windows' tray, a Linux panel's status area): how the open
-// workspace and Docker are, the dot of the icon in their color; Start all, Stop all, the window back.
+// workspace and Docker are, the icon's anchor in their color; Start all, Stop all, the window back.
 // While it is there, closing the window hides it: the watcher (a container that died, Docker
 // restarting under the stack), auto-prune, the scheduled backups and the crash alerts keep going
 // until Quit Rıhtım. Where there is none (macOS, a Linux desktop without a status area) closing the

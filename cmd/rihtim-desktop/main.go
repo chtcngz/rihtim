@@ -20,10 +20,16 @@ import (
 //go:embed all:frontend
 var assets embed.FS
 
-// The window icon on Linux; on Windows the executable's, from winres (README.md).
+// The window icon on Linux; on Windows the executable's, from winres (README.md); on macOS the .app
+// bundle's (icons/). All made by icons/make.py.
 //
 //go:embed winres/icon.png
 var icon []byte
+
+// The same with thicker strokes, for the tray's 16 to 64 pixels (tray_systray.go).
+//
+//go:embed winres/icon-small.png
+var smallIcon []byte
 
 // Set by the release build.
 var version = "dev"

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f232d"/>
+      <stop offset="1" stop-color="#11141a"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="10"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.45"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="212" fill="url(#bg)"/>
+  <rect x="43" y="43" width="938" height="938" rx="209" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="6"/>
+  <circle cx="512" cy="297.1" r="75.6" stroke="#6aa6ff" stroke-width="64.0" fill="none"/>
+  <path d="M 512.0 366.3 L 512.0 781.5" stroke="#6aa6ff" stroke-width="64.0" fill="none"/>
+  <path d="M 392.0 421.5 L 632.0 421.5" stroke="#6aa6ff" stroke-width="64.0" fill="none" stroke-linecap="round"/>
+  <path d="M 292.0 591.5 C 297.0 721.5 392.0 796.5 512.0 796.5 C 632.0 796.5 727.0 721.5 732.0 591.5" stroke="#6aa6ff" stroke-width="64.0" fill="none"/>
+  <path d="M 292.0 488.5 L 365.2 616.5 L 218.8 616.5 Z" fill="#6aa6ff" stroke="#6aa6ff" stroke-width="16.0" stroke-linejoin="round"/>
+  <path d="M 732.0 488.5 L 805.2 616.5 L 658.8 616.5 Z" fill="#6aa6ff" stroke="#6aa6ff" stroke-width="16.0" stroke-linejoin="round"/>
+</svg>
