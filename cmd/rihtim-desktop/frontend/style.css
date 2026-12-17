@@ -440,6 +440,10 @@ textarea.code { flex: 1; width: 100%; min-height: 200px; height: auto; padding: 
 table.grid.where td:first-child { width: 30%; }
 table.grid.where td:last-child { width: 170px; white-space: nowrap; }
 tr.off td { opacity: .6; }
+/* The import preview: a service off (in a profile, or unticked) keeps its tick box and name
+   at full strength, so the list stays readable; only the details beside them are muted. */
+table.grid.imp-svcs tr.off td.pick { opacity: 1; color: var(--text); }
+table.grid.imp-svcs tr.off td:not(.pick) { opacity: .75; }
 .dim { color: var(--muted); }
 .dot.done { background: transparent; border: 1.5px solid var(--green); }
 .pill.done { color: var(--green); background: rgba(62, 207, 142, .06); }
