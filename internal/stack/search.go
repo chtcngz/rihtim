@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -152,6 +154,60 @@ type FindQuery struct {
 	Case  bool   `json:"case"`
 	Word  bool   `json:"word"`
 	Regex bool   `json:"regex"`
+	// File mask: names (or paths, with a /) as globs, comma separated: "*.yml, *.yaml"; one with ! in
+	// front leaves those out: "!*.env". Empty: every file.
+	Mask string `json:"mask"`
+	// Only this service's files (the configuration: "@config"); empty: every file.
+	Service string `json:"service"`
+	// Texts not saved yet (an editor's), by path: searched in place of the file's.
+	Drafts map[string]string `json:"drafts"`
+}
+
+// Filter keeps the files of q's scope: its service (or the configuration) and its mask.
+func (q FindQuery) Filter(files []WorkspaceFile) ([]WorkspaceFile, error) {
+	var in, out []string
+	for _, m := range strings.Split(q.Mask, ",") {
+		m = strings.TrimSpace(filepath.ToSlash(m))
+		if neg := strings.TrimPrefix(m, "!"); neg != m {
+			if neg = strings.TrimSpace(neg); neg != "" {
+				out = append(out, neg)
+			}
+		} else if m != "" {
+			in = append(in, m)
+		}
+	}
+	for _, m := range append(append([]string{}, in...), out...) {
+		if _, err := path.Match(m, ""); err != nil {
+			return nil, fmt.Errorf("file mask %q: %v", m, err)
+		}
+	}
+	match := func(globs []string, f WorkspaceFile) bool {
+		for _, g := range globs {
+			target := path.Base(f.Rel)
+			if strings.Contains(g, "/") {
+				target = f.Rel
+			}
+			if ok, _ := path.Match(g, target); ok {
+				return true
+			}
+			if ok, _ := path.Match(strings.ToLower(g), strings.ToLower(target)); ok {
+				return true
+			}
+		}
+		return false
+	}
+	var kept []WorkspaceFile
+	for _, f := range files {
+		switch {
+		case q.Service == "@config" && f.Config == "":
+		case q.Service != "" && q.Service != "@config" && f.Service != q.Service:
+		case len(in) > 0 && !match(in, f):
+		case match(out, f):
+		default:
+			kept = append(kept, f)
+		}
+	}
+	return kept, nil
 }
 
 // matcher finds a query's matches in a line.
@@ -234,6 +290,9 @@ func FindInFiles(ctx context.Context, files []WorkspaceFile, q FindQuery, limit 
 	if err != nil {
 		return FindResult{}, err
 	}
+	if files, err = q.Filter(files); err != nil {
+		return FindResult{}, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	per := make([][]FindMatch, len(files))
@@ -253,11 +312,13 @@ func FindInFiles(ctx context.Context, files []WorkspaceFile, q FindQuery, limit 
 					return
 				}
 				f := files[i]
-				if !f.Text {
+				if _, has := q.Drafts[f.Path]; !f.Text && !has {
 					continue
 				}
-				data, ok := readText(f.Path)
-				if !ok {
+				data, ok := []byte(nil), false
+				if d, has := q.Drafts[f.Path]; has {
+					data, ok = []byte(d), true
+				} else if data, ok = readText(f.Path); !ok {
 					continue
 				}
 				atomic.AddInt64(&searched, 1)
@@ -391,13 +452,33 @@ func u16(b []byte) int {
 // ReplaceText replaces q's matches in text, line by line as FindInFiles finds them; with Regex, $1
 // and ${name} in with stand for the match's groups. It gives the new text and the count.
 func ReplaceText(text string, q FindQuery, with string) (string, int, error) {
+	return ReplaceAt(text, q, with, nil)
+}
+
+// MatchAt is a match by its line (from 1) and column (UTF-16), as FindMatch gives them.
+type MatchAt struct {
+	Line int `json:"line"`
+	Col  int `json:"col"`
+}
+
+// ReplaceAt replaces only the matches at the places given (nil: every match): those a search listed
+// and the developer kept. A place where the text no longer has a match is left as it is.
+func ReplaceAt(text string, q FindQuery, with string, at []MatchAt) (string, int, error) {
+	var only map[MatchAt]bool
+	if at != nil {
+		only = map[MatchAt]bool{}
+		for _, m := range at {
+			only[m] = true
+		}
+	}
 	re, err := q.compile()
 	if err != nil {
 		return "", 0, err
 	}
 	var out strings.Builder
-	count := 0
+	count, n := 0, 0
 	for rest, first := text, true; first || rest != ""; first = false {
+		n++
 		line := rest
 		nl := ""
 		if i := strings.IndexByte(rest, '\n'); i >= 0 {
@@ -409,6 +490,9 @@ func ReplaceText(text string, q FindQuery, with string) (string, int, error) {
 		line = strings.TrimSuffix(line, "\r")
 		at := 0
 		for _, m := range re.all(line, -1) {
+			if only != nil && !only[MatchAt{Line: n, Col: u16([]byte(line[:m[0]]))}] {
+				continue
+			}
 			out.WriteString(line[at:m[0]])
 			if q.Regex {
 				out.Write(re.re.ExpandString(nil, with, line, m))
