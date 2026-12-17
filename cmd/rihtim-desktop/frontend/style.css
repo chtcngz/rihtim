@@ -1186,3 +1186,11 @@ body.has-jobbar .toasts { bottom: 56px; }
 .pswitch.on .knob { left: 13px; background: var(--green); }
 .pswitch:disabled { opacity: .5; cursor: default; }
 .pswitch .spinner { width: 9px; height: 9px; }
+
+/* The window locked while a workspace is deleted (lockScreen). */
+.busy-lock { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(5, 7, 10, .65); cursor: progress; user-select: none; }
+.busy-box { min-width: 340px; max-width: 520px; padding: 22px 26px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+.busy-title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.busy-title .spinner { width: 16px; height: 16px; color: var(--accent); }
+.busy-line { min-height: 1.4em; }
+.busy-note { margin-top: 12px; }

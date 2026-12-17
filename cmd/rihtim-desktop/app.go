@@ -1481,8 +1481,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}()
 
+	// What it is doing now, for the screen locked while it deletes.
+	step := func(text string) { runtime.EventsEmit(a.ctx, "wsdelete:step", text) }
 	// The open workspace is closed first: nothing runs in it or reads its folder while it goes.
 	if a.isOpen(d.Root) {
+		step("Closing the workspace…")
 		a.closeWorkspace()
 		res.Closed = true
 	}
@@ -1496,6 +1499,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("Its containers and volumes are kept: %s runs the same compose project, %s.", d.SharedWith, d.Project))
 	default:
 		volumes, _ = docker.ProjectVolumes(ctx, d.Project)
+		if len(running) > 0 {
+			step(fmt.Sprintf("Stopping %d running service%s and removing containers, volumes and images…", len(running), plural(len(running))))
+		} else {
+			step("Removing containers, volumes and images…")
+		}
 		purged, err := docker.PurgeProject(ctx, d.Project, func(id string) {
 			if a.guardrails != nil {
 				a.guardrails.MarkUserAction(id)
@@ -1516,6 +1524,7 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}
 	if d.Project != "" && d.SharedWith == "" && a.backups != nil {
+		step("Removing backup jobs…")
 		gone := map[string]bool{}
 		for _, v := range volumes {
 			gone[v] = true
@@ -1529,6 +1538,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}
 
+	if d.WholeFolder {
+		step("Deleting the folder…")
+	} else {
+		step("Deleting Rıhtım's files…")
+	}
 	err = workspaces.DeleteFiles(d)
 	status, detail := "ok", fmt.Sprintf("%d stopped, %d containers, %d volumes, %d images", len(res.Stopped), len(res.Containers), len(res.Volumes), len(res.Images))
 	if err != nil {
@@ -1744,4 +1758,11 @@ func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) err
 	}
 	a.watcher.poke()
 	return nil
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
