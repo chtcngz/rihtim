@@ -2713,10 +2713,10 @@ function paintImportPreview() {
       ${p.inPlace ? `<br><span class="dim">In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.</span>`
         : `<br><b>Copied:</b> ${p.copyFiles} files, ${KB(p.copySize)}: ${esc((p.copies || []).join(", "))}${(p.skipped || []).length ? `<span class="dim"> · left out: ${esc(p.skipped.join(", "))}</span>` : ""}
            <br><span class="dim">The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.</span>`}</div>
-    <table class="grid"><tr><th style="width:44px" title="In the stack: Start all starts it. Off: turned on later in the app">On</th><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
+    <table class="grid imp-svcs"><tr><th style="width:44px" title="In the stack: Start all starts it. Off: turned on later in the app">On</th><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
       ${(p.services || []).map((s) => `<tr class="${s.enabled ? "" : "off"}">
-        <td><input type="checkbox" data-imp-svc="${esc(s.name)}" ${(imp.opts.off || []).includes(s.name) ? "" : "checked"}></td>
-        <td><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="A profile: in the stack while it is on">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
+        <td class="pick"><input type="checkbox" data-imp-svc="${esc(s.name)}" ${(imp.opts.off || []).includes(s.name) ? "" : "checked"}></td>
+        <td class="pick"><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="A profile: in the stack while it is on">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
         <td class="dim">${esc(s.group)}</td>
         <td class="mono">${esc(s.build ? "build: " + s.build : s.image)}</td>
         <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">IDE port ${s.localPort}</div>` : ""}` : ""}</td>
