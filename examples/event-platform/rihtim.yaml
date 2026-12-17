@@ -1,0 +1,91 @@
+# Rıhtım workspace of the compose project next to it (docker-compose.yml): an event-driven sandbox
+# with Kafka, Redis, MinIO, Keycloak and workers that never stop writing logs, behind Traefik.
+# Open it in the desktop app (Open workspace) or run `rihtim -C examples/event-platform up`.
+#
+# The services are the compose file's; this file holds only what compose has no word for:
+#   - the traefik service is the gateway, and each service's Traefik PathPrefix router a route
+#     (/, /api/echo, /auth, /kafka-ui) that rihtim can send to your machine instead;
+#   - local_port: where a service listens when you run it from your IDE; the gateway prefers it;
+#   - group, short, description: how the app lists the services.
+# Profiles (tools: kafka-ui; payments: payment-producer) are compose's own; turn them on in the
+# sidebar, or with `rihtim profile on payments` and then `rihtim up`.
+project: event-platform
+compose:
+  files:
+    - docker-compose.yml
+
+switch:
+  # Seconds your process's port stays closed before its container starts again.
+  grace: 20
+  stop_timeout: 20
+
+services:
+  traefik:
+    group: gateway
+    description: The gateway; dashboard on localhost:8090
+
+  postgres:
+    group: infrastructure
+    description: Keycloak's database
+  redis:
+    group: infrastructure
+  kafka:
+    group: infrastructure
+  kafka-init:
+    group: infrastructure
+    description: Creates the Kafka topics, then exits
+  minio:
+    group: infrastructure
+    description: S3-compatible object store; console on localhost:9001
+
+  keycloak:
+    group: identity
+    description: Realm demo (alice/alice, bob/bob); admin / admin
+
+  web:
+    group: apps
+    description: Start page with links to everything
+  # Run any HTTP server on 8088 (whoami --port 8088, say) and /api/echo goes there instead; switch:
+  # its container stops while yours runs.
+  echo-api:
+    short: echo
+    group: apps
+    description: Answers every request with what it received
+    local_port: 8088
+    switch: true
+    host_env:
+      WHOAMI_NAME: echo-api (local)
+      WHOAMI_PORT_NUMBER: "8088"
+  kafka-ui:
+    group: tools
+    description: Kafka topics, messages and consumer groups
+
+  order-producer:
+    short: orders
+    group: workers
+    description: An order a second into Kafka
+  payment-producer:
+    short: payments
+    group: workers
+    description: Payment results into Kafka (profile payments)
+  order-consumer:
+    group: workers
+    description: Prints every order
+  audit-consumer:
+    group: workers
+    description: Prints orders and payments
+  redis-ticker:
+    group: workers
+    description: Counters, leaderboard and pub/sub events in Redis
+  redis-subscriber:
+    group: workers
+    description: Prints Redis pub/sub events
+  minio-uploader:
+    group: workers
+    description: A CSV report into MinIO every 15 seconds
+  log-generator:
+    group: workers
+    description: Application-like logs at every level
+  traffic-generator:
+    group: workers
+    description: Calls the HTTP services and logs each answer

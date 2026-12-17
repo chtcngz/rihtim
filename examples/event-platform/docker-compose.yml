@@ -1,0 +1,346 @@
+# event-platform: an event-driven sandbox of 19 services (18 and the gateway) from public images, nothing to build.
+# Plain docker compose runs it as it is (docker compose up -d); Rıhtım runs the same file with its
+# own override on top (rihtim.yaml): the traefik service becomes the gateway, every router below a
+# route that can be sent to your IDE instead.
+#
+#   http://localhost/             web: a start page with the links below
+#   http://localhost/api/echo     echo-api (traefik/whoami)
+#   http://localhost/auth/        Keycloak (admin / admin; realm "demo": alice/alice, bob/bob)
+#   http://localhost/kafka-ui/    Kafka UI (profile "tools")
+#   http://localhost:8090/        Traefik's dashboard
+#   http://localhost:9001/        MinIO console (minioadmin / minioadmin)
+#
+# Every value has a default; .env.example lists them, copy it to .env to change one.
+
+name: event-platform
+
+x-worker: &worker
+  restart: unless-stopped
+  volumes:
+    - ./scripts:/scripts:ro
+
+x-kafka-client: &kafka-client
+  <<: *worker
+  image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+  depends_on:
+    kafka-init:
+      condition: service_completed_successfully
+
+services:
+
+  # --- gateway -------------------------------------------------------------------------------------
+
+  traefik:
+    image: traefik:${TRAEFIK_VERSION:-v3.6}
+    restart: unless-stopped
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --api.insecure=true
+      - --api.dashboard=true
+      - --ping=true
+      - --log.level=INFO
+      - --accesslog=true
+    ports:
+      - "${GATEWAY_PORT:-80}:80"
+      - "${TRAEFIK_DASHBOARD_PORT:-8090}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # --- infrastructure: also published on localhost, for processes run from your IDE ---------------
+
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16.6-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keycloak}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Two listeners: containers reach the broker as kafka:29092, processes on your machine as
+  # localhost:9092. A broker that advertised only one of them would be unreachable for the other.
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS: 3000
+      # kafka-init creates the topics with their partition counts; a typo in a topic name fails
+      # instead of creating a new topic.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 6
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Creates the topics (orders, payments, audit-log, dead-letter) and exits; the Kafka workers start
+  # once it has.
+  kafka-init:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+    restart: "no"
+    entrypoint: ["/bin/sh", "/scripts/kafka-init.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # MinIO no longer publishes its own images on Docker Hub; Bitnami's archived build of it is the last
+  # one there, pinned. Change MINIO_IMAGE in .env for another (quay.io/minio/minio, a mirror).
+  minio:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5}
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_CONSOLE_PORT_NUMBER: 9001
+      MINIO_DEFAULT_BUCKETS: reports
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # --- identity ------------------------------------------------------------------------------------
+
+  # Serves under /auth itself (KC_HTTP_RELATIVE_PATH): the router keeps the prefix. The demo realm
+  # is imported from config/keycloak on the first start (rihtim replace-realm keycloak: again).
+  keycloak:
+    image: keycloak/keycloak:${KEYCLOAK_VERSION:-26.8.3}
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-keycloak}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      # Behind the gateway: the address tokens carry comes from the request (X-Forwarded-*).
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_LOG_LEVEL: ${KEYCLOAK_LOG_LEVEL:-info}
+    volumes:
+      - ./config/keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.keycloak.rule=PathPrefix(`/auth`)
+      - traefik.http.services.keycloak.loadbalancer.server.port=8080
+    # The image has no curl or wget: bash's /dev/tcp asks the management port (9000) instead.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # --- applications behind the gateway --------------------------------------------------------------
+
+  web:
+    image: nginx:${NGINX_VERSION:-1.27.3-alpine}
+    restart: unless-stopped
+    volumes:
+      - ./config/web:/usr/share/nginx/html:ro
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.web.rule=PathPrefix(`/`)
+      - traefik.http.services.web.loadbalancer.server.port=80
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # The prefix is stripped: whoami sees /, not /api/echo.
+  echo-api:
+    image: traefik/whoami:${WHOAMI_VERSION:-v1.10.3}
+    restart: unless-stopped
+    environment:
+      WHOAMI_NAME: echo-api
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.echo-api.rule=PathPrefix(`/api/echo`)
+      - traefik.http.routers.echo-api.middlewares=echo-api-strip
+      - traefik.http.middlewares.echo-api-strip.stripprefix.prefixes=/api/echo
+      - traefik.http.services.echo-api.loadbalancer.server.port=80
+
+  # Only with the "tools" profile: turn it on in the app's sidebar (or rihtim profile on tools, then
+  # rihtim up; docker compose --profile tools up -d without Rıhtım).
+  kafka-ui:
+    image: provectuslabs/kafka-ui:${KAFKA_UI_VERSION:-v0.7.2}
+    profiles: [tools]
+    restart: unless-stopped
+    environment:
+      SERVER_SERVLET_CONTEXT_PATH: /kafka-ui
+      KAFKA_CLUSTERS_0_NAME: event-platform
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kafka-ui.rule=PathPrefix(`/kafka-ui`)
+      - traefik.http.services.kafka-ui.loadbalancer.server.port=8080
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/kafka-ui/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # --- workers: they never stop producing data and logs (the loops are in scripts/) ----------------
+
+  # An order a second into the orders topic.
+  order-producer:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/order-producer.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      ORDER_TOPIC: orders
+      ORDER_INTERVAL_MS: ${ORDER_INTERVAL_MS:-1000}
+
+  # Payment results (some declined, some timed out) into payments; only with the "payments" profile:
+  # turn it on and watch audit-consumer's logs.
+  payment-producer:
+    <<: *kafka-client
+    profiles: [payments]
+    entrypoint: ["/bin/sh", "/scripts/payment-producer.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PAYMENT_TOPIC: payments
+
+  # Prints every order, in its own consumer group per developer (as on a shared broker).
+  order-consumer:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/kafka-consumer.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CONSUMER_TOPICS: orders
+      CONSUMER_GROUP: ${FULFILMENT_GROUP:-fulfilment-${DEVELOPER:-dev}}
+
+  # Prints orders and payments, consumer group audit.
+  audit-consumer:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/kafka-consumer.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CONSUMER_TOPICS: orders|payments
+      CONSUMER_GROUP: audit
+
+  # Counters, a leaderboard, expiring sessions and a pub/sub event a second.
+  redis-ticker:
+    <<: *worker
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    entrypoint: ["/bin/sh", "/scripts/redis-ticker.sh"]
+    environment:
+      REDIS_HOST: redis
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # Prints redis-ticker's pub/sub events.
+  redis-subscriber:
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    restart: unless-stopped
+    entrypoint: ["redis-cli", "-h", "redis", "SUBSCRIBE", "events"]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # A CSV report into the reports bucket every 15 seconds; older than ten minutes are removed.
+  minio-uploader:
+    <<: *worker
+    image: ${MC_IMAGE:-bitnamilegacy/minio-client:2025.7.21-debian-12-r3}
+    entrypoint: ["/bin/bash", "/scripts/minio-uploader.sh"]
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET: reports
+      UPLOAD_INTERVAL: ${UPLOAD_INTERVAL:-15}
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  # Application-like logs at every level without pause, now and then a stack trace.
+  log-generator:
+    <<: *worker
+    image: busybox:${BUSYBOX_VERSION:-1.37.0}
+    entrypoint: ["/bin/sh", "/scripts/log-generator.sh"]
+    environment:
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+
+  # Calls echo-api, web and Keycloak in a loop and logs each answer's status and time.
+  traffic-generator:
+    <<: *worker
+    image: curlimages/curl:${CURL_VERSION:-8.11.1}
+    entrypoint: ["/bin/sh", "/scripts/traffic-generator.sh"]
+    environment:
+      INTERVAL: ${TRAFFIC_INTERVAL:-2}
+
+volumes:
+  pgdata:
+  miniodata:

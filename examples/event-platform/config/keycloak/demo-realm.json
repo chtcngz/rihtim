@@ -1,0 +1,56 @@
+{
+  "realm": "demo",
+  "enabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "roles": {
+    "realm": [
+      {"name": "user", "description": "Signed-in user"},
+      {"name": "admin", "description": "Administrator of the demo applications"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "web",
+      "name": "event-platform web",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://localhost/*", "http://localhost:*/*"],
+      "webOrigins": ["+"]
+    },
+    {
+      "clientId": "order-service",
+      "name": "order-service (service account)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "order-service-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@example.com",
+      "firstName": "Alice",
+      "lastName": "Demo",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "alice", "temporary": false}],
+      "realmRoles": ["user", "admin"]
+    },
+    {
+      "username": "bob",
+      "email": "bob@example.com",
+      "firstName": "Bob",
+      "lastName": "Demo",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "bob", "temporary": false}],
+      "realmRoles": ["user"]
+    }
+  ]
+}
