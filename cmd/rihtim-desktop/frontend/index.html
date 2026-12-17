@@ -16,13 +16,13 @@
         <button class="link small" id="gateway-link" title="Open the gateway in the browser"></button>
       </header>
       <div class="stack-actions">
-        <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks">▶ Start all</button>
-        <button class="btn" data-action="update-all" title="Rebuild the built services from their refs' latest commits, and restart them">⟳ Update</button>
-        <button class="btn icon" data-action="restart-stack" title="Restart the stack; optionally deleting its data">↻</button>
-        <button class="btn icon" data-action="down" title="Stop the stack, keeping its data">■</button>
+        <button class="btn primary" data-action="up" disabled title="Start every service that is on; builds images it lacks">▶ Start all</button>
+        <button class="btn" data-action="update-all" disabled title="Rebuild the built services from their refs' latest commits, and restart them">⟳ Update</button>
+        <button class="btn icon" data-action="restart-stack" disabled title="Restart the stack; optionally deleting its data">↻</button>
+        <button class="btn icon" data-action="down" disabled title="Stop the stack, keeping its data">■</button>
       </div>
       <input type="search" id="service-search" placeholder="Find a service  Ctrl+K" aria-label="Find a service" autocomplete="off">
-      <nav id="services" class="services"></nav>
+      <nav id="services" class="services" aria-busy="true"><div class="skel-list" aria-label="Loading the services"><div class="skel skel-title"></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:62%"></span></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:48%"></span></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:70%"></span></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:55%"></span></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:40%"></span></div><div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:66%"></span></div></div></nav>
       <div id="health" class="health hidden"></div>
       <footer class="sidebar-footer">
         <button class="nav-item" data-view="docker" title="The whole engine: containers, images, volumes, networks, disk, CPU and memory"><span class="nav-icon">◈</span>Docker<span id="health-dot" class="health-dot hidden"></span></button>
@@ -30,7 +30,7 @@
         <button class="nav-item" data-view="activity"><span class="nav-icon">≡</span>Activity<span id="activity-badge" class="badge hidden"></span></button>
         <button class="nav-item" data-view="config"><span class="nav-icon">⚙</span>Configuration</button>
         <button class="nav-item" data-view="workspaces"><span class="nav-icon">▤</span>Workspaces</button>
-        <div class="workspace" id="workspace" title="The workspace: the folder with rihtim.yaml. Click to switch."></div>
+        <div class="workspace" id="workspace" title="The workspace: the folder with rihtim.yaml. Click to switch."><span class="skel skel-line" style="width:80%"></span></div>
         <div class="foot-row">
           <div class="app-version" id="app-version" title="The version of Rıhtım"></div>
           <button class="look-btn" id="look-btn" title="Appearance: theme and text size">◐</button>
@@ -38,30 +38,30 @@
         <div class="look-menu hidden" id="look-menu"></div>
       </footer>
     </aside>
-    <main id="main"></main>
+    <main id="main"><div class="welcome loading-main"><div class="loading-label"><span class="spinner"></span>Opening the workspace…</div></div></main>
     <div id="jobbar" class="jobbar hidden"></div>
   </div>
   <div id="banner" class="banner hidden"></div>
   <div id="toasts" class="toasts"></div>
-  <script src="editor.js"></script>
-  <script src="app.js"></script>
-  <script src="vendor/xterm.js"></script>
-  <script src="vendor/addon-fit.js"></script>
-  <script src="vendor/addon-web-links.js"></script>
-  <script src="docker.js"></script>
-  <script src="dkoverview.js"></script>
-  <script src="cfiles.js"></script>
-  <script src="contexts.js"></script>
-  <script src="terminal.js"></script>
-  <script src="health.js"></script>
-  <script src="guardrails.js"></script>
-  <script src="bkrestore.js"></script>
-  <script src="settings.js"></script>
-  <script src="variant.js"></script>
-  <script src="confirm.js"></script>
-  <script src="restart.js"></script>
-  <script src="switch.js"></script>
-  <script src="plugins.js"></script>
-  <script src="jobbar.js"></script>
+  <script defer src="editor.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="vendor/xterm.js"></script>
+  <script defer src="vendor/addon-fit.js"></script>
+  <script defer src="vendor/addon-web-links.js"></script>
+  <script defer src="docker.js"></script>
+  <script defer src="dkoverview.js"></script>
+  <script defer src="cfiles.js"></script>
+  <script defer src="contexts.js"></script>
+  <script defer src="terminal.js"></script>
+  <script defer src="health.js"></script>
+  <script defer src="guardrails.js"></script>
+  <script defer src="bkrestore.js"></script>
+  <script defer src="settings.js"></script>
+  <script defer src="variant.js"></script>
+  <script defer src="confirm.js"></script>
+  <script defer src="restart.js"></script>
+  <script defer src="switch.js"></script>
+  <script defer src="plugins.js"></script>
+  <script defer src="jobbar.js"></script>
 </body>
 </html>

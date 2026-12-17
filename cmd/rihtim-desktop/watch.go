@@ -75,7 +75,7 @@ func (w *watcher) tick() {
 	w.configChanged(s)
 	ctx, cancel := context.WithTimeout(w.app.ctx, 15*time.Second)
 	defer cancel()
-	services, err := s.Status(ctx)
+	services, err := w.app.statuses.read(s.Root, func() ([]stack.ServiceStatus, error) { return s.Status(ctx) })
 	if err != nil {
 		if w.failed == 0 && w.last != nil {
 			w.beforeOutage = w.last

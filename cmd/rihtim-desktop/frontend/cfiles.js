@@ -200,7 +200,7 @@ function paintCfRows() {
   const el = $("#cf-rows"), f = dk.files;
   if (!el || !f) return;
   if (f.error) { el.innerHTML = `<div class="note error">${esc(f.error)}</div>`; return; }
-  if (!f.dir) { el.innerHTML = `<div class="note">Reading…</div>`; return; }
+  if (!f.dir) { el.innerHTML = `${loadingNote("Reading…")}`; return; }
   const shown = cfShown();
   const notes = [];
   if (f.noShell) notes.push(f.info && !f.info.running
@@ -250,7 +250,7 @@ function paintCfPane() {
       <button class="btn" data-cf-down="${esc(real)}" ${file ? "" : "disabled"}>Download…</button>
       <button class="btn" data-cf-rm="${esc(real)}" ${file && !f.noShell ? "" : `disabled title="${cfNoRemove()}"`}>Delete</button>
     </div>`;
-  if (f.reading) { el.innerHTML = `${head}<div class="note">Reading…</div>`; return; }
+  if (f.reading) { el.innerHTML = `${head}${loadingNote("Reading…")}`; return; }
   if (!file) { el.innerHTML = `${head}${f.msg}`; return; }
   if (file.tooBig) { el.innerHTML = `${head}<div class="note">${bytes(file.size)}: too big to show here. <b>Download…</b> saves it on this computer.</div>`; return; }
   if (!file.text) { el.innerHTML = `${head}<div class="note">A binary file (${bytes(file.size)}): not shown here. <b>Download…</b> saves it on this computer.</div>`; return; }

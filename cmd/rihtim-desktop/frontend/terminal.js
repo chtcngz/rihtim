@@ -226,7 +226,7 @@ function terminalEmptyHTML() {
     <p class="dim">bash when the image has it, else sh. Ctrl+Shift+C / V copy and paste, a right click pastes, Ctrl + / − sizes the text.</p>
     ${cs.length ? `<div class="term-picks">${cs.map((c) => `<button class="term-pick" data-term-open="${esc(c.id)}" data-name="${esc(c.service || c.name)}">
         <span class="dot docker"></span><span class="n">${esc(c.service || c.name)}</span><span class="p">${esc(c.project || c.image)}</span></button>`).join("")}</div>`
-      : `<div class="note">${dk.containers ? "No container is running." : "Loading the containers…"}</div>`}
+      : (dk.containers ? `<div class="note">No container is running.</div>` : loadingNote("Loading the containers…"))}
   </div>`;
 }
 

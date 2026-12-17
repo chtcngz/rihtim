@@ -77,7 +77,7 @@ function grFormConfig() {
 }
 
 function guardrailsHTML() {
-  if (!GR.cfg) return `<div class="note">${GR.error ? esc(GR.error) : "Loading production guardrails…"}</div>`;
+  if (!GR.cfg) return (GR.error ? `<div class="note">${esc(GR.error)}</div>` : loadingNote("Loading production guardrails…"));
   const ap = GR.cfg.autoPrune || {};
   const ca = GR.cfg.crashAlert || {};
   return `<div class="ds-cols gr-cols">
