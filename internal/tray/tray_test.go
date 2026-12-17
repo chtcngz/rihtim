@@ -123,17 +123,19 @@ func appIcon(t *testing.T) image.Image {
 	return img
 }
 
-func TestRecolorPaintsOnlyTheDot(t *testing.T) {
+func TestRecolorPaintsOnlyTheAnchor(t *testing.T) {
 	src := appIcon(t)
 	idle := Recolor(src, Idle)
 	run := Recolor(src, Running)
-	if got := run.NRGBAAt(178, 178); got != levelColors[Running] {
-		t.Fatalf("the dot's middle is %v", got)
+	// The anchor's shank.
+	if got := run.NRGBAAt(128, 160); got != levelColors[Running] {
+		t.Fatalf("the anchor's shank is %v", got)
 	}
-	if got := idle.NRGBAAt(178, 178); got != dotColor {
-		t.Fatalf("idle leaves the dot blue: %v", got)
+	if got := idle.NRGBAAt(128, 160); got != accentColor {
+		t.Fatalf("idle leaves the anchor blue: %v", got)
 	}
-	for _, p := range []image.Point{{128, 128}, {30, 30}, {0, 0}, {100, 100}} {
+	// The square around it, top and bottom of its gradient, and the transparent corner.
+	for _, p := range []image.Point{{128, 40}, {30, 30}, {0, 0}, {60, 200}, {230, 230}} {
 		if run.NRGBAAt(p.X, p.Y) != idle.NRGBAAt(p.X, p.Y) {
 			t.Fatalf("%v changed: %v → %v", p, idle.NRGBAAt(p.X, p.Y), run.NRGBAAt(p.X, p.Y))
 		}

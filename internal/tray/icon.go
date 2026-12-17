@@ -10,9 +10,9 @@ import (
 	"math"
 )
 
-// The app's icon (cmd/rihtim-desktop/winres/icon.png) has a blue dot at its lower right: the tray
-// paints it in the level's color.
-var dotColor = color.NRGBA{106, 166, 255, 255}
+// The app's icon (cmd/rihtim-desktop/winres/icon.png, made by icons/make.py) is the sidebar's logo: a
+// blue anchor on a dark square. The tray paints the anchor in the level's color.
+var accentColor = color.NRGBA{106, 166, 255, 255}
 
 var levelColors = map[Level]color.NRGBA{
 	Running: {62, 207, 142, 255}, // the app's --green
@@ -20,7 +20,7 @@ var levelColors = map[Level]color.NRGBA{
 	Bad:     {240, 98, 109, 255}, // --red
 }
 
-// Recolor is the icon with its dot in the level's color; Idle leaves it blue.
+// Recolor is the icon with its anchor in the level's color; Idle leaves it blue.
 func Recolor(src image.Image, l Level) *image.NRGBA {
 	b := src.Bounds()
 	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -29,10 +29,10 @@ func Recolor(src image.Image, l Level) *image.NRGBA {
 	if !ok {
 		return out
 	}
-	// How much of the dot a pixel holds: the dot is far bluer than it is red; the rest of the icon (its
-	// dark square, the light letter) is grey. Its edge, half dot and half square, moves halfway.
-	span := float64(dotColor.B) - float64(dotColor.R) - 16
-	shift := [3]float64{float64(to.R) - float64(dotColor.R), float64(to.G) - float64(dotColor.G), float64(to.B) - float64(dotColor.B)}
+	// How much of the anchor a pixel holds: the anchor is far bluer than it is red; the rest of the icon
+	// (its dark square) is grey. Its edge, half anchor and half square, moves halfway.
+	span := float64(accentColor.B) - float64(accentColor.R) - 16
+	shift := [3]float64{float64(to.R) - float64(accentColor.R), float64(to.G) - float64(accentColor.G), float64(to.B) - float64(accentColor.B)}
 	for i := 0; i+3 < len(out.Pix); i += 4 {
 		t := (float64(out.Pix[i+2]) - float64(out.Pix[i]) - 16) / span
 		if t <= 0 {
