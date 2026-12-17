@@ -1199,6 +1199,8 @@ body.has-jobbar .toasts { bottom: 56px; }
 .code-editor .code-find button { width: auto; min-width: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--muted-2); cursor: pointer; }
 .code-editor .code-find button:hover { background: rgba(var(--ink), .08); color: var(--text); }
 .code-editor .code-find button[aria-pressed="true"] { background: rgba(106, 166, 255, .22); color: var(--accent-hi); }
+.code-editor .code-goto { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border-hi); border-radius: 6px; background: var(--panel-2); box-shadow: var(--shadow); font-size: calc(12px * var(--fs)); color: var(--muted); }
+.code-editor .code-goto input { width: 120px; padding: 3px 7px; font: calc(12px * var(--fs)) var(--mono); }
 
 /* sidebar: grouped by compose profile, each header with its profile's switch */
 .group-by { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; font-size: calc(11px * var(--fs)); color: var(--faint); }

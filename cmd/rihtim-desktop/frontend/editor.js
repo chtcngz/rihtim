@@ -1,7 +1,8 @@
 // The code editor of the app: a textarea under its highlighted copy, with line numbers, indent guides
 // and folding, colored the way IntelliJ's New UI theme colors YAML, properties, env files, shell, JSON,
-// SQL, XML and config files. The textarea keeps the editing (caret, selection, undo); the copy over it
-// only shows (it takes no clicks), so the selection is drawn under the text.
+// SQL, XML and config files. The textarea keeps the editing (caret, selection); the copy over it only
+// shows (it takes no clicks), so the selection is drawn under the text. Undo and IntelliJ's editing keys
+// are edkeys.js's.
 "use strict";
 
 // px: the line height of the editor's CSS (--ed-line), as the text size has it (appearance.js)
@@ -151,7 +152,7 @@ const foldLines = (f) => (f.n !== undefined ? f.n : (f.n = lineCount(f.body) - 1
 function foldState(ta) {
   let st = ta._fold;
   if (st) return st;
-  st = ta._fold = { folds: [], shown: "", full: null, floor: null, lines: null, linesFor: null };
+  st = ta._fold = { folds: [], shown: "", full: null, lines: null, linesFor: null };
   const ed = ta.closest(".code-editor"), mem = ed && foldPainted.get(ed.dataset.foldInit);
   if (mem && mem.shown === shown(ta)) {
     st.folds = mem.folds.map((f) => ({ h: f.h, body: f.body }));
@@ -215,7 +216,8 @@ Object.defineProperty(HTMLTextAreaElement.prototype, "value", {
     return st.full;
   },
   set(v) {
-    // A text put in from outside is shown whole.
+    // A text put in from outside is shown whole, and starts its own undo.
+    if (this._hist) this._hist = null;
     if (this._fold && this._fold.folds.length) {
       this._fold.folds = [];
       this._fold.full = null;
@@ -224,12 +226,6 @@ Object.defineProperty(HTMLTextAreaElement.prototype, "value", {
     TA_VALUE.set.call(this, v);
   },
 });
-
-// foldReset puts text in, shown whole, the caret at its start: the editor's own replace-all.
-function foldReset(ta, text) {
-  ta.value = text;
-  foldState(ta).shown = text;
-}
 
 // foldSync follows an edit of the shown text with the folds: one after the edit moves down or up with
 // its line. Text typed at the end of a folded line goes before what is folded; a new line, after it.
@@ -263,7 +259,6 @@ function foldSync(ta, st) {
     ta.setSelectionRange(a < p ? a : a + lost.length, b < p ? b : b + lost.length);
     ta.scrollTop = top;
     ta.scrollLeft = left;
-    st.floor = text;
   }
   const NN = text;
   moved.sort((a, b) => a.at - b.at);
@@ -342,19 +337,19 @@ function foldOuter(lines, i) {
 }
 
 // foldApply shows the text, folded as folds says; map moves an offset of the text shown before to the
-// text shown now (the selection, so). The textarea's own undo does not go back past it (foldFloor).
+// text shown now (the selection, so). A fold is no edit: the undo keeps it (edHistFold).
 function foldApply(ta, st, next, folds, map) {
   const a = map(ta.selectionStart), b = map(ta.selectionEnd), dir = ta.selectionDirection;
   const top = ta.scrollTop, left = ta.scrollLeft;
   st.folds = folds;
   st.shown = next;
   st.full = null;
-  st.floor = next;
   TA_VALUE.set.call(ta, next);
   ta.setSelectionRange(a, b, dir);
   ta.scrollTop = top;
   ta.scrollLeft = left;
   foldRemember(ta, st);
+  if (typeof edHistFold === "function") edHistFold(ta);
   codeRefresh(ta);
 }
 
@@ -471,15 +466,11 @@ function foldGuard(ta, a, b) {
   for (let k = hit.length - 1; k >= 0; k--) unfoldAt(ta, hit[k]);
 }
 
-// foldFloor: the textarea's undo would go back past a fold (to text that does not have what it took
-// out), so at the text the last fold left, it stops.
-const foldFloor = (ta) => !!(ta._fold && ta._fold.floor !== null && ta._fold.floor === shown(ta));
-
 document.addEventListener("beforeinput", (ev) => {
   const ta = ev.target;
   if (!ta.classList || !ta.classList.contains("code-input")) return;
   const t = ev.inputType || "";
-  if (t === "historyUndo" || t === "historyRedo") { if (foldFloor(ta)) ev.preventDefault(); return; }
+  if (t === "historyUndo" || t === "historyRedo") return; // edkeys.js's
   const st = ta._fold;
   if (!st || !st.folds.length) return;
   let a = ta.selectionStart, b = ta.selectionEnd;
@@ -852,10 +843,7 @@ window.addEventListener("keydown", (ev) => {
   const t = ev.target;
   if (!t.classList || !t.classList.contains("code-input")) return;
   if ((ev.key === "Enter" || ev.key === "Tab") && !t.readOnly) foldGuard(t, t.selectionStart, t.selectionEnd);
-  if (foldKey(t, ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
-  // Ctrl+Z at the text the last fold left would go back past it (foldFloor).
-  const k = ev.key.toLowerCase();
-  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (k === "z" || k === "y") && foldFloor(t) && !t._edUndo && !t._edRedo) ev.preventDefault();
+  if (foldKey(t, ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
 }, true);
 
 document.addEventListener("keydown", (ev) => {
@@ -871,7 +859,6 @@ document.addEventListener("keydown", (ev) => {
 // Ctrl+Alt+Enter replaces them all. A replace is one step of the text's undo (Ctrl+Z).
 
 const ED_FIND_MAX = 5000; // matches marked: more are counted, not drawn
-const ED_REPLACE_TYPED = 100; // lines: a replace-all over more goes in at once (the browser types line by line)
 let edFindLast = "";      // the last search, for the next editor opened
 
 function edFindBar(ed) { return ed.querySelector(".code-find"); }
@@ -911,21 +898,14 @@ function edFindOpen(ed, replace = false) {
   edFindRun(ed, ta.selectionStart, true);
 }
 
-// edEdit puts str in place of the text from s to e as if typed, so that Ctrl+Z takes it back; the
-// focus goes back where it was.
+// edEdit puts str in place of the text from s to e, one step of the undo (edkeys.js); the focus stays
+// where it was.
 function edEdit(ta, s, e, str) {
-  const back = document.activeElement, top = ta.scrollTop, left = ta.scrollLeft;
-  ta.focus({ preventScroll: true });
-  ta.setSelectionRange(s, e);
-  let ok = false;
-  try { ok = str ? document.execCommand("insertText", false, str) : s === e || document.execCommand("delete"); } catch (_) { ok = false; }
-  if (!ok) {
-    ta.setRangeText(str, s, e, "end");
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
-  }
+  const top = ta.scrollTop, left = ta.scrollLeft;
+  ta.setRangeText(str, s, e, "end");
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
   ta.scrollTop = top;
   ta.scrollLeft = left;
-  if (back && back !== ta && back.isConnected) back.focus({ preventScroll: true });
 }
 
 // edReplace replaces the current match and goes to the next one.
@@ -938,61 +918,19 @@ function edReplace(ed) {
   edFindRun(ed, s + r.length, true);
 }
 
-// edReplaceAll replaces every match, as one edit. Over many lines the browser would put the text in
-// line by line, seconds on a big file, so then it goes in at once and its undo is the editor's own
-// (edUndoKey): one step back, the edits before it are no longer undone.
+// edReplaceAll replaces every match, as one edit (one step of the undo).
 function edReplaceAll(ed) {
   const f = ed._find, bar = edFindBar(ed), ta = ed.querySelector("textarea.code-input");
   if (!f || !bar || !ta || ta.readOnly || !f.hits.length) return;
   const r = bar.querySelector(".code-find-rq").value, before = shown(ta), n = f.hits.length;
-  let out = "", last = 0;
-  for (const h of f.hits) { out += before.slice(last, h) + r; last = h + f.q.length; }
-  out += before.slice(last);
   const first = f.hits[0], end = f.hits[n - 1] + f.q.length;
-  const lines = lineCount(before.slice(first, end));
-  if (lines <= ED_REPLACE_TYPED) {
-    // Short: typed in like any edit, so that Ctrl+Z goes on back through the earlier ones too.
-    edEdit(ta, first, end, out.slice(first, out.length - (before.length - end)));
-    ta.setSelectionRange(first, first);
-  } else {
-    edSetText(ta, out, first);
-    ta._edUndo = { before, after: out, at: first };
-    ta._edRedo = null;
-  }
+  let out = "", last = first;
+  for (const h of f.hits) { out += before.slice(last, h) + r; last = h + f.q.length; }
+  edEdit(ta, first, end, out);
+  ta.setSelectionRange(first, first);
   edFindRun(ed, first, false);
   bar.querySelector(".code-find-n").textContent = `${n} replaced`;
   bar.classList.remove("none");
-}
-
-// edSetText puts the whole text in, the caret at at, the scroll where it was.
-function edSetText(ta, text, at) {
-  const top = ta.scrollTop, left = ta.scrollLeft;
-  foldReset(ta, text);
-  ta.setSelectionRange(at, at);
-  ta.scrollTop = top;
-  ta.scrollLeft = left;
-  ta.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-// edUndoKey: Ctrl+Z right after a replace-all takes it back, Ctrl+Y (Ctrl+Shift+Z) puts it in again.
-// Any other edit since leaves the keys to the browser.
-function edUndoKey(ta, ev) {
-  const k = ev.key.toLowerCase(), redo = k === "y" || (k === "z" && ev.shiftKey);
-  if (!redo && k === "z" && ta._edUndo && shown(ta) === ta._edUndo.after) {
-    const u = ta._edUndo;
-    ta._edUndo = null;
-    ta._edRedo = u;
-    edSetText(ta, u.before, u.at);
-    return true;
-  }
-  if (redo && ta._edRedo && shown(ta) === ta._edRedo.before) {
-    const u = ta._edRedo;
-    ta._edRedo = null;
-    ta._edUndo = u;
-    edSetText(ta, u.after, u.at);
-    return true;
-  }
-  return false;
 }
 
 // edFindClose takes the bar and the marks away; the caret goes back to the text, on the match.
@@ -1193,10 +1131,6 @@ window.addEventListener("keydown", (ev) => {
   if (mod && !ev.altKey && !ev.shiftKey && (ev.key === "r" || ev.key === "R")) {
     const ed = edFindTarget(t);
     if (ed) return take(() => edFindOpen(ed, true));
-    return;
-  }
-  if (mod && !ev.altKey && (ev.key === "z" || ev.key === "Z" || ev.key === "y" || ev.key === "Y") && t.classList && t.classList.contains("code-input") && !t.readOnly) {
-    if (edUndoKey(t, ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
     return;
   }
   const ed = t && t.closest && t.closest(".code-editor");
