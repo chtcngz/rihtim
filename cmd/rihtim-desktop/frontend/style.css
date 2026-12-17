@@ -1265,3 +1265,12 @@ body.has-jobbar .toasts { bottom: 56px; }
 .gt-rs-lb { left: 0; cursor: nesw-resize; } .gt-rs-rb { right: 0; cursor: nwse-resize; }
 body.gt-resizing, body.gt-resizing * { user-select: none !important; }
 body.gt-rs-h * { cursor: ew-resize !important; } body.gt-rs-v * { cursor: ns-resize !important; } body.gt-rs-d * { cursor: nwse-resize !important; }
+.gt-row.gt-svc { height: auto; min-height: 24px; padding: 5px 12px; align-items: center; gap: 10px; }
+.gt-svc .dot { flex: none; }
+.gt-svc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.gt-svc-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.gt-svc-facts { overflow: hidden; text-overflow: ellipsis; color: var(--faint); font: calc(11px * var(--fs)) var(--mono); }
+.gt-svc-side { flex: none; display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: calc(11.5px * var(--fs)); }
+.gt-svc-st.docker { color: var(--green); } .gt-svc-st.host { color: var(--blue); }
+.gt-svc-st.down, .gt-svc-st.restarting { color: var(--red); } .gt-svc-st.starting, .gt-svc-st.paused, .gt-svc-st.pinned { color: var(--amber); }
+.gt-row.gt-svc.cur .gt-name { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }

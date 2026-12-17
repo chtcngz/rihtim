@@ -1,4 +1,5 @@
 // The workspace's files as one project, with IntelliJ IDEA's keys (Cmd on macOS):
+//   Ctrl+K          a service, with its state, image, address and load at a glance
 //   Ctrl+N          a file by its name ("name:12" goes to line 12)
 //   Ctrl+E          the files worked on last (at most 20), the one before the open file first
 //   Ctrl+Shift+F    find a text in every file: the matches as they are typed, a preview of the one
@@ -287,6 +288,65 @@ function gtFilesPaint() {
     : `<div class="gt-empty">${g.files.length ? "Nothing found" : "The workspace has no files the app opens"}</div>`;
 }
 
+// --- Ctrl+K: a service -------------------------------------------------------------------------------------
+
+function gtServices() {
+  const g = gtShell("services", `<div class="gt-head"><span class="gt-title">Services</span><span class="gt-sub">${GT_KEY.mod}K</span></div>
+    <input type="text" class="gt-q" placeholder="Service name, image or profile" spellcheck="false" autocomplete="off">
+    <div class="gt-list"></div>`);
+  const q = g.back.querySelector(".gt-q");
+  q.addEventListener("input", () => gtServicesPaint());
+  gtServicesPaint(true);
+  q.focus();
+}
+
+// gtFacts: a service's small facts, for its row: image, where it answers, its load.
+function gtFacts(s) {
+  const out = [];
+  if (s.built) out.push(s.image && s.image.exists ? `${s.image.ref || s.desiredRef || ""}${s.image.revision ? " @ " + s.image.revision.slice(0, 7) : ""}` : `not built${s.desiredRef ? " · " + s.desiredRef : ""}`);
+  else if (s.imageName) out.push(s.imageName);
+  if (s.where === "host" && s.localPort) out.push(`your process :${s.localPort}`);
+  else if (s.url) out.push(s.url.replace(/^https?:\/\//, "").replace(/\/$/, ""));
+  const st = state.stats && state.stats[s.name];
+  if (st && st.cpu) out.push(`CPU ${st.cpu} · ${st.memory}`);
+  if (s.envOverrides) out.push(`${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed`);
+  return out;
+}
+
+function gtServicesPaint(first = false) {
+  const g = gt, list = g.back.querySelector(".gt-list");
+  const q = g.back.querySelector(".gt-q").value.trim().toLowerCase();
+  const all = state.services || [];
+  let rows = all.map((s, i) => ({ s, i, hits: [], r: { s: 0 } }));
+  if (q) {
+    rows = rows.map((row) => {
+      const s = row.s;
+      const r = gtScore(q, { rel: s.label }) || (s.name !== s.label && gtScore(q, { rel: s.name }));
+      if (r) return { ...row, r, hits: gtScore(q, { rel: s.label }) ? r.hits : [] };
+      // The image, a profile, the address: found too, after the names.
+      const more = [s.imageName, s.image && s.image.ref, s.url, ...(s.profiles || [])].filter(Boolean).join(" ").toLowerCase();
+      return more.includes(q) ? { ...row, r: { s: 50 } } : null;
+    }).filter(Boolean).sort((a, b) => a.r.s - b.r.s || a.i - b.i);
+  }
+  g.rows = rows;
+  g.sel = Math.max(0, first ? rows.findIndex((r) => r.s.name === state.selected) : 0);
+  list.innerHTML = rows.length
+    ? rows.map(({ s, hits }, i) => {
+      const w = displayWhere(s), hidden = typeof profileHidden === "function" && profileHidden(s);
+      const status = w === "starting" ? "Starting" : WHERE[s.where] || s.where;
+      const facts = gtFacts(s);
+      return `<div class="gt-row gt-svc ${i === g.sel ? "sel" : ""} ${s.name === state.selected ? "cur" : ""}" data-i="${i}">
+        <span class="dot ${w}"></span>
+        <span class="gt-svc-main"><span class="gt-svc-top"><span class="gt-name">${gtMark(s.label, hits)}</span>${s.label !== s.name ? `<span class="gt-dir">${esc(s.name)}</span>` : ""}</span>
+          ${facts.length ? `<span class="gt-svc-facts">${facts.map(esc).join(" · ")}</span>` : ""}</span>
+        <span class="gt-svc-side"><span class="gt-svc-st ${w}">${esc(status)}</span>
+          ${(s.profiles || []).map((p) => `<span class="tag ${hidden ? "" : "on"}">${esc(p)}</span>`).join("")}</span></div>`;
+    }).join("")
+    : `<div class="gt-empty">${all.length ? "No matching service" : "The workspace has no services yet"}</div>`;
+  const sel = list.querySelector(".gt-row.sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
 // --- Ctrl+E: the files worked on last --------------------------------------------------------------------
 
 function gtRecentOpen() {
@@ -516,7 +576,19 @@ function gtPick() {
   if (!row) return;
   if (g.kind === "find") return gtOpen(row.x, { line: row.m.line, col: row.m.col, len: row.m.len });
   if (g.kind === "files") return gtOpen(row.x, g.line ? { line: g.line, col: 0, len: 0 } : null);
+  if (g.kind === "services") return gtService(row.s.name);
   return gtOpen(row.x, null);
+}
+
+async function gtService(name) {
+  gtClose();
+  if (state.selected !== name) {
+    if (!(await canLeave(false))) return;
+    resetService();
+    state.selected = name;
+  }
+  state.view = "service";
+  render();
 }
 
 // --- keys and clicks ------------------------------------------------------------------------------------
@@ -526,8 +598,8 @@ const gtUsable = () => state.workspace && state.workspace.root && !state.workspa
 window.addEventListener("keydown", (ev) => {
   const mod = GT_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
   if (mod && !ev.altKey) {
-    const kind = ev.shiftKey ? { KeyF: "find", KeyR: "replace" }[ev.code] : { KeyN: "files", KeyE: "recent" }[ev.code];
-    // Another dialog open (a question, a container's files): its keys. A terminal keeps Ctrl+E and Ctrl+N.
+    const kind = ev.shiftKey ? { KeyF: "find", KeyR: "replace" }[ev.code] : { KeyN: "files", KeyE: "recent", KeyK: "services" }[ev.code];
+    // Another dialog open (a question, a container's files): its keys. A terminal keeps Ctrl+E, Ctrl+N and Ctrl+K.
     const other = document.querySelector(".modal-back:not(.gt-back)");
     const term = !GT_MAC && !ev.shiftKey && ev.target && ev.target.closest && ev.target.closest(".xterm");
     if (kind && !other && !term) {
@@ -536,6 +608,7 @@ window.addEventListener("keydown", (ev) => {
       if (!gtUsable()) return toast("No workspace", "Open a workspace first: the search goes through its files.");
       if (gt && gt.key === kind) return; // as in IntelliJ, the key again keeps it open
       if (kind === "files") return gtFiles();
+      if (kind === "services") return gtServices();
       if (kind === "recent") return gtRecentOpen();
       return gtFindOpen(kind === "replace");
     }
