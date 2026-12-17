@@ -46,6 +46,7 @@ function pfGeneral() {
   const htMode = typeof htPrefs === "object" ? htPrefs.mode : "embedded";
   const htShell = typeof htPrefs === "object" ? htPrefs.shell : "auto";
   const htStyle = typeof htPrefs === "object" ? htPrefs.style : "warp";
+  const htThemes = typeof HT_THEMES !== "undefined" ? HT_THEMES : [];
   const shells = typeof htShells === "function" ? htShells() : [];
   const termKey = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
   return `<div class="scroll"><div class="pf-cards">
@@ -77,10 +78,12 @@ function pfGeneral() {
         </select>
       </div>
       <div class="pf-row">
-        <div class="pf-row-info"><b>Color palette &amp; typography</b><span>Warp style uses JetBrains Mono with airy line spacing and high-contrast Warp ANSI colors in both workspace and container terminals.</span></div>
-        <div class="seg">
-          <button class="${htStyle !== "rihtim" ? "on" : ""}" data-ht-pref-style="warp">✦ Warp</button>
-          <button class="${htStyle === "rihtim" ? "on" : ""}" data-ht-pref-style="rihtim">Rıhtım Classic</button>
+        <div class="pf-row-info"><b>Terminal theme</b><span>Color palette, cursor style and line spacing for both workspace and container terminals. Adapts automatically to Dark and Light mode.</span></div>
+        <div class="pf-theme-pick">
+          ${typeof htThemeSwatchHTML === "function" ? htThemeSwatchHTML(htStyle) : ""}
+          <select id="ht-pref-style" style="min-width:190px">
+            ${htThemes.map((t) => `<option value="${esc(t.id)}" ${htStyle === t.id ? "selected" : ""}>${esc(t.name)}${t.cursorStyle === "block" ? " (block cursor)" : ""}</option>`).join("")}
+          </select>
         </div>
       </div>
     </div>
@@ -313,7 +316,6 @@ document.addEventListener("click", (ev) => {
   }
   if (state.view !== "settings") return;
   if (d.htPrefMode && typeof htSetPref === "function") return htSetPref({ mode: d.htPrefMode });
-  if (d.htPrefStyle && typeof htSetPref === "function") return htSetPref({ style: d.htPrefStyle });
   if (d.pfTab) { PF.tab = d.pfTab; return renderPrefs(document.getElementById("main")); }
   if (d.pfFold) {
     if (PF.folded.has(d.pfFold)) PF.folded.delete(d.pfFold); else PF.folded.add(d.pfFold);
@@ -348,6 +350,9 @@ document.addEventListener("change", (ev) => {
   if (ev.target.id === "ht-pref-shell" && typeof htSetPref === "function") {
     htSetPref({ shell: ev.target.value });
   }
+  if (ev.target.id === "ht-pref-style" && typeof htSetPref === "function") {
+    htSetPref({ style: ev.target.value });
+  }
 });
 
 // Leaving the page stops a "Find by shortcut" that waits for its key.
@@ -366,4 +371,4 @@ window.addEventListener("keydown", (ev) => {
 
 // The keys a button's title names change with the keymap; appearance changes sync the Appearance tab.
 document.addEventListener("keymap:change", () => { if (typeof renderSidebar === "function" && state.workspace !== undefined) renderSidebar(); });
-document.addEventListener("look:change", () => { if (typeof state !== "undefined" && state.view === "settings" && PF.tab === "appearance") paintPrefs(); });
+document.addEventListener("look:change", () => { if (typeof state !== "undefined" && state.view === "settings" && (PF.tab === "appearance" || PF.tab === "general")) paintPrefs(); });

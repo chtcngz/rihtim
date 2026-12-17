@@ -1,23 +1,187 @@
 // Workspace Host Terminal (Ctrl+T): full-page right-side view running real local OS shells
 // (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL, zsh, bash, fish…) in the active workspace
-// directory over ConPTY/PTY (hostterm.go). Supports both embedded Warp-styled full-page view and
-// launching the system's external terminal window. Sessions stay alive when switching screens.
+// directory over ConPTY/PTY (hostterm.go). Supports both embedded full-page view with 7 curated
+// dark/light terminal themes and launching the system's external terminal window.
 "use strict";
 
-// Warp-inspired high-contrast palettes (dark + light): vivid yet comfortable ANSI colors, luminous
-// sky-cyan bar cursor, and clean navy-slate / crisp paper backgrounds.
-const HT_WARP_DARK = {
-  background: "#10131a", foreground: "#e5eaf2", cursor: "#61d2ff", cursorAccent: "#10131a",
-  selectionBackground: "rgba(97, 210, 255, .24)", selectionInactiveBackground: "rgba(97, 210, 255, .12)",
-  black: "#1b202c", red: "#ff6b7a", green: "#4ee1a0", yellow: "#ffd166", blue: "#64a8ff", magenta: "#c792ff", cyan: "#56e1f2", white: "#dce3ee",
-  brightBlack: "#637089", brightRed: "#ff8a96", brightGreen: "#7af0bc", brightYellow: "#ffe08f", brightBlue: "#8cc0ff", brightMagenta: "#dab5ff", brightCyan: "#82edfa", brightWhite: "#f6f9ff",
-};
-const HT_WARP_LIGHT = {
-  background: "#f8faff", foreground: "#1c2433", cursor: "#0078d4", cursorAccent: "#f8faff",
-  selectionBackground: "rgba(0, 120, 212, .18)", selectionInactiveBackground: "rgba(0, 120, 212, .09)",
-  black: "#1c2433", red: "#d62f4b", green: "#0f8755", yellow: "#a66a00", blue: "#1d63dc", magenta: "#8738cf", cyan: "#087f96", white: "#727f94",
-  brightBlack: "#5f6b80", brightRed: "#e84661", brightGreen: "#17a368", brightYellow: "#c27d00", brightBlue: "#3478f0", brightMagenta: "#9c52e0", brightCyan: "#0d96b0", brightWhite: "#95a1b5",
-};
+// Curated popular terminal themes (each dark + light aware, synced with both Workspace and Container terminals).
+const HT_THEMES = [
+  {
+    id: "warp",
+    name: "Warp",
+    badge: "✦ Warp",
+    lineHeight: 1.42,
+    cursorStyle: "bar",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(97, 210, 255, .7) 0%, rgba(199, 146, 255, .55) 48%, rgba(78, 225, 160, .55) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(0, 120, 212, .6) 0%, rgba(135, 56, 207, .45) 50%, rgba(15, 135, 85, .5) 100%)",
+    barDark: "#141822", lineDark: "#212736",
+    barLight: "#eef2fa", lineLight: "#dce3f0",
+    dark: {
+      background: "#10131a", foreground: "#e5eaf2", cursor: "#61d2ff", cursorAccent: "#10131a",
+      selectionBackground: "rgba(97, 210, 255, .24)", selectionInactiveBackground: "rgba(97, 210, 255, .12)",
+      black: "#1b202c", red: "#ff6b7a", green: "#4ee1a0", yellow: "#ffd166", blue: "#64a8ff", magenta: "#c792ff", cyan: "#56e1f2", white: "#dce3ee",
+      brightBlack: "#637089", brightRed: "#ff8a96", brightGreen: "#7af0bc", brightYellow: "#ffe08f", brightBlue: "#8cc0ff", brightMagenta: "#dab5ff", brightCyan: "#82edfa", brightWhite: "#f6f9ff",
+    },
+    light: {
+      background: "#f8faff", foreground: "#1c2433", cursor: "#0078d4", cursorAccent: "#f8faff",
+      selectionBackground: "rgba(0, 120, 212, .18)", selectionInactiveBackground: "rgba(0, 120, 212, .09)",
+      black: "#1c2433", red: "#d62f4b", green: "#0f8755", yellow: "#a66a00", blue: "#1d63dc", magenta: "#8738cf", cyan: "#087f96", white: "#727f94",
+      brightBlack: "#5f6b80", brightRed: "#e84661", brightGreen: "#17a368", brightYellow: "#c27d00", brightBlue: "#3478f0", brightMagenta: "#9c52e0", brightCyan: "#0d96b0", brightWhite: "#95a1b5",
+    },
+  },
+  {
+    id: "mobaxterm",
+    name: "MobaXterm",
+    badge: "MobaXterm",
+    lineHeight: 1.24,
+    cursorStyle: "block",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(46, 230, 107, .75) 0%, rgba(74, 232, 255, .6) 55%, rgba(92, 156, 255, .55) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(16, 138, 62, .65) 0%, rgba(0, 128, 168, .5) 60%, rgba(28, 92, 200, .5) 100%)",
+    barDark: "#12161c", lineDark: "#222934",
+    barLight: "#f1f4f9", lineLight: "#d8dee9",
+    dark: {
+      background: "#0c0e12", foreground: "#e6edf5", cursor: "#f0f4f8", cursorAccent: "#0c0e12",
+      selectionBackground: "rgba(92, 156, 255, .32)", selectionInactiveBackground: "rgba(92, 156, 255, .16)",
+      black: "#181c24", red: "#ff5c6c", green: "#2ee66b", yellow: "#ffe45e", blue: "#5c9cff", magenta: "#ee6eff", cyan: "#4ae8ff", white: "#dce3ec",
+      brightBlack: "#6d788a", brightRed: "#ff808d", brightGreen: "#66ff99", brightYellow: "#fff08a", brightBlue: "#82b4ff", brightMagenta: "#f59bff", brightCyan: "#82f2ff", brightWhite: "#ffffff",
+    },
+    light: {
+      background: "#ffffff", foreground: "#181c24", cursor: "#181c24", cursorAccent: "#ffffff",
+      selectionBackground: "rgba(28, 92, 200, .20)", selectionInactiveBackground: "rgba(28, 92, 200, .10)",
+      black: "#181c24", red: "#cc1f36", green: "#0e803a", yellow: "#996500", blue: "#1a5fd4", magenta: "#9e25b8", cyan: "#007c91", white: "#6c7687",
+      brightBlack: "#596375", brightRed: "#e0344b", brightGreen: "#169948", brightYellow: "#b37800", brightBlue: "#2d74eb", brightMagenta: "#b536cf", brightCyan: "#0093ab", brightWhite: "#9099a8",
+    },
+  },
+  {
+    id: "catppuccin",
+    name: "Catppuccin",
+    badge: "Catppuccin",
+    lineHeight: 1.36,
+    cursorStyle: "bar",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(203, 166, 247, .75) 0%, rgba(137, 180, 250, .6) 50%, rgba(148, 226, 213, .6) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(136, 57, 239, .55) 0%, rgba(30, 102, 245, .5) 50%, rgba(23, 146, 153, .5) 100%)",
+    barDark: "#181825", lineDark: "#313244",
+    barLight: "#e6e9ef", lineLight: "#ccd0da",
+    dark: {
+      background: "#1e1e2e", foreground: "#cdd6f4", cursor: "#f5e0dc", cursorAccent: "#1e1e2e",
+      selectionBackground: "rgba(137, 180, 250, .26)", selectionInactiveBackground: "rgba(137, 180, 250, .13)",
+      black: "#45475a", red: "#f38ba8", green: "#a6e3a1", yellow: "#f9e2af", blue: "#89b4fa", magenta: "#f5c2e7", cyan: "#94e2d5", white: "#bac2de",
+      brightBlack: "#6c7086", brightRed: "#f38ba8", brightGreen: "#a6e3a1", brightYellow: "#f9e2af", brightBlue: "#89b4fa", brightMagenta: "#cba6f7", brightCyan: "#94e2d5", brightWhite: "#cdd6f4",
+    },
+    light: {
+      background: "#eff1f5", foreground: "#4c4f69", cursor: "#dc8a78", cursorAccent: "#eff1f5",
+      selectionBackground: "rgba(30, 102, 245, .18)", selectionInactiveBackground: "rgba(30, 102, 245, .09)",
+      black: "#5c5f77", red: "#d20f39", green: "#40a02b", yellow: "#df8e1d", blue: "#1e66f5", magenta: "#8839ef", cyan: "#179299", white: "#8c8fa1",
+      brightBlack: "#6c6f85", brightRed: "#e64553", brightGreen: "#40a02b", brightYellow: "#fe640b", brightBlue: "#1e66f5", brightMagenta: "#ea76cb", brightCyan: "#04a5e5", brightWhite: "#9ca0b0",
+    },
+  },
+  {
+    id: "tokyonight",
+    name: "Tokyo Night",
+    badge: "Tokyo Night",
+    lineHeight: 1.36,
+    cursorStyle: "bar",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(122, 162, 247, .75) 0%, rgba(187, 154, 247, .6) 55%, rgba(125, 207, 255, .6) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(46, 125, 233, .6) 0%, rgba(152, 84, 241, .5) 55%, rgba(0, 113, 151, .5) 100%)",
+    barDark: "#16161e", lineDark: "#292e42",
+    barLight: "#d5d6db", lineLight: "#c4c6ce",
+    dark: {
+      background: "#1a1b26", foreground: "#c0caf5", cursor: "#7aa2f7", cursorAccent: "#1a1b26",
+      selectionBackground: "rgba(122, 162, 247, .26)", selectionInactiveBackground: "rgba(122, 162, 247, .13)",
+      black: "#15161e", red: "#f7768e", green: "#9ece6a", yellow: "#e0af68", blue: "#7aa2f7", magenta: "#bb9af7", cyan: "#7dcfff", white: "#a9b1d6",
+      brightBlack: "#565f89", brightRed: "#ff899d", brightGreen: "#b9f27c", brightYellow: "#ffc777", brightBlue: "#8db0ff", brightMagenta: "#c7a9ff", brightCyan: "#a4daff", brightWhite: "#c0caf5",
+    },
+    light: {
+      background: "#e1e2e7", foreground: "#343b58", cursor: "#2e7de9", cursorAccent: "#e1e2e7",
+      selectionBackground: "rgba(46, 125, 233, .20)", selectionInactiveBackground: "rgba(46, 125, 233, .10)",
+      black: "#343b58", red: "#d22449", green: "#486e2e", yellow: "#8c6c3e", blue: "#2e7de9", magenta: "#7847bd", cyan: "#007197", white: "#6172b0",
+      brightBlack: "#565f89", brightRed: "#f52a65", brightGreen: "#587539", brightYellow: "#b15c00", brightBlue: "#3760bf", brightMagenta: "#9854f1", brightCyan: "#007197", brightWhite: "#8990b3",
+    },
+  },
+  {
+    id: "dracula",
+    name: "Dracula",
+    badge: "Dracula",
+    lineHeight: 1.34,
+    cursorStyle: "bar",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(189, 147, 249, .75) 0%, rgba(255, 121, 198, .6) 50%, rgba(80, 250, 123, .55) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(100, 74, 201, .6) 0%, rgba(163, 20, 77, .5) 55%, rgba(20, 113, 10, .5) 100%)",
+    barDark: "#21222c", lineDark: "#383b4c",
+    barLight: "#efefe8", lineLight: "#dcdcd2",
+    dark: {
+      background: "#282a36", foreground: "#f8f8f2", cursor: "#ff79c6", cursorAccent: "#282a36",
+      selectionBackground: "rgba(189, 147, 249, .28)", selectionInactiveBackground: "rgba(189, 147, 249, .14)",
+      black: "#21222c", red: "#ff5555", green: "#50fa7b", yellow: "#f1fa8c", blue: "#bd93f9", magenta: "#ff79c6", cyan: "#8be9fd", white: "#f8f8f2",
+      brightBlack: "#6272a4", brightRed: "#ff6e6e", brightGreen: "#69ff94", brightYellow: "#ffffa5", brightBlue: "#d6acff", brightMagenta: "#ff92df", brightCyan: "#a4ffff", brightWhite: "#ffffff",
+    },
+    light: {
+      background: "#f8f8f2", foreground: "#282a36", cursor: "#644ac9", cursorAccent: "#f8f8f2",
+      selectionBackground: "rgba(100, 74, 201, .18)", selectionInactiveBackground: "rgba(100, 74, 201, .09)",
+      black: "#282a36", red: "#cb3a2a", green: "#14710a", yellow: "#846e15", blue: "#644ac9", magenta: "#a3144d", cyan: "#036a96", white: "#6c6f82",
+      brightBlack: "#5c637a", brightRed: "#df4838", brightGreen: "#1d8c12", brightYellow: "#a38313", brightBlue: "#7c61e0", brightMagenta: "#c21d5f", brightCyan: "#0582b8", brightWhite: "#8c90a3",
+    },
+  },
+  {
+    id: "onedark",
+    name: "One Dark",
+    badge: "One Dark",
+    lineHeight: 1.32,
+    cursorStyle: "bar",
+    minimumContrastRatio: 4.5,
+    drawBoldTextInBrightColors: true,
+    accentDark: "linear-gradient(90deg, rgba(97, 175, 239, .75) 0%, rgba(198, 120, 221, .55) 55%, rgba(152, 195, 121, .55) 100%)",
+    accentLight: "linear-gradient(90deg, rgba(64, 120, 242, .6) 0%, rgba(166, 38, 164, .45) 55%, rgba(80, 161, 79, .5) 100%)",
+    barDark: "#1c1f24", lineDark: "#2e3440",
+    barLight: "#f0f0f1", lineLight: "#dbdbde",
+    dark: {
+      background: "#21252b", foreground: "#abb2bf", cursor: "#528bff", cursorAccent: "#21252b",
+      selectionBackground: "rgba(97, 175, 239, .26)", selectionInactiveBackground: "rgba(97, 175, 239, .13)",
+      black: "#282c34", red: "#e06c75", green: "#98c379", yellow: "#e5c07b", blue: "#61afef", magenta: "#c678dd", cyan: "#56b6c2", white: "#dcdfe4",
+      brightBlack: "#5c6370", brightRed: "#ea7f88", brightGreen: "#aad28c", brightYellow: "#f0cc8c", brightBlue: "#78bdf5", brightMagenta: "#d48ee8", brightCyan: "#6fc8d3", brightWhite: "#f2f4f8",
+    },
+    light: {
+      background: "#fafafa", foreground: "#383a42", cursor: "#526eff", cursorAccent: "#fafafa",
+      selectionBackground: "rgba(64, 120, 242, .18)", selectionInactiveBackground: "rgba(64, 120, 242, .09)",
+      black: "#383a42", red: "#e45649", green: "#50a14f", yellow: "#c18401", blue: "#4078f2", magenta: "#a626a4", cyan: "#0184bc", white: "#7c808c",
+      brightBlack: "#696c77", brightRed: "#f0685b", brightGreen: "#5fb55e", brightYellow: "#d49408", brightBlue: "#548aff", brightMagenta: "#ba36b8", brightCyan: "#0897d4", brightWhite: "#9ea2ad",
+    },
+  },
+  {
+    id: "rihtim",
+    name: "Rıhtım Classic",
+    badge: "Rıhtım",
+    lineHeight: 1.22,
+    cursorStyle: "bar",
+    minimumContrastRatio: 1,
+    drawBoldTextInBrightColors: false,
+    accentDark: "none",
+    accentLight: "none",
+    barDark: "#151821", lineDark: "#1f232c",
+    barLight: "#ffffff", lineLight: "#e3e6eb",
+    dark: {
+      background: "#14171d", foreground: "#c8ccd4", cursor: "#8fb4f0", cursorAccent: "#14171d",
+      selectionBackground: "rgba(143, 180, 240, .26)", selectionInactiveBackground: "rgba(143, 180, 240, .14)",
+      black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
+      brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
+    },
+    light: {
+      background: "#fbfbfc", foreground: "#2b313b", cursor: "#2f6fdb", cursorAccent: "#fbfbfc",
+      selectionBackground: "rgba(47, 111, 219, .20)", selectionInactiveBackground: "rgba(47, 111, 219, .10)",
+      black: "#2b313b", red: "#c4314b", green: "#1d7a3e", yellow: "#8a6100", blue: "#2160c4", magenta: "#8a3fb5", cyan: "#13707c", white: "#8a919c",
+      brightBlack: "#6e7581", brightRed: "#d6455e", brightGreen: "#26914c", brightYellow: "#a07400", brightBlue: "#3274db", brightMagenta: "#9c52c7", brightCyan: "#1a8592", brightWhite: "#a3a9b3",
+    },
+  },
+];
 
 const HT_FONT_FAMILY = '"JetBrains Mono", "Cascadia Code", "Fira Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace';
 
@@ -34,6 +198,7 @@ const HT = {
   open: false,
   prevView: "service",
   menuOpen: false,
+  themeMenuOpen: false,
   shells: [],
   shellsLoaded: false,
   sessions: [],
@@ -43,13 +208,23 @@ const HT = {
   lastWorkspace: "",
 };
 
-function htTheme() {
-  if (htPrefs.style === "rihtim" && typeof termClassicTheme === "function") return termClassicTheme();
-  return document.documentElement.dataset.theme === "light" ? HT_WARP_LIGHT : HT_WARP_DARK;
+function htThemeSpec(id) {
+  const target = id || htPrefs.style || "warp";
+  return HT_THEMES.find((t) => t.id === target) || HT_THEMES[0];
 }
 
-function htLineHeight() {
-  return htPrefs.style === "warp" ? 1.42 : 1.24;
+function htIsLight() {
+  return document.documentElement.dataset.theme === "light";
+}
+
+function htThemeColors(id) {
+  const spec = htThemeSpec(id);
+  return htIsLight() ? spec.light : spec.dark;
+}
+
+function htThemeSwatchHTML(id) {
+  const c = htThemeColors(id);
+  return `<span class="ht-swatches" aria-hidden="true"><i style="background:${c.background};box-shadow:inset 0 0 0 1px rgba(128,128,128,.35)"></i><i style="background:${c.cyan}"></i><i style="background:${c.green}"></i><i style="background:${c.magenta}"></i></span>`;
 }
 
 function htWorkspaceDir() {
@@ -99,22 +274,25 @@ async function htLoadShells() {
 }
 
 function htApplyVisuals() {
-  document.documentElement.dataset.termStyle = htPrefs.style === "rihtim" ? "rihtim" : "warp";
-  const view = document.getElementById("hostterm");
-  if (view) {
-    view.classList.toggle("warp", htPrefs.style !== "rihtim");
-    view.classList.toggle("rihtim", htPrefs.style === "rihtim");
-  }
-  const theme = htTheme();
-  const lh = htLineHeight();
-  const mcr = htPrefs.style === "warp" ? 4.5 : 1;
-  const boldBright = htPrefs.style !== "rihtim";
+  const spec = htThemeSpec();
+  const light = htIsLight();
+  const colors = light ? spec.light : spec.dark;
+  const root = document.documentElement;
+  root.dataset.termStyle = spec.id;
+  root.style.setProperty("--term-bg", colors.background);
+  root.style.setProperty("--term-line", light ? spec.lineLight : spec.lineDark);
+  root.style.setProperty("--ht-bg", colors.background);
+  root.style.setProperty("--ht-bar", light ? spec.barLight : spec.barDark);
+  root.style.setProperty("--ht-line", light ? spec.lineLight : spec.lineDark);
+  root.style.setProperty("--ht-accent", light ? spec.accentLight : spec.accentDark);
+
   for (const s of HT.sessions) {
-    s.term.options.theme = theme;
-    s.term.options.lineHeight = lh;
+    s.term.options.theme = colors;
+    s.term.options.lineHeight = spec.lineHeight;
+    s.term.options.cursorStyle = spec.cursorStyle;
     s.term.options.fontSize = htPrefs.font;
-    s.term.options.minimumContrastRatio = mcr;
-    s.term.options.drawBoldTextInBrightColors = boldBright;
+    s.term.options.minimumContrastRatio = spec.minimumContrastRatio;
+    s.term.options.drawBoldTextInBrightColors = spec.drawBoldTextInBrightColors;
   }
   if (typeof termRetheme === "function") termRetheme();
   htFitActive();
@@ -123,6 +301,7 @@ function htApplyVisuals() {
 function htSetPref(patch) {
   Object.assign(htPrefs, patch);
   htPrefs.font = Math.max(10, Math.min(22, Number(htPrefs.font) || 13));
+  if (!HT_THEMES.some((t) => t.id === htPrefs.style)) htPrefs.style = "warp";
   saveHtPrefs();
   htApplyVisuals();
   htSyncSidebar();
@@ -166,6 +345,7 @@ function htCreateSession(dir, shell) {
   const chosenDir = dir || htWorkspaceDir();
   const chosenShell = shell || htPrefs.shell || "auto";
   const matched = HT.shells.find((x) => x.id === chosenShell);
+  const spec = htThemeSpec();
   const s = {
     key: ++HT.seq,
     id: null,
@@ -179,18 +359,18 @@ function htCreateSession(dir, shell) {
   s.el = document.createElement("div");
   s.el.className = "ht-host";
   s.term = new Terminal({
-    theme: htTheme(),
+    theme: htThemeColors(),
     fontFamily: HT_FONT_FAMILY,
     fontSize: htPrefs.font,
-    lineHeight: htLineHeight(),
+    lineHeight: spec.lineHeight,
     letterSpacing: 0,
     cursorBlink: true,
-    cursorStyle: "bar",
+    cursorStyle: spec.cursorStyle,
     cursorWidth: 2,
     scrollback: 10000,
     smoothScrollDuration: 80,
-    drawBoldTextInBrightColors: htPrefs.style !== "rihtim",
-    minimumContrastRatio: htPrefs.style === "warp" ? 4.5 : 1,
+    drawBoldTextInBrightColors: spec.drawBoldTextInBrightColors,
+    minimumContrastRatio: spec.minimumContrastRatio,
     allowProposedApi: false,
     rightClickSelectsWord: false,
   });
@@ -299,6 +479,7 @@ async function htNewTab(dir, shell) {
   const s = htCreateSession(dir || htWorkspaceDir(), shell || htPrefs.shell || "auto");
   HT.active = s.key;
   HT.menuOpen = false;
+  HT.themeMenuOpen = false;
   if (typeof state === "object" && state.view !== "terminal") {
     if (state.view) HT.prevView = state.view;
     state.view = "terminal";
@@ -347,6 +528,7 @@ function htSyncView(isOpen) {
   view.classList.toggle("hidden", !HT.open);
   if (!HT.open) {
     HT.menuOpen = false;
+    HT.themeMenuOpen = false;
     return;
   }
   htRenderPage();
@@ -429,7 +611,7 @@ function htRenderPage() {
   if (!s.term.element) s.term.open(s.el);
   requestAnimationFrame(() => {
     htFitActive();
-    if (!HT.menuOpen) s.term.focus();
+    if (!HT.menuOpen && !HT.themeMenuOpen) s.term.focus();
   });
   if (!HT.observer) HT.observer = new ResizeObserver(() => htFitActive());
   HT.observer.disconnect();
@@ -458,7 +640,11 @@ function htPaintHeader() {
   </button>`).join("");
 
   const activeDir = (s && s.dir) || curWs;
-  const styleIsWarp = htPrefs.style !== "rihtim";
+  const curTheme = htThemeSpec();
+  const themeItems = HT_THEMES.map((t) => `<button class="ht-menu-item ${t.id === curTheme.id ? "on" : ""}" data-ht-pick-theme="${esc(t.id)}">
+    <span class="ht-theme-opt">${htThemeSwatchHTML(t.id)}<span>${esc(t.name)}</span></span>
+    <span class="dim">${t.id === curTheme.id ? "✓" : t.cursorStyle === "block" ? "block" : ""}</span>
+  </button>`).join("");
 
   header.innerHTML = `<div class="ht-tabs">${tabsHTML}</div>
     <div class="ht-new-group" id="ht-new-group">
@@ -475,7 +661,13 @@ function htPaintHeader() {
     <span class="ht-spacer"></span>
     <div class="ht-controls">
       ${activeDir ? `<button class="ht-cwd" data-reveal="${esc(activeDir)}" title="Reveal workspace folder: ${esc(activeDir)}">${typeof IC === "object" && IC.folder ? IC.folder : ""}<span>${esc(htDirName(activeDir))}</span></button>` : ""}
-      <button class="ht-style-pill ${styleIsWarp ? "warp" : ""}" data-ht-style title="Switch terminal color palette &amp; typography (Warp / Rıhtım)">${styleIsWarp ? "✦ Warp" : "Rıhtım"}</button>
+      <div class="ht-theme-wrap" id="ht-theme-wrap">
+        <button class="ht-style-pill ${HT.themeMenuOpen ? "open" : ""}" data-ht-theme-menu title="Terminal color theme &amp; cursor style">${htThemeSwatchHTML(curTheme.id)}<span>${esc(curTheme.badge)}</span><span class="ht-chev">▾</span></button>
+        ${HT.themeMenuOpen ? `<div class="ht-shell-menu right">
+          <div class="ht-menu-head">Terminal theme</div>
+          ${themeItems}
+        </div>` : ""}
+      </div>
       <span class="ht-sep"></span>
       <button class="ht-btn icon" data-ht-font="-1" title="Smaller font (Ctrl −)">A−</button>
       <span class="ht-font-val mono dim" title="Terminal font size">${htPrefs.font}</span>
@@ -488,14 +680,14 @@ function htPaintHeader() {
 // --- events ------------------------------------------------------------------------------------------
 
 document.addEventListener("mousedown", (ev) => {
-  if (HT.menuOpen && !ev.target.closest("#ht-new-group")) {
-    HT.menuOpen = false;
-    htPaintHeader();
-  }
+  let dirty = false;
+  if (HT.menuOpen && !ev.target.closest("#ht-new-group")) { HT.menuOpen = false; dirty = true; }
+  if (HT.themeMenuOpen && !ev.target.closest("#ht-theme-wrap")) { HT.themeMenuOpen = false; dirty = true; }
+  if (dirty) htPaintHeader();
 });
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-style],[data-ht-font],[data-ht-clear]");
+  const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-theme-menu],[data-ht-pick-theme],[data-ht-font],[data-ht-clear]");
   if (!el) return;
   const d = el.dataset;
   if (d.hosttermToggle !== undefined) {
@@ -507,8 +699,21 @@ document.addEventListener("click", (ev) => {
   if (d.htNew !== undefined || d.htNewWs !== undefined) return htNewTab(htWorkspaceDir(), htPrefs.shell);
   if (d.htMenu !== undefined) {
     HT.menuOpen = !HT.menuOpen;
+    HT.themeMenuOpen = false;
     if (HT.menuOpen && !HT.shellsLoaded) htLoadShells();
     return htPaintHeader();
+  }
+  if (d.htThemeMenu !== undefined) {
+    HT.themeMenuOpen = !HT.themeMenuOpen;
+    HT.menuOpen = false;
+    return htPaintHeader();
+  }
+  if (d.htPickTheme) {
+    HT.themeMenuOpen = false;
+    htSetPref({ style: d.htPickTheme });
+    const s = htActiveSession();
+    if (s) s.term.focus();
+    return;
   }
   if (d.htShell) {
     HT.menuOpen = false;
@@ -516,12 +721,10 @@ document.addEventListener("click", (ev) => {
   }
   if (d.htExt !== undefined) {
     HT.menuOpen = false;
+    HT.themeMenuOpen = false;
     htPaintHeader();
     const s = htActiveSession();
     return htOpenExternal((s && s.dir) || htWorkspaceDir(), (s && s.shellId) || htPrefs.shell);
-  }
-  if (d.htStyle !== undefined) {
-    return htSetPref({ style: htPrefs.style === "warp" ? "rihtim" : "warp" });
   }
   if (d.htFont) return htSetPref({ font: htPrefs.font + Number(d.htFont) });
   if (d.htClear !== undefined) {
@@ -532,10 +735,11 @@ document.addEventListener("click", (ev) => {
 
 // Global Ctrl+T shortcut (capture phase so it works from anywhere outside modals and container xterms).
 window.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && HT.menuOpen) {
+  if (ev.key === "Escape" && (HT.menuOpen || HT.themeMenuOpen)) {
     ev.preventDefault();
     ev.stopPropagation();
     HT.menuOpen = false;
+    HT.themeMenuOpen = false;
     htPaintHeader();
     return;
   }
@@ -550,6 +754,7 @@ window.addEventListener("keydown", (ev) => {
 
 document.addEventListener("look:change", () => {
   htApplyVisuals();
+  if (HT.open) htPaintHeader();
 });
 
 document.addEventListener("keymap:change", () => {
