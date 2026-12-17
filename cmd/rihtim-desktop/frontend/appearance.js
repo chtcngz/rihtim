@@ -148,12 +148,12 @@ document.addEventListener("click", (ev) => {
 window.addEventListener("keydown", (ev) => {
   const m = document.getElementById("look-menu");
   if (ev.key === "Escape" && m && !m.classList.contains("hidden")) { ev.stopPropagation(); return toggleLookMenu(false); }
-  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey && ev.key !== "+") return;
   if (ev.target && ev.target.closest && ev.target.closest(".xterm")) return;
-  const step = ev.key === "=" || ev.key === "+" ? 1 : ev.key === "-" ? -1 : ev.key === "0" ? 0 : null;
+  // The keys are the keymap's (keymap.js, Settings › Keymap).
+  const step = kmIs(ev, "view.bigger") ? 1 : kmIs(ev, "view.smaller") ? -1 : kmIs(ev, "view.reset") ? 0 : null;
   if (step === null) return;
-  // In a code editor Ctrl − / + fold and unfold (editor.js), as in IntelliJ.
-  if (step !== 0 && ev.target.closest(".code-editor textarea.code-input")) return;
+  // In a code editor an editor's key goes first: Ctrl − / + fold and unfold there (editor.js), as in IntelliJ.
+  if (step !== 0 && ev.target.closest(".code-editor textarea.code-input") && kmFind(ev, "editor.")) return;
   ev.preventDefault();
   // In a zoomed code editor (Ctrl + wheel), Ctrl 0 takes the zoom back first, as a browser does.
   if (step === 0 && ev.target.closest(".code-editor") && document.documentElement.dataset.edZoomed) return lookEdZoom(0);

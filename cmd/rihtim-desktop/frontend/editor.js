@@ -566,16 +566,12 @@ document.addEventListener("mousedown", (ev) => {
 });
 
 // foldKey: Ctrl+− folds the block the caret is in, Ctrl+= (Ctrl++) unfolds it; with Shift, every block.
+// The keys are the keymap's (Settings › Keymap).
 function foldKey(ta, ev) {
-  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return false;
-  const c = ev.code, k = ev.key;
-  const minus = k === "-" || k === "_" || c === "NumpadSubtract";
-  const plus = k === "=" || k === "+" || c === "NumpadAdd";
-  if (!minus && !plus) return false;
-  if (ev.shiftKey) {
-    if (minus) foldAll(ta); else unfoldAll(ta);
-    return true;
-  }
+  if (kmIs(ev, "editor.foldAll")) { foldAll(ta); return true; }
+  if (kmIs(ev, "editor.unfoldAll")) { unfoldAll(ta); return true; }
+  const plus = kmIs(ev, "editor.unfold");
+  if (!plus && !kmIs(ev, "editor.fold")) return false;
   const st = foldView(ta), line = lineCount(st.shown.slice(0, ta.selectionStart)) - 1;
   if (plus) {
     if (!unfoldAt(ta, line)) {
@@ -1123,12 +1119,12 @@ function edFindTarget(t) {
 window.addEventListener("keydown", (ev) => {
   const mod = ev.ctrlKey || ev.metaKey, t = ev.target;
   const take = (fn) => { ev.preventDefault(); ev.stopImmediatePropagation(); fn(); };
-  if (mod && !ev.altKey && !ev.shiftKey && (ev.key === "f" || ev.key === "F")) {
+  if (kmIs(ev, "editor.find")) {
     const ed = edFindTarget(t);
     if (ed) return take(() => edFindOpen(ed));
     return;
   }
-  if (mod && !ev.altKey && !ev.shiftKey && (ev.key === "r" || ev.key === "R")) {
+  if (kmIs(ev, "editor.replace")) {
     const ed = edFindTarget(t);
     if (ed) return take(() => edFindOpen(ed, true));
     return;
@@ -1136,7 +1132,8 @@ window.addEventListener("keydown", (ev) => {
   const ed = t && t.closest && t.closest(".code-editor");
   const bar = ed && edFindBar(ed);
   if (!bar) return;
-  if (ev.key === "F3") return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
+  if (kmIs(ev, "editor.findNext")) return take(() => edFindGo(ed, 1));
+  if (kmIs(ev, "editor.findPrev")) return take(() => edFindGo(ed, -1));
   const inFind = t.classList.contains("code-find-q"), inReplace = t.classList.contains("code-find-rq");
   if (!inFind && !inReplace) return;
   if (ev.key === "Escape") return take(() => edFindClose(ed));

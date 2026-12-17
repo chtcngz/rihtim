@@ -418,16 +418,16 @@ document.addEventListener("input", (ev) => {
 window.addEventListener("keydown", (ev) => {
   const f = dk.files;
   if (!f || !dk.modal || dk.modal.kind !== "files") return;
-  const mod = ev.ctrlKey || ev.metaKey;
   const t = ev.target;
   const take = (fn) => { ev.preventDefault(); ev.stopPropagation(); fn(); };
   if (ev.key === "Escape" && cfEscape(ev)) return take(() => {});
   if (ev.key === "Enter" && t.id === "cf-path") return take(() => cfGo(t.value.trim() || "/"));
   if (ev.key === "Enter" && t.id === "cf-new") return take(() => cfCreate(t.value));
-  if (mod && ev.key === "s") return take(cfSave);
-  if (mod && ev.key === "f") return take(() => { const i = $("#cf-filter"); i.focus(); i.select(); });
-  if (mod && ev.key === "l") return take(() => { f.editing = true; paintCfBar(); });
-  if (ev.altKey && ev.key === "ArrowUp" && f.dir && f.dir !== "/") return take(() => cfGo(cfParent(f.dir)));
+  // The keys are the keymap's (Settings › Keymap).
+  if (kmIs(ev, "files.save")) return take(cfSave);
+  if (kmIs(ev, "files.filter")) return take(() => { const i = $("#cf-filter"); i.focus(); i.select(); });
+  if (kmIs(ev, "files.editPath")) return take(() => { f.editing = true; paintCfBar(); });
+  if (kmIs(ev, "files.up") && f.dir && f.dir !== "/") return take(() => cfGo(cfParent(f.dir)));
   if (ev.key === "Tab" && t.id === "cf-text" && !t.readOnly) {
     take(() => {});
     t.setRangeText("  ", t.selectionStart, t.selectionEnd, "end");
