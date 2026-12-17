@@ -671,17 +671,21 @@ async function startLogs(name) {
   if (l.id) api().StopLogs(l.id);
   l.error = "";
   const stream = l.stream + 1;
-  Object.assign(l, { id: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
+  Object.assign(l, { id: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
   paintLog(l);
   try {
     const id = await api().StartLogs(name, 1000);
     if (l.stream !== stream) return api().StopLogs(id);
     l.id = id;
     // The first lines come in batches: until they are there, the view is not short of older ones.
+    // By then the log's last lines are there too: a log still empty has nothing in it yet (Traefik,
+    // say, writes nothing while all is well), and no longer waits for it.
     setTimeout(() => {
       if (l.stream !== stream) return;
       l.settled = true;
-      fillLog(l);
+      l.loaded = true;
+      if (!l.lines.length) paintLog(l);
+      else fillLog(l);
     }, 500);
   } catch (e) {
     if (l.stream !== stream) return;

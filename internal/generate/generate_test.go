@@ -156,3 +156,29 @@ func TestWriteAndComposeAcceptsIt(t *testing.T) {
 		t.Fatalf("docker compose rejects the generated file: %v\n%s", err, out)
 	}
 }
+
+// Traefik logs only errors by default: the gateway's Logs tab would stay empty while all is well.
+func TestTraefikLogsAtInfo(t *testing.T) {
+	c := repositoryConfig(t)
+	plan, err := PlanTraefik(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logs, _ := plan.Static["log"].(map[string]any); logs["level"] != "INFO" {
+		t.Errorf("log: %v", plan.Static["log"])
+	}
+
+	// The project's own level and file stay; the file is warned of.
+	c.Gateway.Static = map[string]any{"log": map[string]any{"Level": "DEBUG", "filePath": "/logs/traefik.log"}}
+	plan, err = PlanTraefik(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs, _ := plan.Static["log"].(map[string]any)
+	if logs["Level"] != "DEBUG" || logs["level"] != nil {
+		t.Errorf("log: %v", logs)
+	}
+	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "/logs/traefik.log") {
+		t.Errorf("warnings: %v", plan.Warnings)
+	}
+}
