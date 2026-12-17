@@ -2407,6 +2407,33 @@ async function renderWorkspaces(main) {
     </div>`;
 }
 
+// lockScreen covers the window while a long operation runs that nothing may interrupt (a workspace
+// being deleted): no click or key reaches the app under it. Its line follows the backend's
+// wsdelete:step events. It returns the function that takes it away.
+function lockScreen(title, line) {
+  const back = document.createElement("div");
+  back.className = "busy-lock";
+  back.setAttribute("role", "alertdialog");
+  back.setAttribute("aria-modal", "true");
+  back.setAttribute("aria-busy", "true");
+  back.innerHTML = `<div class="busy-box"><div class="busy-title"><span class="spinner"></span>${esc(title)}…</div>
+    <div class="busy-line small dim">${esc(line || "")}</div>
+    <div class="busy-note small dim">Please wait: this can take a minute. Do not close Rıhtım.</div></div>`;
+  const stop = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const events = ["keydown", "keyup", "keypress", "mousedown", "click", "dblclick", "contextmenu", "wheel"];
+  events.forEach((t) => window.addEventListener(t, stop, { capture: true, passive: false }));
+  const off = window.runtime && window.runtime.EventsOn
+    ? window.runtime.EventsOn("wsdelete:step", (text) => { const l = back.querySelector(".busy-line"); if (l) l.textContent = text; })
+    : null;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  document.body.appendChild(back);
+  return () => {
+    events.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+    if (typeof off === "function") off();
+    back.remove();
+  };
+}
+
 // deleteWorkspace deletes a workspace and all it left, once the developer has seen what goes.
 async function deleteWorkspace(root) {
   let plan;
@@ -2430,14 +2457,16 @@ async function deleteWorkspace(root) {
   if (plan.sharedWith) msg += `\n\nIts containers and volumes are kept: ${plan.sharedWith} runs the same compose project.`;
   msg += "\n\nThis cannot be undone.";
   if (!(await askConfirm(`Delete ${plan.name}?`, msg))) return;
-  toast(`Deleting ${plan.name}…`, "");
+  const unlock = lockScreen(`Deleting ${plan.name}`, "Starting…");
   let res;
   try { res = await api().DeleteWorkspace(root); } catch (e) {
+    unlock();
     toast("Could not delete it", String(e), "error");
     // It was closed before what failed.
     if (plan.open) { try { enterWorkspace(await api().Workspace()); } catch (e2) { /* the banner says why */ } state.view = "workspaces"; }
     return render();
   }
+  unlock();
   const n = (a) => (a || []).length;
   const gone = [];
   if (n(res.stopped)) gone.push(`stopped ${n(res.stopped)} services`);
