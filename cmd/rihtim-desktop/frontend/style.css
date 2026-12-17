@@ -546,6 +546,17 @@ svg.fo { flex: none; width: 16px; height: 16px; color: var(--icon); }
 .code-editor .errline { display: none; position: absolute; left: 0; right: 0; top: 0; height: var(--ed-line); background: rgba(240, 98, 109, .13); box-shadow: inset 2px 0 0 #f0626d; pointer-events: none; }
 .code-editor .code-problem { position: absolute; left: 10px; right: 18px; bottom: 10px; z-index: 2; width: auto; max-width: max-content; margin-left: auto; padding: 4px 9px; border: 1px solid rgba(240, 98, 109, .5); border-radius: 4px; background: var(--problem-bg); color: var(--err-text); font: calc(12px * var(--fs))/1.4 var(--mono); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .code-editor .code-problem[hidden] { display: none; }
+/* The zoom's badge (Ctrl + wheel), as a browser's: shown while the editors' font is not the default; a
+   click takes it back. */
+.code-editor .code-zoom { display: none; position: absolute; right: 18px; bottom: 10px; z-index: 2; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border: 1px solid var(--border-hi); border-radius: 11px; background: var(--panel-2); color: var(--muted-2); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); font: 500 calc(11px * var(--fs))/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.code-editor .code-zoom::before { content: ""; width: 12px; height: 12px; background: currentColor; -webkit-mask: var(--zoom-ic) center / 12px 12px no-repeat; mask: var(--zoom-ic) center / 12px 12px no-repeat; }
+.code-editor .code-zoom::after { content: var(--ed-zoom-label, ""); }
+.code-editor .code-zoom:hover { color: var(--text); border-color: var(--accent); }
+.code-editor .code-zoom:hover::after { content: var(--ed-zoom-label, "") " \00B7 Reset"; white-space: pre; }
+:root[data-ed-zoomed] .code-editor .code-zoom { display: inline-flex; }
+:root[data-ed-zoomed] .code-editor .code-problem { right: 112px; }
+:root[data-ed-zoomed="in"] .code-editor { --zoom-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.5' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M10.5 10.5L14 14M5 7h4M7 5v4' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
+:root[data-ed-zoomed="out"] .code-editor { --zoom-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.5' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M10.5 10.5L14 14M5 7h4' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
 pre.code-block { color: var(--code-text); background: var(--code-bg); }
 .t-key { color: var(--t-key); }
 .t-comment { color: var(--t-comment); font-style: var(--t-comment-style, normal); }
@@ -1267,3 +1278,12 @@ body.has-jobbar .toasts { bottom: 56px; }
 .gt-rs-lb { left: 0; cursor: nesw-resize; } .gt-rs-rb { right: 0; cursor: nwse-resize; }
 body.gt-resizing, body.gt-resizing * { user-select: none !important; }
 body.gt-rs-h * { cursor: ew-resize !important; } body.gt-rs-v * { cursor: ns-resize !important; } body.gt-rs-d * { cursor: nwse-resize !important; }
+.gt-row.gt-svc { height: auto; min-height: 24px; padding: 5px 12px; align-items: center; gap: 10px; }
+.gt-svc .dot { flex: none; }
+.gt-svc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.gt-svc-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.gt-svc-facts { overflow: hidden; text-overflow: ellipsis; color: var(--faint); font: calc(11px * var(--fs)) var(--mono); }
+.gt-svc-side { flex: none; display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: calc(11.5px * var(--fs)); }
+.gt-svc-st.docker { color: var(--green); } .gt-svc-st.host { color: var(--blue); }
+.gt-svc-st.down, .gt-svc-st.restarting { color: var(--red); } .gt-svc-st.starting, .gt-svc-st.paused, .gt-svc-st.pinned { color: var(--amber); }
+.gt-row.gt-svc.cur .gt-name { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }

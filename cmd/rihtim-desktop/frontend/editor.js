@@ -635,6 +635,7 @@ function codeEditor({ id = "", text = "", lang = "plain", readonly = false, chec
       <textarea ${id ? `id="${id}"` : ""} class="code-input" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" ${readonly ? "readonly" : ""}>\n${edEsc(view)}</textarea>
       <div class="foldph"></div>
       <button class="code-problem" hidden title="Go to the line"></button>
+      <button class="code-zoom" tabindex="-1" title="Reset the editor's font to the default (Ctrl+0)"></button>
     </div></div>`;
 }
 
@@ -1148,3 +1149,59 @@ window.addEventListener("keydown", (ev) => {
   if (inReplace && !ev.shiftKey && !mod) return take(() => edReplace(ed));
   return take(() => edFindGo(ed, ev.shiftKey ? -1 : 1));
 }, true);
+
+// --- zoom: Ctrl + mouse wheel, as in a browser ------------------------------------------------------------
+
+// The editors' font is the same in all of them (appearance.js keeps it); a wheel's notches come as
+// pixels on some machines, so they are added up to a step.
+let edZoomAcc = 0;
+document.addEventListener("wheel", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || typeof lookEdZoom !== "function") return;
+  const ed = ev.target.closest && ev.target.closest(".code-editor");
+  if (!ed) return;
+  ev.preventDefault(); // not the page's own zoom
+  const d = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
+  if (Math.sign(d) !== Math.sign(edZoomAcc)) edZoomAcc = 0;
+  edZoomAcc += d;
+  if (Math.abs(edZoomAcc) < 50) return;
+  const step = edZoomAcc < 0 ? 1 : -1;
+  edZoomAcc = 0;
+  lookEdZoom(step);
+}, { passive: false });
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest && ev.target.closest(".code-editor .code-zoom");
+  if (!b || typeof lookEdZoom !== "function") return;
+  ev.preventDefault();
+  lookEdZoom(0);
+  const ta = b.closest(".code-editor").querySelector("textarea.code-input");
+  if (ta) ta.focus({ preventScroll: true });
+});
+
+// After the font changes (the zoom, or the app's text size) each editor draws its marks, guides and
+// find marks again at the new size; on a zoom it keeps the line at its top (taken just before).
+const edZoomFrom = new Map();
+document.addEventListener("edzoom:before", () => {
+  edZoomFrom.clear();
+  const lh = edLine();
+  for (const ta of document.querySelectorAll(".code-editor textarea.code-input")) {
+    if (ta.offsetParent !== null) edZoomFrom.set(ta, [ta.scrollTop / lh, ta.scrollLeft / lh]);
+  }
+});
+function edRelayout() {
+  const lh = edLine();
+  for (const ta of document.querySelectorAll(".code-editor textarea.code-input")) {
+    if (ta.offsetParent === null) continue;
+    const from = edZoomFrom.get(ta);
+    if (from) {
+      ta.scrollTop = Math.round(from[0] * lh);
+      ta.scrollLeft = Math.round(from[1] * lh);
+    }
+    codeSync(ta);
+    const ed = ta.closest(".code-editor");
+    if (ed._find) edFindPaint(ed, ta);
+  }
+  edZoomFrom.clear();
+}
+document.addEventListener("edzoom:change", edRelayout);
+document.addEventListener("look:change", edRelayout);
