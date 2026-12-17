@@ -1199,12 +1199,15 @@ func (a *App) StopLogs(id string) {
 
 // --- notifications -------------------------------------------------------------------------------
 
+// notify tells something to the developer: always as a toast in the window, and as a system
+// notification too only while the window is out of sight (hidden in the tray or minimised), so an
+// open window does not tell the same thing twice.
 func (a *App) notify(id, title, body string) {
 	a.mu.Lock()
 	on := a.settings.Notifications
 	a.mu.Unlock()
 	runtime.EventsEmit(a.ctx, "notice", map[string]string{"title": title, "body": body})
-	if !on {
+	if !on || !a.windowOutOfSight() {
 		return
 	}
 	_ = runtime.SendNotification(a.ctx, runtime.NotificationOptions{ID: id, Title: title, Body: body})
