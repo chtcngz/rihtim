@@ -196,3 +196,41 @@ func TestTooOldComposeSaysSo(t *testing.T) {
 		t.Fatalf("want a too old error naming %s, got %v", minComposeVersion, err)
 	}
 }
+
+// The event-platform example loads as a compose workspace: its traefik service is the gateway, and
+// each Traefik PathPrefix router a route.
+func TestEventPlatformExampleLoads(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root, _ := filepath.Abs("../../examples/event-platform")
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gateway.Service != "traefik" || c.Gateway.Kind != Traefik {
+		t.Errorf("gateway: %q %q", c.Gateway.Service, c.Gateway.Kind)
+	}
+	routes := map[string]string{"web": "/", "echo-api": "/api/echo", "keycloak": "/auth", "kafka-ui": "/kafka-ui"}
+	for name, route := range routes {
+		svc := c.Service(name)
+		if svc == nil {
+			t.Fatalf("no service %s", name)
+		}
+		if svc.Route != route {
+			t.Errorf("%s: route %q, want %q", name, svc.Route, route)
+		}
+	}
+	if echo := c.Service("echo"); echo == nil || echo.LocalPort != 8088 || !echo.Switch || !echo.Strips() {
+		t.Errorf("echo-api by its short name, on 8088 locally, switched, its prefix stripped: %+v", echo)
+	}
+	if c.Service("keycloak").Strips() {
+		t.Error("keycloak serves under /auth itself")
+	}
+	if len(c.Services) < 15 {
+		t.Errorf("%d services", len(c.Services))
+	}
+	if len(c.Warnings) > 0 {
+		t.Errorf("warnings: %v", c.Warnings)
+	}
+}
