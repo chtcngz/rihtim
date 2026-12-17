@@ -50,6 +50,9 @@ Workspaces
   export compose <folder>  the workspace as a plain docker compose project, no rihtim needed
   workspaces [add <folder> | remove <folder or name>]
                            the workspaces this machine knows; -C takes their names too
+  workspaces delete [--yes] <folder or name>
+                           delete a workspace and all it left: its folder (in a project's own
+                           folder, only Rıhtım's files), containers, volumes, built images, backup jobs
   workspaces home [<folder> | --default]
                            the workspaces folder, where new ones are made (Documents\Rihtim)
 

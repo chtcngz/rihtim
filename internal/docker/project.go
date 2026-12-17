@@ -91,3 +91,60 @@ func RemoveProject(ctx context.Context, project string, before func(id string)) 
 	}
 	return res, errors.Join(errs...)
 }
+
+// ProjectPurged is what PurgeProject removed.
+type ProjectPurged struct {
+	ProjectRemoved
+	Volumes []string `json:"volumes"`
+	Images  []string `json:"images"`
+}
+
+// PurgeProject removes all a compose project left in Docker: what RemoveProject removes, then its
+// named volumes and the images docker compose built for it (by their compose label). Pulled images
+// are kept: other projects may use them. What could not be removed is in the error; the rest is
+// removed all the same.
+func PurgeProject(ctx context.Context, project string, before func(id string)) (ProjectPurged, error) {
+	var res ProjectPurged
+	removed, err := RemoveProject(ctx, project, before)
+	res.ProjectRemoved = removed
+	errs := []error{err}
+	if err != nil && len(removed.Containers) == 0 && len(removed.Networks) == 0 {
+		// Docker could not be reached at all.
+		return res, err
+	}
+	vols, verr := ProjectVolumes(ctx, project)
+	errs = append(errs, verr)
+	for _, v := range vols {
+		if err := RemoveVolume(ctx, v); err != nil && !strings.Contains(err.Error(), "No such volume") {
+			errs = append(errs, fmt.Errorf("volume %s: %w", v, err))
+			continue
+		}
+		res.Volumes = append(res.Volumes, v)
+	}
+	imgs, ierr := projectImages(ctx, project)
+	errs = append(errs, ierr)
+	for _, img := range imgs {
+		if err := RemoveImage(ctx, img, false); err != nil && !strings.Contains(err.Error(), "No such image") {
+			errs = append(errs, fmt.Errorf("image %s: %w", img, err))
+			continue
+		}
+		res.Images = append(res.Images, img)
+	}
+	return res, errors.Join(errs...)
+}
+
+// projectImages are the images docker compose built for a project (by their label).
+func projectImages(ctx context.Context, project string) ([]string, error) {
+	out, err := output(ctx, "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label=com.docker.compose.project="+project)
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	for _, ref := range strings.Fields(out) {
+		if !strings.Contains(ref, "<none>") {
+			refs = append(refs, ref)
+		}
+	}
+	sort.Strings(refs)
+	return refs, nil
+}

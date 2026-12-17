@@ -1378,6 +1378,104 @@ func (a *App) RemoveWorkspace(root string) error {
 	return workspaces.Remove(root)
 }
 
+// PlanDeleteWorkspace tells what deleting a workspace takes away, deleting nothing: shown in the
+// question asked first.
+func (a *App) PlanDeleteWorkspace(root string) (workspaces.Deletion, error) {
+	return workspaces.PlanDelete(root)
+}
+
+// WorkspaceDeleted is what DeleteWorkspace did, and the workspace open after it.
+type WorkspaceDeleted struct {
+	docker.ProjectPurged
+	// Backup jobs left with no volume, deleted.
+	BackupJobs []string `json:"backupJobs"`
+	// What could not be removed (Docker not running...): the rest is removed all the same.
+	Warnings  []string      `json:"warnings"`
+	Workspace WorkspaceInfo `json:"workspace"`
+}
+
+// DeleteWorkspace deletes a workspace and all it left: its compose project's containers, networks,
+// volumes and built images, its backup jobs, its folder (or, in a project's own folder, only
+// Rıhtım's files) and its place in the list. The open one is closed first.
+func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
+	started := time.Now()
+	var res WorkspaceDeleted
+	d, err := workspaces.PlanDelete(root)
+	if err != nil {
+		return res, err
+	}
+	if len(d.Variants) > 0 {
+		return res, fmt.Errorf("delete its variants first: %s", strings.Join(d.Variants, ", "))
+	}
+	ctx, cancel := a.withTimeout(10 * time.Minute)
+	defer cancel()
+	defer func() {
+		if a.watcher != nil {
+			a.watcher.poke()
+		}
+		if a.collector != nil {
+			a.collector.TriggerNow()
+		}
+	}()
+
+	// The open workspace is closed: nothing reads its folder while it goes.
+	a.mu.Lock()
+	open := a.stack != nil && strings.EqualFold(filepath.Clean(a.stack.Root), filepath.Clean(d.Root))
+	if open {
+		a.stack = nil
+		a.settings.Workspace = ""
+	}
+	settings := a.settings
+	a.mu.Unlock()
+	if open {
+		saveSettings(settings)
+		runtime.WindowSetTitle(a.ctx, "Rıhtım")
+		a.trayWorkspace("")
+	}
+
+	var volumes []string
+	switch {
+	case d.Project == "":
+	case d.SharedWith != "":
+		res.Warnings = append(res.Warnings, fmt.Sprintf("Its containers and volumes are kept: %s runs the same compose project, %s.", d.SharedWith, d.Project))
+	default:
+		volumes, _ = docker.ProjectVolumes(ctx, d.Project)
+		purged, err := docker.PurgeProject(ctx, d.Project, func(id string) {
+			if a.guardrails != nil {
+				a.guardrails.MarkUserAction(id)
+			}
+		})
+		res.ProjectPurged = purged
+		if err != nil {
+			res.Warnings = append(res.Warnings, "Docker: "+err.Error())
+		}
+	}
+	if d.Project != "" && d.SharedWith == "" && a.backups != nil {
+		gone := map[string]bool{}
+		for _, v := range volumes {
+			gone[v] = true
+		}
+		jobs, err := a.backups.ForgetVolumes(func(v string) bool {
+			return gone[v] || strings.HasPrefix(v, d.Project+"_")
+		})
+		res.BackupJobs = jobs
+		if err != nil {
+			res.Warnings = append(res.Warnings, "Backup jobs: "+err.Error())
+		}
+	}
+
+	err = workspaces.DeleteFiles(d)
+	status, detail := "ok", fmt.Sprintf("%d containers, %d volumes, %d images", len(res.Containers), len(res.Volumes), len(res.Images))
+	if err != nil {
+		status, detail = "error", err.Error()
+	} else if len(res.Warnings) > 0 {
+		detail += "; " + strings.Join(res.Warnings, "; ")
+	}
+	a.recordAudit("delete", "workspace:"+d.Name, status, time.Since(started), detail)
+	res.Workspace = a.Workspace()
+	return res, err
+}
+
 // ChooseImportSource asks for what a new workspace is made from: a project folder (kind "folder"; one
 // that is a workspace already is opened) or a compose file or bundle (kind "file").
 func (a *App) ChooseImportSource(kind string) (string, error) {
@@ -1418,6 +1516,12 @@ func (a *App) InspectImport(path string) (ImportSource, error) {
 		return ImportSource{Path: path, Detection: d}, err
 	}
 	return ImportSource{Path: path, Detection: d, Target: workspaces.FreeFolder(workspaces.Home(), d.Name), Home: workspaces.Home()}, nil
+}
+
+// WorkspaceFolder is the folder a new workspace named name is made in, by default: a free folder of
+// the workspaces folder with the workspace's own name.
+func (a *App) WorkspaceFolder(name string) string {
+	return workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(name))
 }
 
 // PlanImport works an import out without writing anything: the services, the gateway, rihtim.yaml.

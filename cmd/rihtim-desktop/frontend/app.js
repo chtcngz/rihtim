@@ -2351,6 +2351,7 @@ async function renderWorkspaces(main) {
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
             <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>Folder</button>
             <button class="btn danger" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
+            <button class="btn danger-solid" data-ws-delete="${esc(w.root)}" title="Delete it and all it left: its folder, containers, volumes, built images and backup jobs">Delete…</button>
           </div>
           <div class="p selectable">${esc(w.root)}</div>
         </div>`).join("")}</div>` : `<div class="note">No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.</div>`}
@@ -2364,6 +2365,41 @@ async function renderWorkspaces(main) {
         <b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.
       </div>
     </div>`;
+}
+
+// deleteWorkspace deletes a workspace and all it left, once the developer has seen what goes.
+async function deleteWorkspace(root) {
+  let plan;
+  try { plan = await api().PlanDeleteWorkspace(root); } catch (e) { return toast("Cannot delete it", String(e), "error"); }
+  if ((plan.variants || []).length) {
+    return toast("Delete its variants first", plan.variants.join("\n"), "error");
+  }
+  const lines = [];
+  if (plan.wholeFolder) lines.push(`• The folder ${plan.root}, with all in it`);
+  else if ((plan.files || []).length) lines.push(`• Rıhtım's files in ${plan.root} (${plan.files.map(baseName).join(", ")}); the project's own files are kept`);
+  if (plan.project && !plan.sharedWith) {
+    lines.push(`• The compose project ${plan.project}: its containers, networks, volumes (their data) and the images built for it`);
+    lines.push("• Its backup jobs (backup files already made are kept)");
+  }
+  lines.push("• Its place in the workspaces list");
+  let msg = lines.join("\n");
+  if (plan.sharedWith) msg += `\n\nIts containers and volumes are kept: ${plan.sharedWith} runs the same compose project.`;
+  msg += "\n\nThis cannot be undone.";
+  if (!(await askConfirm(`Delete ${plan.name}?`, msg))) return;
+  const wasOpen = state.workspace && (state.workspace.root || "").toLowerCase() === root.toLowerCase();
+  toast(`Deleting ${plan.name}…`, "");
+  let res;
+  try { res = await api().DeleteWorkspace(root); } catch (e) { toast("Could not delete it", String(e), "error"); return render(); }
+  const n = (a) => (a || []).length;
+  const gone = [`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`];
+  if (n(res.backupJobs)) gone.push(`${n(res.backupJobs)} backup jobs`);
+  if (n(res.warnings)) toast(`${plan.name} is deleted, with warnings`, res.warnings.join("\n"), "error");
+  else toast(`${plan.name} is deleted`, "Removed " + gone.join(", "));
+  if (wasOpen) {
+    enterWorkspace(res.workspace);
+    state.view = "workspaces";
+  }
+  return render();
 }
 
 // --- new workspace --------------------------------------------------------------------------------
@@ -2435,6 +2471,8 @@ async function inspectImport(path, migrate) {
   const src = imp.source, o = imp.opts;
   o.source = src.path;
   o.target = src.target;
+  // The folder follows the name until another one is chosen.
+  imp.autoTarget = true;
   o.name = "";
   if (!src.zip) {
     const d = src.detection;
@@ -2453,6 +2491,28 @@ async function inspectImport(path, migrate) {
   }
   render();
   if (!src.zip) replan();
+}
+
+// The folder a new workspace named name gets by default: a free one of the workspaces folder with
+// the workspace's own name.
+let folderAsked = 0;
+async function suggestedFolder(name) {
+  const n = ++folderAsked;
+  let dir = "";
+  try { dir = await api().WorkspaceFolder(name); } catch (e) { /* older build */ }
+  return n === folderAsked ? dir : null;
+}
+
+// followName: the import's folder is named after the workspace while it is the suggested one.
+async function followName(imp) {
+  if (!imp.autoTarget || !imp.source || imp.mode === "inplace") return;
+  const name = (imp.opts.name || "").trim();
+  const dir = name ? await suggestedFolder(name) : imp.source.target;
+  if (!dir || imp !== state.imp || !imp.autoTarget) return;
+  imp.opts.target = dir;
+  const f = $("#imp-target");
+  if (f) f.value = dir;
+  replan();
 }
 
 let replanTimer = null;
@@ -2927,6 +2987,8 @@ document.addEventListener("click", async (ev) => {
       if (imp.opts.target && imp.source.home && imp.opts.target.toLowerCase().startsWith(imp.source.home.toLowerCase())) {
         imp.source = await api().InspectImport(imp.source.path);
         imp.opts.target = imp.source.target;
+        imp.autoTarget = true;
+        if (imp.opts.name) await followName(imp);
         replan();
       }
     }
@@ -2939,6 +3001,7 @@ document.addEventListener("click", async (ev) => {
     }
     return;
   }
+  if (d.wsDelete) return deleteWorkspace(d.wsDelete);
   if (d.reveal) return api().RevealPath(d.reveal);
   if (d.impPick) return pickImportSource(d.impPick);
   if (d.impOpen) { state.imp = null; return openWorkspace(d.impOpen); }
@@ -2947,7 +3010,8 @@ document.addEventListener("click", async (ev) => {
   if ("impTarget" in d) {
     const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? "Where to unpack the bundle" : "The workspace folder");
     if (dir) {
-      state.imp.opts.target = state.imp.source && state.imp.source.zip ? dir : dir;
+      state.imp.opts.target = dir;
+      state.imp.autoTarget = false;
       render();
       replan();
     }
@@ -3085,8 +3149,8 @@ document.addEventListener("input", (ev) => {
     document.querySelectorAll("[data-yaml=save],[data-yaml=revert]").forEach((b) => (b.disabled = !dirty));
     return;
   }
-  if (t.id === "imp-name" && state.imp) { state.imp.opts.name = t.value; return replan(); }
-  if (t.id === "imp-target" && state.imp) { state.imp.opts.target = t.value; return replan(); }
+  if (t.id === "imp-name" && state.imp) { state.imp.opts.name = t.value; followName(state.imp); return replan(); }
+  if (t.id === "imp-target" && state.imp) { state.imp.opts.target = t.value; state.imp.autoTarget = false; return replan(); }
   if (t.id === "config-text" && state.configTab !== "example") {
     state.configDraft[state.configTab] = t.value;
     $("#config-msg").replaceChildren();
@@ -3123,6 +3187,7 @@ document.addEventListener("change", (ev) => {
   if (t.name === "imp-mode" && state.imp) {
     state.imp.mode = t.value;
     if (t.value === "copy" && !state.imp.opts.target) state.imp.opts.target = state.imp.source.target;
+    if (t.value === "copy") followName(state.imp);
     render();
     return replan();
   }
