@@ -86,6 +86,16 @@ func PlanTraefik(c *config.Config) (TraefikPlan, error) {
 		eps[plan.EntryPoint] = map[string]any{"address": ":80"}
 	}
 
+	// Traefik logs only errors unless told otherwise: a gateway that works writes nothing, and its
+	// Logs tab would stay empty. INFO tells it started, its providers and what it could not route.
+	logs := childMap(static, "log")
+	if getCI(logs, "level") == nil {
+		logs["level"] = "INFO"
+	}
+	if path, _ := getCI(logs, "filePath").(string); path != "" {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("gateway: Traefik writes its log to %s in its container (log.filePath), not to its output: the Logs tab cannot show it", path))
+	}
+
 	providers := childMap(static, "providers")
 	// The project's file provider moves next to the routes (the switch copies it there).
 	if file, ok := getCI(providers, "file").(map[string]any); ok {
