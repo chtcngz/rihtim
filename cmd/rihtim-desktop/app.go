@@ -55,6 +55,7 @@ type App struct {
 	// Shared with the window's first reads (startup.go).
 	dockerOK dockerCheck
 	statuses statusReads
+	search   searchState
 }
 
 func NewApp() *App {
