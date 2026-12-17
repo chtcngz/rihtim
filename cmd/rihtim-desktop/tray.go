@@ -48,6 +48,7 @@ type trayParts struct {
 	feed     trayFeed
 	quitting atomic.Bool
 	hinted   atomic.Bool // the notification about the hidden window was sent in this run
+	hidden   atomic.Bool // the window is hidden in the tray
 }
 
 func (a *App) startTray() {
@@ -182,6 +183,7 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	if icon := a.notificationIcon(); a.quitRequested() || icon == nil || !icon.ready() || !a.keepInTray() {
 		return false
 	}
+	a.tray.hidden.Store(true)
 	runtime.WindowHide(ctx)
 	a.collector.SetIdle(true)
 	runtime.EventsEmit(ctx, "window:hidden")
@@ -211,8 +213,14 @@ func (a *App) trayHint() {
 func (a *App) showWindow() {
 	runtime.WindowShow(a.ctx)
 	runtime.WindowUnminimise(a.ctx)
+	a.tray.hidden.Store(false)
 	a.collector.SetIdle(false)
 	runtime.EventsEmit(a.ctx, "window:shown")
+}
+
+// windowOutOfSight: the window is hidden in the tray or minimised, so a toast in it is not seen.
+func (a *App) windowOutOfSight() bool {
+	return a.tray.hidden.Load() || runtime.WindowIsMinimised(a.ctx)
 }
 
 func (a *App) keepInTray() bool {
