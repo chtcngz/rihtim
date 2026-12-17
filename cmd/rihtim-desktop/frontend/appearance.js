@@ -1,7 +1,8 @@
 // Appearance: the theme (dark, light or the system's) and the text size, this machine's choice. The
 // script is in <head>: they are applied before the page is painted, with no flash of the other theme.
 // The sidebar's ◐ button opens the menu; Ctrl + / − / 0 change the text size (not in a terminal,
-// which has its own; in a code editor Ctrl + / − fold).
+// which has its own; in a code editor Ctrl + / − fold). Ctrl + mouse wheel zooms the code editors
+// alone (editor.js); a badge in each takes them back to the default.
 "use strict";
 
 // The text sizes, px: each with its editors' [font, line height] (whole pixels: the caret's line is
@@ -9,8 +10,12 @@
 const LOOK_SIZES = { 12: [11, 18], 13: [12, 19], 14: [13, 20], 15: [14, 22], 16: [15, 23] };
 const LOOK_DEFAULT = 13;
 
+// The editors' own zoom (Ctrl + mouse wheel in an editor, as in a browser): px over the text size's
+// editor font, within ED_ZOOM_MIN..ED_ZOOM_MAX px of font.
+const ED_ZOOM_MIN = 8, ED_ZOOM_MAX = 32;
+
 const look = (() => {
-  const d = { theme: "dark", size: LOOK_DEFAULT };
+  const d = { theme: "dark", size: LOOK_DEFAULT, edZoom: 0 };
   try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.look") || "{}")); } catch (e) { return d; }
 })();
 const lookSystem = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
@@ -19,19 +24,57 @@ function lookIsDark() {
   return look.theme !== "light" && !(look.theme === "system" && lookSystem && lookSystem.matches);
 }
 
+// lookEdMetrics: the editors' [font, line height] now, px, their zoom in: the line keeps the text
+// size's proportion, in whole pixels (the caret's line is placed by it).
+function lookEdMetrics() {
+  const [font, line] = LOOK_SIZES[look.size] || LOOK_SIZES[LOOK_DEFAULT];
+  const z = Math.max(ED_ZOOM_MIN, Math.min(ED_ZOOM_MAX, font + (Number(look.edZoom) || 0)));
+  return z === font ? [font, line] : [z, Math.round((z * line) / font)];
+}
+
 // The editors' line height now, px.
 function lookEdLine() {
-  return (LOOK_SIZES[look.size] || LOOK_SIZES[LOOK_DEFAULT])[1];
+  return lookEdMetrics()[1];
+}
+
+// lookEdZoomApply puts the editors' zoom on the page: their font, and the reset badge's label (shown
+// while it is not the default).
+function lookEdZoomApply() {
+  const root = document.documentElement;
+  const base = (LOOK_SIZES[look.size] || LOOK_SIZES[LOOK_DEFAULT])[0];
+  const [edFont, edLine] = lookEdMetrics();
+  root.style.setProperty("--ed-font", edFont + "px");
+  root.style.setProperty("--ed-line", edLine + "px");
+  if (edFont === base) {
+    delete root.dataset.edZoomed;
+    root.style.removeProperty("--ed-zoom-label");
+  } else {
+    root.dataset.edZoomed = edFont > base ? "in" : "out";
+    root.style.setProperty("--ed-zoom-label", `"${Math.round((edFont / base) * 100)}%"`);
+  }
+}
+
+// lookEdZoom changes the editors' zoom by step px of font (0: back to the default); it is kept for the
+// next start. false when it is already at that end.
+function lookEdZoom(step) {
+  const base = (LOOK_SIZES[look.size] || LOOK_SIZES[LOOK_DEFAULT])[0];
+  const cur = lookEdMetrics()[0];
+  const to = step === 0 ? base : Math.max(ED_ZOOM_MIN, Math.min(ED_ZOOM_MAX, cur + step));
+  if (to === cur) return false;
+  document.dispatchEvent(new CustomEvent("edzoom:before"));
+  look.edZoom = to - base;
+  try { localStorage.setItem("rihtim.look", JSON.stringify(look)); } catch (e) { /* kept for this run only */ }
+  lookEdZoomApply();
+  document.dispatchEvent(new CustomEvent("edzoom:change"));
+  return true;
 }
 
 function lookApply() {
   if (!LOOK_SIZES[look.size]) look.size = LOOK_DEFAULT;
   const root = document.documentElement;
-  const [edFont, edLine] = LOOK_SIZES[look.size];
   root.dataset.theme = lookIsDark() ? "dark" : "light";
   root.style.setProperty("--fs", String(look.size / LOOK_DEFAULT));
-  root.style.setProperty("--ed-font", edFont + "px");
-  root.style.setProperty("--ed-line", edLine + "px");
+  lookEdZoomApply();
   // The window behind the page: seen while it loads and as it is resized.
   if (window.runtime && window.runtime.WindowSetBackgroundColour) {
     const c = lookIsDark() ? [15, 17, 21] : [245, 246, 248];
@@ -112,5 +155,7 @@ window.addEventListener("keydown", (ev) => {
   // In a code editor Ctrl − / + fold and unfold (editor.js), as in IntelliJ.
   if (step !== 0 && ev.target.closest(".code-editor textarea.code-input")) return;
   ev.preventDefault();
+  // In a zoomed code editor (Ctrl + wheel), Ctrl 0 takes the zoom back first, as a browser does.
+  if (step === 0 && ev.target.closest(".code-editor") && document.documentElement.dataset.edZoomed) return lookEdZoom(0);
   lookSet({ size: step === 0 ? LOOK_DEFAULT : look.size + step });
 }, true);
