@@ -212,7 +212,6 @@ function renderSidebar() {
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
     : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
-  $("#workspace").textContent = ws && ws.root ? `${ws.project || ""}${ws.baseProject ? ` (from ${ws.baseProject})` : ""} · ${ws.root}` : "Make or open a workspace…";
   const byProfile = groupByProfile();
   const query = $("#service-search").value.trim().toLowerCase();
   let groups = byProfile ? profileGroups() : fileGroups();
@@ -2418,6 +2417,33 @@ async function renderWorkspaces(main) {
     </div>`;
 }
 
+// lockScreen covers the window while a long operation runs that nothing may interrupt (a workspace
+// being deleted): no click or key reaches the app under it. Its line follows the backend's
+// wsdelete:step events. It returns the function that takes it away.
+function lockScreen(title, line) {
+  const back = document.createElement("div");
+  back.className = "busy-lock";
+  back.setAttribute("role", "alertdialog");
+  back.setAttribute("aria-modal", "true");
+  back.setAttribute("aria-busy", "true");
+  back.innerHTML = `<div class="busy-box"><div class="busy-title"><span class="spinner"></span>${esc(title)}…</div>
+    <div class="busy-line small dim">${esc(line || "")}</div>
+    <div class="busy-note small dim">Please wait: this can take a minute. Do not close Rıhtım.</div></div>`;
+  const stop = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const events = ["keydown", "keyup", "keypress", "mousedown", "click", "dblclick", "contextmenu", "wheel"];
+  events.forEach((t) => window.addEventListener(t, stop, { capture: true, passive: false }));
+  const off = window.runtime && window.runtime.EventsOn
+    ? window.runtime.EventsOn("wsdelete:step", (text) => { const l = back.querySelector(".busy-line"); if (l) l.textContent = text; })
+    : null;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  document.body.appendChild(back);
+  return () => {
+    events.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+    if (typeof off === "function") off();
+    back.remove();
+  };
+}
+
 // deleteWorkspace deletes a workspace and all it left, once the developer has seen what goes.
 async function deleteWorkspace(root) {
   let plan;
@@ -2425,6 +2451,10 @@ async function deleteWorkspace(root) {
   if ((plan.variants || []).length) {
     return toast("Delete its variants first", plan.variants.join("\n"), "error");
   }
+  const first = [];
+  if (plan.open) first.push(`${plan.name} is the open workspace: it is closed first, and its running tasks are stopped.`);
+  const running = plan.running || [];
+  if (running.length) first.push(`Its ${running.length} running service${running.length === 1 ? " is" : "s are"} stopped first: ${running.join(", ")}.`);
   const lines = [];
   if (plan.wholeFolder) lines.push(`• The folder ${plan.root}, with all in it`);
   else if ((plan.files || []).length) lines.push(`• Rıhtım's files in ${plan.root} (${plan.files.map(baseName).join(", ")}); the project's own files are kept`);
@@ -2433,20 +2463,28 @@ async function deleteWorkspace(root) {
     lines.push("• Its backup jobs (backup files already made are kept)");
   }
   lines.push("• Its place in the workspaces list");
-  let msg = lines.join("\n");
+  let msg = (first.length ? first.join("\n") + "\n\nThen deleted:\n" : "") + lines.join("\n");
   if (plan.sharedWith) msg += `\n\nIts containers and volumes are kept: ${plan.sharedWith} runs the same compose project.`;
   msg += "\n\nThis cannot be undone.";
   if (!(await askConfirm(`Delete ${plan.name}?`, msg))) return;
-  const wasOpen = state.workspace && (state.workspace.root || "").toLowerCase() === root.toLowerCase();
-  toast(`Deleting ${plan.name}…`, "");
+  const unlock = lockScreen(`Deleting ${plan.name}`, "Starting…");
   let res;
-  try { res = await api().DeleteWorkspace(root); } catch (e) { toast("Could not delete it", String(e), "error"); return render(); }
+  try { res = await api().DeleteWorkspace(root); } catch (e) {
+    unlock();
+    toast("Could not delete it", String(e), "error");
+    // It was closed before what failed.
+    if (plan.open) { try { enterWorkspace(await api().Workspace()); } catch (e2) { /* the banner says why */ } state.view = "workspaces"; }
+    return render();
+  }
+  unlock();
   const n = (a) => (a || []).length;
-  const gone = [`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`];
+  const gone = [];
+  if (n(res.stopped)) gone.push(`stopped ${n(res.stopped)} services`);
+  gone.push(`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`);
   if (n(res.backupJobs)) gone.push(`${n(res.backupJobs)} backup jobs`);
   if (n(res.warnings)) toast(`${plan.name} is deleted, with warnings`, res.warnings.join("\n"), "error");
-  else toast(`${plan.name} is deleted`, "Removed " + gone.join(", "));
-  if (wasOpen) {
+  else toast(`${plan.name} is deleted`, (res.closed ? "Closed it, " : "") + gone.join(", "));
+  if (res.closed) {
     enterWorkspace(res.workspace);
     state.view = "workspaces";
   }
@@ -2893,12 +2931,11 @@ document.addEventListener("click", async (ev) => {
   const add = ev.target.closest("[data-new-in]");
   if (add) { ev.stopPropagation(); return newFileDialog(add.dataset.newIn); }
   if (ev.target.id === "modal") { state.newFile = null; return paintModal(); }
-  const el = ev.target.closest("button, [data-open], #workspace");
+  const el = ev.target.closest("button, [data-open]");
   if (!el) return;
   const d = el.dataset;
   const name = state.selected;
 
-  if (el.id === "workspace") { state.view = "workspaces"; return render(); }
   if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) return api().OpenURL(state.workspace.gatewayUrl);
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {

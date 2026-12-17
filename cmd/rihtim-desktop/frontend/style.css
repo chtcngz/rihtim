@@ -202,8 +202,6 @@ button { font: inherit; color: inherit; }
 .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; background: none; border-radius: 6px; cursor: pointer; text-align: left; }
 .nav-item:hover, .nav-item.selected { background: var(--raised); }
 .nav-icon { width: 14px; text-align: center; color: var(--muted); }
-.workspace { font-size: calc(11px * var(--fs)); color: var(--faint); padding: 6px 8px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.workspace:hover { color: var(--muted); }
 .app-version { font-size: calc(10.5px * var(--fs)); color: var(--faint); padding: 0 8px 2px; user-select: text; }
 .sidebar-footer { position: relative; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -1202,3 +1200,11 @@ body.has-jobbar .toasts { bottom: 56px; }
 .pswitch.on .knob { left: 13px; background: var(--green); }
 .pswitch:disabled { opacity: .5; cursor: default; }
 .pswitch .spinner { width: 9px; height: 9px; }
+
+/* The window locked while a workspace is deleted (lockScreen). */
+.busy-lock { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(5, 7, 10, .65); cursor: progress; user-select: none; }
+.busy-box { min-width: 340px; max-width: 520px; padding: 22px 26px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+.busy-title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.busy-title .spinner { width: 16px; height: 16px; color: var(--accent); }
+.busy-line { min-height: 1.4em; }
+.busy-note { margin-top: 12px; }
