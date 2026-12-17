@@ -143,7 +143,7 @@ function settingsHTML() {
   if (remote) {
     return `<div class="note info">Connected to remote environment <b>${esc(CTX.active.name)}</b> (<span class="mono">${esc(CTX.active.host)}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.</div>${domainsHTML()}${gr}`;
   }
-  if (!d) return ds.error ? `<div class="note error">${esc(ds.error)}</div>` : `<div class="note">Reading engine configuration…</div>`;
+  if (!d) return ds.error ? `<div class="note error">${esc(ds.error)}</div>` : `${loadingNote("Reading engine configuration…")}`;
 
   const daemon = ds.edit.daemon !== null ? ds.edit.daemon : (d.daemon || "");
   const rot = dk.logRotation;

@@ -34,6 +34,7 @@ const WHERE = {
 const state = {
   workspace: null,
   services: [],
+  statusLoaded: false,    // the workspace's services were read once: until then the sidebar shows placeholders
   // What running containers do not see yet ({drift: {service: {files, config}}}), and the services
   // that import Keycloak realms ({realm: {service: true}}): the facts event.
   facts: { drift: {}, realm: {} },
@@ -79,6 +80,12 @@ const state = {
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const svc = (name) => state.services.find((s) => s.name === name);
+// A part still loading: a spinner with what it waits for.
+const loadingNote = (text = "Loading…") => `<div class="note loading-note"><span class="spinner"></span>${esc(text)}</div>`;
+// The sidebar's services until they are read: placeholder rows where they will come (as index.html has them).
+const SKEL_WIDTHS = [62, 48, 70, 55, 40, 66];
+const servicesSkeleton = () => `<div class="skel-list" aria-label="Loading the services"><div class="skel skel-title"></div>${
+  SKEL_WIDTHS.map((w) => `<div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:${w}%"></span></div>`).join("")}</div>`;
 // The gateway's service: the project's Traefik service, or Rıhtım's own.
 const gatewayName = () => (state.services.find((s) => s.gateway) || { name: "gateway" }).name;
 const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
@@ -234,7 +241,11 @@ function renderSidebar() {
   const folded = foldedGroups();
   const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.">Older workspace: let docker compose read the project →</button>` : "";
   const empty = query && !groups.length ? '<div class="note">No matching services.</div>' : "";
-  morphHTML($("#services"), migrate + groupBy + profiles + groups.map((g) => {
+  const list = $("#services");
+  const loading = !state.statusLoaded && !!ws && !ws.error && !state.services.length;
+  list.setAttribute("aria-busy", loading ? "true" : "false");
+  if (loading) morphHTML(list, migrate + servicesSkeleton());
+  else morphHTML(list, migrate + groupBy + profiles + groups.map((g) => {
     const p = g.profile;
     // An off profile starts folded and opens only when the developer unfolds it (kept as "open:<key>");
     // its services are not in the stack, so unfolded it names them instead of listing them.
@@ -407,7 +418,7 @@ function leaveWelcome() {
 function renderWelcome(main) {
   const ws = state.workspace || {};
   if (!ws.error) {
-    main.innerHTML = `<div class="welcome"><h1>${ws.dockerError ? "Waiting for Docker" : "Loading the services…"}</h1></div>`;
+    main.innerHTML = `<div class="welcome loading-main"><div class="loading-label"><span class="spinner"></span>${ws.dockerError ? "Waiting for Docker…" : "Loading the services…"}</div></div>`;
     return;
   }
   const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
@@ -1242,7 +1253,7 @@ async function loadEnv(name) {
 
 async function renderEnv(body, s) {
   if (state.env.service !== s.name) {
-    body.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote("Loading…")}</div>`;
     try { await loadEnv(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
     if (state.selected !== s.name || state.tab !== "env") return;
   }
@@ -1439,7 +1450,7 @@ function formatAuditDur(ms) {
 
 function auditTableHTML() {
   const rows = state.audit || [];
-  if (!state.auditLoaded) return `<div class="note">Loading audit log…</div>`;
+  if (!state.auditLoaded) return `${loadingNote("Loading audit log…")}`;
   if (!rows.length) return `<div class="note">No recorded actions match the current filter.</div>`;
   return `<table class="grid audit-table">
     <tr><th>Time</th><th>Environment</th><th>Action</th><th>Target</th><th>Status</th><th>Duration</th><th>Detail</th></tr>
@@ -1519,7 +1530,7 @@ async function onConfigChanged(stamp) {
 
 async function renderConfig(main) {
   if (!state.config) {
-    main.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    main.innerHTML = `<div class="scroll">${loadingNote("Loading…")}</div>`;
     try {
       const epoch = workspaceEpoch;
       const config = await api().ReadConfig();
@@ -1613,7 +1624,7 @@ function enterWorkspace(workspace) {
   if (l.id) api().StopLogs(l.id);
   Object.assign(l, { stream: l.stream + 1, id: null, service: null, pending: null, pendingSize: 0, savedTop: null, lines: [], view: [], held: [], rest: "", error: "" });
   Object.assign(state, {
-    workspace, imp: null, config: null, configDraft: null, configTab: "rihtim", services: [], selected: null,
+    workspace, imp: null, config: null, configDraft: null, configTab: "rihtim", services: [], statusLoaded: false, selected: null,
     tabs: {}, branches: {}, branchMenu: { service: null, filter: "", active: -1, loading: false },
     stats: {}, profiles: [], facts: { drift: {}, realm: {} }, view: "welcome",
     traefik: { data: null, error: "", loading: false }, trace: { url: "", data: null, loading: false },
@@ -1809,7 +1820,7 @@ async function renderFiles(body, s) {
   let f = state.files;
   if (f.service !== s.name || !f.data) {
     if (f.service !== s.name) f = state.files = { root: state.workspace.root, service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
-    body.innerHTML = `<div class="scroll"><div class="note">Reading the files…</div></div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote("Reading the files…")}</div>`;
     try {
       f.data = await api().ServiceFiles(s.name);
       f.small = allFiles(f.data).length <= 60;
@@ -1892,7 +1903,7 @@ function filePane(s, file) {
     </div>`;
   if (file.missing) return `${head}<div class="note error">${esc(m.source)} does not exist: docker would mount an empty folder in its place. Create it, or fix the path in the YAML tab.</div>`;
   if (!file.text) return `${head}<div class="note">A binary file (${KB(file.size)}): not edited here. <b>Replace…</b> puts another file in its place; the container sees the new one at once.</div>`;
-  if (f.content === null) return `${head}${f.msg || `<div class="note">Reading…</div>`}`;
+  if (f.content === null) return `${head}${f.msg || `${loadingNote("Reading…")}`}`;
   return `${head}
     ${f.msg || ""}
     ${file.generated ? `<div class="note info">Rıhtım writes this from the project and rihtim.yaml: read-only here.</div>` : ""}
@@ -2095,7 +2106,7 @@ async function renderYaml(body, s) {
   let y = state.yaml;
   if (y.service !== s.name || !y.data) {
     if (y.service !== s.name) y = state.yaml = { root: state.workspace.root, service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
-    body.innerHTML = `<div class="scroll"><div class="note">Reading its configuration…</div></div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote("Reading its configuration…")}</div>`;
     try {
       await loadYaml(y);
     } catch (e) {
@@ -2843,6 +2854,7 @@ async function onStatus(services, root) {
   if ($("#banner").dataset.kind === "docker") setBanner("");
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
+  state.statusLoaded = true;
   // Profiles are asked each time: turning one on or off may change no service's status (a service in
   // two profiles stays), and the chips must follow all the same.
   await loadProfiles();
@@ -3439,14 +3451,19 @@ async function boot() {
   });
 
   $("#service-search").addEventListener("input", renderSidebar);
+  // The first reads side by side: the services' status (the longest, docker ps and the images) does
+  // not wait for the workspace, nor the window for it: the shell shows, the services fill in.
+  const status = api().Status();
+  status.catch(() => { /* the banner says why */ });
+  const tasks = api().Tasks();
   await refreshWorkspace();
-  state.tasks = (await api().Tasks()) || [];
+  state.tasks = (await tasks) || [];
   if (state.workspace.error) {
     state.view = state.workspace.root ? "welcome" : "welcome";
   }
   leaveWelcome();
   render();
-  try { onStatus(await api().Status()); } catch (e) { /* the banner says why */ }
+  try { onStatus(await status); } catch (e) { /* the banner says why */ }
   // The collector samples the containers; each of its passes brings the services' share.
   on("docker:snapshot", (snap) => { if (snap && !snap.statsPaused) refreshStats(); });
   setInterval(async () => {

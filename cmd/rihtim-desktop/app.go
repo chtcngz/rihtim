@@ -52,6 +52,9 @@ type App struct {
 	tray       trayParts
 	domains    domainServer
 	plugins    *plugins.Manager
+	// Shared with the window's first reads (startup.go).
+	dockerOK dockerCheck
+	statuses statusReads
 }
 
 func NewApp() *App {
@@ -72,6 +75,8 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.settings = loadSettings()
+	// Asked by the window's first Workspace(): under way while the page loads.
+	go a.dockerOK.check(ctx)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
 	}
@@ -305,6 +310,9 @@ func (a *App) Workspace() WorkspaceInfo {
 		return info
 	}
 	info.Root = s.Root
+	// Docker is asked while the configuration is read: neither waits for the other.
+	dockerErr := make(chan error, 1)
+	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
 	c, _, err := s.Load()
 	if err != nil {
 		info.Error = err.Error()
@@ -327,7 +335,7 @@ func (a *App) Workspace() WorkspaceInfo {
 		info.ComposeFiles = append(info.ComposeFiles, f)
 	}
 	info.Migratable = importer.Migratable(c)
-	if err := stack.CheckDocker(a.ctx); err != nil {
+	if err := <-dockerErr; err != nil {
 		info.DockerError = err.Error()
 	}
 	return info
@@ -393,6 +401,10 @@ func (a *App) Status() ([]stack.ServiceStatus, error) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	defer cancel()
+	// The watcher reads it every couple of seconds; one under way (at startup, always) answers this too.
+	if services, err, ok := a.statuses.join(ctx, s.Root); ok {
+		return services, err
+	}
 	return s.Status(ctx)
 }
 

@@ -563,7 +563,7 @@ function grpStates(items) {
 }
 
 function containersHTML() {
-  if (!dk.containers) return down() || `<div class="note">Loading…</div>`;
+  if (!dk.containers) return down() || `${loadingNote("Loading…")}`;
   dkLoadImageMeta();
   const show = dk.show.containers;
   const list = dk.containers.filter((c) => (show === "all" || (show === "stopped" ? c.state !== "running" && c.state !== "paused" : c.state === show))
@@ -792,7 +792,7 @@ function paintDetailModal(host) {
   host.dataset.sig = sig;
   if (!c && !d.inspect) {
     host.innerHTML = `<div class="modal dk-modal dk-detail"><div class="row"><h2 style="margin:0">Container</h2><span class="spacer" style="flex:1"></span><button class="btn" data-dk-close>Close</button></div>
-      <div class="note">${d.loading ? "Loading…" : d.error ? esc(d.error) : "This container no longer exists."}</div></div>`;
+      ${d.loading ? loadingNote() : `<div class="note">${d.error ? esc(d.error) : "This container no longer exists."}</div>`}</div>`;
     return;
   }
   const name = c ? (c.service || c.name) : String(j.Name || "").replace(/^\//, "");
@@ -816,7 +816,7 @@ function paintDetailModal(host) {
   if (d.tab === "logs") {
     body = `<div class="dk-logbox">${logToolbar(dk.log)}<div class="log ${dk.log.wrap ? "wrap" : ""}" id="dk-log"></div></div>`;
   } else if (!d.inspect) {
-    body = `<div class="note ${d.error ? "error" : ""}">${d.error ? esc(d.error) : "Loading…"}</div>`;
+    body = `${d.error ? `<div class="note error">${esc(d.error)}</div>` : loadingNote()}`;
   } else if (d.tab === "overview") {
     const s = c && dk.stats[c.id];
     const cmd = (x) => Array.isArray(x) ? x.join(" ") : (x || "");
@@ -958,7 +958,7 @@ function volumesHTML() {
 // --- networks -----------------------------------------------------------------------------------------
 
 function networksHTML() {
-  if (!dk.networks) return down() || `<div class="note">Loading…</div>`;
+  if (!dk.networks) return down() || `${loadingNote("Loading…")}`;
   const list = dk.networks.filter((n) => matches(n.name, n.project, n.driver));
   const sum = $("#dk-summary");
   if (sum) sum.textContent = `${list.length} networks`;

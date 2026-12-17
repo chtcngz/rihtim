@@ -226,6 +226,20 @@ button { font: inherit; color: inherit; }
 @keyframes pulse { 50% { opacity: .35; } }
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(var(--ink), .2); border-top-color: currentColor; border-radius: 50%; animation: rihtim-spin .7s linear infinite; vertical-align: -1px; flex: none; }
 @keyframes rihtim-spin { to { transform: rotate(360deg); } }
+/* Parts still loading: a spinner with what is awaited, and placeholder rows where the services will
+   come. The shimmer is one cheap opacity animation (no layout), still for reduced motion. */
+.loading-note { display: flex; align-items: center; gap: 9px; }
+.loading-note .spinner, .loading-label .spinner { color: var(--accent); }
+.loading-label { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: calc(14px * var(--fs)); }
+.skel { display: block; background: rgba(var(--ink), .07); border-radius: 4px; animation: skel-pulse 1.4s ease-in-out infinite; }
+.skel-list { padding: 4px 0; }
+.skel-title { width: 38%; height: 9px; margin: 14px 8px 10px; }
+.skel-row { display: grid; grid-template-columns: 14px 1fr; align-items: center; gap: 8px; padding: 9px 8px; }
+.skel-dot { width: 9px; height: 9px; border-radius: 50%; justify-self: center; }
+.skel-line { height: 10px; }
+.workspace .skel-line { display: inline-block; height: 8px; vertical-align: middle; }
+@keyframes skel-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: calc(12px * var(--fs)); background: var(--raised); color: var(--muted); white-space: nowrap; }
 .pill.docker { color: var(--green); background: rgba(62, 207, 142, .1); }

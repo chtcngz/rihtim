@@ -189,7 +189,7 @@ function extHealthProblems(x) {
 
 async function renderExtensions(main) {
   if (!EXT.list) {
-    main.innerHTML = `<div class="head"><div class="title-row"><h1>Extensions</h1></div></div><div class="scroll"><div class="dim">Loading…</div></div>`;
+    main.innerHTML = `<div class="head"><div class="title-row"><h1>Extensions</h1></div></div><div class="scroll">${loadingNote()}</div>`;
     await loadExtensions();
     if (state.view !== "extensions") return;
   }

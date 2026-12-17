@@ -486,15 +486,39 @@ func (c *Config) Merged(ctx context.Context, override string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
+// composeVersionOK is the version docker compose last answered that is new enough, for where the
+// plugin was found (key): a docker compose is not made older while the app runs, so it is not asked
+// again (each Docker check asked it).
+var composeVersionOK struct {
+	sync.Mutex
+	key, v string
+}
+
+func composeVersionKey() string { return os.Getenv("DOCKER_CONFIG") + "\x00" + os.Getenv("PATH") }
+
 // ComposeVersion checks that docker compose is new enough for rihtim's override file.
 func ComposeVersion(ctx context.Context) (string, error) {
+	key := composeVersionKey()
+	composeVersionOK.Lock()
+	v := composeVersionOK.v
+	known := composeVersionOK.key == key
+	composeVersionOK.Unlock()
+	if known && v != "" {
+		return v, nil
+	}
 	cmd := run.Command(ctx, "docker", "compose", "version", "--short")
 	cmd.Env = ComposeEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("docker compose is missing: it comes with Docker Desktop (%v)", err)
 	}
-	return validateComposeVersion(string(out))
+	v, err = validateComposeVersion(string(out))
+	if err == nil {
+		composeVersionOK.Lock()
+		composeVersionOK.key, composeVersionOK.v = key, v
+		composeVersionOK.Unlock()
+	}
+	return v, err
 }
 
 func validateComposeVersion(raw string) (string, error) {

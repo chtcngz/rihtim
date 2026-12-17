@@ -62,7 +62,7 @@ function swPortProblem() {
 
 async function renderSwitch(body, s) {
   if (SW.service !== s.name) {
-    body.innerHTML = `<div class="scroll"><div class="note">Loading…</div></div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote("Loading…")}</div>`;
     try { await loadSwitch(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
     if (!body.isConnected || state.selected !== s.name || state.tab !== "switch") return;
   }
