@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,7 +11,9 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/chtcngz/rihtim/internal/backup"
 	"github.com/chtcngz/rihtim/internal/bundle"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -44,7 +47,11 @@ func importCmd(args []string) error {
 	if bundle.IsZip(source) {
 		target := *to
 		if target == "" {
-			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))))
+			folder := *name
+			if folder == "" {
+				folder = strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
+			}
+			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(folder))
 		}
 		if _, err := bundle.Extract(source, target, *keep); err != nil {
 			return err
@@ -269,6 +276,9 @@ func workspacesCmd(args []string) error {
 		abs, _ := filepath.Abs(root)
 		return workspaces.Remove(abs)
 	}
+	if len(args) >= 2 && args[0] == "delete" {
+		return deleteWorkspaceCmd(args[1:])
+	}
 	list := workspaces.List()
 	if len(list) == 0 {
 		fmt.Printf("No workspaces yet: rihtim import <docker compose project> (made in %s)\n", workspaces.Home())
@@ -357,5 +367,75 @@ func printTrace(t stack.Trace) error {
 	if t.Local != "" {
 		fmt.Printf("  on your machine:  %s\n", t.Local)
 	}
+	return nil
+}
+
+// deleteWorkspaceCmd deletes a workspace and all it left, after asking (--yes: without).
+func deleteWorkspaceCmd(args []string) error {
+	fs := flag.NewFlagSet("workspaces delete", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "do not ask first")
+	if err := fs.Parse(reorder(args)); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("workspaces delete needs a workspace folder or name")
+	}
+	root := fs.Arg(0)
+	if r := workspaces.Resolve(root); r != "" {
+		root = r
+	}
+	d, err := workspaces.PlanDelete(root)
+	if err != nil {
+		return err
+	}
+	if len(d.Variants) > 0 {
+		return fmt.Errorf("delete its variants first: %s", strings.Join(d.Variants, ", "))
+	}
+	fmt.Printf("Deleting the workspace %s:\n", d.Name)
+	if d.WholeFolder {
+		fmt.Printf("  the folder %s, with all in it\n", d.Root)
+	} else {
+		fmt.Printf("  Rıhtım's files in %s (the project's own files are kept): %s\n", d.Root, strings.Join(d.Files, ", "))
+	}
+	if d.Project != "" && d.SharedWith == "" {
+		fmt.Printf("  the compose project %s: its containers, networks, volumes (their data) and built images\n", d.Project)
+		fmt.Println("  its backup jobs (the backup files made are kept)")
+	} else if d.SharedWith != "" {
+		fmt.Printf("  (its containers and volumes are kept: %s runs the same compose project)\n", d.SharedWith)
+	}
+	if !*yes {
+		fmt.Print("This cannot be undone. Delete it? [y/N] ")
+		var answer string
+		_, _ = fmt.Scanln(&answer)
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			fmt.Println("Kept.")
+			return nil
+		}
+	}
+	ctx := context.Background()
+	if d.Project != "" && d.SharedWith == "" {
+		volumes, _ := docker.ProjectVolumes(ctx, d.Project)
+		res, err := docker.PurgeProject(ctx, d.Project, nil)
+		fmt.Printf("Removed %d containers, %d networks, %d volumes, %d images\n", len(res.Containers), len(res.Networks), len(res.Volumes), len(res.Images))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: docker: %v\n", err)
+		}
+		gone := map[string]bool{}
+		for _, v := range volumes {
+			gone[v] = true
+		}
+		jobs, err := backup.NewManager(backup.DefaultConfigPath(), nil).ForgetVolumes(func(v string) bool {
+			return gone[v] || strings.HasPrefix(v, d.Project+"_")
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: backup jobs: %v\n", err)
+		} else if len(jobs) > 0 {
+			fmt.Printf("Deleted the backup jobs %s\n", strings.Join(jobs, ", "))
+		}
+	}
+	if err := workspaces.DeleteFiles(d); err != nil {
+		return err
+	}
+	fmt.Printf("Deleted %s\n", d.Name)
 	return nil
 }

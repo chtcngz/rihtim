@@ -3,12 +3,12 @@
 // containers hold (a base and its variants publish the same ones).
 "use strict";
 
-const VR = { draft: null, name: "", folder: "", profiles: new Set(), images: {}, error: "", busy: false };
+const VR = { draft: null, name: "", folder: "", autoFolder: true, profiles: new Set(), images: {}, error: "", busy: false };
 
 async function openVariantModal() {
   let d;
   try { d = await api().VariantDraft(); } catch (e) { return toast("Cannot make a workspace", String(e), "error"); }
-  Object.assign(VR, { draft: d, name: d.name, folder: d.folder, error: "", busy: false, images: {} });
+  Object.assign(VR, { draft: d, name: d.name, folder: d.folder, autoFolder: true, error: "", busy: false, images: {} });
   VR.profiles = new Set((d.profiles || []).filter((p) => p.on).map((p) => p.name));
   if (!VR.profiles.size && (d.profiles || []).length) VR.profiles.add(d.profiles[0].name);
   paintVariantModal();
@@ -98,7 +98,7 @@ document.addEventListener("click", async (ev) => {
   if (b.dataset.vr === "create") return createVariant();
   if (b.dataset.vr === "folder") {
     const dir = await api().ChooseFolder("The workspace's folder: an empty one, or a new one");
-    if (dir) { VR.folder = dir; paintVariantModal(); }
+    if (dir) { VR.folder = dir; VR.autoFolder = false; paintVariantModal(); }
   }
 });
 
@@ -106,18 +106,21 @@ document.addEventListener("input", (ev) => {
   if (!VR.draft) return;
   const t = ev.target;
   if (t.id === "vr-name") {
-    const before = VR.name;
     VR.name = t.value;
     // The folder follows the name while it is the suggested one.
-    if (VR.folder && before && VR.folder.toLowerCase().endsWith(before.toLowerCase())) {
-      VR.folder = VR.folder.slice(0, VR.folder.length - before.length) + t.value;
-      const f = $("#vr-folder");
-      if (f) f.value = VR.folder;
+    if (VR.autoFolder && t.value.trim()) {
+      const draft = VR.draft;
+      suggestedFolder(t.value.trim()).then((dir) => {
+        if (!dir || VR.draft !== draft || !VR.autoFolder) return;
+        VR.folder = dir;
+        const f = $("#vr-folder");
+        if (f) f.value = dir;
+      });
     }
     const hint = t.closest(".field").nextElementSibling.querySelector(".small");
     if (hint) hint.textContent = `The compose project: its containers are ${t.value || "…"}-postgres-1 and so on.`;
   }
-  if (t.id === "vr-folder") VR.folder = t.value;
+  if (t.id === "vr-folder") { VR.folder = t.value; VR.autoFolder = false; }
   if (t.dataset.vrImage) VR.images[t.dataset.vrImage] = t.value;
 });
 

@@ -272,6 +272,38 @@ func (m *Manager) Delete(id string) error {
 	return m.saveLocked()
 }
 
+// ForgetVolumes takes the volumes gone tells of out of the backup jobs, and deletes the jobs left
+// with none (a deleted workspace's). The backup files already made are kept. It returns the names
+// of the jobs deleted.
+func (m *Manager) ForgetVolumes(gone func(volume string) bool) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := false
+	var deleted []string
+	kept := m.jobs[:0]
+	for _, j := range m.jobs {
+		vols := make([]string, 0, len(j.Volumes))
+		for _, v := range j.Volumes {
+			if gone(v) {
+				changed = true
+				continue
+			}
+			vols = append(vols, v)
+		}
+		if len(vols) == 0 && len(j.Volumes) > 0 {
+			deleted = append(deleted, j.Name)
+			continue
+		}
+		j.Volumes = vols
+		kept = append(kept, j)
+	}
+	m.jobs = kept
+	if !changed {
+		return nil, nil
+	}
+	return deleted, m.saveLocked()
+}
+
 // Start runs the minute-resolution scheduler loop until ctx is cancelled or Stop is called.
 func (m *Manager) Start(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)

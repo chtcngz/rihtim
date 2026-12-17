@@ -141,6 +141,9 @@ func (a *App) stackTask() string {
 }
 
 func workspaceName(root string) string {
+	if root == "" {
+		return ""
+	}
 	for _, e := range workspaces.List() {
 		if filepath.Clean(e.Root) == filepath.Clean(root) && e.Name != "" {
 			return e.Name
