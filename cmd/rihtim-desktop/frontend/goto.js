@@ -124,11 +124,62 @@ function gtShell(kind, html) {
   if (gt) gt.back.remove();
   const back = document.createElement("div");
   back.className = "modal-back gt-back";
-  back.innerHTML = `<div class="gt-pop gt-${kind}" role="dialog" aria-modal="true">${html}</div>`;
-  back.addEventListener("mousedown", (ev) => { if (ev.target === back) gtClose(); });
+  back.innerHTML = `<div class="gt-pop gt-${kind}" role="dialog" aria-modal="true">${html}
+    ${["l", "r", "b", "lb", "rb"].map((e) => `<div class="gt-rs gt-rs-${e}" data-gt-rs="${e}"></div>`).join("")}</div>`;
+  back.addEventListener("mousedown", (ev) => {
+    if (ev.target === back) return gtClose();
+    const h = ev.target.closest("[data-gt-rs]");
+    if (h) gtResize(ev, h.dataset.gtRs);
+  });
   document.body.appendChild(back);
   gt = { kind, key: kind, back, before, sel: 0, rows: [] };
+  gtSize(back.firstElementChild, kind);
   return gt;
+}
+
+// --- the popups' size: dragged by an edge or a corner, as IntelliJ's; each kind keeps its own --------------
+
+const GT_SIZE_KEY = "rihtim.popupSize";
+const gtSizes = () => { try { return JSON.parse(localStorage.getItem(GT_SIZE_KEY) || "{}"); } catch (e) { return {}; } };
+
+// gtSize gives a popup the size it was last left at, within the window.
+function gtSize(pop, kind) {
+  const z = gtSizes()[kind];
+  if (!z) return;
+  pop.style.width = Math.min(z.w, window.innerWidth - 40) + "px";
+  pop.style.height = Math.min(z.h, window.innerHeight - pop.getBoundingClientRect().top - 20) + "px";
+  pop.style.maxHeight = "none";
+}
+
+// gtResize follows the mouse from an edge (l, r, b) or a corner (lb, rb) of the open popup. The popup
+// stays centered: a side edge moves the other with it, so the edge stays under the mouse.
+function gtResize(ev, edge) {
+  ev.preventDefault();
+  const pop = gt.back.firstElementChild, kind = gt.kind;
+  const r0 = pop.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY;
+  document.body.classList.add("gt-resizing", edge === "b" ? "gt-rs-v" : edge.length === 1 ? "gt-rs-h" : "gt-rs-d");
+  const move = (e) => {
+    let w = r0.width, h = r0.height;
+    if (edge.includes("r")) w = r0.width + 2 * (e.clientX - x0);
+    if (edge.includes("l")) w = r0.width - 2 * (e.clientX - x0);
+    if (edge.includes("b")) h = r0.height + (e.clientY - y0);
+    w = Math.max(380, Math.min(window.innerWidth - 20, w));
+    h = Math.max(180, Math.min(window.innerHeight - r0.top - 10, h));
+    pop.style.width = w + "px";
+    pop.style.maxHeight = "none";
+    if (edge !== "l" && edge !== "r") pop.style.height = h + "px";
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move, true);
+    window.removeEventListener("mouseup", up, true);
+    document.body.classList.remove("gt-resizing", "gt-rs-v", "gt-rs-h", "gt-rs-d");
+    const r = pop.getBoundingClientRect(), all = gtSizes();
+    all[kind] = { w: Math.round(r.width), h: Math.round(r.height) };
+    try { localStorage.setItem(GT_SIZE_KEY, JSON.stringify(all)); } catch (e) { /* a nicety */ }
+    if (gt && gt.kind === "find") gtPreview();
+  };
+  window.addEventListener("mousemove", move, true);
+  window.addEventListener("mouseup", up, true);
 }
 
 const gtDir = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
@@ -489,9 +540,16 @@ window.addEventListener("keydown", (ev) => {
       return gtFindOpen(kind === "replace");
     }
   }
-  if (!gt || !gt.back.contains(ev.target)) return;
+  if (!gt) return;
+  // Escape closes it wherever the focus went (a click on its list, its preview), unless a question is
+  // open over it (the replace's).
+  if (ev.key === "Escape" && !document.querySelector(".modal-back:not(.gt-back)")) {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    return gtClose();
+  }
+  if (!gt.back.contains(ev.target)) return;
   ev.stopImmediatePropagation();
-  if (ev.key === "Escape") { ev.preventDefault(); return gtClose(); }
   if (gt.kind === "find") return gtFindKey(ev);
   if (gtMove(ev)) return;
   if (ev.key === "Enter") { ev.preventDefault(); gtPick(); }
