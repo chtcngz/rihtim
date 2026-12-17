@@ -202,8 +202,6 @@ button { font: inherit; color: inherit; }
 .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; background: none; border-radius: 6px; cursor: pointer; text-align: left; }
 .nav-item:hover, .nav-item.selected { background: var(--raised); }
 .nav-icon { width: 14px; text-align: center; color: var(--muted); }
-.workspace { font-size: calc(11px * var(--fs)); color: var(--faint); padding: 6px 8px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.workspace:hover { color: var(--muted); }
 .app-version { font-size: calc(10.5px * var(--fs)); color: var(--faint); padding: 0 8px 2px; user-select: text; }
 .sidebar-footer { position: relative; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
