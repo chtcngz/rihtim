@@ -133,6 +133,8 @@ Available on Windows and Linux desktops with a status area (KDE, Xfce, Cinnamon,
 
 Click **◐** at the bottom of the sidebar to switch between **Dark** (default), **Light**, and **System** themes, and adjust font size (12–16 px, or `Ctrl +` / `Ctrl −` / `Ctrl 0`). Syntax highlighting, logs, terminals, and the Windows title bar all update together.
 
+The code editors (service files, the YAML tab, `rihtim.yaml` / `.env`, Docker's `daemon.json`) look and work like IntelliJ IDEA's: the bundled JetBrains Mono font, its New UI dark (or light) colors, indent guides, and folding. Hover the gutter for a block's chevron, or press `Ctrl −` / `Ctrl +` to fold / unfold the block at the caret (`Ctrl Shift −` / `Ctrl Shift +` for all; inside an editor these keys fold instead of changing the font size). What is folded is still saved, checked and searched (`Ctrl+F` opens the folds).
+
 ---
 
 ## Gateway: Traefik Internals

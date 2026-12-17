@@ -1,7 +1,7 @@
 // Appearance: the theme (dark, light or the system's) and the text size, this machine's choice. The
 // script is in <head>: they are applied before the page is painted, with no flash of the other theme.
 // The sidebar's ◐ button opens the menu; Ctrl + / − / 0 change the text size (not in a terminal,
-// which has its own).
+// which has its own; in a code editor Ctrl + / − fold).
 "use strict";
 
 // The text sizes, px: each with its editors' [font, line height] (whole pixels: the caret's line is
@@ -109,6 +109,8 @@ window.addEventListener("keydown", (ev) => {
   if (ev.target && ev.target.closest && ev.target.closest(".xterm")) return;
   const step = ev.key === "=" || ev.key === "+" ? 1 : ev.key === "-" ? -1 : ev.key === "0" ? 0 : null;
   if (step === null) return;
+  // In a code editor Ctrl − / + fold and unfold (editor.js), as in IntelliJ.
+  if (step !== 0 && ev.target.closest(".code-editor textarea.code-input")) return;
   ev.preventDefault();
   lookSet({ size: step === 0 ? LOOK_DEFAULT : look.size + step });
 }, true);
