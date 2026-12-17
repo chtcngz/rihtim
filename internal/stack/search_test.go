@@ -90,3 +90,55 @@ func TestReplaceText(t *testing.T) {
 		t.Errorf("plain, case insensitive, $ kept: %q %d", got, n)
 	}
 }
+
+func TestFindScopeAndDrafts(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text, svc string) WorkspaceFile {
+		p := filepath.Join(root, name)
+		os.WriteFile(p, []byte(text), 0o644)
+		return WorkspaceFile{Path: p, Rel: "dir/" + name, Text: true, Service: svc}
+	}
+	files := []WorkspaceFile{
+		write("a.yml", "key: x\n", "api"),
+		write("b.YAML", "key: x\n", "db"),
+		write(".env", "KEY=x\n", ""),
+	}
+	files[2].Config = "env"
+	count := func(q FindQuery) int {
+		t.Helper()
+		q.Text = "key"
+		r, err := FindInFiles(context.Background(), files, q, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(r.Matches)
+	}
+	if n := count(FindQuery{Mask: "*.yml, *.yaml"}); n != 2 {
+		t.Errorf("mask, case insensitive: %d", n)
+	}
+	if n := count(FindQuery{Mask: "!*.env"}); n != 2 {
+		t.Errorf("mask leaving out: %d", n)
+	}
+	if n := count(FindQuery{Mask: "dir/a.*"}); n != 1 {
+		t.Errorf("mask by path: %d", n)
+	}
+	if n := count(FindQuery{Service: "db"}); n != 1 {
+		t.Errorf("one service: %d", n)
+	}
+	if n := count(FindQuery{Service: "@config"}); n != 1 {
+		t.Errorf("the configuration: %d", n)
+	}
+	if n := count(FindQuery{Drafts: map[string]string{files[0].Path: "key key\nkey\n"}}); n != 5 {
+		t.Errorf("a draft searched in place of the file: %d", n)
+	}
+	if _, err := FindInFiles(context.Background(), files, FindQuery{Text: "k", Mask: "[a"}, 10); err == nil {
+		t.Error("a bad mask is an error")
+	}
+}
+
+func TestReplaceAt(t *testing.T) {
+	got, n, err := ReplaceAt("ğa a\na a\n", FindQuery{Text: "a"}, "b", []MatchAt{{Line: 1, Col: 3}, {Line: 2, Col: 0}, {Line: 3, Col: 0}})
+	if err != nil || got != "ğa b\nb a\n" || n != 2 {
+		t.Errorf("only the places given: %q %d %v", got, n, err)
+	}
+}

@@ -1691,6 +1691,7 @@ async function configAction(kind) {
         await api().SaveEnvFile(tab.slice(5), content, state.config.root);
         if (state.configDraft !== d) return;
         state.config[tab] = content;
+        if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab.slice(5).replace(/^\.\//, ""), edited: true });
         toast("Saved", `${tab.slice(5)}: applies on the next start or restart of its services.`);
       } else {
         d[tab] = state.config[tab];
@@ -1705,6 +1706,7 @@ async function configAction(kind) {
       await api().SaveConfig(rihtim, env, state.config.root);
       if (state.configDraft !== d) return;
       Object.assign(state.config, { rihtim, env });
+      if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab === "rihtim" ? state.config.file || "rihtim.yaml" : ".env", edited: true });
       // Saved: said now, not once the workspace is read again.
       toast("Configuration saved", "It applies on the next start, update or restart.");
       configSaving = false;
@@ -1964,7 +1966,7 @@ async function fileOp(kind) {
     await api().SaveFile(path, draft, f.root);
     if (state.files !== f || f.path !== path) return;
     f.content = draft;
-    if (typeof recentTouch === "function") recentTouch({ path, rel: file.rel, service: f.service });
+    if (typeof recentTouch === "function") recentTouch({ path, rel: file.rel, service: f.service, edited: true });
     const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
     f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
   } catch (e) {

@@ -139,13 +139,14 @@ The workspace's files can be reached as in IntelliJ IDEA, from any screen (`Cmd`
 
 | Key | |
 |---|---|
+| `Shift` `Shift` | Search Everywhere: one box over the services, files, the app's actions (screens, Start all, Update, Stop, the popups, the open service's tabs) and the files' text, with a tab for each (`All`, `Services`, `Files`, `Actions`, `Text`; `Tab` goes to the next). |
 | `Ctrl+K` | A service: each row shows its state, image (or built ref and commit), address or local port, CPU and memory, changed variables and profiles; it finds by name, image or profile. |
 | `Ctrl+N` | A file by its name: the letters in order are enough (`dcy` finds `docker-compose.yml`), a `/` searches the path, `name:12` goes to line 12. |
-| `Ctrl+E` | The last 20 files opened or saved in this workspace; the one before the open file is picked, so `Ctrl+E`, `Enter` goes back to it. |
-| `Ctrl+Shift+F` | Find a text in every file, as it is typed (`Alt+C` match case, `Alt+W` whole words, `Alt+X` regex). The matches are listed with a preview of the picked one; `Enter` or a double click opens the file at the match. |
-| `Ctrl+Shift+R` | The same, with a line to replace: `Enter` there replaces in the picked match's file, **Replace All** in every file listed (after a confirmation). Each file is saved as its editor saves it, once its new text still reads as YAML, JSON or env; generated files and files outside the workspace are left as they are. |
+| `Ctrl+E` | The last 20 files opened or saved in this workspace; the one before the open file is picked, so `Ctrl+E`, `Enter` goes back to it. `Ctrl+E` again (or **Show edited only**) lists only the files saved from the app. |
+| `Ctrl+Shift+F` | Find a text in every file, as it is typed (`Alt+C` match case, `Alt+W` whole words, `Alt+X` regex). **In** narrows it to the configuration or one service's files, **File mask** to names like `*.yml, *.yaml` (`!*.env` leaves those out). Unsaved changes in an open editor are searched too (●). The matches are listed with a preview of the picked one; `Enter` or a double click opens the file at the match, `Delete` (or ×) leaves a match out of the list. `Alt+↑` / `Alt+↓` (or the ⌕▾ icon) go through the last 20 searches. |
+| `Ctrl+Shift+R` | The same, with a line to replace: `Enter` there (or **Replace**) replaces the picked match and goes to the next, **Replace in file** the listed matches of its file, **Replace All** every match listed (after a confirmation); matches left out of the list stay as they are. Each file is saved as its editor saves it, once its new text still reads as YAML, JSON or env; generated files and files outside the workspace are left as they are. |
 
-Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most. Each popup is resized by dragging an edge or a bottom corner and opens at that size next time; `Esc` closes it.
+Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most. Each popup is resized by dragging an edge or a bottom corner and moved by its title (a double click on the title centers it again); it opens at that size and place next time, and `Esc` closes it.
 
 ---
 
