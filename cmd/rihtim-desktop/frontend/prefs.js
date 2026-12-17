@@ -63,7 +63,7 @@ function pfGeneral() {
     <div class="pf-card">
       <h2>Workspace Terminal ${termKey ? `<span class="dim small mono" style="font-weight:400;margin-left:6px">${esc(termKey)}</span>` : ""}</h2>
       <div class="pf-row">
-        <div class="pf-row-info"><b>Open mode</b><span>Run local shells inside Rıhtım's resizable bottom panel, or launch your system's external terminal window directly.</span></div>
+        <div class="pf-row-info"><b>Open mode</b><span>Open local shells as a full-page terminal inside Rıhtım, or launch your system's external terminal window directly.</span></div>
         <div class="seg">
           <button class="${htMode !== "external" ? "on" : ""}" data-ht-pref-mode="embedded">Embedded in Rıhtım</button>
           <button class="${htMode === "external" ? "on" : ""}" data-ht-pref-mode="external">External terminal</button>

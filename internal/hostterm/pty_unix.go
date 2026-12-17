@@ -105,7 +105,13 @@ func startPTY(sh Shell, dir string, cols, rows int) (*Session, error) {
 
 	cmd := exec.Command(sh.Path, sh.Args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = append(
+		os.Environ(),
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"RIHTIM_WORKSPACE_DIR="+dir,
+		"PROMPT_DIRTRIM=2",
+	)
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave

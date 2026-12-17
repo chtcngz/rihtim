@@ -2,6 +2,8 @@ package hostterm
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -91,7 +93,10 @@ func TestPowerShellInWorkspaceDir(t *testing.T) {
 	if err != nil {
 		t.Skipf("powershell not installed: %v", err)
 	}
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "compose-sample")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 	sess, err := Start(Options{Dir: dir, Shell: sh.ID, Cols: 100, Rows: 28})
 	if err != nil {
 		t.Fatalf("Start powershell: %v", err)
@@ -131,6 +136,12 @@ func TestPowerShellInWorkspaceDir(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(got), strings.ToLower(dir)) {
 		t.Fatalf("expected working directory %q in PowerShell PTY output, got: %q", dir, got)
+	}
+	if strings.Contains(got, "PS "+dir) {
+		t.Fatalf("expected compact prompt instead of verbose 'PS <fullpath>', got: %q", got)
+	}
+	if !strings.Contains(got, "compose-sample") {
+		t.Fatalf("expected workspace folder name in compact prompt, got: %q", got)
 	}
 	if code := sess.ExitCode(); code != 0 {
 		t.Fatalf("expected exit code 0, got %d", code)

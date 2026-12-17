@@ -331,7 +331,6 @@ function renderSidebar() {
     svcKbd.title = `Jump to a service${sk ? ` (${sk})` : ""}`;
   }
   renderWorkspaceSwitcher();
-  if (typeof htSyncSidebar === "function") htSyncSidebar();
   if (typeof htWorkspaceChanged === "function") htWorkspaceChanged();
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
@@ -409,6 +408,7 @@ function renderSidebar() {
   badge.textContent = running ? `${running} running` : state.unseenTasks;
   badge.classList.toggle("hidden", !running && !state.unseenTasks);
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
+  if (typeof htSyncSidebar === "function") htSyncSidebar();
   const blocked = !ws || !!ws.error || busy("*");
   // Everything that is on answers (in Docker, or on the developer's machine): nothing to start.
   const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done", "paused"].includes(s.where));
@@ -520,6 +520,10 @@ function toggleGroup(name) {
 function render() {
   renderSidebar();
   const main = $("#main");
+  const isHostTerm = state.view === "terminal";
+  main.classList.toggle("hidden", isHostTerm);
+  if (typeof htSyncView === "function") htSyncView(isHostTerm);
+  if (isHostTerm) return;
   if (state.view === "welcome") return renderWelcome(main);
   if (state.view === "activity") return renderActivity(main);
   if (state.view === "config") return renderConfig(main);

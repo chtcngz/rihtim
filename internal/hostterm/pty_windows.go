@@ -22,6 +22,32 @@ var (
 	procUpdateProcThreadAttribute = modKernel32.NewProc("UpdateProcThreadAttribute")
 )
 
+// psPromptInit replaces PowerShell's verbose default prompt ("PS C:\Users\...\very\long\path>")
+// with a compact, Warp-colored prompt showing the active workspace folder (or parent\leaf), git
+// branch when inside a repo, and green/red status chevron — while preserving any custom prompt
+// already installed in the user's PowerShell profile (e.g. Starship or Oh My Posh).
+const psPromptInit = `try { $u = New-Object System.Text.UTF8Encoding $false; [Console]::OutputEncoding = $u; [Console]::InputEncoding = $u } catch {}; ` +
+	`$def = (Get-Command prompt -ErrorAction SilentlyContinue).Definition; ` +
+	`if (-not $def -or $def -like '*CurrentLocation*') { ` +
+	`function global:prompt { ` +
+	`$ok = $?; $e = [char]27; $p = $PWD.Path; $r = $env:RIHTIM_WORKSPACE_DIR; ` +
+	`if ($r -and $p.Equals($r, [StringComparison]::OrdinalIgnoreCase)) { $d = Split-Path -Leaf $p } ` +
+	`elseif ($r -and $p.StartsWith($r + '\', [StringComparison]::OrdinalIgnoreCase)) { $d = (Split-Path -Leaf $r) + '\' + $p.Substring($r.Length + 1) } ` +
+	`elseif ($HOME -and $p.Equals($HOME, [StringComparison]::OrdinalIgnoreCase)) { $d = '~' } ` +
+	`else { $l = Split-Path -Leaf $p; $pr = Split-Path -Parent $p; $pl = if ($pr) { Split-Path -Leaf $pr } else { '' }; $d = if ($pl -and $pl -ne $p) { "$pl\$l" } elseif ($l) { $l } else { $p } }; ` +
+	`if (-not $d) { $d = $p }; ` +
+	`$b = ''; $cur = $p; ` +
+	`for ($i = 0; $i -lt 6 -and $cur; $i++) { ` +
+	`$hf = Join-Path $cur '.git\HEAD'; ` +
+	`if (Test-Path -LiteralPath $hf -PathType Leaf) { ` +
+	`$ln = Get-Content -LiteralPath $hf -TotalCount 1 -ErrorAction SilentlyContinue; ` +
+	`if ($ln -match '^ref:\s*refs/heads/(.+)$') { $b = " $e[35m($($Matches[1]))$e[0m" } ` +
+	`elseif ($ln -and $ln.Length -ge 7) { $b = " $e[35m($($ln.Substring(0,7)))$e[0m" }; ` +
+	`break }; ` +
+	`$nxt = Split-Path -Parent $cur; if ($nxt -eq $cur) { break }; $cur = $nxt }; ` +
+	`$ac = if ($ok) { '1;32' } else { '1;31' }; ` +
+	`"$e[1;36m$d$e[0m$b $e[${ac}m>$e[0m " } }`
+
 // Session is an active Windows ConPTY shell session.
 type Session struct {
 	shell  Shell
@@ -157,7 +183,22 @@ func startPTY(sh Shell, dir string, cols, rows int) (*Session, error) {
 	si.ProcThreadAttributeList = attrList.List()
 
 	args := append([]string{sh.Path}, sh.Args...)
-	if sh.ID == "wsl" {
+	extraEnv := []string{
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
+		"RIHTIM_WORKSPACE_DIR=" + dir,
+		"PROMPT_DIRTRIM=2",
+	}
+	switch sh.ID {
+	case "pwsh", "powershell":
+		args = []string{
+			sh.Path, "-NoLogo", "-NoExit", "-Command",
+			"Invoke-Expression $env:RIHTIM_PS_INIT; Remove-Item Env:RIHTIM_PS_INIT -ErrorAction SilentlyContinue",
+		}
+		extraEnv = append(extraEnv, "RIHTIM_PS_INIT="+psPromptInit)
+	case "cmd":
+		extraEnv = append(extraEnv, "PROMPT=$E[1;36m$P$E[0m$_$E[1;32m$G$E[0m ")
+	case "wsl":
 		args = []string{sh.Path, "--cd", dir}
 	}
 	cmdLineStr := buildWindowsCmdLine(args)
@@ -176,7 +217,7 @@ func startPTY(sh Shell, dir string, cols, rows int) (*Session, error) {
 
 	var pi windows.ProcessInformation
 	flags := uint32(windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT)
-	envBlock := buildWindowsEnvBlock(append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor"))
+	envBlock := buildWindowsEnvBlock(append(os.Environ(), extraEnv...))
 	err = windows.CreateProcess(
 		nil,
 		cmdLine,

@@ -1,7 +1,7 @@
-// Workspace Host Terminal (Ctrl+T): real local OS shells (PowerShell 7, Windows PowerShell, cmd,
-// Git Bash, WSL, zsh, bash, fish…) running in the active workspace directory over ConPTY/PTY
-// (hostterm.go). Supports both an embedded Warp-styled bottom drawer and launching the system's
-// external terminal window. Sessions persist while the drawer is hidden.
+// Workspace Host Terminal (Ctrl+T): full-page right-side view running real local OS shells
+// (PowerShell 7, Windows PowerShell, cmd, Git Bash, WSL, zsh, bash, fish…) in the active workspace
+// directory over ConPTY/PTY (hostterm.go). Supports both embedded Warp-styled full-page view and
+// launching the system's external terminal window. Sessions stay alive when switching screens.
 "use strict";
 
 // Warp-inspired high-contrast palettes (dark + light): vivid yet comfortable ANSI colors, luminous
@@ -20,10 +20,9 @@ const HT_WARP_LIGHT = {
 };
 
 const HT_FONT_FAMILY = '"JetBrains Mono", "Cascadia Code", "Fira Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace';
-const HT_DEFAULT_HEIGHT = 290;
 
 const htPrefs = (() => {
-  const d = { mode: "embedded", shell: "auto", style: "warp", font: 13, height: HT_DEFAULT_HEIGHT };
+  const d = { mode: "embedded", shell: "auto", style: "warp", font: 13 };
   try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.hostTerm") || "{}")); } catch (e) { return d; }
 })();
 
@@ -33,7 +32,7 @@ function saveHtPrefs() {
 
 const HT = {
   open: false,
-  maximized: false,
+  prevView: "service",
   menuOpen: false,
   shells: [],
   shellsLoaded: false,
@@ -41,7 +40,6 @@ const HT = {
   active: null,
   seq: 0,
   observer: null,
-  lastFocus: null,
   lastWorkspace: "",
 };
 
@@ -89,7 +87,10 @@ async function htLoadShells() {
       htPrefs.shell = "auto";
       saveHtPrefs();
     }
-    if (HT.open) htPaintHeader();
+    if (HT.open) {
+      htPaintHeader();
+      if (!HT.sessions.length) htRenderPage();
+    }
     if (typeof state === "object" && state.view === "settings" && typeof PF === "object" && PF.tab === "general" && typeof paintPrefs === "function") {
       paintPrefs();
     }
@@ -99,10 +100,10 @@ async function htLoadShells() {
 
 function htApplyVisuals() {
   document.documentElement.dataset.termStyle = htPrefs.style === "rihtim" ? "rihtim" : "warp";
-  const drawer = document.getElementById("hostterm");
-  if (drawer) {
-    drawer.classList.toggle("warp", htPrefs.style !== "rihtim");
-    drawer.classList.toggle("rihtim", htPrefs.style === "rihtim");
+  const view = document.getElementById("hostterm");
+  if (view) {
+    view.classList.toggle("warp", htPrefs.style !== "rihtim");
+    view.classList.toggle("rihtim", htPrefs.style === "rihtim");
   }
   const theme = htTheme();
   const lh = htLineHeight();
@@ -131,21 +132,6 @@ function htSetPref(patch) {
   }
 }
 
-function htClampHeight(h) {
-  const col = document.querySelector(".workspace-col");
-  const maxH = col ? Math.max(180, col.clientHeight - 72) : Math.max(220, window.innerHeight - 120);
-  return Math.max(150, Math.min(maxH, Math.round(h)));
-}
-
-function htApplyHeight() {
-  const drawer = document.getElementById("hostterm");
-  if (!drawer) return;
-  drawer.classList.toggle("maximized", HT.maximized);
-  if (!HT.maximized) {
-    drawer.style.height = htClampHeight(htPrefs.height || HT_DEFAULT_HEIGHT) + "px";
-  }
-}
-
 function htSyncSidebar() {
   const btn = document.getElementById("hostterm-link");
   const kbd = document.getElementById("hostterm-kbd");
@@ -153,8 +139,9 @@ function htSyncSidebar() {
   if (!btn) return;
   const sk = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
   const running = HT.sessions.filter((s) => s.status === "open" || s.status === "connecting").length;
-  btn.classList.toggle("selected", HT.open);
-  const modeNote = htPrefs.mode === "external" ? "Open external system terminal in workspace" : "Toggle embedded workspace terminal";
+  const active = typeof state === "object" && state.view === "terminal";
+  btn.classList.toggle("selected", active);
+  const modeNote = htPrefs.mode === "external" ? "Open external system terminal in workspace" : "Workspace terminal";
   btn.title = `${modeNote}${sk ? ` (${sk})` : ""}${running ? ` · ${running} active` : ""}`;
   if (kbd) kbd.textContent = sk || "Ctrl+T";
   if (dot) {
@@ -167,7 +154,10 @@ function htWorkspaceChanged() {
   const cur = htWorkspaceDir();
   if (cur === HT.lastWorkspace) return;
   HT.lastWorkspace = cur;
-  if (HT.open) htPaintHeader();
+  if (HT.open) {
+    htPaintHeader();
+    if (!HT.sessions.length) htRenderPage();
+  }
 }
 
 // --- session lifecycle -------------------------------------------------------------------------------
@@ -199,7 +189,7 @@ function htCreateSession(dir, shell) {
     cursorWidth: 2,
     scrollback: 10000,
     smoothScrollDuration: 80,
-    drawBoldTextInBrightColors: true,
+    drawBoldTextInBrightColors: htPrefs.style !== "rihtim",
     minimumContrastRatio: htPrefs.style === "warp" ? 4.5 : 1,
     allowProposedApi: false,
     rightClickSelectsWord: false,
@@ -272,7 +262,7 @@ function htCycleTab(step) {
   if (HT.sessions.length < 2) return;
   const i = HT.sessions.findIndex((s) => s.key === HT.active);
   HT.active = HT.sessions[(i + step + HT.sessions.length) % HT.sessions.length].key;
-  htRenderDrawer();
+  htRenderPage();
 }
 
 async function htConnect(s) {
@@ -288,7 +278,7 @@ async function htConnect(s) {
       dir: s.dir || htWorkspaceDir(),
       shell: s.shell || htPrefs.shell || "auto",
       cols: s.term.cols || 100,
-      rows: s.term.rows || 24,
+      rows: s.term.rows || 28,
     });
     s.id = info.id;
     s.shellId = info.shellId || s.shellId;
@@ -309,11 +299,13 @@ async function htNewTab(dir, shell) {
   const s = htCreateSession(dir || htWorkspaceDir(), shell || htPrefs.shell || "auto");
   HT.active = s.key;
   HT.menuOpen = false;
-  if (!HT.open) {
-    HT.open = true;
-    htShowDrawerDOM();
+  if (typeof state === "object" && state.view !== "terminal") {
+    if (state.view) HT.prevView = state.view;
+    state.view = "terminal";
+    if (typeof render === "function") render();
+  } else {
+    htRenderPage();
   }
-  htRenderDrawer();
   await htConnect(s);
 }
 
@@ -329,11 +321,7 @@ function htCloseTab(key) {
     HT.active = (HT.sessions[i] || HT.sessions[i - 1] || {}).key || null;
   }
   htSyncSidebar();
-  if (!HT.sessions.length) {
-    htHideDrawer();
-    return;
-  }
-  htRenderDrawer();
+  if (HT.open) htRenderPage();
 }
 
 function htFitActive() {
@@ -350,40 +338,33 @@ async function htOpenExternal(dir, shell) {
   }
 }
 
-// --- drawer show / hide / render ---------------------------------------------------------------------
+// --- full-page view switching & render ---------------------------------------------------------------
 
-function htShowDrawerDOM() {
-  const drawer = document.getElementById("hostterm");
-  if (!drawer) return;
-  drawer.classList.remove("hidden");
-  htApplyVisuals();
-  htApplyHeight();
-  htSyncSidebar();
-}
-
-function htHideDrawer() {
-  HT.open = false;
-  HT.menuOpen = false;
-  const drawer = document.getElementById("hostterm");
-  if (drawer) drawer.classList.add("hidden");
-  htSyncSidebar();
-  if (HT.lastFocus && HT.lastFocus.isConnected && typeof HT.lastFocus.focus === "function") {
-    HT.lastFocus.focus();
-  }
-  HT.lastFocus = null;
-}
-
-function openHostTerminalDrawer() {
+function htSyncView(isOpen) {
+  HT.open = !!isOpen;
+  const view = document.getElementById("hostterm");
+  if (!view) return;
+  view.classList.toggle("hidden", !HT.open);
   if (!HT.open) {
-    HT.lastFocus = document.activeElement;
-    HT.open = true;
-    htShowDrawerDOM();
+    HT.menuOpen = false;
+    return;
+  }
+  htRenderPage();
+}
+
+function openHostTerminalPage() {
+  if (typeof state === "object" && state.view !== "terminal") {
+    if (state.view) HT.prevView = state.view;
+    state.wsMenuOpen = false;
+    state.svcMenuOpen = false;
+    state.cfgExportOpen = false;
+    state.view = "terminal";
+    if (typeof render === "function") render();
   }
   if (!HT.sessions.length) {
     htNewTab(htWorkspaceDir(), htPrefs.shell);
     return;
   }
-  htRenderDrawer();
   const s = htActiveSession();
   if (s) requestAnimationFrame(() => { htFitActive(); s.term.focus(); });
 }
@@ -393,40 +374,52 @@ function toggleHostTerminal(forceEmbedded) {
     htOpenExternal(htWorkspaceDir(), htPrefs.shell);
     return;
   }
-  if (HT.open) htHideDrawer();
-  else openHostTerminalDrawer();
+  if (typeof state === "object" && state.view === "terminal") {
+    const fallback = state.services && state.services.length ? "service" : "welcome";
+    state.view = HT.prevView && HT.prevView !== "terminal" ? HT.prevView : fallback;
+    if (typeof render === "function") render();
+    return;
+  }
+  openHostTerminalPage();
 }
 
 function htEnsureScaffold() {
-  const drawer = document.getElementById("hostterm");
-  if (!drawer) return null;
-  if (!drawer.querySelector(".ht-header")) {
-    drawer.innerHTML = `<div class="ht-resizer" id="ht-resizer" title="Drag to resize terminal (double-click to reset)"></div>
-      <div class="ht-header" id="ht-header"></div>
+  const view = document.getElementById("hostterm");
+  if (!view) return null;
+  if (!view.querySelector(".ht-header")) {
+    view.innerHTML = `<div class="ht-header" id="ht-header"></div>
       <div class="ht-stage" id="ht-stage"></div>`;
-    htBindResizer();
   }
-  return drawer;
+  return view;
 }
 
-function htRenderDrawer() {
+function htEmptyHTML() {
+  const curWs = htWorkspaceDir();
+  const shells = HT.shells;
+  return `<div class="ht-empty">
+    <div class="term-empty-icon">&gt;_</div>
+    <h2>Workspace Terminal</h2>
+    <p class="dim">${curWs ? `Open a local shell in <span class="mono selectable">${esc(curWs)}</span>` : "Open a local shell on this computer."} · Press <kbd class="km-key">${esc(typeof kmShort === "function" ? kmShort("view.terminal") || "Ctrl+T" : "Ctrl+T")}</kbd> anytime to toggle back.</p>
+    <div class="ht-empty-picks">
+      ${shells.length
+        ? shells.map((sh) => `<button class="btn ${htPrefs.shell === sh.id || (htPrefs.shell === "auto" && sh === shells[0]) ? "primary" : ""}" data-ht-shell="${esc(sh.id)}">${esc(sh.name)}</button>`).join("")
+        : `<button class="btn primary" data-ht-new>New terminal</button>`}
+      <button class="btn" data-ht-ext>External terminal ↗</button>
+    </div>
+  </div>`;
+}
+
+function htRenderPage() {
   if (!HT.open) return;
-  const drawer = htEnsureScaffold();
-  if (!drawer) return;
+  const view = htEnsureScaffold();
+  if (!view) return;
   htApplyVisuals();
-  htApplyHeight();
   htPaintHeader();
   const stage = document.getElementById("ht-stage");
   if (!stage) return;
   const s = htActiveSession();
   if (!s) {
-    stage.innerHTML = `<div class="ht-empty">
-      <div>No active terminal tab.</div>
-      <div class="row">
-        <button class="btn primary" data-ht-new>New terminal</button>
-        <button class="btn" data-ht-ext>Open external terminal ↗</button>
-      </div>
-    </div>`;
+    stage.innerHTML = htEmptyHTML();
     return;
   }
   if (s.el.parentNode !== stage) {
@@ -485,54 +478,11 @@ function htPaintHeader() {
       <button class="ht-style-pill ${styleIsWarp ? "warp" : ""}" data-ht-style title="Switch terminal color palette &amp; typography (Warp / Rıhtım)">${styleIsWarp ? "✦ Warp" : "Rıhtım"}</button>
       <span class="ht-sep"></span>
       <button class="ht-btn icon" data-ht-font="-1" title="Smaller font (Ctrl −)">A−</button>
+      <span class="ht-font-val mono dim" title="Terminal font size">${htPrefs.font}</span>
       <button class="ht-btn icon" data-ht-font="1" title="Larger font (Ctrl +)">A+</button>
       <button class="ht-btn icon" data-ht-clear title="Clear terminal output">⌫</button>
       <button class="ht-btn icon" data-ht-ext title="Open this folder in external system terminal">↗</button>
-      <button class="ht-btn icon ${HT.maximized ? "active" : ""}" data-ht-max title="${HT.maximized ? "Restore terminal height" : "Maximize terminal"}">${HT.maximized ? "⤡" : "⤢"}</button>
-      <button class="ht-btn icon" data-ht-hide title="Hide terminal drawer (sessions keep running · ${esc(typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T")})">×</button>
     </div>`;
-}
-
-// --- drag resizer ------------------------------------------------------------------------------------
-
-function htBindResizer() {
-  const handle = document.getElementById("ht-resizer");
-  if (!handle) return;
-  handle.addEventListener("dblclick", () => {
-    HT.maximized = false;
-    htPrefs.height = HT_DEFAULT_HEIGHT;
-    saveHtPrefs();
-    htApplyHeight();
-    htPaintHeader();
-    htFitActive();
-  });
-  handle.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    const drawer = document.getElementById("hostterm");
-    if (!drawer) return;
-    const startY = ev.clientY;
-    const startH = drawer.getBoundingClientRect().height;
-    HT.maximized = false;
-    drawer.classList.remove("maximized");
-    document.body.classList.add("ht-resizing");
-    const onMove = (e) => {
-      const nextH = htClampHeight(startH + (startY - e.clientY));
-      drawer.style.height = nextH + "px";
-      htPrefs.height = nextH;
-      htFitActive();
-    };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove, true);
-      window.removeEventListener("mouseup", onUp, true);
-      document.body.classList.remove("ht-resizing");
-      saveHtPrefs();
-      htPaintHeader();
-      htFitActive();
-    };
-    window.addEventListener("mousemove", onMove, true);
-    window.addEventListener("mouseup", onUp, true);
-  });
 }
 
 // --- events ------------------------------------------------------------------------------------------
@@ -545,12 +495,15 @@ document.addEventListener("mousedown", (ev) => {
 });
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-style],[data-ht-font],[data-ht-clear],[data-ht-max],[data-ht-hide]");
+  const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-style],[data-ht-font],[data-ht-clear]");
   if (!el) return;
   const d = el.dataset;
-  if (d.hosttermToggle !== undefined) return toggleHostTerminal();
+  if (d.hosttermToggle !== undefined) {
+    if (htPrefs.mode === "external") return htOpenExternal(htWorkspaceDir(), htPrefs.shell);
+    return openHostTerminalPage();
+  }
   if (d.htClose) { ev.stopPropagation(); return htCloseTab(Number(d.htClose)); }
-  if (d.htTab) { HT.active = Number(d.htTab); return htRenderDrawer(); }
+  if (d.htTab) { HT.active = Number(d.htTab); return htRenderPage(); }
   if (d.htNew !== undefined || d.htNewWs !== undefined) return htNewTab(htWorkspaceDir(), htPrefs.shell);
   if (d.htMenu !== undefined) {
     HT.menuOpen = !HT.menuOpen;
@@ -574,16 +527,7 @@ document.addEventListener("click", (ev) => {
   if (d.htClear !== undefined) {
     const s = htActiveSession();
     if (s) { s.term.clear(); s.term.focus(); }
-    return;
   }
-  if (d.htMax !== undefined) {
-    HT.maximized = !HT.maximized;
-    htApplyHeight();
-    htPaintHeader();
-    requestAnimationFrame(htFitActive);
-    return;
-  }
-  if (d.htHide !== undefined) return htHideDrawer();
 });
 
 // Global Ctrl+T shortcut (capture phase so it works from anywhere outside modals and container xterms).
@@ -597,7 +541,7 @@ window.addEventListener("keydown", (ev) => {
   }
   if (typeof kmIs !== "function" || !kmIs(ev, "view.terminal")) return;
   if (document.querySelector(".modal-back")) return;
-  // Let container terminals keep raw Ctrl+T when focused inside a container shell; our own drawer handles Ctrl+T via htKeys.
+  // Let container terminals keep raw Ctrl+T when focused inside a container shell; our own terminal toggles via htKeys / capture.
   if (ev.target && ev.target.closest && ev.target.closest(".term-stage .xterm")) return;
   ev.preventDefault();
   ev.stopImmediatePropagation();
@@ -610,7 +554,10 @@ document.addEventListener("look:change", () => {
 
 document.addEventListener("keymap:change", () => {
   htSyncSidebar();
-  if (HT.open) htPaintHeader();
+  if (HT.open) {
+    htPaintHeader();
+    if (!HT.sessions.length) htRenderPage();
+  }
 });
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -639,9 +586,6 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   }
   window.addEventListener("resize", () => {
-    if (HT.open) {
-      htApplyHeight();
-      htFitActive();
-    }
+    if (HT.open) htFitActive();
   });
 });
