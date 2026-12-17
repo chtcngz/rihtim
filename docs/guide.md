@@ -135,6 +135,17 @@ Click **◐** at the bottom of the sidebar to switch between **Dark** (default),
 
 The code editors (service files, the YAML tab, `rihtim.yaml` / `.env`, Docker's `daemon.json`) look and work like IntelliJ IDEA's: the bundled JetBrains Mono font, its New UI dark (or light) colors, indent guides, and folding. Hover the gutter for a block's chevron, or press `Ctrl −` / `Ctrl +` to fold / unfold the block at the caret (`Ctrl Shift −` / `Ctrl Shift +` for all; inside an editor these keys fold instead of changing the font size). What is folded is still saved, checked and searched (`Ctrl+F` opens the folds).
 
+The workspace's files can be reached as in IntelliJ IDEA, from any screen (`Cmd` in place of `Ctrl` on macOS). They are `rihtim.yaml`, `.env` and every file a service or the gateway reads from the workspace, a mounted folder's whole tree included (`node_modules`, `.git` and other tools' folders left out):
+
+| Key | |
+|---|---|
+| `Ctrl+N` | A file by its name: the letters in order are enough (`dcy` finds `docker-compose.yml`), a `/` searches the path, `name:12` goes to line 12. |
+| `Ctrl+E` | The last 20 files opened or saved in this workspace; the one before the open file is picked, so `Ctrl+E`, `Enter` goes back to it. |
+| `Ctrl+Shift+F` | Find a text in every file, as it is typed (`Alt+C` match case, `Alt+W` whole words, `Alt+X` regex). The matches are listed with a preview of the picked one; `Enter` or a double click opens the file at the match. |
+| `Ctrl+Shift+R` | The same, with a line to replace: `Enter` there replaces in the picked match's file, **Replace All** in every file listed (after a confirmation). Each file is saved as its editor saves it, once its new text still reads as YAML, JSON or env; generated files and files outside the workspace are left as they are. |
+
+Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most.
+
 ---
 
 ## Gateway: Traefik Internals

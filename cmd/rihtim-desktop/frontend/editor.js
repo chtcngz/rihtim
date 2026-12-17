@@ -1083,6 +1083,29 @@ function edFindScroll(ed, ta, s) {
   codeSync(ta);
 }
 
+// edGoto selects len characters at a line (from 1) and column of the whole text, the fold over it
+// opened, and scrolls it into view: a search's match opened in the editor.
+function edGoto(ta, line, col = 0, len = 0) {
+  const ed = ta.closest(".code-editor");
+  if (!ed) return;
+  const to = foldReveal(ta, Math.max(0, line - 1));
+  const text = shown(ta);
+  let at = 0;
+  for (let i = 0; i < to; i++) {
+    const nl = text.indexOf("\n", at);
+    if (nl < 0) break;
+    at = nl + 1;
+  }
+  let end = text.indexOf("\n", at);
+  if (end < 0) end = text.length;
+  const s = Math.min(at + col, end), e = Math.min(s + len, end);
+  ta.focus();
+  ta.setSelectionRange(s, e);
+  // The line a third down the view, as IntelliJ opens a match.
+  ta.scrollTop = Math.max(0, to * edLine() - ta.clientHeight / 3);
+  edFindScroll(ed, ta, s);
+}
+
 // edFindPaint draws a mark under each match (the current one brighter).
 function edFindPaint(ed, ta) {
   const f = ed._find, layer = ed.querySelector(".findmarks");

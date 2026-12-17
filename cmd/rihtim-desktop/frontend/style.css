@@ -1212,3 +1212,47 @@ body.has-jobbar .toasts { bottom: 56px; }
 .busy-title .spinner { width: 16px; height: 16px; color: var(--accent); }
 .busy-line { min-height: 1.4em; }
 .busy-note { margin-top: 12px; }
+
+/* --- Ctrl+N, Ctrl+E, Ctrl+Shift+F / R: the workspace's files (goto.js), as IntelliJ's popups --- */
+.modal-back.gt-back { z-index: 60; padding-top: 9vh; background: rgba(5, 7, 10, .35); }
+.gt-pop { width: 620px; max-width: calc(100vw - 40px); max-height: 78vh; display: flex; flex-direction: column; border: 1px solid var(--border-hi); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-lg); overflow: hidden; }
+.gt-pop.gt-find { width: 860px; height: 76vh; }
+.gt-head { display: flex; align-items: baseline; gap: 10px; padding: 9px 12px 6px; }
+.gt-title { font-weight: 600; }
+.gt-sub { color: var(--faint); font-size: calc(11.5px * var(--fs)); }
+.gt-count .spinner { color: var(--accent); }
+.gt-pop > .gt-q, .gt-qrow { margin: 0 10px 8px; }
+.gt-pop > .gt-q { height: 32px; font-family: var(--mono); }
+.gt-qrow { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); padding: 0 4px 0 8px; }
+.gt-qrow:focus-within { border-color: var(--accent); }
+.gt-qrow input { flex: 1; border: 0 !important; background: none; height: 30px; padding: 0 4px; font-family: var(--mono); }
+.gt-qrow .btn { height: 24px; padding: 0 10px; font-size: calc(12px * var(--fs)); }
+.gt-ico { color: var(--faint); width: 14px; text-align: center; }
+.gt-tog { height: 22px; min-width: 24px; padding: 0 5px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--faint); font: 600 calc(11px * var(--fs)) var(--mono); cursor: pointer; }
+.gt-tog:hover { background: var(--row-hover); color: var(--text); }
+.gt-tog.on { background: var(--row-sel); border-color: var(--accent); color: var(--text); }
+.gt-list { flex: 1 1 auto; min-height: 60px; overflow: auto; border-top: 1px solid var(--border); padding: 3px 0; }
+.gt-find .gt-list { flex: 0 1 45%; }
+.gt-row { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; cursor: pointer; white-space: nowrap; color: var(--tree-text); }
+.gt-row:hover { background: var(--row-hover); }
+.gt-row.sel { background: var(--row-sel); }
+.gt-name { flex: none; }
+.gt-name b { color: var(--accent-soft); font-weight: 700; }
+.gt-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); font-size: calc(12px * var(--fs)); }
+.gt-dir b { color: var(--accent-soft); font-weight: 600; }
+.gt-where { flex: none; color: var(--faint); font-size: calc(11.5px * var(--fs)); }
+.gt-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--ed-font) var(--mono); color: var(--code-text); }
+.gt-row mark, .gt-pl mark { background: rgba(var(--find-rgb, 50, 89, 61), .9); color: inherit; border-radius: 2px; outline: 1px solid rgba(98, 160, 110, .6); }
+:root[data-theme="light"] .gt-row mark, :root[data-theme="light"] .gt-pl mark { background: #f6e9a0; outline-color: #e3cd5b; }
+.gt-file { flex: none; color: var(--faint); font-size: calc(12px * var(--fs)); }
+.gt-ln { color: var(--hint); font-family: var(--mono); font-size: calc(11px * var(--fs)); }
+.gt-more, .gt-empty { padding: 8px 12px; color: var(--faint); }
+.gt-empty.error { color: var(--err-text); white-space: pre-wrap; }
+.gt-preview { flex: 1 1 55%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--code-bg); }
+.gt-ph { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--code-line); font-size: calc(12px * var(--fs)); color: var(--muted); }
+.gt-pcode { position: relative; flex: 1; overflow: auto; padding: 6px 0; font: var(--ed-font)/var(--ed-line) var(--mono); color: var(--code-text); }
+.gt-pl { display: flex; white-space: pre; }
+.gt-pl.hit { background: var(--code-cur); }
+.gt-pn { flex: none; width: 5ch; padding-right: 2ch; text-align: right; color: var(--code-gutter); user-select: none; }
+.gt-pl.hit .gt-pn { color: var(--code-curnum); }
+.gt-pt { flex: 1; }

@@ -1580,6 +1580,10 @@ async function renderConfig(main) {
         <span class="small" style="color:var(--faint)">Saved changes apply on the next start, update or restart; running containers are not touched.</span>
       </div>
     </div>`;
+  if (state.configTab !== "example" && typeof recentTouch === "function") {
+    const tab = state.configTab;
+    recentTouch({ config: tab, rel: tab === "rihtim" ? state.config.file || "rihtim.yaml" : tab === "env" ? ".env" : tab.slice(5).replace(/^\.\//, "") });
+  }
 }
 
 // Unsaved changes in the tab shown: rihtim.yaml and .env are saved together, an env file alone.
@@ -1617,6 +1621,7 @@ function resetService() {
 
 function enterWorkspace(workspace) {
   workspaceEpoch++;
+  if (typeof gtClose === "function") gtClose();
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
   $("#service-search").value = "";
   resetService();
@@ -1829,9 +1834,14 @@ async function renderFiles(body, s) {
       f.error = String(e);
     }
     if (state.files !== f || state.selected !== s.name || state.tab !== "files") return;
+    // A file opened by name or from a search (goto.js): one past the 300 a folder lists goes in the tree.
+    if (f.want && f.data) { gtList(f, f.want); f.want = null; }
     if (f.data && (!f.path || !allFiles(f.data).some((x) => x.path === f.path))) {
       const first = allFiles(f.data).find((x) => x.text && !x.generated && x.mount.kind !== "env") || allFiles(f.data).find((x) => x.text) || allFiles(f.data)[0];
       if (first) await loadFile(first.path);
+      if (state.files !== f || state.selected !== s.name || state.tab !== "files") return;
+    } else if (f.data && f.path && f.content === null) {
+      await loadFile(f.path);
       if (state.files !== f || state.selected !== s.name || state.tab !== "files") return;
     }
   }
@@ -1844,6 +1854,7 @@ async function loadFile(path) {
   f.path = path;
   f.content = f.draft = null;
   f.msg = "";
+  if (file && !file.missing && typeof recentTouch === "function") recentTouch({ path, rel: file.rel, service: f.service });
   if (file && file.text && !file.missing) {
     try {
       const content = await api().ReadFile(path);
@@ -1948,6 +1959,7 @@ async function fileOp(kind) {
     await api().SaveFile(path, draft, f.root);
     if (state.files !== f || f.path !== path) return;
     f.content = draft;
+    if (typeof recentTouch === "function") recentTouch({ path, rel: file.rel, service: f.service });
     const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
     f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
   } catch (e) {

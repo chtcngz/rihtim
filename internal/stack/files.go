@@ -80,16 +80,22 @@ func (s *Stack) Files(name string) (ServiceFiles, error) {
 }
 
 func filesOf(c *config.Config, name string) (ServiceFiles, error) {
+	return filesIn(c, name, true)
+}
+
+// filesIn: walk false leaves a mounted folder's files unlisted (its kind and source are enough to
+// tell whose a file is).
+func filesIn(c *config.Config, name string, walk bool) (ServiceFiles, error) {
 	out := ServiceFiles{Service: name}
 	var volumes any
 	gateway := name == c.GatewayName() && c.Gateway.Kind != config.NoGateway
 	switch {
 	case gateway:
 		if f := c.ServiceFiles[name]; f != "" {
-			out.Mounts = append(out.Mounts, mountOf(c, f, "", "compose", false))
+			out.Mounts = append(out.Mounts, mountOf(c, f, "", "compose", false, walk))
 		}
 		if c.Gateway.StaticFile != "" {
-			out.Mounts = append(out.Mounts, mountOf(c, c.Gateway.StaticFile, "", "static", false))
+			out.Mounts = append(out.Mounts, mountOf(c, c.Gateway.StaticFile, "", "static", false, walk))
 		}
 		volumes = c.Gateway.Compose["volumes"]
 	case name == c.SwitchName():
@@ -102,15 +108,15 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 		out.Service = svc.Name
 		if svc.File != "" {
 			// The compose file it is written in.
-			out.Mounts = append(out.Mounts, mountOf(c, svc.File, "", "compose", false))
+			out.Mounts = append(out.Mounts, mountOf(c, svc.File, "", "compose", false, walk))
 		}
 		if svc.Extends != nil && !samePath(c.Abs(svc.Extends.File), c.Abs(svc.File)) {
-			m := mountOf(c, svc.Extends.File, "", "extends", false)
+			m := mountOf(c, svc.Extends.File, "", "extends", false, walk)
 			m.Base = svc.Extends.Service
 			out.Mounts = append(out.Mounts, m)
 		}
 		for _, f := range svc.EnvFiles {
-			out.Mounts = append(out.Mounts, mountOf(c, f, "", "env", false))
+			out.Mounts = append(out.Mounts, mountOf(c, f, "", "env", false, walk))
 		}
 		volumes = svc.Compose["volumes"]
 	}
@@ -139,7 +145,7 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 			}
 			continue
 		}
-		out.Mounts = append(out.Mounts, mountOf(c, src, dst, "", ro))
+		out.Mounts = append(out.Mounts, mountOf(c, src, dst, "", ro, walk))
 	}
 	if gateway {
 		files := generate.FilesOf(c.HomeDir())
@@ -148,7 +154,7 @@ func filesOf(c *config.Config, name string) (ServiceFiles, error) {
 			gen = files.Caddyfile
 		}
 		if c.Gateway.Kind != config.NoGateway {
-			m := mountOf(c, gen, "", "generated", true)
+			m := mountOf(c, gen, "", "generated", true, walk)
 			m.Source = "./" + relOf(c.Root, gen)
 			for i := range m.Files {
 				m.Files[i].Generated = true
@@ -176,7 +182,7 @@ func volumeParts(v any) (src, dst string, ro bool) {
 	return src, dst, ro
 }
 
-func mountOf(c *config.Config, src, dst, kind string, ro bool) Mount {
+func mountOf(c *config.Config, src, dst, kind string, ro, walk bool) Mount {
 	abs := c.Abs(src)
 	if filepath.IsAbs(src) && within(c.Root, abs) {
 		// A compose workspace's model has absolute paths: shown as the workspace's.
@@ -200,12 +206,15 @@ func mountOf(c *config.Config, src, dst, kind string, ro bool) Mount {
 		return m
 	}
 	m.Kind = "dir"
+	if !walk {
+		return m
+	}
 	_ = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			if p != abs && (d.Name() == ".git" || d.Name() == "node_modules") {
+			if p != abs && skippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -318,7 +327,7 @@ func (s *Stack) owner(path string) (*config.Config, Mount, error) {
 		names = append(names, svc.Name)
 	}
 	for _, name := range names {
-		files, err := filesOf(c, name)
+		files, err := filesIn(c, name, false)
 		if err != nil {
 			continue
 		}
@@ -462,7 +471,7 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	files, err := filesOf(c, name)
+	files, err := filesIn(c, name, false)
 	if err != nil {
 		return "", err
 	}
