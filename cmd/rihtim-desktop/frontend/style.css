@@ -1256,3 +1256,12 @@ body.has-jobbar .toasts { bottom: 56px; }
 .gt-pn { flex: none; width: 5ch; padding-right: 2ch; text-align: right; color: var(--code-gutter); user-select: none; }
 .gt-pl.hit .gt-pn { color: var(--code-curnum); }
 .gt-pt { flex: 1; }
+.gt-pop { position: relative; }
+.gt-rs { position: absolute; z-index: 2; }
+.gt-rs-l, .gt-rs-r { top: 0; bottom: 8px; width: 6px; cursor: ew-resize; }
+.gt-rs-l { left: 0; } .gt-rs-r { right: 0; }
+.gt-rs-b { left: 8px; right: 8px; bottom: 0; height: 6px; cursor: ns-resize; }
+.gt-rs-lb, .gt-rs-rb { bottom: 0; width: 12px; height: 12px; }
+.gt-rs-lb { left: 0; cursor: nesw-resize; } .gt-rs-rb { right: 0; cursor: nwse-resize; }
+body.gt-resizing, body.gt-resizing * { user-select: none !important; }
+body.gt-rs-h * { cursor: ew-resize !important; } body.gt-rs-v * { cursor: ns-resize !important; } body.gt-rs-d * { cursor: nwse-resize !important; }
