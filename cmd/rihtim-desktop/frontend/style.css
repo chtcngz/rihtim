@@ -1,3 +1,8 @@
+/* JetBrains Mono (SIL Open Font License, vendor/fonts/JetBrainsMono-OFL.txt): the editors' font,
+   bundled, so it is the same on every machine; one installed is used first. */
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-style: normal; font-display: block; src: local("JetBrains Mono"), local("JetBrainsMono-Regular"), url("vendor/fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-style: normal; font-display: block; src: local("JetBrains Mono Bold"), local("JetBrainsMono-Bold"), url("vendor/fonts/JetBrainsMono-Bold.woff2") format("woff2"); }
+
 :root {
   color-scheme: dark;
   --bg: #0f1115;
@@ -56,6 +61,14 @@
   --code-cur: #26282e;
   --code-text: #bcbec4;
   --code-caret: #ced0d6;
+  --code-curnum: #a1a3ab;
+  --code-sel: #214283;
+  --code-guide: #393b40;
+  --code-fold: #6f737a;
+  --code-fold-hi: #ced0d6;
+  --code-folded-bg: #393b41;
+  --code-folded-text: #a1a3ab;
+  --t-comment-style: normal;
   --t-key: #cf8e6d;
   --t-comment: #7a7e85;
   --t-str: #6aab73;
@@ -113,11 +126,19 @@
   --hint: #8a8f99;
   --icon: #6e737c;
   --code-bg: #ffffff;
-  --code-line: #ebedf0;
-  --code-gutter: #a3a8b0;
-  --code-cur: #f4f7fd;
-  --code-text: #1f2329;
-  --code-caret: #1f2329;
+  --code-line: #ebecf0;
+  --code-gutter: #aeb3c2;
+  --code-cur: #f5f8fe;
+  --code-text: #080808;
+  --code-caret: #000000;
+  --code-curnum: #767a8a;
+  --code-sel: #a6d2ff;
+  --code-guide: #e6e7eb;
+  --code-fold: #818594;
+  --code-fold-hi: #080808;
+  --code-folded-bg: #e8e9ee;
+  --code-folded-text: #6c707e;
+  --t-comment-style: italic;
   --t-key: #0033b3;
   --t-comment: #8c8c8c;
   --t-str: #067d17;
@@ -470,20 +491,39 @@ svg.fo { flex: none; width: 16px; height: 16px; color: var(--icon); }
 .fi.vol { color: #548af7; font-size: calc(12px * var(--fs)); }
 .file-head .fi { width: 18px; height: 18px; }
 
-/* the code editor: a textarea over its colored copy, with line numbers (IntelliJ's dark theme; its light one in the light theme) */
+/* the code editor: a textarea over its colored copy, with line numbers, folding chevrons and indent guides
+   (IntelliJ's New UI dark theme; its light one in the light theme) */
 :root[data-theme="light"] .code-editor { --faint: #8a909c; }
 :root[data-theme="dark"] .code-editor { --muted: #8a91a3; --faint: #5c6375; --hint: #6f737a; }
 .code-editor { flex: 1; min-height: 160px; display: flex; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); overflow: hidden; }
-.code-editor .gutter { flex: none; width: calc(var(--digits, 2) * 1ch + 30px); font: var(--ed-font) var(--mono); overflow: hidden; background: var(--code-bg); border-right: 1px solid var(--code-line); }
-.code-editor .gutter-inner { padding: 8px 12px 8px 0; text-align: right; white-space: pre; font: var(--ed-font)/var(--ed-line) var(--mono); color: var(--code-gutter); user-select: none; will-change: transform; }
+.code-editor .gutter { position: relative; flex: none; width: calc(var(--digits, 2) * 1ch + 40px); font: var(--ed-font) var(--mono); overflow: hidden; background: var(--code-bg); }
+.code-editor .gutter-inner { padding: 8px 24px 8px 0; text-align: right; white-space: pre; font: var(--ed-font)/var(--ed-line) var(--mono); color: var(--code-gutter); user-select: none; will-change: transform; }
+/* the caret line's number, brighter (over the number under it) */
+.code-editor .curnum { position: absolute; left: 0; right: 24px; top: 0; height: var(--ed-line); text-align: right; font: var(--ed-font)/var(--ed-line) var(--mono); color: var(--code-curnum); background: var(--code-bg); pointer-events: none; user-select: none; }
+.code-editor:not(:focus-within) .curnum { display: none; }
+/* the folding chevrons: a block's always when folded, the others while the mouse is over the gutter */
+.code-editor .fold-col { position: absolute; top: 0; right: 4px; bottom: 0; width: 16px; }
+.code-editor .fold-col .fm { position: absolute; left: 0; width: 16px; height: var(--ed-line); cursor: pointer; background: var(--code-fold); -webkit-mask: var(--chev-down) center / 12px 12px no-repeat; mask: var(--chev-down) center / 12px 12px no-repeat; opacity: 0; transition: opacity .12s; }
+.code-editor .fold-col .fm.folded { -webkit-mask-image: var(--chev-right); mask-image: var(--chev-right); opacity: 1; }
+.code-editor .gutter:hover .fold-col .fm { opacity: 1; }
+.code-editor .fold-col .fm:hover { background: var(--code-fold-hi); }
+.code-editor { --chev-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); --chev-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 4l4 4-4 4' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+/* "…" after a folded line: a click opens it */
+.code-editor .foldph { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.code-editor .foldph > div { position: absolute; height: calc(var(--ed-line) - 4px); margin-top: 2px; padding: 0 5px; border-radius: 3px; background: var(--code-folded-bg); color: var(--code-folded-text); font: var(--ed-font)/calc(var(--ed-line) - 4px) var(--mono); white-space: pre; cursor: pointer; pointer-events: auto; user-select: none; }
+.code-editor .foldph > div:hover { color: var(--code-text); }
+/* the indent guides: a thin line down each indentation level (the lines in view: editor.js) */
+.code-editor .guides { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.code-editor .guides > div { position: absolute; width: 1px; background: var(--code-guide); }
 .code-editor .code-area { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .code-editor .curline { position: absolute; left: 0; right: 0; top: 0; height: var(--ed-line); background: var(--code-cur); pointer-events: none; }
 .code-editor:not(:focus-within) .curline { display: none; }
-.code-editor pre.hl { position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; background: none; border: 0; }
+/* the colored copy is over the textarea (it takes no clicks): the selection goes under the text, as in IntelliJ */
+.code-editor pre.hl { position: absolute; inset: 0; z-index: 1; margin: 0; overflow: hidden; pointer-events: none; background: none; border: 0; }
 .code-editor pre.hl code, .code-area textarea.code-input { font: var(--ed-font)/var(--ed-line) var(--mono); font-variant-ligatures: none; tab-size: 4; letter-spacing: 0; }
 .code-editor pre.hl code { display: block; width: max-content; min-width: 100%; padding: 8px 14px 8px 12px; white-space: pre; color: var(--code-text); will-change: transform; }
 .code-area textarea.code-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 8px 14px 8px 12px; border: 0; border-radius: 0; background: transparent; color: transparent; caret-color: var(--code-caret); white-space: pre; overflow: auto; resize: none; outline: none; }
-.code-area textarea.code-input::selection { background: rgba(46, 92, 184, .45); color: transparent; }
+.code-area textarea.code-input::selection { background: var(--code-sel); color: transparent; }
 .code-area textarea.code-input[readonly] { caret-color: transparent; }
 /* the syntax check: the line it found wrong, and its message at the bottom */
 .code-editor.has-problem { border-color: rgba(240, 98, 109, .55); }
@@ -492,7 +532,7 @@ svg.fo { flex: none; width: 16px; height: 16px; color: var(--icon); }
 .code-editor .code-problem[hidden] { display: none; }
 pre.code-block { color: var(--code-text); background: var(--code-bg); }
 .t-key { color: var(--t-key); }
-.t-comment { color: var(--t-comment); font-style: italic; }
+.t-comment { color: var(--t-comment); font-style: var(--t-comment-style, normal); }
 .t-str { color: var(--t-str); }
 .t-num { color: var(--t-num); }
 .t-kw { color: var(--t-kw); }
