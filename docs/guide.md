@@ -139,12 +139,13 @@ The workspace's files can be reached as in IntelliJ IDEA, from any screen (`Cmd`
 
 | Key | |
 |---|---|
+| `Ctrl+K` | A service: each row shows its state, image (or built ref and commit), address or local port, CPU and memory, changed variables and profiles; it finds by name, image or profile. |
 | `Ctrl+N` | A file by its name: the letters in order are enough (`dcy` finds `docker-compose.yml`), a `/` searches the path, `name:12` goes to line 12. |
 | `Ctrl+E` | The last 20 files opened or saved in this workspace; the one before the open file is picked, so `Ctrl+E`, `Enter` goes back to it. |
 | `Ctrl+Shift+F` | Find a text in every file, as it is typed (`Alt+C` match case, `Alt+W` whole words, `Alt+X` regex). The matches are listed with a preview of the picked one; `Enter` or a double click opens the file at the match. |
 | `Ctrl+Shift+R` | The same, with a line to replace: `Enter` there replaces in the picked match's file, **Replace All** in every file listed (after a confirmation). Each file is saved as its editor saves it, once its new text still reads as YAML, JSON or env; generated files and files outside the workspace are left as they are. |
 
-Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most.
+Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most. Each popup is resized by dragging an edge or a bottom corner and opens at that size next time; `Esc` closes it.
 
 ---
 

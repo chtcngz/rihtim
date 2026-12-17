@@ -207,7 +207,8 @@ function renderSidebar() {
   const ws = state.workspace;
   const gateway = ws && ws.gatewayKind !== "none" && ws.gatewayUrl;
   $("#gateway-link").hidden = !gateway;
-  $("#gateway-link").textContent = gateway ? ws.gatewayUrl.replace("http://", "").replace(":80/", "/") : "";
+  $("#gateway-link").textContent = gateway ? "Gateway" : "";
+  $("#gateway-link").title = gateway ? `${ws.gatewayUrl} · its routes in the Traefik tab` : "";
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
@@ -2952,7 +2953,18 @@ document.addEventListener("click", async (ev) => {
   const d = el.dataset;
   const name = state.selected;
 
-  if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) return api().OpenURL(state.workspace.gatewayUrl);
+  if (el.id === "gateway-link" && state.workspace?.gatewayUrl && !el.hidden) {
+    // The gateway's root is often nobody's route (a 404): its Traefik tab lists the routes instead.
+    const gw = gatewayName();
+    if (gw !== state.selected) {
+      if (!await canLeave(false)) return;
+      resetService();
+      state.selected = gw;
+    }
+    state.view = "service";
+    state.tab = "traefik";
+    return render();
+  }
   if (d.open) return api().OpenURL(d.open);
   if (d.select) {
     if (state.selected !== d.select) {
@@ -3303,7 +3315,8 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   const mod = ev.ctrlKey || ev.metaKey;
-  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm")) {
+  // Ctrl+K opens the services' popup (goto.js); here only when another dialog is open over the screen.
+  if (mod && ev.key.toLowerCase() === "k" && !ev.target.closest(".code-editor, .xterm") && !document.querySelector(".modal-back")) {
     ev.preventDefault();
     $("#service-search").focus();
     $("#service-search").select();
