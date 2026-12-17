@@ -111,10 +111,17 @@ type ReplaceResult struct {
 	Errors []string `json:"errors"`
 }
 
+// ReplaceTarget: a file, and the matches in it to replace (those the search listed and the developer
+// kept); none listed: every match.
+type ReplaceTarget struct {
+	Path string          `json:"path"`
+	At   []stack.MatchAt `json:"at"`
+}
+
 // ReplaceInFiles replaces q's matches in the files given (Ctrl+Shift+R): each is saved as its editor
 // saves it, once its new text reads as its kind (YAML, JSON, env); one that does not is left as it
 // was and named in Errors. rihtim.yaml and .env are saved together, once valid together.
-func (a *App) ReplaceInFiles(q stack.FindQuery, with string, paths []string, root string) (ReplaceResult, error) {
+func (a *App) ReplaceInFiles(q stack.FindQuery, with string, targets []ReplaceTarget, root string) (ReplaceResult, error) {
 	s, err := a.forSave(root)
 	if err != nil {
 		return ReplaceResult{}, err
@@ -126,7 +133,8 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, paths []string, roo
 	out := ReplaceResult{Errors: []string{}}
 	conf := map[string]string{}
 	confN := 0
-	for _, p := range paths {
+	for _, t := range targets {
+		p := t.Path
 		f, ok := fileIn(files, p)
 		if !ok {
 			out.Errors = append(out.Errors, p+": not a file of the workspace")
@@ -141,7 +149,7 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, paths []string, roo
 			out.Errors = append(out.Errors, f.Rel+": "+err.Error())
 			continue
 		}
-		text, n, err := stack.ReplaceText(string(data), q, with)
+		text, n, err := stack.ReplaceAt(string(data), q, with, t.At)
 		if err != nil {
 			return out, err
 		}

@@ -1,4 +1,5 @@
 // The workspace's files as one project, with IntelliJ IDEA's keys (Cmd on macOS):
+//   Shift Shift     search everywhere: services, files, actions and text, a tab for each
 //   Ctrl+K          a service, with its state, image, address and load at a glance
 //   Ctrl+N          a file by its name ("name:12" goes to line 12)
 //   Ctrl+E          the files worked on last (at most 20), the one before the open file first
@@ -18,7 +19,7 @@ const GT_RECENT_MAX = 20;
 const GT_LIST_MAX = 200; // Ctrl+N rows shown
 
 // The search's last query and options: the next Ctrl+Shift+F starts with them, as in IntelliJ.
-const gtFind = { text: "", with: "", case: false, word: false, regex: false };
+const gtFind = { text: "", with: "", case: false, word: false, regex: false, mask: "", service: "" };
 let gt = null; // the open popup: { kind: files | recent | find, ... }
 
 // --- the files worked on last (Ctrl+E) ------------------------------------------------------------------
@@ -31,12 +32,15 @@ function gtRecent() {
 
 const gtSame = (a, b) => (a.config && b.config ? a.config === b.config : !!a.path && a.path === b.path && !a.config && !b.config);
 
-// recentTouch puts a file on top of the recent files: opened, or saved. entry: { path, rel, service }
-// for a service's file, { config: rihtim | env | file:<path>, rel } for one of the configuration's.
+// recentTouch puts a file on top of the recent files: opened, or saved (edited: true). entry: { path,
+// rel, service } for a service's file, { config: rihtim | env | file:<path>, rel } for one of the
+// configuration's.
 function recentTouch(entry) {
   if (!entry || !(entry.path || entry.config) || !state.workspace || !state.workspace.root) return;
-  const list = gtRecent().filter((x) => !gtSame(x, entry));
-  list.unshift({ path: entry.path || "", rel: entry.rel || entry.path || "", service: entry.service || "", config: entry.config || "" });
+  const before = gtRecent(), old = before.find((x) => gtSame(x, entry));
+  const list = before.filter((x) => !gtSame(x, entry));
+  // edited: saved from the app once at least (Ctrl+E's "edited only").
+  list.unshift({ path: entry.path || "", rel: entry.rel || entry.path || "", service: entry.service || "", config: entry.config || "", edited: !!(entry.edited || (old && old.edited)) });
   try { localStorage.setItem(gtRecentKey(), JSON.stringify(list.slice(0, GT_RECENT_MAX))); } catch (e) { /* a nicety */ }
 }
 
@@ -114,6 +118,7 @@ async function gtOpen(file, pos) {
 
 function gtClose() {
   if (!gt) return;
+  if (gt.kind === "find" && gt.result && gt.result.matches.length) gtRemember();
   const back = gt.back, before = gt.before;
   gt = null;
   back.remove();
@@ -130,7 +135,13 @@ function gtShell(kind, html) {
   back.addEventListener("mousedown", (ev) => {
     if (ev.target === back) return gtClose();
     const h = ev.target.closest("[data-gt-rs]");
-    if (h) gtResize(ev, h.dataset.gtRs);
+    if (h) return gtResize(ev, h.dataset.gtRs);
+    if (ev.button === 0 && ev.target.closest(".gt-head") && !ev.target.closest("button, input, select, label")) gtDrag(ev);
+  });
+  back.addEventListener("dblclick", (ev) => {
+    if (!ev.target.closest(".gt-head") || ev.target.closest("button, input, select, label")) return;
+    gtSaveSize(kind, { x: 0, y: 0 });
+    back.firstElementChild.style.transform = "";
   });
   document.body.appendChild(back);
   gt = { kind, key: kind, back, before, sel: 0, rows: [] };
@@ -147,9 +158,18 @@ const gtSizes = () => { try { return JSON.parse(localStorage.getItem(GT_SIZE_KEY
 function gtSize(pop, kind) {
   const z = gtSizes()[kind];
   if (!z) return;
-  pop.style.width = Math.min(z.w, window.innerWidth - 40) + "px";
-  pop.style.height = Math.min(z.h, window.innerHeight - pop.getBoundingClientRect().top - 20) + "px";
-  pop.style.maxHeight = "none";
+  if (z.w) {
+    pop.style.width = Math.min(z.w, window.innerWidth - 40) + "px";
+    pop.style.height = Math.min(z.h, window.innerHeight - pop.getBoundingClientRect().top - 20) + "px";
+    pop.style.maxHeight = "none";
+  }
+  if (z.x || z.y) {
+    // Where it was moved to, its title kept in the window.
+    const r = pop.getBoundingClientRect();
+    const x = Math.max(-r.left - r.width + 120, Math.min(window.innerWidth - r.left - 120, z.x || 0));
+    const y = Math.max(-r.top, Math.min(window.innerHeight - r.top - 40, z.y || 0));
+    pop.style.transform = `translate(${x}px, ${y}px)`;
+  }
 }
 
 // gtResize follows the mouse from an edge (l, r, b) or a corner (lb, rb) of the open popup. The popup
@@ -174,9 +194,8 @@ function gtResize(ev, edge) {
     window.removeEventListener("mousemove", move, true);
     window.removeEventListener("mouseup", up, true);
     document.body.classList.remove("gt-resizing", "gt-rs-v", "gt-rs-h", "gt-rs-d");
-    const r = pop.getBoundingClientRect(), all = gtSizes();
-    all[kind] = { w: Math.round(r.width), h: Math.round(r.height) };
-    try { localStorage.setItem(GT_SIZE_KEY, JSON.stringify(all)); } catch (e) { /* a nicety */ }
+    const r = pop.getBoundingClientRect();
+    gtSaveSize(kind, { w: Math.round(r.width), h: Math.round(r.height) });
     if (gt && gt.kind === "find") gtPreview();
   };
   window.addEventListener("mousemove", move, true);
@@ -350,21 +369,31 @@ function gtServicesPaint(first = false) {
 // --- Ctrl+E: the files worked on last --------------------------------------------------------------------
 
 function gtRecentOpen() {
-  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">Recent Files</span><span class="gt-sub">${GT_KEY.mod}E · the last ${GT_RECENT_MAX}</span></div>
+  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">Recent Files</span><span class="gt-sub">${GT_KEY.mod}E · the last ${GT_RECENT_MAX}</span><span class="spacer"></span>
+      <label class="check gt-sub" title="Only the files saved from the app (${GT_KEY.mod}E again)"><input type="checkbox" class="gt-edited"> Show edited only</label></div>
     <input type="text" class="gt-q" placeholder="Type to filter" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   const q = g.back.querySelector(".gt-q");
   g.all = gtRecent();
   q.addEventListener("input", () => gtRecentPaint());
+  g.back.querySelector(".gt-edited").addEventListener("change", () => { gtRecentPaint(); q.focus(); });
   gtRecentPaint(true);
   q.focus();
+}
+
+// gtEditedOnly: Ctrl+E on the open popup shows the edited files only, or all again.
+function gtEditedOnly() {
+  const box = gt.back.querySelector(".gt-edited");
+  box.checked = !box.checked;
+  gtRecentPaint();
 }
 
 function gtRecentPaint(first = false) {
   const g = gt, list = g.back.querySelector(".gt-list");
   const q = g.back.querySelector(".gt-q").value.trim().toLowerCase();
   const cur = gtCurrent();
-  g.rows = g.all.map((x) => ({ x, r: q ? gtScore(q, { rel: x.rel || x.config }) : { hits: [] } })).filter((r) => r.r);
+  const edited = g.back.querySelector(".gt-edited").checked;
+  g.rows = g.all.filter((x) => !edited || x.edited).map((x) => ({ x, r: q ? gtScore(q, { rel: x.rel || x.config }) : { hits: [] } })).filter((r) => r.r);
   // As in IntelliJ, the file before the open one is picked: Ctrl+E, Enter goes back to it.
   g.sel = first && !q && g.rows.length > 1 && cur && gtSame(g.rows[0].x, cur) ? 1 : 0;
   list.innerHTML = g.rows.length
@@ -374,10 +403,45 @@ function gtRecentPaint(first = false) {
       return `<div class="gt-row ${i === g.sel ? "sel" : ""}" data-i="${i}">${fileIcon(name)}<span class="gt-name">${q && !rel.includes("/") ? gtMark(name, r.r.hits) : esc(name)}</span>
         <span class="gt-dir">${esc(gtDir(rel))}</span><span class="gt-where">${open ? "open · " : ""}${esc(gtWhere(r.x))}</span></div>`;
     }).join("")
-    : `<div class="gt-empty">${g.all.length ? "Nothing found" : "No file opened yet in this workspace"}</div>`;
+    : `<div class="gt-empty">${edited && !q ? "No file saved from the app yet" : g.all.length ? "Nothing found" : "No file opened yet in this workspace"}</div>`;
 }
 
 // --- Ctrl+Shift+F / Ctrl+Shift+R: find and replace in files ------------------------------------------------
+// As IntelliJ's: the scope (every file, the configuration, one service) and a file mask narrow the
+// search; an editor's unsaved text is searched in place of its file's. A match is left out of the list
+// with Delete (or its ×), and Replace changes the picked match only, Replace in file the file's listed
+// ones, Replace All every one listed. Alt+↑ / Alt+↓ (or the ⌕ icon) go through the last searches.
+
+const GT_HISTORY_KEY = "rihtim.findHistory";
+const GT_HISTORY_MAX = 20;
+const gtHistory = () => { try { return JSON.parse(localStorage.getItem(GT_HISTORY_KEY) || "[]"); } catch (e) { return []; } };
+
+// gtRemember puts the search on top of the history.
+function gtRemember() {
+  const t = gtFind.text;
+  if (!t) return;
+  const list = [t, ...gtHistory().filter((x) => x !== t)].slice(0, GT_HISTORY_MAX);
+  try { localStorage.setItem(GT_HISTORY_KEY, JSON.stringify(list)); } catch (e) { /* a nicety */ }
+}
+
+// gtDrafts: the texts the editors hold unsaved, by path (the search reads them in place of the files').
+function gtDrafts(files) {
+  const out = {};
+  const f = state.files;
+  if (f && f.path && f.draft != null && f.draft !== f.content) out[f.path] = f.draft;
+  const c = state.config, d = state.configDraft;
+  if (c && d && files) {
+    for (const [k, v] of Object.entries(d)) {
+      if (v === c[k]) continue;
+      const x = k === "rihtim" || k === "env" ? files.find((x) => x.config === k)
+        : k.startsWith("file:") ? files.find((x) => x.rel === k.slice(5).replace(/^\.\//, "")) : null;
+      if (x) out[x.path] = v;
+    }
+  }
+  return out;
+}
+
+const gtQuery = (drafts) => ({ text: gtFind.text, case: gtFind.case, word: gtFind.word, regex: gtFind.regex, mask: gtFind.mask, service: gtFind.service, drafts: drafts || {} });
 
 function gtFindOpen(replace) {
   // The editor's selection (one line) is what to find, as in IntelliJ.
@@ -386,31 +450,46 @@ function gtFindOpen(replace) {
     const s = shown(a).slice(a.selectionStart, a.selectionEnd);
     if (!s.includes("\n") && s.length < 300) gtFind.text = s;
   }
+  if (gtFind.service && gtFind.service !== "@config" && !svc(gtFind.service)) gtFind.service = "";
   const tog = (k, label, title, key) => `<button class="gt-tog ${gtFind[k] ? "on" : ""}" data-gt-tog="${k}" title="${title} (${GT_KEY.alt}${key})">${label}</button>`;
+  const scopes = [["", "All files"], ["@config", "Configuration"], ...(state.services || []).map((s) => [s.name, s.label])];
   const g = gtShell("find", `<div class="gt-head"><span class="gt-title">${replace ? "Replace in Files" : "Find in Files"}</span><span class="gt-sub gt-count"></span><span class="spacer"></span>
       <span class="gt-sub">${GT_KEY.mod}${GT_KEY.shift}F find · ${GT_KEY.mod}${GT_KEY.shift}R replace</span></div>
-    <div class="gt-qrow"><span class="gt-ico">⌕</span><input type="text" class="gt-q" placeholder="Text to find" spellcheck="false" autocomplete="off">
+    <div class="gt-frow">
+      <label>In <select class="gt-scope">${scopes.map(([v, l]) => `<option value="${esc(v)}" ${v === gtFind.service ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label>File mask <input type="text" class="gt-mask" placeholder="*.yml, !*.env" spellcheck="false" autocomplete="off"></label>
+    </div>
+    <div class="gt-qrow"><button class="gt-ico gt-hist-btn" data-gt-history title="The last searches (${GT_KEY.alt}↑ / ${GT_KEY.alt}↓)">⌕▾</button><input type="text" class="gt-q" placeholder="Text to find" spellcheck="false" autocomplete="off">
       ${tog("case", "Cc", "Match case", "C")}${tog("word", "W", "Words", "W")}${tog("regex", ".*", "Regex", "X")}</div>
-    ${replace ? `<div class="gt-qrow"><span class="gt-ico">⇄</span><input type="text" class="gt-rq" placeholder="Replace with" spellcheck="false" autocomplete="off">
-      <button class="btn" data-gt-replace="file" title="Every match in the picked match's file">Replace in file</button>
-      <button class="btn primary" data-gt-replace="all">Replace All</button></div>` : ""}
-    <div class="gt-list"></div>
+    ${replace ? `<div class="gt-qrow"><span class="gt-ico">⇄</span><input type="text" class="gt-rq" placeholder="Replace with (Enter: the picked match)" spellcheck="false" autocomplete="off">
+      <button class="btn" data-gt-replace="one" title="The picked match only, then the next (Enter)">Replace</button>
+      <button class="btn" data-gt-replace="file" title="The matches listed in the picked match's file">Replace in file</button>
+      <button class="btn primary" data-gt-replace="all" title="Every match listed (${GT_KEY.mod}${GT_KEY.alt}Enter)">Replace All</button></div>` : ""}
+    <div class="gt-list" tabindex="-1"></div>
     <div class="gt-preview"></div>`);
   g.replace = replace;
   g.key = replace ? "replace" : "find";
   g.seq = 0;
+  g.hist = -1;
   g.texts = new Map();
-  const q = g.back.querySelector(".gt-q");
+  g.excluded = new Set();
+  const q = g.back.querySelector(".gt-q"), mask = g.back.querySelector(".gt-mask");
   q.value = gtFind.text;
+  mask.value = gtFind.mask;
   if (replace) g.back.querySelector(".gt-rq").value = gtFind.with;
-  q.addEventListener("input", () => { gtFind.text = q.value; gtFindRun(); });
+  q.addEventListener("input", () => { gtFind.text = q.value; g.hist = -1; gtFindRun(); });
+  mask.addEventListener("input", () => { gtFind.mask = mask.value; gtFindRun(); });
+  g.back.querySelector(".gt-scope").addEventListener("change", (ev) => { gtFind.service = ev.target.value; gtFindRun(0); });
   if (replace) g.back.querySelector(".gt-rq").addEventListener("input", (ev) => { gtFind.with = ev.target.value; });
   q.focus();
   q.select();
   gtFindRun(0);
 }
 
-function gtFindRun(delay = 120) {
+// The match a row is, as a key (the left-out ones are kept by it while the search runs again).
+const gtMatchKey = (m) => `${m.path}\n${m.line}\n${m.col}`;
+
+function gtFindRun(delay = 120, keepSel = false) {
   const g = gt;
   clearTimeout(g.timer);
   const seq = ++g.seq;
@@ -425,9 +504,14 @@ function gtFindRun(delay = 120) {
   }
   count.innerHTML = `<span class="spinner"></span>`;
   g.timer = setTimeout(async () => {
+    if (!g.files) {
+      try { g.files = await api().WorkspaceFiles(); } catch (e) { g.files = []; }
+      if (gt !== g || g.seq !== seq) return;
+    }
+    const drafts = gtDrafts(g.files);
     let r;
     try {
-      r = await api().FindInFiles({ text: gtFind.text, case: gtFind.case, word: gtFind.word, regex: gtFind.regex });
+      r = await api().FindInFiles(gtQuery(drafts));
     } catch (e) {
       if (gt !== g || g.seq !== seq) return; // a newer search stopped this one
       g.rows = [];
@@ -438,45 +522,55 @@ function gtFindRun(delay = 120) {
       return;
     }
     if (gt !== g || g.seq !== seq) return;
-    if (!g.files) {
-      try { g.files = await api().WorkspaceFiles(); } catch (e) { g.files = []; }
-      if (gt !== g || g.seq !== seq) return;
-    }
     g.byPath = new Map(g.files.map((x) => [x.path, x]));
+    g.drafts = drafts;
     g.result = r;
-    g.texts.clear();
-    gtFindPaint();
+    g.texts = new Map(Object.entries(drafts));
+    gtFindPaint(keepSel ? g.sel : 0);
   }, delay);
 }
 
-function gtFindPaint() {
+function gtFindPaint(sel = 0) {
   const g = gt, r = g.result;
-  const n = r.matches.length;
-  g.back.querySelector(".gt-count").textContent = n
-    ? `${r.truncated ? "over " : ""}${n} match${n > 1 ? "es" : ""} in ${r.files}${r.truncated ? "+" : ""} file${r.files > 1 ? "s" : ""}`
+  g.rows = r.matches.filter((m) => !g.excluded.has(gtMatchKey(m))).map((m) => ({ m, x: g.byPath.get(m.path) || { path: m.path, rel: m.path } }));
+  const n = g.rows.length, out = r.matches.length - n;
+  const files = new Set(g.rows.map((row) => row.m.path)).size;
+  g.back.querySelector(".gt-count").textContent = n || out
+    ? `${r.truncated ? "over " : ""}${n} match${n === 1 ? "" : "es"} in ${files}${r.truncated ? "+" : ""} file${files === 1 ? "" : "s"}${out ? ` · ${out} left out` : ""}`
     : `no match in ${r.searched} file${r.searched === 1 ? "" : "s"}`;
-  g.rows = r.matches.map((m) => ({ m, x: g.byPath.get(m.path) || { path: m.path, rel: m.path } }));
-  g.sel = 0;
+  g.sel = Math.max(0, Math.min(sel, n - 1));
   const list = g.back.querySelector(".gt-list");
   list.innerHTML = n
     ? g.rows.map(({ m, x }, i) => {
       const p = m.preview;
       const line = `${esc(p.slice(0, m.pstart))}<mark>${esc(p.slice(m.pstart, m.pstart + m.plen))}</mark>${esc(p.slice(m.pstart + m.plen))}`;
-      return `<div class="gt-row ${i === 0 ? "sel" : ""}" data-i="${i}"><span class="gt-line">${line}</span>
-        <span class="gt-file" title="${esc(x.rel)}">${esc(baseName(x.rel))} <span class="gt-ln">${m.line}</span></span></div>`;
-    }).join("") + (r.truncated ? `<div class="gt-more">The first ${n} matches: make the search narrower to see the rest</div>` : "")
-    : `<div class="gt-empty">Nothing found</div>`;
+      const unsaved = g.drafts && m.path in g.drafts;
+      return `<div class="gt-row ${i === g.sel ? "sel" : ""}" data-i="${i}"><span class="gt-line">${line}</span>
+        <span class="gt-file" title="${esc(x.rel)}${unsaved ? " · unsaved changes searched" : ""}">${unsaved ? "● " : ""}${esc(baseName(x.rel))} <span class="gt-ln">${m.line}</span></span>
+        <button class="gt-x" data-gt-exclude="${i}" title="Leave it out of the list (Delete)">×</button></div>`;
+    }).join("") + (r.truncated ? `<div class="gt-more">The first ${r.matches.length} matches: make the search narrower to see the rest</div>` : "")
+    : `<div class="gt-empty">${out ? "Every match is left out" : "Nothing found"}</div>`;
+  const row = list.querySelector(".gt-row.sel");
+  if (row && sel) row.scrollIntoView({ block: "nearest" });
   gtPreview();
+}
+
+// gtExclude leaves the picked match out of the list (and out of a replace).
+function gtExclude(i = gt.sel) {
+  const g = gt, row = g.rows[i];
+  if (!row) return;
+  g.excluded.add(gtMatchKey(row.m));
+  gtFindPaint(i);
 }
 
 // gtPreview shows the picked match in its file: the lines around it, colored as in the editor.
 async function gtPreview() {
   const g = gt, row = g.rows[g.sel], box = g.back.querySelector(".gt-preview");
+  if (!box) return;
   if (!row) { box.innerHTML = ""; return; }
   const { m, x } = row;
   let text = g.texts.get(m.path);
   if (text === undefined) {
-    box.dataset.for = m.path;
     try { text = await api().SearchPreview(m.path); } catch (e) { text = null; }
     if (gt !== g) return;
     g.texts.set(m.path, text);
@@ -493,54 +587,87 @@ async function gtPreview() {
       : highlight(l, lang, false);
     html += `<div class="gt-pl ${i === m.line - 1 ? "hit" : ""}"><span class="gt-pn">${i + 1}</span><span class="gt-pt">${body || " "}</span></div>`;
   }
-  box.innerHTML = `<div class="gt-ph">${fileIcon(baseName(x.rel))}<span class="mono">${esc(x.rel)}</span><span class="spacer"></span><span class="dim small">${esc(gtWhere(x))}${x.readOnly ? " · read-only" : ""}</span></div>
+  const unsaved = g.drafts && m.path in g.drafts;
+  box.innerHTML = `<div class="gt-ph">${fileIcon(baseName(x.rel))}<span class="mono">${esc(x.rel)}</span>${unsaved ? `<span class="tag">unsaved</span>` : ""}<span class="spacer"></span><span class="dim small">${esc(gtWhere(x))}${x.readOnly ? " · read-only" : ""}</span></div>
     <div class="gt-pcode">${html || `<div class="gt-empty">Cannot be read</div>`}</div>`;
   const code = box.querySelector(".gt-pcode"), hit = code.querySelector(".gt-pl.hit");
   if (hit) code.scrollTop = Math.max(0, hit.offsetTop - code.clientHeight / 3);
 }
 
+// gtReplace replaces the matches listed: one (the picked), file (the picked one's file) or all.
 async function gtReplace(scope) {
   const g = gt;
   if (!g || !g.result || !g.rows.length) return;
   const row = g.rows[g.sel];
-  const files = scope === "file" ? [row.x] : [...new Map(g.rows.map((r) => [r.x.path, r.x])).values()];
-  const paths = files.filter((x) => !x.readOnly).map((x) => x.path);
-  const skipped = files.length - paths.length;
-  const matches = g.rows.filter((r) => paths.includes(r.x.path)).length;
-  if (!paths.length) return toast("Read-only", "Rıhtım does not write generated files or files out of the workspace.", "error");
+  const rows = scope === "one" ? [row] : scope === "file" ? g.rows.filter((r) => r.m.path === row.m.path) : g.rows;
+  const kept = rows.filter((r) => !r.x.readOnly);
+  if (!kept.length) return toast("Read-only", "Rıhtım does not write generated files or files out of the workspace.", "error");
   if (serviceDirty() || anyConfigDirty()) {
     return toast("Unsaved changes", "Save or revert the open editor's changes first: the replace writes the files on disk.", "error");
   }
-  const what = `${matches}${scope === "all" && g.result.truncated ? "+" : ""} match${matches > 1 ? "es" : ""} in ${paths.length} file${paths.length > 1 ? "s" : ""}`;
-  const note = [
-    `"${gtFind.text}" becomes "${gtFind.with}".`,
-    skipped ? `${skipped} read-only file${skipped > 1 ? "s are" : " is"} left out.` : "",
-    scope === "all" && g.result.truncated ? "Only the files listed are changed: the search found more than it lists." : "",
-    "A file whose new text no longer reads as YAML, JSON or env is left as it was.",
-  ].filter(Boolean).join("\n\n");
-  g.back.style.visibility = "hidden";
-  const ok = await askConfirm(`Replace ${what}?`, note, { ok: "Replace", danger: false });
-  if (gt !== g) return;
-  g.back.style.visibility = "";
-  g.back.querySelector(".gt-rq").focus();
-  if (!ok) return;
+  const byPath = new Map();
+  for (const r of kept) {
+    if (!byPath.has(r.m.path)) byPath.set(r.m.path, []);
+    byPath.get(r.m.path).push({ line: r.m.line, col: r.m.col });
+  }
+  const targets = [...byPath].map(([path, at]) => ({ path, at }));
+  if (scope !== "one") {
+    const skipped = new Set(rows.filter((r) => r.x.readOnly).map((r) => r.m.path)).size;
+    const what = `${kept.length} match${kept.length > 1 ? "es" : ""} in ${targets.length} file${targets.length > 1 ? "s" : ""}`;
+    const note = [
+      `"${gtFind.text}" becomes "${gtFind.with}".`,
+      skipped ? `${skipped} read-only file${skipped > 1 ? "s are" : " is"} left out.` : "",
+      g.excluded.size ? "The matches you left out of the list stay as they are." : "",
+      scope === "all" && g.result.truncated ? "Only the matches listed are changed: the search found more than it lists." : "",
+      "A file whose new text no longer reads as YAML, JSON or env is left as it was.",
+    ].filter(Boolean).join("\n\n");
+    g.back.style.visibility = "hidden";
+    const ok = await askConfirm(`Replace ${what}?`, note, { ok: "Replace", danger: false });
+    if (gt !== g) return;
+    g.back.style.visibility = "";
+    g.back.querySelector(".gt-rq").focus();
+    if (!ok) return;
+  }
+  gtRemember();
   let r;
   try {
-    r = await api().ReplaceInFiles({ text: gtFind.text, case: gtFind.case, word: gtFind.word, regex: gtFind.regex }, gtFind.with, paths, state.workspace.root);
+    r = await api().ReplaceInFiles(gtQuery(), gtFind.with, targets, state.workspace.root);
   } catch (e) {
     return toast("Not replaced", String(e), "error");
   }
-  if (r.files) toast("Replaced", `${r.replaced} match${r.replaced === 1 ? "" : "es"} in ${r.files} file${r.files === 1 ? "" : "s"}.`);
+  if (r.files && scope !== "one") toast("Replaced", `${r.replaced} match${r.replaced === 1 ? "" : "es"} in ${r.files} file${r.files === 1 ? "" : "s"}.`);
   if (r.errors.length) toast(r.files ? "Some files were left as they were" : "Nothing replaced", r.errors.join("\n"), "error");
   // What the screen shows of the files, read again.
   state.config = null;
   state.yaml = { service: null };
   const f = state.files;
-  if (f && f.path && f.data && f.service) {
-    await loadFile(f.path);
-  }
-  if (gt === g) render();
-  if (gt === g) gtFindRun(0);
+  if (f && f.path && f.data && f.service) await loadFile(f.path);
+  if (gt !== g) return;
+  render();
+  // One replaced: the next match is picked, where this one was.
+  gtFindRun(0, scope === "one");
+}
+
+// gtHistoryStep goes through the last searches: dir 1 older, -1 newer.
+function gtHistoryStep(dir) {
+  const g = gt, list = gtHistory();
+  if (!list.length) return;
+  g.hist = Math.max(-1, Math.min(list.length - 1, g.hist + dir));
+  const q = g.back.querySelector(".gt-q");
+  q.value = gtFind.text = g.hist < 0 ? "" : list[g.hist];
+  gtFindRun(0);
+}
+
+// gtHistoryMenu shows the last searches under the ⌕ icon.
+function gtHistoryMenu() {
+  const g = gt, old = g.back.querySelector(".gt-hist");
+  if (old) return old.remove();
+  const list = gtHistory();
+  const row = g.back.querySelector(".gt-hist-btn").closest(".gt-qrow");
+  const menu = document.createElement("div");
+  menu.className = "gt-hist";
+  menu.innerHTML = list.length ? list.map((t, i) => `<button class="gt-hist-item" data-gt-hist="${i}">${esc(t)}</button>`).join("") : `<div class="gt-empty">No search yet</div>`;
+  row.appendChild(menu);
 }
 
 function gtFindKey(ev) {
@@ -548,8 +675,15 @@ function gtFindKey(ev) {
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = { KeyC: "case", KeyW: "word", KeyX: "regex" }[ev.code];
     if (k) { ev.preventDefault(); return gtToggle(k); }
+    if ((ev.key === "ArrowUp" || ev.key === "ArrowDown") && ev.target.classList.contains("gt-q")) {
+      ev.preventDefault();
+      return gtHistoryStep(ev.key === "ArrowUp" ? 1 : -1);
+    }
+    if (ev.key === "Delete") { ev.preventDefault(); return gtExclude(); }
   }
-  if (ev.key === "Tab" && g.replace) {
+  // In the list (a row clicked): Delete leaves the match out.
+  if ((ev.key === "Delete" || ev.key === "Backspace") && ev.target.classList.contains("gt-list")) { ev.preventDefault(); return gtExclude(); }
+  if (ev.key === "Tab" && g.replace && (ev.target.classList.contains("gt-q") || ev.target.classList.contains("gt-rq"))) {
     ev.preventDefault();
     const o = g.back.querySelector(ev.target.classList.contains("gt-q") ? ".gt-rq" : ".gt-q");
     o.focus();
@@ -557,7 +691,8 @@ function gtFindKey(ev) {
     return;
   }
   if (ev.key === "Enter" && ev.target.classList.contains("gt-rq") && (ev.ctrlKey || ev.metaKey) && ev.altKey) { ev.preventDefault(); return gtReplace("all"); }
-  if (ev.key === "Enter" && ev.target.classList.contains("gt-rq")) { ev.preventDefault(); return gtReplace("file"); }
+  if (ev.key === "Enter" && ev.target.classList.contains("gt-rq")) { ev.preventDefault(); return gtReplace("one"); }
+  if (ev.target.tagName === "SELECT") return;
   if (gtMove(ev)) return;
   if (ev.key === "Enter") { ev.preventDefault(); return gtPick(); }
 }
@@ -569,12 +704,222 @@ function gtToggle(k) {
   gtFindRun(0);
 }
 
+// --- Shift Shift: search everywhere -------------------------------------------------------------------------
+// As IntelliJ's Search Everywhere: one box over the services, the files, the app's actions and the
+// files' text, with a tab for each and All for the first few of each but the text. Tab / Shift+Tab go
+// from tab to tab; the tab last used opens next time.
+
+const GT_TABS = [["all", "All"], ["services", "Services"], ["files", "Files"], ["actions", "Actions"], ["text", "Text"]];
+const gtEvery = { tab: "all", q: "" };
+let gtShiftAt = 0; // the last lone Shift press: a second within 350 ms opens Search Everywhere
+
+// gtActions: what the app does, by name: its screens, the stack's buttons, the popups, the open
+// service's tabs.
+function gtActions() {
+  const click = (sel) => () => { const el = document.querySelector(sel); if (el && !el.disabled) el.click(); };
+  const K = GT_KEY;
+  const out = [
+    { label: "Start all", hint: "every service that is on", run: click('[data-action="up"]') },
+    { label: "Update all", hint: "rebuild and pull, then restart", run: click('[data-action="update-all"]') },
+    { label: "Restart the stack…", hint: "optionally deleting its data", run: click('[data-action="restart-stack"]') },
+    { label: "Stop the stack", hint: "keeping its data", run: click('[data-action="down"]') },
+    { label: "Docker", hint: "screen: containers, images, volumes, disk", run: click('[data-view="docker"]') },
+    { label: "Extensions", hint: "screen", run: click('[data-view="extensions"]') },
+    { label: "Activity", hint: "screen: tasks and audit log", run: click('[data-view="activity"]') },
+    { label: "Configuration", hint: "screen: rihtim.yaml and .env", run: click('[data-view="config"]') },
+    { label: "Workspaces", hint: "screen", run: click('[data-view="workspaces"]') },
+    { label: "Find in Files", hint: `${K.mod}${K.shift}F`, run: () => gtFindOpen(false) },
+    { label: "Replace in Files", hint: `${K.mod}${K.shift}R`, run: () => gtFindOpen(true) },
+    { label: "Go to File", hint: `${K.mod}N`, run: () => gtFiles() },
+    { label: "Recent Files", hint: `${K.mod}E`, run: () => gtRecentOpen() },
+    { label: "Go to Service", hint: `${K.mod}K`, run: () => gtServices() },
+  ];
+  const s = svc(state.selected);
+  if (s) {
+    for (const [tab, name] of serviceTabs(s)) {
+      out.push({ label: `${s.label}: ${name}`, hint: "the open service's tab", run: () => { state.view = "service"; state.tab = tab; render(); } });
+    }
+  }
+  return out;
+}
+
+function gtAllOpen() {
+  const tabs = GT_TABS.map(([k, l]) => `<button class="gt-tab ${k === gtEvery.tab ? "on" : ""}" data-gt-tab="${k}">${l}</button>`).join("");
+  const g = gtShell("all", `<div class="gt-head gt-tabs">${tabs}<span class="spacer"></span><span class="gt-sub">${GT_KEY.shift}${GT_KEY.shift.replace("+", "")} · Tab: next tab</span></div>
+    <input type="text" class="gt-q" placeholder="Services, files, actions and text" spellcheck="false" autocomplete="off">
+    <div class="gt-list"></div>`);
+  g.seq = 0;
+  g.text = new Map(); // query -> its text matches
+  const q = g.back.querySelector(".gt-q");
+  q.value = gtEvery.q;
+  q.addEventListener("input", () => { gtEvery.q = q.value; gtAllPaint(); });
+  q.focus();
+  q.select();
+  api().WorkspaceFiles().then((files) => { if (gt === g) { g.files = files; gtAllPaint(); } }, () => { if (gt === g) g.files = []; });
+  gtAllPaint();
+}
+
+function gtAllTab(tab) {
+  gtEvery.tab = tab;
+  gt.back.querySelectorAll(".gt-tab").forEach((b) => b.classList.toggle("on", b.dataset.gtTab === tab));
+  gtAllPaint();
+  gt.back.querySelector(".gt-q").focus();
+}
+
+// gtRank: the items q matches, best first (all of them, in their order, for an empty q).
+function gtRank(items, q, text) {
+  if (!q) return items.map((it) => ({ it, hits: [] }));
+  const out = [];
+  items.forEach((it, i) => {
+    const r = gtScore(q, { rel: text(it) });
+    if (r) out.push({ it, hits: r.hits, s: r.s, i });
+  });
+  return out.sort((a, b) => a.s - b.s || a.i - b.i);
+}
+
+function gtAllPaint() {
+  const g = gt, tab = gtEvery.tab, list = g.back.querySelector(".gt-list");
+  const raw = gtEvery.q.trim(), q = raw.toLowerCase();
+  const n = tab === "all" ? 6 : GT_LIST_MAX;
+  const groups = [];
+  if (tab === "all" || tab === "services") {
+    const items = gtRank(state.services || [], q, (s) => s.label + (s.name !== s.label ? " " + s.name : ""));
+    groups.push(["Services", items.slice(0, n).map(({ it, hits }) => ({ type: "service", s: it, hits })), items.length]);
+  }
+  if (tab === "all" || tab === "files") {
+    const files = g.files || [];
+    const items = q ? files.map((x) => ({ x, r: gtScore(q.replace(/\\/g, "/"), x) })).filter((y) => y.r).sort((a, b) => a.r.s - b.r.s || a.x.rel.length - b.x.rel.length)
+      : (tab === "files" ? files : []).map((x) => ({ x, r: { hits: [] } }));
+    groups.push(["Files", items.slice(0, n).map(({ x, r }) => ({ type: "file", x, hits: q.includes("/") ? [] : r.hits })), items.length, !g.files]);
+  }
+  if (tab === "all" || tab === "actions") {
+    const items = gtRank(gtActions(), q, (a) => a.label);
+    groups.push(["Actions", items.slice(0, tab === "all" && !q ? 0 : n).map(({ it, hits }) => ({ type: "action", a: it, hits })), items.length]);
+  }
+  if (tab === "text") {
+    const hit = g.text.get(raw);
+    if (raw.length >= 2 && !hit) gtAllText(raw);
+    groups.push(["Text", hit && hit.matches ? hit.matches.slice(0, n).map((m) => ({ type: "text", m, x: (g.byPath && g.byPath.get(m.path)) || { path: m.path, rel: m.path } })) : [], hit && hit.matches ? hit.matches.length : 0, raw.length >= 2 && !hit, hit && hit.error]);
+  }
+  g.rows = [];
+  let html = "";
+  for (const [name, rows, total, loading, error] of groups) {
+    if (tab === "all" && !rows.length) continue;
+    if (tab === "all") html += `<div class="gt-group">${name}${total > rows.length ? `<button class="gt-group-more" data-gt-tab="${name.toLowerCase()}">${total - rows.length} more →</button>` : ""}</div>`;
+    for (const row of rows) {
+      const i = g.rows.push(row) - 1;
+      html += gtAllRow(row, i);
+    }
+    if (tab !== "all") {
+      if (error) html += `<div class="gt-empty error">${esc(error)}</div>`;
+      else if (loading) html += `<div class="gt-empty">${loadingNote("Searching…")}</div>`;
+      else if (!rows.length) html += `<div class="gt-empty">${name === "Text" && raw.length < 2 ? "Type two letters or more to find them in the files" : "Nothing found"}</div>`;
+      else if (total > rows.length) html += `<div class="gt-more">… ${total - rows.length} more: type more of the name</div>`;
+    }
+  }
+  if (tab === "all" && !g.rows.length) html = `<div class="gt-empty">${q ? "Nothing found: the Text tab finds it in the files" : "Type a service, a file or an action"}</div>`;
+  g.sel = 0;
+  list.innerHTML = html;
+  const first = list.querySelector(".gt-row");
+  if (first) first.classList.add("sel");
+}
+
+function gtAllRow(row, i) {
+  if (row.type === "service") {
+    const s = row.s, w = displayWhere(s);
+    return `<div class="gt-row" data-i="${i}"><span class="dot ${w}"></span><span class="gt-name">${gtMark(s.label, row.hits)}</span>
+      <span class="gt-dir">${esc(gtFacts(s).join(" · "))}</span><span class="gt-where">${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span></div>`;
+  }
+  if (row.type === "file") {
+    const name = baseName(row.x.rel);
+    return `<div class="gt-row" data-i="${i}">${fileIcon(name)}<span class="gt-name">${gtMark(name, row.hits)}</span><span class="gt-dir">${esc(gtDir(row.x.rel))}</span><span class="gt-where">${esc(gtWhere(row.x))}</span></div>`;
+  }
+  if (row.type === "action") {
+    return `<div class="gt-row" data-i="${i}"><span class="gt-ico">▸</span><span class="gt-name">${gtMark(row.a.label, row.hits)}</span><span class="gt-dir"></span><span class="gt-where">${esc(row.a.hint || "")}</span></div>`;
+  }
+  const m = row.m, p = m.preview;
+  return `<div class="gt-row" data-i="${i}"><span class="gt-line">${esc(p.slice(0, m.pstart))}<mark>${esc(p.slice(m.pstart, m.pstart + m.plen))}</mark>${esc(p.slice(m.pstart + m.plen))}</span>
+    <span class="gt-file" title="${esc(row.x.rel)}">${esc(baseName(row.x.rel))} <span class="gt-ln">${m.line}</span></span></div>`;
+}
+
+// gtAllText finds the text in the files for the Text tab (a moment after the last key).
+function gtAllText(raw) {
+  const g = gt;
+  clearTimeout(g.timer);
+  const seq = ++g.seq;
+  g.timer = setTimeout(async () => {
+    if (!g.files) {
+      try { g.files = await api().WorkspaceFiles(); } catch (e) { g.files = []; }
+    }
+    let hit;
+    try {
+      hit = await api().FindInFiles({ text: raw, case: false, word: false, regex: false, mask: "", service: "", drafts: gtDrafts(g.files) });
+    } catch (e) {
+      if (gt !== g || g.seq !== seq) return;
+      hit = { error: String(e) };
+    }
+    if (gt !== g || g.seq !== seq) return;
+    g.byPath = new Map(g.files.map((x) => [x.path, x]));
+    g.text.set(raw, hit);
+    if (gtEvery.tab === "text" && gtEvery.q.trim() === raw) gtAllPaint();
+  }, 150);
+}
+
+function gtAllKey(ev) {
+  if (ev.key === "Tab") {
+    ev.preventDefault();
+    const i = GT_TABS.findIndex(([k]) => k === gtEvery.tab);
+    return gtAllTab(GT_TABS[(i + (ev.shiftKey ? GT_TABS.length - 1 : 1)) % GT_TABS.length][0]);
+  }
+  if (gtMove(ev)) return;
+  if (ev.key === "Enter") { ev.preventDefault(); gtPick(); }
+}
+
+// --- moving a popup: by its title, as IntelliJ's; it opens where it was left (a double click centers it) ---
+
+function gtDrag(ev) {
+  ev.preventDefault();
+  const pop = gt.back.firstElementChild, kind = gt.kind;
+  const at = gtSizes()[kind] || {};
+  const x0 = ev.clientX - (at.x || 0), y0 = ev.clientY - (at.y || 0);
+  const r = pop.getBoundingClientRect(), left0 = r.left - (at.x || 0), top0 = r.top - (at.y || 0);
+  let x = at.x || 0, y = at.y || 0;
+  document.body.classList.add("gt-resizing", "gt-moving");
+  const move = (e) => {
+    // Its title stays in the window.
+    x = Math.max(-left0 - r.width + 120, Math.min(window.innerWidth - left0 - 120, e.clientX - x0));
+    y = Math.max(-top0, Math.min(window.innerHeight - top0 - 40, e.clientY - y0));
+    pop.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move, true);
+    window.removeEventListener("mouseup", up, true);
+    document.body.classList.remove("gt-resizing", "gt-moving");
+    gtSaveSize(kind, { x: Math.round(x), y: Math.round(y) });
+  };
+  window.addEventListener("mousemove", move, true);
+  window.addEventListener("mouseup", up, true);
+}
+
+function gtSaveSize(kind, patch) {
+  const all = gtSizes();
+  all[kind] = { ...(all[kind] || {}), ...patch };
+  try { localStorage.setItem(GT_SIZE_KEY, JSON.stringify(all)); } catch (e) { /* a nicety */ }
+}
+
 // gtPick opens what is picked.
 function gtPick() {
   const g = gt;
   const row = g && g.rows[g.sel];
   if (!row) return;
-  if (g.kind === "find") return gtOpen(row.x, { line: row.m.line, col: row.m.col, len: row.m.len });
+  if (g.kind === "find") { gtRemember(); return gtOpen(row.x, { line: row.m.line, col: row.m.col, len: row.m.len }); }
+  if (g.kind === "all") {
+    if (row.type === "service") return gtService(row.s.name);
+    if (row.type === "file") return gtOpen(row.x, null);
+    if (row.type === "text") return gtOpen(row.x, { line: row.m.line, col: row.m.col, len: row.m.len });
+    gtClose();
+    return row.a.run();
+  }
   if (g.kind === "files") return gtOpen(row.x, g.line ? { line: g.line, col: 0, len: 0 } : null);
   if (g.kind === "services") return gtService(row.s.name);
   return gtOpen(row.x, null);
@@ -596,6 +941,16 @@ async function gtService(name) {
 const gtUsable = () => state.workspace && state.workspace.root && !state.workspace.error;
 
 window.addEventListener("keydown", (ev) => {
+  // Shift twice: Search Everywhere.
+  if (ev.key === "Shift" && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    const now = Date.now();
+    if (now - gtShiftAt < 350 && !(gt && gt.kind === "all") && !document.querySelector(".modal-back:not(.gt-back)") && gtUsable()) {
+      gtShiftAt = 0;
+      gtAllOpen();
+      return;
+    }
+    gtShiftAt = now;
+  } else if (ev.key !== "Shift") gtShiftAt = 0;
   const mod = GT_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
   if (mod && !ev.altKey) {
     const kind = ev.shiftKey ? { KeyF: "find", KeyR: "replace" }[ev.code] : { KeyN: "files", KeyE: "recent", KeyK: "services" }[ev.code];
@@ -606,7 +961,7 @@ window.addEventListener("keydown", (ev) => {
       ev.preventDefault();
       ev.stopImmediatePropagation();
       if (!gtUsable()) return toast("No workspace", "Open a workspace first: the search goes through its files.");
-      if (gt && gt.key === kind) return; // as in IntelliJ, the key again keeps it open
+      if (gt && gt.key === kind) return kind === "recent" ? gtEditedOnly() : undefined; // as in IntelliJ: the key again keeps it open (Ctrl+E: edited only)
       if (kind === "files") return gtFiles();
       if (kind === "services") return gtServices();
       if (kind === "recent") return gtRecentOpen();
@@ -624,6 +979,7 @@ window.addEventListener("keydown", (ev) => {
   if (!gt.back.contains(ev.target)) return;
   ev.stopImmediatePropagation();
   if (gt.kind === "find") return gtFindKey(ev);
+  if (gt.kind === "all") return gtAllKey(ev);
   if (gtMove(ev)) return;
   if (ev.key === "Enter") { ev.preventDefault(); gtPick(); }
 }, true);
@@ -635,10 +991,25 @@ document.addEventListener("click", (ev) => {
   if (tog) { gtToggle(tog.dataset.gtTog); gt.back.querySelector(".gt-q").focus(); return; }
   const rep = ev.target.closest("[data-gt-replace]");
   if (rep) return gtReplace(rep.dataset.gtReplace);
+  const tab = ev.target.closest("[data-gt-tab]");
+  if (tab) return gtAllTab(tab.dataset.gtTab);
+  const ex = ev.target.closest("[data-gt-exclude]");
+  if (ex) return gtExclude(Number(ex.dataset.gtExclude));
+  if (ev.target.closest("[data-gt-history]")) return gtHistoryMenu();
+  const h = ev.target.closest("[data-gt-hist]");
+  if (h) {
+    const q = gt.back.querySelector(".gt-q");
+    q.value = gtFind.text = gtHistory()[Number(h.dataset.gtHist)] || "";
+    gt.back.querySelector(".gt-hist")?.remove();
+    q.focus();
+    return gtFindRun(0);
+  }
+  gt.back.querySelector(".gt-hist")?.remove();
   const row = ev.target.closest(".gt-row");
   if (!row) return;
   const i = Number(row.dataset.i);
-  if (gt.kind === "find" && gt.sel !== i) { gtSelect(i, false); return; }
+  // In the find popup a click picks (the list takes Delete then), a second opens.
+  if (gt.kind === "find" && gt.sel !== i) { gtSelect(i, false); gt.back.querySelector(".gt-list").focus({ preventScroll: true }); return; }
   gt.sel = i;
   gtPick();
 }, true);
