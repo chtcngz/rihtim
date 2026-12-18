@@ -3,7 +3,7 @@
 // Go (internal/certgen), not by openssl, so it runs the same on every system.
 "use strict";
 
-const TL_TOOLS = [["cert", __("Certificate Generator")]];
+const TL_TOOLS = [["cert", __("Certificate Generator")], ["images", __("Service UI Images")]];
 const TL_DAYS = [30, 90, 365, 825, 3650];
 const TL_STORE = "rihtim.tools.cert";
 // The subject fields a root fills: the new certificate is usually the root's organization.
@@ -85,7 +85,7 @@ function paintTools() {
   const body = document.getElementById("tl-body");
   if (!body || state.view !== "tools") return;
   const sc = body.querySelector(".scroll"), top = sc ? sc.scrollTop : 0;
-  body.innerHTML = tlCert();
+  body.innerHTML = TL.tool === "images" && typeof xpImagesHTML === "function" ? xpImagesHTML() : tlCert();
   const s = body.querySelector(".scroll");
   if (s) s.scrollTop = top;
 }
@@ -261,7 +261,12 @@ async function tlClick(ev) {
   const b = ev.target.closest && ev.target.closest("[data-tl], [data-tl-tool], [data-tl-days]");
   if (!b || b.disabled) return;
   const d = b.dataset;
-  if (d.tlTool) { TL.tool = d.tlTool; return renderTools(document.getElementById("main")); }
+  if (d.tlTool) {
+    TL.tool = d.tlTool;
+    renderTools(document.getElementById("main"));
+    if (TL.tool === "images" && typeof xpLoadImages === "function") xpLoadImages();
+    return;
+  }
   if (d.tlDays) { TL.form.days = Number(d.tlDays); tlSaveForm(); return paintTools(); }
   const act = d.tl;
   try {

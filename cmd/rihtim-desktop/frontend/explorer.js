@@ -13,14 +13,24 @@ const EXP_KINDS = {
 // sessions: id -> {id, type, tool, target, targetId, phase, text, url, error}; order: their tabs.
 const XP = { sessions: {}, order: [], active: null, shown: false };
 
-// The backend's status lines (internal/explorer setPhase), in the UI's language.
+// The backend's status lines (internal/explorer), in the UI's language.
 function expText(t) {
   if (!t) return "";
-  let m;
-  if ((m = /^Starting (.+)…$/.exec(t))) return __("Starting {0}…", m[1]);
-  if ((m = /^Waiting for (.+) to answer…$/.exec(t))) return __("Waiting for {0} to answer…", m[1]);
-  if ((m = /^No image archive found, pulling (.+)…$/.exec(t))) return __("No image archive found, pulling {0}…", m[1]);
-  if ((m = /^Loading (.+) from (.+)…$/.exec(t))) return __("Loading {0} from {1}…", m[1], m[2]);
+  const pats = [
+    [/^Starting (.+)…$/, "Starting {0}…"],
+    [/^Waiting for (.+) to answer…$/, "Waiting for {0} to answer…"],
+    [/^Signing in to (.+)…$/, "Signing in to {0}…"],
+    [/^Connecting to (.+)…$/, "Connecting to {0}…"],
+    [/^Not signed in automatically: (.+)$/s, "Not signed in automatically: {0}"],
+    [/^No image archive found, pulling (.+)…$/, "No image archive found, pulling {0}…"],
+    [/^Loading (.+) from (.+)…$/, "Loading {0} from {1}…"],
+    [/^The broker asks for a SASL login \((.+)\) and its settings hold none\.$/, "The broker asks for a SASL login ({0}) and its settings hold none."],
+    [/^The broker refused the login: (.+)$/s, "The broker refused the login: {0}"],
+  ];
+  for (const [re, key] of pats) {
+    const m = re.exec(t);
+    if (m) return __(key, ...m.slice(1));
+  }
   return __(t);
 }
 
@@ -31,7 +41,7 @@ function explorerButton(c, cls = "icon-btn") {
   if (!c || !c.explorerType || c.state !== "running") return "";
   const k = expKind(c.explorerType);
   const tool = c.explorerType === "kafka" ? "Redpanda Console" : "WhoDB";
-  return `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" title="${esc(__("Open UI: {0} in {1}, inside Rıhtım", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open UI") : ""}</button>`;
+  return `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>`;
 }
 
 async function openExplorer(containerID) {
@@ -138,15 +148,33 @@ function paintExplorer() {
     return;
   }
   wait.classList.remove("hidden");
+  if (s.phase === "login") {
+    // The form stays as it is while it is shown: what is typed in it is kept.
+    if (wait.dataset.loginFor === s.id) return;
+    wait.dataset.loginFor = s.id;
+    const mechs = (s.mechanisms && s.mechanisms.length ? s.mechanisms : ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"]);
+    wait.innerHTML = `<form class="xp-msg xp-login" data-xp-login="${esc(s.id)}" autocomplete="off">
+        <h3>${esc(__("Sign in to {0}", s.target))}</h3>
+        <div class="dim small">${esc(expText(s.text) || __("A login is needed."))}</div>
+        <label>${__("Mechanism")}<select name="mechanism">${mechs.map((m) => `<option>${esc(m)}</option>`).join("")}</select></label>
+        <label>${__("Username")}<input name="username" required spellcheck="false"></label>
+        <label>${__("Password")}<input name="password" type="password"></label>
+        <div class="row"><button class="btn primary" type="submit">${__("Connect")}</button><button class="btn" type="button" data-xp-close="${esc(s.id)}">${__("Close")}</button></div>
+        <div class="dim small">${__("Used for this session only; nothing is saved.")}</div></form>`;
+    const u = wait.querySelector('input[name="username"]');
+    if (u) u.focus();
+    return;
+  }
+  delete wait.dataset.loginFor;
   wait.innerHTML = s.phase === "error"
     ? `<div class="xp-msg err"><h3>${esc(expText(s.text) || __("The UI could not be opened"))}</h3><pre class="xp-err">${esc(s.error || "")}</pre>
-        <div class="row"><button class="btn primary" data-xp-retry="${esc(s.targetId)}">${IC.restart}${__("Try again")}</button><button class="btn" data-xp-close="${esc(s.id)}">${__("Close")}</button></div></div>`
+        <div class="row">${/was not found next to Rıhtım/.test(s.error || "") && s.image ? `<button class="btn primary" data-xp-loadfile="${esc(s.image)}" data-xp-then="${esc(s.targetId)}">${IC.upload}${__("Load image from file…")}</button>` : ""}<button class="btn ${/was not found next to Rıhtım/.test(s.error || "") ? "" : "primary"}" data-xp-retry="${esc(s.targetId)}">${IC.restart}${__("Try again")}</button><button class="btn" data-xp-close="${esc(s.id)}">${__("Close")}</button></div></div>`
     : `<div class="xp-msg"><span class="spinner"></span><h3>${esc(expText(s.text) || __("Preparing the UI…"))}</h3>
         <div class="dim small">${esc(__("{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.", s.tool, s.target))}</div></div>`;
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry]");
+  const el = ev.target.closest("[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
@@ -157,6 +185,10 @@ document.addEventListener("click", (ev) => {
     return openExplorer(d.xpOpen);
   }
   if (d.xpClose) return closeExplorer(d.xpClose);
+  if (d.xpLoadfile) return xpImageOp("load", d.xpLoadfile, d.xpThen);
+  if (d.xpPull) return xpImageOp("pull", d.xpPull);
+  if (d.xpRmi) return xpImageOp("remove", d.xpRmi);
+  if (d.xpImgsRefresh !== undefined) return xpLoadImages();
   if (d.xpRetry) { const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry); if (s) closeExplorer(s.id); return openExplorer(d.xpRetry); }
   if (d.xpTab) { XP.active = d.xpTab; return paintExplorer(); }
   if (d.xpHide !== undefined) return showExplorer(false);
@@ -165,6 +197,91 @@ document.addEventListener("click", (ev) => {
     if (f) { const s = XP.sessions[XP.active]; f.src = s.url; }
   }
 }, true);
+
+// The login the panel asked for: the session is opened again with it.
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest("[data-xp-login]");
+  if (!form) return;
+  ev.preventDefault();
+  const old = XP.sessions[form.dataset.xpLogin];
+  if (!old) return;
+  const f = new FormData(form);
+  const login = { mechanism: String(f.get("mechanism") || ""), username: String(f.get("username") || ""), password: String(f.get("password") || "") };
+  let s;
+  try {
+    s = await api().OpenExplorerWithLogin(old.targetId, login);
+  } catch (e) {
+    toast(__("Could not open the UI"), String(e), "error");
+    return;
+  }
+  closeExplorer(old.id);
+  XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
+  if (!XP.order.includes(s.id)) XP.order.push(s.id);
+  XP.active = s.id;
+  showExplorer(true);
+});
+
+// --- the tools' images (Tools → Service UI Images) ---------------------------------------------------
+
+const XI = { list: null, error: "", busy: {} }; // busy: image -> "pull" | "load" | "remove"
+
+async function xpLoadImages() {
+  try {
+    XI.list = await api().ExplorerImages();
+    XI.error = "";
+  } catch (e) {
+    XI.error = String(e);
+  }
+  if (typeof paintTools === "function") paintTools();
+}
+
+// op: pull, load (from a file the developer chooses), remove. then: a container whose UI is opened
+// again once the image is there (from the panel's error).
+async function xpImageOp(op, image, then) {
+  XI.busy[image] = op;
+  if (typeof paintTools === "function") paintTools();
+  try {
+    if (op === "pull") await api().PullExplorerImage(image);
+    else if (op === "remove") await api().RemoveExplorerImage(image);
+    else {
+      const ref = await api().LoadExplorerImageFile(image);
+      if (!ref) return; // no file chosen
+      toast(__("Image loaded"), ref);
+    }
+    if (then) {
+      const old = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === then);
+      if (old) closeExplorer(old.id);
+      openExplorer(then);
+    }
+  } catch (e) {
+    toast(op === "pull" ? __("Could not download the image") : op === "remove" ? __("Could not remove the image") : __("Could not load the image"), String(e), "error");
+  } finally {
+    delete XI.busy[image];
+    xpLoadImages();
+  }
+}
+
+function xpImagesHTML() {
+  const kinds = (list) => list.map((t) => expKind(t).label).join(", ");
+  const rows = (XI.list || []).map((t) => {
+    const b = XI.busy[t.image];
+    const status = t.installed
+      ? `<span class="st-badge run">${__("Installed")}</span><span class="dim small mono">${bytes(t.size)}${t.ref !== t.image ? ` · ${esc(t.ref)}` : ""}</span>`
+      : `<span class="st-badge stop">${__("Not installed")}</span>`;
+    const archive = t.archive ? `<div class="dim small">${__("Archive next to Rıhtım: {0} (loaded from it when first needed)", `<span class="mono selectable">${esc(t.archive)}</span>`)}</div>`
+      : `<div class="dim small">${__("No archive at {0} next to Rıhtım: it is downloaded when first needed, if this computer is online.", `<span class="mono">${esc(t.expected)}</span>`)}</div>`;
+    return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${esc(t.tool)}</h2><span class="dim small">${esc(__("for {0}", kinds(t.for)))}</span><span class="spacer" style="flex:1"></span>${status}</div>
+      <div class="mono small">${esc(t.image)}</div>${archive}
+      <div class="row">${b ? `<span class="spinner"></span><span class="dim">${b === "pull" ? __("Downloading…") : b === "load" ? __("Loading…") : __("Removing…")}</span>` : `
+        <button class="btn" data-xp-pull="${esc(t.image)}" title="${esc(__("docker pull {0}: needs internet", t.image))}">${IC.download}${__("Download")}</button>
+        <button class="btn" data-xp-loadfile="${esc(t.image)}" title="${__("Load docker save's archive (.tar.gz or .tar) of it, offline")}">${IC.upload}${__("Load from file…")}</button>
+        ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div></div>`;
+  }).join("");
+  return `<div class="scroll"><div class="xp-imgs">
+    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL, a Redis or a Kafka with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button></p>
+    ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
+  </div></div>`;
+}
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && XP.shown && !document.querySelector(".modal-back, .modal")) showExplorer(false);

@@ -1,10 +1,18 @@
 package explorer
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // WhoDB (clidey/whodb) opens a PostgreSQL or a Redis, with its connection given as a profile in
@@ -83,7 +91,19 @@ func (postgresProvider) BuildContainerConfig(t Target, network string) (*Contain
 	if err != nil {
 		return nil, err
 	}
-	// The official image's names, then bitnami's.
+	pr, err := postgresProfile(t, host)
+	if err != nil {
+		return nil, err
+	}
+	env, err := whodbEnv("POSTGRES", pr)
+	if err != nil {
+		return nil, err
+	}
+	return &ContainerConfig{Image: whodbImage, Env: env}, nil
+}
+
+// postgresProfile is the connection, from the official image's settings, then bitnami's.
+func postgresProfile(t Target, host string) (whodbProfile, error) {
 	user := envOf(t, "POSTGRES_USER", "POSTGRESQL_USERNAME")
 	password := envOf(t, "POSTGRES_PASSWORD", "POSTGRESQL_PASSWORD")
 	if user == "" {
@@ -101,11 +121,7 @@ func (postgresProvider) BuildContainerConfig(t Target, network string) (*Contain
 	if _, err := strconv.Atoi(port); err != nil {
 		port = "5432"
 	}
-	env, err := whodbEnv("POSTGRES", whodbProfile{Alias: displayName(t), Host: host, User: user, Password: password, Database: db, Port: port})
-	if err != nil {
-		return nil, err
-	}
-	return &ContainerConfig{Image: whodbImage, Env: env}, nil
+	return whodbProfile{Alias: displayName(t), Host: host, User: user, Password: password, Database: db, Port: port}, nil
 }
 
 // --- Redis ------------------------------------------------------------------------------------------
@@ -181,4 +197,92 @@ func (redisProvider) BuildContainerConfig(t Target, network string) (*ContainerC
 		return nil, err
 	}
 	return &ContainerConfig{Image: whodbImage, Env: env}, nil
+}
+
+// AutoLogin signs the session in with the connection's profile, so the tool opens connected: no
+// login page. The session's cookies land in the proxy's jar (client's), which the panel's
+// requests then carry.
+//
+// Where it cannot (a password the settings do not hold, as POSTGRES_PASSWORD_FILE), it returns its
+// login page with the connection filled in but the password, which the developer types there.
+func whodbAutoLogin(ctx context.Context, client *http.Client, base string, t Target, fallback url.Values) (string, error) {
+	var start string
+	var err error
+	// The tool answers before it has read its profiles: a few tries, unless it refused.
+	for i := 0; i < 10; i++ {
+		if start, err = whodbSignIn(ctx, client, base, t); err == nil || ctx.Err() != nil {
+			break
+		}
+		var refused errRefused
+		if errors.As(err, &refused) {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if err != nil {
+		return "/login?" + fallback.Encode(), err
+	}
+	return start, nil
+}
+
+func (p postgresProvider) AutoLogin(ctx context.Context, client *http.Client, base string, t Target) (string, error) {
+	pr, err := postgresProfile(t, "")
+	if err != nil {
+		return "", err
+	}
+	return whodbAutoLogin(ctx, client, base, t, url.Values{"type": {"Postgres"}, "host": {fallbackHost(t)}, "username": {pr.User}, "database": {pr.Database}, "port": {pr.Port}})
+}
+
+func (p redisProvider) AutoLogin(ctx context.Context, client *http.Client, base string, t Target) (string, error) {
+	return whodbAutoLogin(ctx, client, base, t, url.Values{"type": {"Redis"}, "host": {fallbackHost(t)}, "port": {redisPort(t)}})
+}
+
+// fallbackHost is how the tool reaches the target, for its login page.
+func fallbackHost(t Target) string {
+	if n, err := pickNetwork(t); err == nil {
+		if h, err := hostOn(t, n); err == nil {
+			return h
+		}
+	}
+	return t.Name
+}
+
+// errRefused: the tool answered and refused the login (no use trying again).
+type errRefused struct{ msg string }
+
+func (e errRefused) Error() string { return e.msg }
+
+func whodbSignIn(ctx context.Context, client *http.Client, base string, t Target) (string, error) {
+	body, _ := json.Marshal(map[string]any{
+		"operationName": "LoginWithSourceProfile",
+		"variables":     map[string]any{"profile": map[string]string{"Id": displayName(t)}},
+		"query":         "mutation LoginWithSourceProfile($profile: SourceProfileLoginInput!) { LoginWithSourceProfile(profile: $profile) { Status } }",
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/query", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Data struct {
+			LoginWithSourceProfile *struct{ Status bool }
+		}
+		Errors []struct{ Message string }
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("login: %s: %w", resp.Status, err)
+	}
+	if len(out.Errors) > 0 {
+		return "", errRefused{"login: " + out.Errors[0].Message}
+	}
+	if out.Data.LoginWithSourceProfile == nil || !out.Data.LoginWithSourceProfile.Status {
+		return "", errRefused{"login: refused"}
+	}
+	// Its tables (or keys): where its own login page goes once signed in.
+	return "/storage-unit", nil
 }

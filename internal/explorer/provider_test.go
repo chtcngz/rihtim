@@ -2,6 +2,7 @@ package explorer
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -143,13 +144,85 @@ func TestKafkaBrokers(t *testing.T) {
 			t.Errorf("%s: KAFKA_BROKERS=%q, want %q", c.name, got, c.want)
 		}
 	}
-	// Only a SASL listener for containers: said so, not a console that cannot connect.
+	// TLS listeners only: said so, not a console that cannot connect.
 	_, err := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{
-		"KAFKA_ADVERTISED_LISTENERS":           "SASL_PLAINTEXT://kafka:9092",
-		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SASL_PLAINTEXT:SASL_PLAINTEXT",
+		"KAFKA_ADVERTISED_LISTENERS":           "SSL://kafka:9093",
+		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SSL:SSL",
 	}), "shop_default")
 	if err == nil {
-		t.Fatal("a SASL-only broker was accepted")
+		t.Fatal("an SSL-only broker was accepted")
+	}
+}
+
+func TestKafkaSASL(t *testing.T) {
+	cases := []struct {
+		name, image string
+		env         map[string]string
+		mech, user  string
+		pass        string
+	}{
+		{"apache PLAIN jaas", "apache/kafka", map[string]string{
+			"KAFKA_LISTENERS":                                 "SASL://0.0.0.0:29092,CONTROLLER://localhost:9093",
+			"KAFKA_ADVERTISED_LISTENERS":                      "SASL://kafka:29092",
+			"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":            "SASL:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT",
+			"KAFKA_SASL_ENABLED_MECHANISMS":                   "PLAIN",
+			"KAFKA_LISTENER_NAME_SASL_PLAIN_SASL_JAAS_CONFIG": `org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="admin-secret" user_admin="admin-secret" user_app="app-pw";`,
+		}, "PLAIN", "admin", "admin-secret"},
+		{"users only", "confluentinc/cp-kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS":                                "SASL_PLAINTEXT://kafka:9092",
+			"KAFKA_SASL_ENABLED_MECHANISMS":                             "PLAIN",
+			"KAFKA_LISTENER_NAME_SASL_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG": `org.apache.kafka.common.security.plain.PlainLoginModule required user_app="app-pw";`,
+		}, "PLAIN", "app", "app-pw"},
+		{"SCRAM", "apache/kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS":                                  "INTERNAL://kafka:9092",
+			"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP":                        "INTERNAL:SASL_PLAINTEXT",
+			"KAFKA_LISTENER_NAME_INTERNAL_SASL_ENABLED_MECHANISMS":        "SCRAM-SHA-512",
+			"KAFKA_LISTENER_NAME_INTERNAL_SCRAM-SHA-512_SASL_JAAS_CONFIG": `org.apache.kafka.common.security.scram.ScramLoginModule required username="broker" password="b-pw";`,
+		}, "SCRAM-SHA-512", "broker", "b-pw"},
+		{"bitnami client users", "bitnami/kafka", map[string]string{
+			"KAFKA_CFG_LISTENERS":                      "CLIENT://:9092,CONTROLLER://:9093",
+			"KAFKA_CFG_ADVERTISED_LISTENERS":           "CLIENT://kafka:9092",
+			"KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT",
+			"KAFKA_CFG_SASL_ENABLED_MECHANISMS":        "SCRAM-SHA-256,PLAIN",
+			"KAFKA_CLIENT_USERS":                       "user1,user2",
+			"KAFKA_CLIENT_PASSWORDS":                   "pw1,pw2",
+		}, "PLAIN", "user1", "pw1"},
+	}
+	for _, c := range cases {
+		cfg, err := kafkaProvider{}.BuildContainerConfig(target(c.image, c.env), "shop_default")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		e := envMap(t, cfg)
+		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass || e["KAFKA_SASL_IMPERSONATEUSER"] != "false" {
+			t.Errorf("%s: %v", c.name, e)
+		}
+	}
+	// A plaintext listener is preferred: no SASL then.
+	cfg, _ := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{
+		"KAFKA_ADVERTISED_LISTENERS":           "SASL_PLAINTEXT://kafka:9092,INTERNAL://kafka:29092",
+		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SASL_PLAINTEXT:SASL_PLAINTEXT,INTERNAL:PLAINTEXT",
+	}), "shop_default")
+	if e := envMap(t, cfg); e["KAFKA_SASL_ENABLED"] != "" || e["KAFKA_BROKERS"] != "shop-db-1:29092" {
+		t.Errorf("plaintext preferred: %v", e)
+	}
+	// SASL with no login anywhere: the panel asks for one (LoginNeeded), with the mechanisms.
+	noLogin := target("apache/kafka", map[string]string{
+		"KAFKA_ADVERTISED_LISTENERS":    "SASL_PLAINTEXT://kafka:9092",
+		"KAFKA_SASL_ENABLED_MECHANISMS": "SCRAM-SHA-256",
+	})
+	_, err := kafkaProvider{}.BuildContainerConfig(noLogin, "shop_default")
+	var need *LoginNeeded
+	if !errors.As(err, &need) || len(need.Mechanisms) != 1 || need.Mechanisms[0] != "SCRAM-SHA-256" {
+		t.Fatalf("no login: %v", err)
+	}
+	// The login typed then is used.
+	cfg, err = kafkaProvider{}.WithLogin(Login{Username: "me", Password: "pw"}).BuildContainerConfig(noLogin, "shop_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := envMap(t, cfg); e["KAFKA_SASL_MECHANISM"] != "SCRAM-SHA-256" || e["KAFKA_SASL_USERNAME"] != "me" || e["KAFKA_SASL_PASSWORD"] != "pw" {
+		t.Fatalf("typed login: %v", e)
 	}
 }
 

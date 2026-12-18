@@ -4,6 +4,9 @@ import "regexp"
 
 // tr is every Turkish text of the Go side, keyed by its English.
 var tr = map[string]string{
+	// Service UI images (explorer.go).
+	"The image archive of %s":                 "%s imajının arşivi",
+	"Image archives (*.tar.gz, *.tgz, *.tar)": "İmaj arşivleri (*.tar.gz, *.tgz, *.tar)",
 	// The tray (internal/tray and the app's menu).
 	"%s is not answering":       "%s yanıt vermiyor",
 	"%s: no container runs":     "%s: çalışan konteyner yok",
