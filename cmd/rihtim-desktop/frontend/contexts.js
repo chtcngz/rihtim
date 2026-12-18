@@ -36,19 +36,19 @@ function envBadgeLabel(env) {
 }
 
 function contextSwitcherHTML() {
-  const act = CTX.active || { id: "local", name: "Local Engine", type: "local", environment: "local", host: "" };
+  const act = CTX.active || { id: "local", name: __("Local Engine"), type: "local", environment: "local", host: "" };
   const env = act.environment || "local";
-  const ver = dk.info && dk.info.version ? `Engine ${dk.info.version}` : (act.host || act.type);
+  const ver = dk.info && dk.info.version ? `${__("Engine {0}", dk.info.version)}` : (act.host || act.type);
   const osPart = dk.info && dk.info.os ? `${dk.info.os} · ` : "";
   return `<div class="ctx-wrap" id="ctx-wrap">
-    <button class="ctx-btn ${CTX.open ? "open" : ""}" data-ctx-toggle title="Switch Docker environment (${esc(act.host || act.type)})">
+    <button class="ctx-btn ${CTX.open ? "open" : ""}" data-ctx-toggle title="${__("Switch Docker environment ({0})", esc(act.host || act.type))}">
       <span class="ctx-badge ${envBadgeClass(env)}">${envBadgeLabel(env)}</span>
       <span class="ctx-name">${esc(act.name)}</span>
       <span class="ctx-meta">${esc(osPart)}${esc(ver)}</span>
       <span class="ctx-chev">▾</span>
     </button>
     ${CTX.open ? `<div class="menu ctx-menu">
-      <div class="ctx-menu-head">Docker Environments</div>
+      <div class="ctx-menu-head">${__("Docker Environments")}</div>
       ${(CTX.list || []).map((c) => {
         const isAct = c.id === act.id;
         const cEnv = c.environment || "local";
@@ -61,13 +61,13 @@ function contextSwitcherHTML() {
             </span>
           </button>
           ${c.builtin ? "" : `<span class="ctx-item-acts">
-            <button class="icon-btn" data-ctx-edit="${esc(c.id)}" title="Edit environment">${IC.edit}</button>
-            <button class="icon-btn danger-hover" data-ctx-del="${esc(c.id)}" data-name="${esc(c.name)}" title="Delete environment">${IC.trash}</button>
+            <button class="icon-btn" data-ctx-edit="${esc(c.id)}" title="${__("Edit environment")}">${IC.edit}</button>
+            <button class="icon-btn danger-hover" data-ctx-del="${esc(c.id)}" data-name="${esc(c.name)}" title="${__("Delete environment")}">${IC.trash}</button>
           </span>`}
         </div>`;
       }).join("")}
       <div class="ctx-menu-foot">
-        <button class="btn small-btn primary" data-ctx-add style="width:100%">＋ Add environment…</button>
+        <button class="btn small-btn primary" data-ctx-add style="width:100%">${__("＋ Add environment…")}</button>
       </div>
     </div>` : ""}
   </div>`;
@@ -128,17 +128,17 @@ function paintContextModal() {
   const f = m.form;
   const tr = m.testResult;
   host.innerHTML = `<div class="modal ctx-modal">
-    <h2>${m.isNew ? "Add Docker environment" : `Edit environment · ${esc(f.name)}`}</h2>
+    <h2>${m.isNew ? __("Add Docker environment") : `${__("Edit environment · {0}", esc(f.name))}`}</h2>
     <div class="ctx-form">
-      <label class="field"><span>Name</span><input type="text" id="ctx-name" value="${esc(f.name)}" placeholder="Production VM" spellcheck="false"></label>
-      <label class="field"><span>Environment</span>
+      <label class="field"><span>${__("Name")}</span><input type="text" id="ctx-name" value="${esc(f.name)}" placeholder="${__("Production VM")}" spellcheck="false"></label>
+      <label class="field"><span>${__("Environment")}</span>
         <select id="ctx-env">
-          <option value="local" ${f.environment === "local" ? "selected" : ""}>Local / Dev</option>
-          <option value="staging" ${f.environment === "staging" ? "selected" : ""}>Staging</option>
-          <option value="production" ${f.environment === "production" ? "selected" : ""}>Production</option>
+          <option value="local" ${f.environment === "local" ? "selected" : ""}>${__("Local / Dev")}</option>
+          <option value="staging" ${f.environment === "staging" ? "selected" : ""}>${__("Staging")}</option>
+          <option value="production" ${f.environment === "production" ? "selected" : ""}>${__("Production")}</option>
         </select>
       </label>
-      <label class="field"><span>Connection</span>
+      <label class="field"><span>${__("Connection")}</span>
         <select id="ctx-type">
           <option value="ssh" ${f.type === "ssh" ? "selected" : ""}>SSH Tunnel (ssh://)</option>
           <option value="tcp+tls" ${f.type === "tcp+tls" ? "selected" : ""}>TLS Socket (tcp+tls://)</option>
@@ -147,30 +147,30 @@ function paintContextModal() {
           <option value="tcp" ${f.type === "tcp" ? "selected" : ""}>Plain TCP (tcp://)</option>
         </select>
       </label>
-      <label class="field"><span>Endpoint</span><input type="text" id="ctx-host" class="mono" value="${esc(f.host)}" placeholder="${esc(hostPlaceholder(f.type))}" spellcheck="false"></label>
+      <label class="field"><span>${__("Endpoint")}</span><input type="text" id="ctx-host" class="mono" value="${esc(f.host)}" placeholder="${esc(hostPlaceholder(f.type))}" spellcheck="false"></label>
       ${f.type === "ssh" ? `
-        <label class="field"><span>SSH User</span><input type="text" id="ctx-ssh-user" value="${esc(f.sshUser || "")}" placeholder="ubuntu (or in URL)" spellcheck="false"></label>
-        <label class="field"><span>SSH Key Path</span><input type="text" id="ctx-ssh-key" class="mono" value="${esc(f.sshKeyPath || "")}" placeholder="~/.ssh/id_ed25519 (optional if SSH agent)" spellcheck="false"></label>
-        <label class="field"><span>Remote Socket</span><input type="text" id="ctx-remote-sock" class="mono" value="${esc(f.remoteSocket || "/var/run/docker.sock")}" spellcheck="false"></label>
-        <label class="check" style="margin-left:130px"><input type="checkbox" id="ctx-ssh-insecure" ${f.sshInsecureIgnoreHostKey ? "checked" : ""}> Skip known_hosts host-key check</label>
+        <label class="field"><span>${__("SSH User")}</span><input type="text" id="ctx-ssh-user" value="${esc(f.sshUser || "")}" placeholder="${__("ubuntu (or in URL)")}" spellcheck="false"></label>
+        <label class="field"><span>${__("SSH Key Path")}</span><input type="text" id="ctx-ssh-key" class="mono" value="${esc(f.sshKeyPath || "")}" placeholder="~/.ssh/id_ed25519 (optional if SSH agent)" spellcheck="false"></label>
+        <label class="field"><span>${__("Remote Socket")}</span><input type="text" id="ctx-remote-sock" class="mono" value="${esc(f.remoteSocket || "/var/run/docker.sock")}" spellcheck="false"></label>
+        <label class="check" style="margin-left:130px"><input type="checkbox" id="ctx-ssh-insecure" ${f.sshInsecureIgnoreHostKey ? "checked" : ""}> ${__("Skip known_hosts host-key check")}</label>
       ` : ""}
       ${f.type === "tcp+tls" ? `
-        <label class="field"><span>CA Cert</span><input type="text" id="ctx-tls-ca" class="mono" value="${esc(f.tlsCAPath || "")}" placeholder="~/.docker/ca.pem" spellcheck="false"></label>
-        <label class="field"><span>Client Cert</span><input type="text" id="ctx-tls-cert" class="mono" value="${esc(f.tlsCertPath || "")}" placeholder="~/.docker/cert.pem" spellcheck="false"></label>
-        <label class="field"><span>Client Key</span><input type="text" id="ctx-tls-key" class="mono" value="${esc(f.tlsKeyPath || "")}" placeholder="~/.docker/key.pem" spellcheck="false"></label>
-        <label class="check" style="margin-left:130px"><input type="checkbox" id="ctx-tls-verify" ${f.tlsVerify ? "checked" : ""}> Verify TLS server certificate</label>
+        <label class="field"><span>${__("CA Cert")}</span><input type="text" id="ctx-tls-ca" class="mono" value="${esc(f.tlsCAPath || "")}" placeholder="~/.docker/ca.pem" spellcheck="false"></label>
+        <label class="field"><span>${__("Client Cert")}</span><input type="text" id="ctx-tls-cert" class="mono" value="${esc(f.tlsCertPath || "")}" placeholder="~/.docker/cert.pem" spellcheck="false"></label>
+        <label class="field"><span>${__("Client Key")}</span><input type="text" id="ctx-tls-key" class="mono" value="${esc(f.tlsKeyPath || "")}" placeholder="~/.docker/key.pem" spellcheck="false"></label>
+        <label class="check" style="margin-left:130px"><input type="checkbox" id="ctx-tls-verify" ${f.tlsVerify ? "checked" : ""}> ${__("Verify TLS server certificate")}</label>
       ` : ""}
-      <label class="field"><span>Notes</span><input type="text" id="ctx-desc" value="${esc(f.description || "")}" placeholder="Optional description"></label>
+      <label class="field"><span>${__("Notes")}</span><input type="text" id="ctx-desc" value="${esc(f.description || "")}" placeholder="${__("Optional description")}"></label>
     </div>
     ${m.error ? `<div class="note error" style="margin:10px 0 0">${esc(m.error)}</div>` : ""}
     ${tr ? `<div class="note ${tr.ok ? "info" : "error"}" style="margin:10px 0 0">${tr.ok
-      ? `Connected in <b>${tr.latencyMs} ms</b> · ${esc(tr.name || "Docker")} · Engine <b>${esc(tr.version || "?")}</b> (${esc(tr.os || "")})`
-      : `Connection failed: ${esc(tr.error)}`}</div>` : ""}
+      ? `${__("Connected in <b>{0} ms</b> · {1} · Engine <b>{2}</b> ({3})", tr.latencyMs, esc(tr.name || "Docker"), esc(tr.version || "?"), esc(tr.os || ""))}`
+      : `${__("Connection failed: {0}", esc(tr.error))}`}</div>` : ""}
     <div class="row sw-actions" style="margin-top:14px">
-      <button class="btn" data-ctx-test ${m.testing ? "disabled" : ""}>${m.testing ? "Testing…" : "Test connection"}</button>
+      <button class="btn" data-ctx-test ${m.testing ? "disabled" : ""}>${m.testing ? __("Testing…") : __("Test connection")}</button>
       <span class="spacer" style="flex:1"></span>
-      <button class="btn" data-ctx-cancel>Cancel</button>
-      <button class="btn primary" data-ctx-save ${m.saving ? "disabled" : ""}>${m.saving ? "Saving…" : "Save"}</button>
+      <button class="btn" data-ctx-cancel>${__("Cancel")}</button>
+      <button class="btn primary" data-ctx-save ${m.saving ? "disabled" : ""}>${m.saving ? __("Saving…") : __("Save")}</button>
     </div>
   </div>`;
 }
@@ -222,13 +222,13 @@ async function switchContext(id) {
     dk.history = { cpu: [], mem: [] };
     paintContextSwitcher();
     paintDocker();
-    toast("Switched environment", `${active.name} (${active.host || active.type})`);
+    toast(__("Switched environment"), `${active.name} (${active.host || active.type})`);
     api().DockerSnapshot().then((snap) => { if (snap && typeof applyDockerSnapshot === "function") applyDockerSnapshot(snap); }).catch(() => {});
     if (typeof dkLoadQuickLinks === "function") dkLoadQuickLinks();
     if (dk.tab === "settings" && typeof dsLoad === "function") dsLoad();
     if (typeof loadHealth === "function") loadHealth();
   } catch (e) {
-    toast("Could not switch environment", String(e), "error");
+    toast(__("Could not switch environment"), String(e), "error");
   }
 }
 
@@ -267,13 +267,13 @@ document.addEventListener("click", async (ev) => {
     if (item) return openContextModal(item);
   }
   if (d.ctxDel) {
-    if (!(await askConfirm("Delete environment?", `Remove "${d.name}" from saved Docker environments?`))) return;
+    if (!(await askConfirm(__("Delete environment?"), `${__("Remove \"{0}\" from saved Docker environments?", d.name)}`))) return;
     try {
       await api().DeleteDockerContext(d.ctxDel);
       await ctxLoad();
-      toast("Environment removed", d.name);
+      toast(__("Environment removed"), d.name);
     } catch (e) {
-      toast("Could not remove", String(e), "error");
+      toast(__("Could not remove"), String(e), "error");
     }
     return;
   }
@@ -308,7 +308,7 @@ document.addEventListener("click", async (ev) => {
       CTX.modal = null;
       paintContextModal();
       await ctxLoad();
-      toast("Environment saved", saved.name);
+      toast(__("Environment saved"), saved.name);
       if (CTX.active && CTX.active.id === saved.id) {
         await switchContext(saved.id);
       }

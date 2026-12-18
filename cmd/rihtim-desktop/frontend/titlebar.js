@@ -17,7 +17,7 @@
       const max = await rt().WindowIsMaximised();
       root.classList.toggle("win-max", !!max);
       const b = document.getElementById("tb-max");
-      if (b) { b.title = max ? "Restore" : "Maximize"; b.setAttribute("aria-label", b.title); }
+      if (b) { b.title = max ? __("Restore") : __("Maximize"); b.setAttribute("aria-label", b.title); }
     } catch (e) { /* not in the app */ }
   }
 

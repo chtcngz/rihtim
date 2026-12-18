@@ -63,33 +63,33 @@ function paintRestoreModal(focus = "") {
   const listed = arts && arts.some((a) => a.location === BR.source);
 
   el.innerHTML = `<div class="modal rs-modal br-modal">
-    <h2>Restore ${esc(BR.volume)} from a backup</h2>
-    ${BR.volumes.length > 1 ? `<label class="field"><span>Volume</span><select id="br-volume">
+    <h2>${__("Restore {0} from a backup", esc(BR.volume))}</h2>
+    ${BR.volumes.length > 1 ? `<label class="field"><span>${__("Volume")}</span><select id="br-volume">
       ${BR.volumes.map((v) => `<option value="${esc(v)}" ${v === BR.volume ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>` : ""}
-    <div class="small" style="margin:10px 0 6px"><b>Backup to restore</b></div>
+    <div class="small" style="margin:10px 0 6px"><b>${__("Backup to restore")}</b></div>
     <div class="br-list">
-      ${arts === null ? `<div class="dim small">Looking for backups…</div>`
+      ${arts === null ? `<div class="dim small">${__("Looking for backups…")}</div>`
         : arts.length ? arts.map((a) => `<label class="radio br-item"><input type="radio" name="br-src" value="${esc(a.location)}" ${a.location === BR.source ? "checked" : ""}>
-            <span>${esc(brWhen(a.createdAt))} <span class="dim">· ${bytes(a.size)}</span>${a.location.includes("before-restore") ? ` <span class="tag" title="Saved just before an earlier restore">before restore</span>` : ""}
+            <span>${esc(brWhen(a.createdAt))} <span class="dim">· ${bytes(a.size)}</span>${a.location.includes("before-restore") ? ` <span class="tag" title="Saved just before an earlier restore">${__("before restore")}</span>` : ""}
               <div class="sub mono dim small" style="margin:2px 0 0">${esc(a.location)}</div></span></label>`).join("")
-        : `<div class="dim small">No backups of this volume in the backup folder or its schedules' folders.</div>`}
+        : `<div class="dim small">${__("No backups of this volume in the backup folder or its schedules' folders.")}</div>`}
       ${BR.source && !listed ? `<label class="radio br-item"><input type="radio" name="br-src" value="${esc(BR.source)}" checked>
           <span class="mono small">${esc(BR.source)}</span></label>` : ""}
     </div>
-    <div class="row" style="margin:6px 0 10px"><button class="btn small-btn" data-br-choose>Choose another file…</button>
-      <span class="dim small">A backup on S3 can be downloaded and chosen here.</span></div>
+    <div class="row" style="margin:6px 0 10px"><button class="btn small-btn" data-br-choose>${__("Choose another file…")}</button>
+      <span class="dim small">${__("A backup on S3 can be downloaded and chosen here.")}</span></div>
     <div class="note rs-danger">
-      <b>Everything in ${esc(BR.volume)} is replaced.</b> The data it holds now is deleted and the backup's put in its place.
-      ${users.length ? `<br>${users.length === 1 ? "The running container" : `The ${users.length} running containers`} using it
-        (${users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", ")}) ${users.length === 1 ? "is" : "are"} stopped for the restore and started again after it.` : ""}
+      ${__("<b>Everything in {0} is replaced.</b> The data it holds now is deleted and the backup's put in its place.", esc(BR.volume))}
+      ${users.length ? `<br>${users.length === 1 ? __("The running container") : `${__("The {0} running containers", users.length)}`} ${__("using it")}
+        ${__("({0}) {1} stopped for the restore and started again after it.", users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", "), users.length === 1 ? __("is") : __("are"))}` : ""}
     </div>
     <label class="check" style="margin:10px 0"><input type="checkbox" id="br-safety" ${BR.safety ? "checked" : ""}>
-      First save the current data as a backup (so this restore can be undone)</label>
-    <div class="rs-type"><span class="small">To confirm, type <b class="mono selectable">${esc(BR.volume)}</b> below:</span>
+      ${__("First save the current data as a backup (so this restore can be undone)")}</label>
+    <div class="rs-type"><span class="small">${__("To confirm, type <b class=\"mono selectable\">{0}</b> below:", esc(BR.volume))}</span>
       <input type="text" id="br-typed" class="mono" value="${esc(BR.typed)}" spellcheck="false" autocomplete="off"></div>
     ${BR.error ? `<div class="note bad-text" style="margin-top:10px">${esc(BR.error)}</div>` : ""}
-    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-br="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-      <button class="btn danger-solid" data-br="go" ${restoreConfirmed() ? "" : "disabled"}>${BR.busy ? "Restoring…" : "Replace data and restore"}</button></div>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-br="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
+      <button class="btn danger-solid" data-br="go" ${restoreConfirmed() ? "" : "disabled"}>${BR.busy ? __("Restoring…") : __("Replace data and restore")}</button></div>
   </div>`;
 
   const input = $("#br-typed");
@@ -103,16 +103,16 @@ async function runRestore() {
   BR.busy = true;
   BR.error = "";
   paintRestoreModal();
-  toast("Restoring " + volume + "…", safety ? "Saving the current data first" : "Replacing its data");
+  toast(__("Restoring {0}…", volume), safety ? __("Saving the current data first") : __("Replacing its data"));
   try {
     const res = await api().RestoreVolume(volume, source, safety);
     closeRestoreModal();
     const restarted = (res && res.restarted) || [];
-    toastWithFolder("Volume restored", `${volume} now holds the backup of ${source.split(/[\\/]/).pop()}${restarted.length ? ` · ${restarted.length} container(s) started again` : ""}`,
-      res && res.safetyBackup ? res.safetyBackup.location : "", "Show the earlier data");
+    toastWithFolder(__("Volume restored"), `${__("{0} now holds the backup of {1}", volume, source.split(/[\\/]/).pop())}${restarted.length ? ` ${__("· {0} container(s) started again", restarted.length)}` : ""}`,
+      res && res.safetyBackup ? res.safetyBackup.location : "", __("Show the earlier data"));
     if (typeof dkLoadDf === "function") dkLoadDf(true);
   } catch (e) {
-    if (!BR) return toast("Restore failed", String(e), "error");
+    if (!BR) return toast(__("Restore failed"), String(e), "error");
     BR.busy = false;
     BR.error = String(e);
     paintRestoreModal();
@@ -121,7 +121,7 @@ async function runRestore() {
 
 // A toast with a "show in folder" link to path (none when path is ""). It stays a little longer than
 // a plain one, to give time to click.
-function toastWithFolder(title, body, path, label = "Show in folder") {
+function toastWithFolder(title, body, path, label = __("Show in folder")) {
   const el = document.createElement("div");
   el.className = "toast";
   el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}

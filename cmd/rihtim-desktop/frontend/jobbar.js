@@ -42,7 +42,7 @@ function paintJobbar() {
   if (JOBBAR.shownFor && !running.some((t) => t.id === JOBBAR.shownFor)) {
     const t = state.tasks.find((x) => x.id === JOBBAR.shownFor);
     if (t && !t.running && !t.error) {
-      JOBBAR.done = { id: t.id, title: t.title, took: jobbarElapsed(t) };
+      JOBBAR.done = { id: t.id, title: t.title, label: t.label, took: jobbarElapsed(t) };
       clearTimeout(JOBBAR.doneTimer);
       JOBBAR.doneTimer = setTimeout(() => { JOBBAR.done = null; paintJobbar(); }, JOBBAR_DONE);
     }
@@ -58,22 +58,22 @@ function paintJobbar() {
     bar.className = "jobbar running";
     bar.innerHTML = `<div class="jobbar-track"><div class="jobbar-fill"></div></div>
       <div class="jobbar-row">
-        <button class="jobbar-open" data-jobbar-open="${esc(t.id)}" title="Open it in Activity">
+        <button class="jobbar-open" data-jobbar-open="${esc(t.id)}" title="${__("Open it in Activity")}">
           <span class="spinner"></span>
-          <span class="jobbar-title">${esc(t.title)}</span>
+          <span class="jobbar-title">${esc(t.label || t.title)}</span>
           <span class="jobbar-time">${esc(jobbarElapsed(t))}</span>
           <span class="jobbar-line">${esc(line)}</span>
-          ${more > 0 ? `<span class="jobbar-more" title="${esc(running.slice(1).map((x) => x.title).join("\n"))}">+${more} more</span>` : ""}
+          ${more > 0 ? `<span class="jobbar-more" title="${esc(running.slice(1).map((x) => x.label || x.title).join("\n"))}">${__("+{0} more", more)}</span>` : ""}
         </button>
-        <button class="btn small-btn" data-cancel="${esc(t.id)}" title="Stop this operation">Cancel</button>
+        <button class="btn small-btn" data-cancel="${esc(t.id)}" title="${__("Stop this operation")}">${__("Cancel")}</button>
       </div>`;
   } else if (JOBBAR.done) {
     bar.className = "jobbar done";
     bar.innerHTML = `<div class="jobbar-row">
-        <button class="jobbar-open" data-jobbar-open="${esc(JOBBAR.done.id)}" title="Open it in Activity">
+        <button class="jobbar-open" data-jobbar-open="${esc(JOBBAR.done.id)}" title="${__("Open it in Activity")}">
           <span class="ok">✓</span>
-          <span class="jobbar-title">${esc(JOBBAR.done.title)}</span>
-          <span class="jobbar-time">done in ${esc(JOBBAR.done.took)}</span>
+          <span class="jobbar-title">${esc(JOBBAR.done.label || JOBBAR.done.title)}</span>
+          <span class="jobbar-time">${__("done in {0}", esc(JOBBAR.done.took))}</span>
         </button>
       </div>`;
   } else {

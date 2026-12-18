@@ -98,7 +98,7 @@ async function gtOpen(file, pos) {
     else if (ta) ta.focus();
     return;
   }
-  if (!file.service || !svc(file.service)) return toast("Not found", `${file.rel || file.path} is no longer a file of a service.`, "error");
+  if (!file.service || !svc(file.service)) return toast(__("Not found"), `${__("{0} is no longer a file of a service.", file.rel || file.path)}`, "error");
   if (state.selected !== file.service) {
     if (!(await canLeave(false))) return;
     resetService();
@@ -107,7 +107,7 @@ async function gtOpen(file, pos) {
   const f = state.files;
   if (f.service === file.service && f.data) {
     if (f.path !== file.path) {
-      if (fileDirty() && !(await askConfirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
+      if (fileDirty() && !(await askConfirm(__("Leave it unsaved?"), __("Your changes to this file are lost.")))) return;
       gtList(f, file);
       await loadFile(file.path);
     }
@@ -176,7 +176,7 @@ function gtSize(pop, kind) {
     const r = pop.getBoundingClientRect();
     const x = Math.max(-r.left - r.width + 120, Math.min(window.innerWidth - r.left - 120, z.x || 0));
     const y = Math.max(-r.top, Math.min(window.innerHeight - r.top - 40, z.y || 0));
-    pop.style.transform = `translate(${x}px, ${y}px)`;
+    pop.style.transform = `${__("translate({0}px, {1}px)", x, y)}`;
   }
 }
 
@@ -211,7 +211,7 @@ function gtResize(ev, edge) {
 }
 
 const gtDir = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
-const gtWhere = (x) => (x.config ? "configuration" : x.service ? (svc(x.service) || {}).label || x.service : "");
+const gtWhere = (x) => (x.config ? __("configuration") : x.service ? (svc(x.service) || {}).label || x.service : "");
 
 function gtSelect(i, scroll = true) {
   if (!gt || !gt.rows.length) return;
@@ -269,9 +269,9 @@ function gtScore(q, x) {
 }
 
 async function gtFiles() {
-  const g = gtShell("files", `<div class="gt-head"><span class="gt-title">Files</span><span class="gt-sub">${kmShort("nav.gotoFile")}</span></div>
-    <input type="text" class="gt-q" placeholder="File name (name:line goes to the line)" spellcheck="false" autocomplete="off">
-    <div class="gt-list">${loadingNote("Reading the files…")}</div>`);
+  const g = gtShell("files", `<div class="gt-head"><span class="gt-title">${__("Files")}</span><span class="gt-sub">${kmShort("nav.gotoFile")}</span></div>
+    <input type="text" class="gt-q" placeholder="${__("File name (name:line goes to the line)")}" spellcheck="false" autocomplete="off">
+    <div class="gt-list">${loadingNote(__("Reading the files…"))}</div>`);
   const q = g.back.querySelector(".gt-q");
   q.focus();
   try {
@@ -311,15 +311,15 @@ function gtFilesPaint() {
       const nameHTML = r.phits.length ? gtMark(name, r.phits.filter((k) => k >= off).map((k) => k - off)) : gtMark(name, r.hits);
       return `<div class="gt-row ${i === 0 ? "sel" : ""}" data-i="${i}">${fileIcon(name)}<span class="gt-name">${nameHTML}</span>
         <span class="gt-dir">${dirHTML}</span><span class="gt-where">${esc(gtWhere(r.x))}</span></div>`;
-    }).join("") + (more > 0 ? `<div class="gt-more">… ${more} more: type more of the name</div>` : "")
-    : `<div class="gt-empty">${g.files.length ? "Nothing found" : "The workspace has no files the app opens"}</div>`;
+    }).join("") + (more > 0 ? `<div class="gt-more">${__("… {0} more: type more of the name", more)}</div>` : "")
+    : `<div class="gt-empty">${g.files.length ? __("Nothing found") : __("The workspace has no files the app opens")}</div>`;
 }
 
 // --- Ctrl+K: a service -------------------------------------------------------------------------------------
 
 function gtServices() {
-  const g = gtShell("services", `<div class="gt-head"><span class="gt-title">Services</span><span class="gt-sub">${kmShort("nav.services")}</span></div>
-    <input type="text" class="gt-q" placeholder="Service name, image or profile" spellcheck="false" autocomplete="off">
+  const g = gtShell("services", `<div class="gt-head"><span class="gt-title">${__("Services")}</span><span class="gt-sub">${kmShort("nav.services")}</span></div>
+    <input type="text" class="gt-q" placeholder="${__("Service name, image or profile")}" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   const q = g.back.querySelector(".gt-q");
   q.addEventListener("input", () => gtServicesPaint());
@@ -330,13 +330,13 @@ function gtServices() {
 // gtFacts: a service's small facts, for its row: image, where it answers, its load.
 function gtFacts(s) {
   const out = [];
-  if (s.built) out.push(s.image && s.image.exists ? `${s.image.ref || s.desiredRef || ""}${s.image.revision ? " @ " + s.image.revision.slice(0, 7) : ""}` : `not built${s.desiredRef ? " · " + s.desiredRef : ""}`);
+  if (s.built) out.push(s.image && s.image.exists ? `${s.image.ref || s.desiredRef || ""}${s.image.revision ? " @ " + s.image.revision.slice(0, 7) : ""}` : `${__("not built")}${s.desiredRef ? " · " + s.desiredRef : ""}`);
   else if (s.imageName) out.push(s.imageName);
-  if (s.where === "host" && s.localPort) out.push(`your process :${s.localPort}`);
+  if (s.where === "host" && s.localPort) out.push(`${__("your process :")}${s.localPort}`);
   else if (s.url) out.push(s.url.replace(/^https?:\/\//, "").replace(/\/$/, ""));
   const st = state.stats && state.stats[s.name];
   if (st && st.cpu) out.push(`CPU ${st.cpu} · ${st.memory}`);
-  if (s.envOverrides) out.push(`${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed`);
+  if (s.envOverrides) out.push(`${__("{0} variable{1} changed", s.envOverrides, s.envOverrides > 1 ? "s" : "")}`);
   return out;
 }
 
@@ -360,7 +360,7 @@ function gtServicesPaint(first = false) {
   list.innerHTML = rows.length
     ? rows.map(({ s, hits }, i) => {
       const w = displayWhere(s), hidden = typeof profileHidden === "function" && profileHidden(s);
-      const status = w === "starting" ? "Starting" : WHERE[s.where] || s.where;
+      const status = w === "starting" ? __("Starting") : WHERE[s.where] || s.where;
       const facts = gtFacts(s);
       return `<div class="gt-row gt-svc ${i === g.sel ? "sel" : ""} ${s.name === state.selected ? "cur" : ""}" data-i="${i}">
         <span class="dot ${w}"></span>
@@ -369,7 +369,7 @@ function gtServicesPaint(first = false) {
         <span class="gt-svc-side"><span class="gt-svc-st ${w}">${esc(status)}</span>
           ${(s.profiles || []).map((p) => `<span class="tag ${hidden ? "" : "on"}">${esc(p)}</span>`).join("")}</span></div>`;
     }).join("")
-    : `<div class="gt-empty">${all.length ? "No matching service" : "The workspace has no services yet"}</div>`;
+    : `<div class="gt-empty">${all.length ? __("No matching service") : __("The workspace has no services yet")}</div>`;
   const sel = list.querySelector(".gt-row.sel");
   if (sel) sel.scrollIntoView({ block: "nearest" });
 }
@@ -377,9 +377,9 @@ function gtServicesPaint(first = false) {
 // --- Ctrl+E: the files worked on last --------------------------------------------------------------------
 
 function gtRecentOpen() {
-  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">Recent Files</span><span class="gt-sub">${kmShort("nav.recentFiles")} · the last ${GT_RECENT_MAX}</span><span class="spacer"></span>
-      <label class="check gt-sub" title="Only the files saved from the app (${kmShort("nav.recentFiles")} again)"><input type="checkbox" class="gt-edited"> Show edited only</label></div>
-    <input type="text" class="gt-q" placeholder="Type to filter" spellcheck="false" autocomplete="off">
+  const g = gtShell("recent", `<div class="gt-head"><span class="gt-title">${__("Recent Files")}</span><span class="gt-sub">${__("{0} · the last {1}", kmShort("nav.recentFiles"), GT_RECENT_MAX)}</span><span class="spacer"></span>
+      <label class="check gt-sub" title="${__("Only the files saved from the app ({0} again)", kmShort("nav.recentFiles"))}"><input type="checkbox" class="gt-edited"> ${__("Show edited only")}</label></div>
+    <input type="text" class="gt-q" placeholder="${__("Type to filter")}" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   const q = g.back.querySelector(".gt-q");
   g.all = gtRecent();
@@ -409,9 +409,9 @@ function gtRecentPaint(first = false) {
       const rel = r.x.rel || r.x.config, name = baseName(rel);
       const open = cur && gtSame(r.x, cur);
       return `<div class="gt-row ${i === g.sel ? "sel" : ""}" data-i="${i}">${fileIcon(name)}<span class="gt-name">${q && !rel.includes("/") ? gtMark(name, r.r.hits) : esc(name)}</span>
-        <span class="gt-dir">${esc(gtDir(rel))}</span><span class="gt-where">${open ? "open · " : ""}${esc(gtWhere(r.x))}</span></div>`;
+        <span class="gt-dir">${esc(gtDir(rel))}</span><span class="gt-where">${open ? __("open · ") : ""}${esc(gtWhere(r.x))}</span></div>`;
     }).join("")
-    : `<div class="gt-empty">${edited && !q ? "No file saved from the app yet" : g.all.length ? "Nothing found" : "No file opened yet in this workspace"}</div>`;
+    : `<div class="gt-empty">${edited && !q ? __("No file saved from the app yet") : g.all.length ? __("Nothing found") : __("No file opened yet in this workspace")}</div>`;
 }
 
 // --- Ctrl+Shift+F / Ctrl+Shift+R: find and replace in files ------------------------------------------------
@@ -460,19 +460,19 @@ function gtFindOpen(replace) {
   }
   if (gtFind.service && gtFind.service !== "@config" && !svc(gtFind.service)) gtFind.service = "";
   const tog = (k, label, title, key) => `<button class="gt-tog ${gtFind[k] ? "on" : ""}" data-gt-tog="${k}" title="${title} (${GT_KEY.alt}${key})">${label}</button>`;
-  const scopes = [["", "All files"], ["@config", "Configuration"], ...(state.services || []).map((s) => [s.name, s.label])];
-  const g = gtShell("find", `<div class="gt-head"><span class="gt-title">${replace ? "Replace in Files" : "Find in Files"}</span><span class="gt-sub gt-count"></span><span class="spacer"></span>
-      <span class="gt-sub">${kmShort("nav.findInFiles")} find · ${kmShort("nav.replaceInFiles")} replace</span></div>
+  const scopes = [["", __("All files")], ["@config", __("Configuration")], ...(state.services || []).map((s) => [s.name, s.label])];
+  const g = gtShell("find", `<div class="gt-head"><span class="gt-title">${replace ? __("Replace in Files") : __("Find in Files")}</span><span class="gt-sub gt-count"></span><span class="spacer"></span>
+      <span class="gt-sub">${__("{0} find · {1} replace", kmShort("nav.findInFiles"), kmShort("nav.replaceInFiles"))}</span></div>
     <div class="gt-frow">
-      <label>In <select class="gt-scope">${scopes.map(([v, l]) => `<option value="${esc(v)}" ${v === gtFind.service ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-      <label>File mask <input type="text" class="gt-mask" placeholder="*.yml, !*.env" spellcheck="false" autocomplete="off"></label>
+      <label>${__("In")} <select class="gt-scope">${scopes.map(([v, l]) => `<option value="${esc(v)}" ${v === gtFind.service ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label>${__("File mask")} <input type="text" class="gt-mask" placeholder="${__("*.yml, !*.env")}" spellcheck="false" autocomplete="off"></label>
     </div>
-    <div class="gt-qrow"><button class="gt-ico gt-hist-btn" data-gt-history title="The last searches (${GT_KEY.alt}↑ / ${GT_KEY.alt}↓)">⌕▾</button><input type="text" class="gt-q" placeholder="Text to find" spellcheck="false" autocomplete="off">
-      ${tog("case", "Cc", "Match case", "C")}${tog("word", "W", "Words", "W")}${tog("regex", ".*", "Regex", "X")}</div>
-    ${replace ? `<div class="gt-qrow"><span class="gt-ico">⇄</span><input type="text" class="gt-rq" placeholder="Replace with (Enter: the picked match)" spellcheck="false" autocomplete="off">
-      <button class="btn" data-gt-replace="one" title="The picked match only, then the next (Enter)">Replace</button>
-      <button class="btn" data-gt-replace="file" title="The matches listed in the picked match's file">Replace in file</button>
-      <button class="btn primary" data-gt-replace="all" title="Every match listed (${GT_KEY.mod}${GT_KEY.alt}Enter)">Replace All</button></div>` : ""}
+    <div class="gt-qrow"><button class="gt-ico gt-hist-btn" data-gt-history title="${__("The last searches ({0}↑ / {1}↓)", GT_KEY.alt, GT_KEY.alt)}">⌕▾</button><input type="text" class="gt-q" placeholder="${__("Text to find")}" spellcheck="false" autocomplete="off">
+      ${tog("case", "Cc", __("Match case"), "C")}${tog("word", "W", __("Words"), "W")}${tog("regex", ".*", __("Regex"), "X")}</div>
+    ${replace ? `<div class="gt-qrow"><span class="gt-ico">⇄</span><input type="text" class="gt-rq" placeholder="${__("Replace with (Enter: the picked match)")}" spellcheck="false" autocomplete="off">
+      <button class="btn" data-gt-replace="one" title="${__("The picked match only, then the next (Enter)")}">${__("Replace")}</button>
+      <button class="btn" data-gt-replace="file" title="${__("The matches listed in the picked match's file")}">${__("Replace in file")}</button>
+      <button class="btn primary" data-gt-replace="all" title="${__("Every match listed ({0}{1}Enter)", GT_KEY.mod, GT_KEY.alt)}">${__("Replace All")}</button></div>` : ""}
     <div class="gt-list" tabindex="-1"></div>
     <div class="gt-preview"></div>`);
   g.replace = replace;
@@ -506,7 +506,7 @@ function gtFindRun(delay = 120, keepSel = false) {
     g.rows = [];
     g.result = null;
     count.textContent = "";
-    list.innerHTML = `<div class="gt-empty">Type to find in rihtim.yaml, .env and every file of the services</div>`;
+    list.innerHTML = `<div class="gt-empty">${__("Type to find in rihtim.yaml, .env and every file of the services")}</div>`;
     g.back.querySelector(".gt-preview").innerHTML = "";
     return;
   }
@@ -544,8 +544,8 @@ function gtFindPaint(sel = 0) {
   const n = g.rows.length, out = r.matches.length - n;
   const files = new Set(g.rows.map((row) => row.m.path)).size;
   g.back.querySelector(".gt-count").textContent = n || out
-    ? `${r.truncated ? "over " : ""}${n} match${n === 1 ? "" : "es"} in ${files}${r.truncated ? "+" : ""} file${files === 1 ? "" : "s"}${out ? ` · ${out} left out` : ""}`
-    : `no match in ${r.searched} file${r.searched === 1 ? "" : "s"}`;
+    ? `${r.truncated ? "over " : ""}${__("{0} match{1} in {2}{3} file", n, n === 1 ? "" : "es", files, r.truncated ? "+" : "")}${files === 1 ? "" : "s"}${out ? ` ${__("· {0} left out", out)}` : ""}`
+    : `${__("no match in {0} file", r.searched)}${r.searched === 1 ? "" : "s"}`;
   g.sel = Math.max(0, Math.min(sel, n - 1));
   const list = g.back.querySelector(".gt-list");
   list.innerHTML = n
@@ -554,10 +554,10 @@ function gtFindPaint(sel = 0) {
       const line = `${esc(p.slice(0, m.pstart))}<mark>${esc(p.slice(m.pstart, m.pstart + m.plen))}</mark>${esc(p.slice(m.pstart + m.plen))}`;
       const unsaved = g.drafts && m.path in g.drafts;
       return `<div class="gt-row ${i === g.sel ? "sel" : ""}" data-i="${i}"><span class="gt-line">${line}</span>
-        <span class="gt-file" title="${esc(x.rel)}${unsaved ? " · unsaved changes searched" : ""}">${unsaved ? "● " : ""}${esc(baseName(x.rel))} <span class="gt-ln">${m.line}</span></span>
-        <button class="gt-x" data-gt-exclude="${i}" title="Leave it out of the list (Delete)">×</button></div>`;
-    }).join("") + (r.truncated ? `<div class="gt-more">The first ${r.matches.length} matches: make the search narrower to see the rest</div>` : "")
-    : `<div class="gt-empty">${out ? "Every match is left out" : "Nothing found"}</div>`;
+        <span class="gt-file" title="${esc(x.rel)}${unsaved ? __(" · unsaved changes searched") : ""}">${unsaved ? "● " : ""}${esc(baseName(x.rel))} <span class="gt-ln">${m.line}</span></span>
+        <button class="gt-x" data-gt-exclude="${i}" title="${__("Leave it out of the list (Delete)")}">×</button></div>`;
+    }).join("") + (r.truncated ? `<div class="gt-more">${__("The first {0} matches: make the search narrower to see the rest", r.matches.length)}</div>` : "")
+    : `<div class="gt-empty">${out ? __("Every match is left out") : __("Nothing found")}</div>`;
   const row = list.querySelector(".gt-row.sel");
   if (row && sel) row.scrollIntoView({ block: "nearest" });
   gtPreview();
@@ -596,8 +596,8 @@ async function gtPreview() {
     html += `<div class="gt-pl ${i === m.line - 1 ? "hit" : ""}"><span class="gt-pn">${i + 1}</span><span class="gt-pt">${body || " "}</span></div>`;
   }
   const unsaved = g.drafts && m.path in g.drafts;
-  box.innerHTML = `<div class="gt-ph">${fileIcon(baseName(x.rel))}<span class="mono">${esc(x.rel)}</span>${unsaved ? `<span class="tag">unsaved</span>` : ""}<span class="spacer"></span><span class="dim small">${esc(gtWhere(x))}${x.readOnly ? " · read-only" : ""}</span></div>
-    <div class="gt-pcode">${html || `<div class="gt-empty">Cannot be read</div>`}</div>`;
+  box.innerHTML = `<div class="gt-ph">${fileIcon(baseName(x.rel))}<span class="mono">${esc(x.rel)}</span>${unsaved ? `<span class="tag">${__("unsaved")}</span>` : ""}<span class="spacer"></span><span class="dim small">${esc(gtWhere(x))}${x.readOnly ? __(" · read-only") : ""}</span></div>
+    <div class="gt-pcode">${html || `<div class="gt-empty">${__("Cannot be read")}</div>`}</div>`;
   const code = box.querySelector(".gt-pcode"), hit = code.querySelector(".gt-pl.hit");
   if (hit) code.scrollTop = Math.max(0, hit.offsetTop - code.clientHeight / 3);
 }
@@ -609,9 +609,9 @@ async function gtReplace(scope) {
   const row = g.rows[g.sel];
   const rows = scope === "one" ? [row] : scope === "file" ? g.rows.filter((r) => r.m.path === row.m.path) : g.rows;
   const kept = rows.filter((r) => !r.x.readOnly);
-  if (!kept.length) return toast("Read-only", "Rıhtım does not write generated files or files out of the workspace.", "error");
+  if (!kept.length) return toast(__("Read-only"), __("Rıhtım does not write generated files or files out of the workspace."), "error");
   if (serviceDirty() || anyConfigDirty()) {
-    return toast("Unsaved changes", "Save or revert the open editor's changes first: the replace writes the files on disk.", "error");
+    return toast(__("Unsaved changes"), __("Save or revert the open editor's changes first: the replace writes the files on disk."), "error");
   }
   const byPath = new Map();
   for (const r of kept) {
@@ -621,16 +621,16 @@ async function gtReplace(scope) {
   const targets = [...byPath].map(([path, at]) => ({ path, at }));
   if (scope !== "one") {
     const skipped = new Set(rows.filter((r) => r.x.readOnly).map((r) => r.m.path)).size;
-    const what = `${kept.length} match${kept.length > 1 ? "es" : ""} in ${targets.length} file${targets.length > 1 ? "s" : ""}`;
+    const what = `${__("{0} match{1} in {2} file", kept.length, kept.length > 1 ? "es" : "", targets.length)}${targets.length > 1 ? "s" : ""}`;
     const note = [
       `"${gtFind.text}" becomes "${gtFind.with}".`,
-      skipped ? `${skipped} read-only file${skipped > 1 ? "s are" : " is"} left out.` : "",
-      g.excluded.size ? "The matches you left out of the list stay as they are." : "",
-      scope === "all" && g.result.truncated ? "Only the matches listed are changed: the search found more than it lists." : "",
-      "A file whose new text no longer reads as YAML, JSON or env is left as it was.",
+      skipped ? (skipped > 1 ? __("{0} read-only files are left out.", skipped) : __("1 read-only file is left out.")) : "",
+      g.excluded.size ? __("The matches you left out of the list stay as they are.") : "",
+      scope === "all" && g.result.truncated ? __("Only the matches listed are changed: the search found more than it lists.") : "",
+      __("A file whose new text no longer reads as YAML, JSON or env is left as it was."),
     ].filter(Boolean).join("\n\n");
     g.back.style.visibility = "hidden";
-    const ok = await askConfirm(`Replace ${what}?`, note, { ok: "Replace", danger: false });
+    const ok = await askConfirm(`${__("Replace {0}?", what)}`, note, { ok: __("Replace"), danger: false });
     if (gt !== g) return;
     g.back.style.visibility = "";
     g.back.querySelector(".gt-rq").focus();
@@ -641,10 +641,10 @@ async function gtReplace(scope) {
   try {
     r = await api().ReplaceInFiles(gtQuery(), gtFind.with, targets, state.workspace.root);
   } catch (e) {
-    return toast("Not replaced", String(e), "error");
+    return toast(__("Not replaced"), String(e), "error");
   }
-  if (r.files && scope !== "one") toast("Replaced", `${r.replaced} match${r.replaced === 1 ? "" : "es"} in ${r.files} file${r.files === 1 ? "" : "s"}.`);
-  if (r.errors.length) toast(r.files ? "Some files were left as they were" : "Nothing replaced", r.errors.join("\n"), "error");
+  if (r.files && scope !== "one") toast(__("Replaced"), `${__("{0} match{1} in {2} file{3}.", r.replaced, r.replaced === 1 ? "" : "es", r.files, r.files === 1 ? "" : "s")}`);
+  if (r.errors.length) toast(r.files ? __("Some files were left as they were") : __("Nothing replaced"), r.errors.join("\n"), "error");
   // What the screen shows of the files, read again.
   state.config = null;
   state.yaml = { service: null };
@@ -674,7 +674,7 @@ function gtHistoryMenu() {
   const row = g.back.querySelector(".gt-hist-btn").closest(".gt-qrow");
   const menu = document.createElement("div");
   menu.className = "gt-hist";
-  menu.innerHTML = list.length ? list.map((t, i) => `<button class="gt-hist-item" data-gt-hist="${i}">${esc(t)}</button>`).join("") : `<div class="gt-empty">No search yet</div>`;
+  menu.innerHTML = list.length ? list.map((t, i) => `<button class="gt-hist-item" data-gt-hist="${i}">${esc(t)}</button>`).join("") : `<div class="gt-empty">${__("No search yet")}</div>`;
   row.appendChild(menu);
 }
 
@@ -717,7 +717,7 @@ function gtToggle(k) {
 // files' text, with a tab for each and All for the first few of each but the text. Tab / Shift+Tab go
 // from tab to tab; the tab last used opens next time.
 
-const GT_TABS = [["all", "All"], ["services", "Services"], ["files", "Files"], ["actions", "Actions"], ["text", "Text"]];
+const GT_TABS = [["all", __("All")], ["services", __("Services")], ["files", __("Files")], ["actions", __("Actions")], ["text", __("Text")]];
 const gtEvery = { tab: "all", q: "" };
 
 // gtActions: what the app does, by name: its screens, the stack's buttons, the popups, the open
@@ -725,33 +725,33 @@ const gtEvery = { tab: "all", q: "" };
 function gtActions() {
   const click = (sel) => () => { const el = document.querySelector(sel); if (el && !el.disabled) el.click(); };
   const out = [
-    { label: "Start all", hint: "every service that is on", run: click('[data-action="up"]') },
-    { label: "Update all", hint: "rebuild and pull, then restart", run: click('[data-action="update-all"]') },
-    { label: "Restart the stack…", hint: "optionally deleting its data", run: click('[data-action="restart-stack"]') },
-    { label: "Stop the stack", hint: "keeping its data", run: click('[data-action="down"]') },
-    { label: "Docker", hint: "screen: containers, images, volumes, disk", run: click('[data-view="docker"]') },
-    { label: "Extensions", hint: "screen", run: click('[data-view="extensions"]') },
-    { label: "Tools", hint: "screen: certificate generator", run: () => { state.view = "tools"; render(); } },
-    { label: "Certificate Generator", hint: "Tools: a certificate and key signed by your root CA", run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
-    { label: "Activity", hint: "screen: tasks and audit log", run: click('[data-view="activity"]') },
-    { label: "Workspace Terminal", hint: `local shell in active workspace${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
-    { label: "Open External Terminal", hint: "launch system terminal window in active workspace", run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },
-    { label: "Configuration", hint: "screen: rihtim.yaml and .env", run: click('[data-view="config"]') },
-    { label: "Workspaces", hint: "screen: manage and import workspaces", run: () => { state.view = "workspaces"; render(); } },
-    { label: "Switch workspace", hint: kmShort("nav.workspaces"), run: () => { if (typeof toggleWsMenu === "function") toggleWsMenu(true); } },
-    { label: "App Settings", hint: `General, Appearance, Keymap${kmShort("view.settings") ? " · " + kmShort("view.settings") : ""}`, run: () => { state.view = "settings"; render(); } },
-    { label: "Appearance (Theme & Text Size)", hint: "App Settings › Appearance", run: () => { if (typeof PF === "object") PF.tab = "appearance"; state.view = "settings"; render(); } },
-    { label: "Keymap", hint: "App Settings › Keymap: change the shortcuts", run: () => { if (typeof PF === "object") PF.tab = "keymap"; state.view = "settings"; render(); } },
-    { label: "Find in Files", hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
-    { label: "Replace in Files", hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
-    { label: "Go to File", hint: kmShort("nav.gotoFile"), run: () => gtFiles() },
-    { label: "Recent Files", hint: kmShort("nav.recentFiles"), run: () => gtRecentOpen() },
-    { label: "Go to Service", hint: kmShort("nav.services"), run: () => gtServices() },
+    { label: __("Start all"), hint: __("every service that is on"), run: click('[data-action="up"]') },
+    { label: __("Update all"), hint: __("rebuild and pull, then restart"), run: click('[data-action="update-all"]') },
+    { label: __("Restart the stack…"), hint: __("optionally deleting its data"), run: click('[data-action="restart-stack"]') },
+    { label: __("Stop the stack"), hint: __("keeping its data"), run: click('[data-action="down"]') },
+    { label: __("Docker"), hint: __("screen: containers, images, volumes, disk"), run: click('[data-view="docker"]') },
+    { label: __("Extensions"), hint: "screen", run: click('[data-view="extensions"]') },
+    { label: __("Tools"), hint: __("screen: certificate generator"), run: () => { state.view = "tools"; render(); } },
+    { label: __("Certificate Generator"), hint: __("Tools: a certificate and key signed by your root CA"), run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
+    { label: __("Activity"), hint: __("screen: tasks and audit log"), run: click('[data-view="activity"]') },
+    { label: __("Workspace Terminal"), hint: `${__("local shell in active workspace")}${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
+    { label: __("Open External Terminal"), hint: __("launch system terminal window in active workspace"), run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },
+    { label: __("Configuration"), hint: __("screen: rihtim.yaml and .env"), run: click('[data-view="config"]') },
+    { label: __("Workspaces"), hint: __("screen: manage and import workspaces"), run: () => { state.view = "workspaces"; render(); } },
+    { label: __("Switch workspace"), hint: kmShort("nav.workspaces"), run: () => { if (typeof toggleWsMenu === "function") toggleWsMenu(true); } },
+    { label: __("App Settings"), hint: `${__("General, Appearance, Keymap")}${kmShort("view.settings") ? " · " + kmShort("view.settings") : ""}`, run: () => { state.view = "settings"; render(); } },
+    { label: __("Appearance (Theme & Text Size)"), hint: __("App Settings › Appearance"), run: () => { if (typeof PF === "object") PF.tab = "appearance"; state.view = "settings"; render(); } },
+    { label: __("Keymap"), hint: __("App Settings › Keymap: change the shortcuts"), run: () => { if (typeof PF === "object") PF.tab = "keymap"; state.view = "settings"; render(); } },
+    { label: __("Find in Files"), hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
+    { label: __("Replace in Files"), hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
+    { label: __("Go to File"), hint: kmShort("nav.gotoFile"), run: () => gtFiles() },
+    { label: __("Recent Files"), hint: kmShort("nav.recentFiles"), run: () => gtRecentOpen() },
+    { label: __("Go to Service"), hint: kmShort("nav.services"), run: () => gtServices() },
   ];
   const s = svc(state.selected);
   if (s) {
     for (const [tab, name] of serviceTabs(s)) {
-      out.push({ label: `${s.label}: ${name}`, hint: "the open service's tab", run: () => { state.view = "service"; state.tab = tab; render(); } });
+      out.push({ label: `${s.label}: ${name}`, hint: __("the open service's tab"), run: () => { state.view = "service"; state.tab = tab; render(); } });
     }
   }
   return out;
@@ -759,8 +759,8 @@ function gtActions() {
 
 function gtAllOpen() {
   const tabs = GT_TABS.map(([k, l]) => `<button class="gt-tab ${k === gtEvery.tab ? "on" : ""}" data-gt-tab="${k}">${l}</button>`).join("");
-  const g = gtShell("all", `<div class="gt-head gt-tabs">${tabs}<span class="spacer"></span><span class="gt-sub">${kmShort("nav.searchEverywhere")} · Tab: next tab</span></div>
-    <input type="text" class="gt-q" placeholder="Services, files, actions and text" spellcheck="false" autocomplete="off">
+  const g = gtShell("all", `<div class="gt-head gt-tabs">${tabs}<span class="spacer"></span><span class="gt-sub">${__("{0} · Tab: next tab", kmShort("nav.searchEverywhere"))}</span></div>
+    <input type="text" class="gt-q" placeholder="${__("Services, files, actions and text")}" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
   g.seq = 0;
   g.text = new Map(); // query -> its text matches
@@ -798,40 +798,40 @@ function gtAllPaint() {
   const groups = [];
   if (tab === "all" || tab === "services") {
     const items = gtRank(state.services || [], q, (s) => s.label + (s.name !== s.label ? " " + s.name : ""));
-    groups.push(["Services", items.slice(0, n).map(({ it, hits }) => ({ type: "service", s: it, hits })), items.length]);
+    groups.push([__("Services"), items.slice(0, n).map(({ it, hits }) => ({ type: "service", s: it, hits })), items.length]);
   }
   if (tab === "all" || tab === "files") {
     const files = g.files || [];
     const items = q ? files.map((x) => ({ x, r: gtScore(q.replace(/\\/g, "/"), x) })).filter((y) => y.r).sort((a, b) => a.r.s - b.r.s || a.x.rel.length - b.x.rel.length)
       : (tab === "files" ? files : []).map((x) => ({ x, r: { hits: [] } }));
-    groups.push(["Files", items.slice(0, n).map(({ x, r }) => ({ type: "file", x, hits: q.includes("/") ? [] : r.hits })), items.length, !g.files]);
+    groups.push([__("Files"), items.slice(0, n).map(({ x, r }) => ({ type: "file", x, hits: q.includes("/") ? [] : r.hits })), items.length, !g.files]);
   }
   if (tab === "all" || tab === "actions") {
     const items = gtRank(gtActions(), q, (a) => a.label);
-    groups.push(["Actions", items.slice(0, tab === "all" && !q ? 0 : n).map(({ it, hits }) => ({ type: "action", a: it, hits })), items.length]);
+    groups.push([__("Actions"), items.slice(0, tab === "all" && !q ? 0 : n).map(({ it, hits }) => ({ type: "action", a: it, hits })), items.length]);
   }
   if (tab === "text") {
     const hit = g.text.get(raw);
     if (raw.length >= 2 && !hit) gtAllText(raw);
-    groups.push(["Text", hit && hit.matches ? hit.matches.slice(0, n).map((m) => ({ type: "text", m, x: gtAt((g.byPath && g.byPath.get(m.path)) || { path: m.path, rel: m.path }, m.line) })) : [], hit && hit.matches ? hit.matches.length : 0, raw.length >= 2 && !hit, hit && hit.error]);
+    groups.push([__("Text"), hit && hit.matches ? hit.matches.slice(0, n).map((m) => ({ type: "text", m, x: gtAt((g.byPath && g.byPath.get(m.path)) || { path: m.path, rel: m.path }, m.line) })) : [], hit && hit.matches ? hit.matches.length : 0, raw.length >= 2 && !hit, hit && hit.error]);
   }
   g.rows = [];
   let html = "";
   for (const [name, rows, total, loading, error] of groups) {
     if (tab === "all" && !rows.length) continue;
-    if (tab === "all") html += `<div class="gt-group">${name}${total > rows.length ? `<button class="gt-group-more" data-gt-tab="${name.toLowerCase()}">${total - rows.length} more →</button>` : ""}</div>`;
+    if (tab === "all") html += `<div class="gt-group">${name}${total > rows.length ? `<button class="gt-group-more" data-gt-tab="${name.toLowerCase()}">${__("{0} more →", total - rows.length)}</button>` : ""}</div>`;
     for (const row of rows) {
       const i = g.rows.push(row) - 1;
       html += gtAllRow(row, i);
     }
     if (tab !== "all") {
       if (error) html += `<div class="gt-empty error">${esc(error)}</div>`;
-      else if (loading) html += `<div class="gt-empty">${loadingNote("Searching…")}</div>`;
-      else if (!rows.length) html += `<div class="gt-empty">${name === "Text" && raw.length < 2 ? "Type two letters or more to find them in the files" : "Nothing found"}</div>`;
-      else if (total > rows.length) html += `<div class="gt-more">… ${total - rows.length} more: type more of the name</div>`;
+      else if (loading) html += `<div class="gt-empty">${loadingNote(__("Searching…"))}</div>`;
+      else if (!rows.length) html += `<div class="gt-empty">${name === "Text" && raw.length < 2 ? __("Type two letters or more to find them in the files") : __("Nothing found")}</div>`;
+      else if (total > rows.length) html += `<div class="gt-more">${__("… {0} more: type more of the name", total - rows.length)}</div>`;
     }
   }
-  if (tab === "all" && !g.rows.length) html = `<div class="gt-empty">${q ? "Nothing found: the Text tab finds it in the files" : "Type a service, a file or an action"}</div>`;
+  if (tab === "all" && !g.rows.length) html = `<div class="gt-empty">${q ? __("Nothing found: the Text tab finds it in the files") : __("Type a service, a file or an action")}</div>`;
   g.sel = 0;
   list.innerHTML = html;
   const first = list.querySelector(".gt-row");
@@ -842,7 +842,7 @@ function gtAllRow(row, i) {
   if (row.type === "service") {
     const s = row.s, w = displayWhere(s);
     return `<div class="gt-row" data-i="${i}"><span class="dot ${w}"></span><span class="gt-name">${gtMark(s.label, row.hits)}</span>
-      <span class="gt-dir">${esc(gtFacts(s).join(" · "))}</span><span class="gt-where">${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span></div>`;
+      <span class="gt-dir">${esc(gtFacts(s).join(" · "))}</span><span class="gt-where">${esc(w === "starting" ? __("Starting") : WHERE[s.where] || s.where)}</span></div>`;
   }
   if (row.type === "file") {
     const name = baseName(row.x.rel);
@@ -903,7 +903,7 @@ function gtDrag(ev) {
     // Its title stays in the window.
     x = Math.max(-left0 - r.width + 120, Math.min(window.innerWidth - left0 - 120, e.clientX - x0));
     y = Math.max(-top0, Math.min(window.innerHeight - top0 - 40, e.clientY - y0));
-    pop.style.transform = `translate(${x}px, ${y}px)`;
+    pop.style.transform = `${__("translate({0}px, {1}px)", x, y)}`;
   };
   const up = () => {
     window.removeEventListener("mousemove", move, true);
@@ -971,7 +971,7 @@ window.addEventListener("keydown", (ev) => {
     if (!other && !term) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
-      if (!gtUsable()) return toast("No workspace", "Open a workspace first: the search goes through its files.");
+      if (!gtUsable()) return toast(__("No workspace"), __("Open a workspace first: the search goes through its files."));
       if (gt && gt.key === kind) return kind === "recent" ? gtEditedOnly() : undefined; // as in IntelliJ: the key again keeps it open (Ctrl+E: edited only)
       if (kind === "files") return gtFiles();
       if (kind === "services") return gtServices();
