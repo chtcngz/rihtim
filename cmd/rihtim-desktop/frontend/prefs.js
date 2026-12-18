@@ -43,7 +43,6 @@ function pfGeneral() {
   const ws = state.workspace || {};
   const home = state.home;
   const th = typeof hlThresholds === "function" ? hlThresholds() : null;
-  const htMode = typeof htPrefs === "object" ? htPrefs.mode : "embedded";
   const htShell = typeof htPrefs === "object" ? htPrefs.shell : "auto";
   const htStyle = typeof htPrefs === "object" ? htPrefs.style : "warp";
   const htThemes = typeof HT_THEMES !== "undefined" ? HT_THEMES : [];
@@ -63,13 +62,6 @@ function pfGeneral() {
     </div>
     <div class="pf-card">
       <h2>Workspace Terminal ${termKey ? `<span class="dim small mono" style="font-weight:400;margin-left:6px">${esc(termKey)}</span>` : ""}</h2>
-      <div class="pf-row">
-        <div class="pf-row-info"><b>Open mode</b><span>Open local shells as a full-page terminal inside Rıhtım, or launch your system's external terminal window directly.</span></div>
-        <div class="seg">
-          <button class="${htMode !== "external" ? "on" : ""}" data-ht-pref-mode="embedded">Embedded in Rıhtım</button>
-          <button class="${htMode === "external" ? "on" : ""}" data-ht-pref-mode="external">External terminal</button>
-        </div>
-      </div>
       <div class="pf-row">
         <div class="pf-row-info"><b>Default shell</b><span>Shell started when you open a workspace terminal. You can pick any installed shell anytime from the terminal's + ▾ menu.</span></div>
         <select id="ht-pref-shell" style="min-width:190px">
@@ -315,7 +307,6 @@ document.addEventListener("click", (ev) => {
     return pfApply(d.kmDlg === "remove");
   }
   if (state.view !== "settings") return;
-  if (d.htPrefMode && typeof htSetPref === "function") return htSetPref({ mode: d.htPrefMode });
   if (d.pfTab) { PF.tab = d.pfTab; return renderPrefs(document.getElementById("main")); }
   if (d.pfFold) {
     if (PF.folded.has(d.pfFold)) PF.folded.delete(d.pfFold); else PF.folded.add(d.pfFold);

@@ -179,9 +179,7 @@ func startPTY(sh Shell, dir string, cols, rows int) (*Session, error) {
 	si.Cb = uint32(unsafe.Sizeof(si))
 	// Setting STARTF_USESTDHANDLES with zero handles prevents CreateProcess from inheriting
 	// non-console redirected pipes from the parent process, forcing the child to bind to ConPTY.
-	if os.Getenv("RIHTIM_HT_EXP_NOSTD") == "" {
-		si.Flags = windows.STARTF_USESTDHANDLES
-	}
+	si.Flags = windows.STARTF_USESTDHANDLES
 	si.ProcThreadAttributeList = attrList.List()
 
 	args := append([]string{sh.Path}, sh.Args...)

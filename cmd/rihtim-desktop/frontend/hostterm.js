@@ -186,8 +186,13 @@ const HT_THEMES = [
 const HT_FONT_FAMILY = '"JetBrains Mono", "Cascadia Code", "Fira Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace';
 
 const htPrefs = (() => {
-  const d = { mode: "embedded", shell: "auto", style: "warp", font: 13 };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.hostTerm") || "{}")); } catch (e) { return d; }
+  const d = { shell: "auto", style: "warp", font: 13 };
+  let p = d;
+  try { p = Object.assign(d, JSON.parse(localStorage.getItem("rihtim.hostTerm") || "{}")); } catch (e) { /* defaults */ }
+  // Ctrl+T always opens the terminal inside Rıhtım; the old "external" open mode is dropped. The
+  // system's own terminal window is still one click away (↗ in the terminal's header, or Search Everywhere).
+  delete p.mode;
+  return p;
 })();
 
 function saveHtPrefs() {
@@ -320,8 +325,7 @@ function htSyncSidebar() {
   const running = HT.sessions.filter((s) => s.status === "open" || s.status === "connecting").length;
   const active = typeof state === "object" && state.view === "terminal";
   btn.classList.toggle("selected", active);
-  const modeNote = htPrefs.mode === "external" ? "Open external system terminal in workspace" : "Workspace terminal";
-  btn.title = `${modeNote}${sk ? ` (${sk})` : ""}${running ? ` · ${running} active` : ""}`;
+  btn.title = `Workspace terminal${sk ? ` (${sk})` : ""}${running ? ` · ${running} active` : ""}`;
   if (kbd) kbd.textContent = sk || "Ctrl+T";
   if (dot) {
     dot.classList.toggle("hidden", running === 0);
@@ -551,11 +555,7 @@ function openHostTerminalPage() {
   if (s) requestAnimationFrame(() => { htFitActive(); s.term.focus(); });
 }
 
-function toggleHostTerminal(forceEmbedded) {
-  if (!forceEmbedded && htPrefs.mode === "external") {
-    htOpenExternal(htWorkspaceDir(), htPrefs.shell);
-    return;
-  }
+function toggleHostTerminal() {
   if (typeof state === "object" && state.view === "terminal") {
     const fallback = state.services && state.services.length ? "service" : "welcome";
     state.view = HT.prevView && HT.prevView !== "terminal" ? HT.prevView : fallback;
@@ -690,10 +690,7 @@ document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-theme-menu],[data-ht-pick-theme],[data-ht-font],[data-ht-clear]");
   if (!el) return;
   const d = el.dataset;
-  if (d.hosttermToggle !== undefined) {
-    if (htPrefs.mode === "external") return htOpenExternal(htWorkspaceDir(), htPrefs.shell);
-    return openHostTerminalPage();
-  }
+  if (d.hosttermToggle !== undefined) return openHostTerminalPage();
   if (d.htClose) { ev.stopPropagation(); return htCloseTab(Number(d.htClose)); }
   if (d.htTab) { HT.active = Number(d.htTab); return htRenderPage(); }
   if (d.htNew !== undefined || d.htNewWs !== undefined) return htNewTab(htWorkspaceDir(), htPrefs.shell);

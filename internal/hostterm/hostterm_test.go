@@ -97,7 +97,8 @@ func TestPowerShellInWorkspaceDir(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	sess, err := Start(Options{Dir: dir, Shell: sh.ID, Cols: 100, Rows: 28})
+	// Wide enough that the PS_OK line with the long temp path is not wrapped.
+	sess, err := Start(Options{Dir: dir, Shell: sh.ID, Cols: 400, Rows: 28})
 	if err != nil {
 		t.Fatalf("Start powershell: %v", err)
 	}
