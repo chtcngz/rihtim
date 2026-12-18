@@ -1626,7 +1626,8 @@ kbd.km-key { padding: 2px 7px; }
 .imp-actions { margin-top: 14px; align-items: center; gap: 8px; }
 
 /* Tools (tools.js): certificate generator */
-.tl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 14px; align-items: start; }
+.tl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; max-width: 1800px; }
+.tl-grid > .pf-cards { max-width: none; min-width: 0; }
 .tl-grid .muted { color: var(--muted); }
 .tl-grid .field { grid-template-columns: 140px minmax(0, 1fr); margin-bottom: 0; }
 .tl-grid .field input[type=text], .tl-grid .field textarea, .tl-grid .field select { width: 100%; }
@@ -1649,3 +1650,8 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .tl-root-info { margin-top: 2px; }
 .tl-root-info .warn, .tl-root-info.warn { color: var(--warn-text); }
 .tl-grid .pf-card > h2 { display: flex; align-items: center; gap: 6px; }
+.tl-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tl-save-name { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 260px; }
+.tl-save-name input { flex: 1; min-width: 120px; }
+.tl-saved { overflow-wrap: anywhere; }
+.tl-save-name > span { white-space: nowrap; }

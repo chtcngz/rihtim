@@ -72,30 +72,37 @@ type SavedCert struct {
 	Key  string `json:"key"`
 }
 
-// SaveCertificate asks where to save the certificate (name.crt) and writes its key next to it
-// (name.key, readable only by the user where the system allows it). Empty paths when cancelled.
-func (a *App) SaveCertificate(suggestedName, cert, key string) (SavedCert, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Save the certificate (the key is saved next to it as .key)",
-		DefaultFilename: safeCertName(suggestedName) + ".crt",
-		Filters:         []runtime.FileFilter{{DisplayName: "Certificate (*.crt)", Pattern: "*.crt"}},
-	})
-	if err != nil || path == "" {
-		return SavedCert{}, err
+// ChooseCertFolder asks for the folder to save a certificate and its key in ("" when cancelled).
+func (a *App) ChooseCertFolder(start string) (string, error) {
+	opts := runtime.OpenDialogOptions{Title: "Folder to save the certificate (.crt) and key (.key) in", CanCreateDirectories: true}
+	if fi, err := os.Stat(start); err == nil && fi.IsDir() {
+		opts.DefaultDirectory = start
 	}
-	return writeCertPair(path, cert, key)
+	return runtime.OpenDirectoryDialog(a.ctx, opts)
 }
 
-func writeCertPair(path, cert, key string) (SavedCert, error) {
-	base := strings.TrimSuffix(path, filepath.Ext(path))
-	certPath, keyPath := base+".crt", base+".key"
-	if err := os.WriteFile(certPath, []byte(cert), 0o644); err != nil {
-		return SavedCert{}, err
+// CertFilesExist tells which of name.crt and name.key are in dir already.
+func (a *App) CertFilesExist(dir, name string) []string {
+	var out []string
+	base := filepath.Join(dir, safeCertName(name))
+	for _, p := range []string{base + ".crt", base + ".key"} {
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
 	}
-	if err := os.WriteFile(keyPath, []byte(key), 0o600); err != nil {
-		return SavedCert{}, err
+	return out
+}
+
+// SaveCertificate writes the certificate as dir/name.crt and its key as dir/name.key (the key
+// readable only by the user where the system allows it), replacing files of those names.
+func (a *App) SaveCertificate(dir, name, cert, key string) (SavedCert, error) {
+	if dir == "" {
+		return SavedCert{}, errors.New("no folder chosen")
 	}
-	return SavedCert{Cert: certPath, Key: keyPath}, nil
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return SavedCert{}, errors.New("not a folder: " + dir)
+	}
+	return writeCertPair(filepath.Join(dir, safeCertName(name)+".crt"), cert, key)
 }
 
 // safeCertName makes a file name of a CN: "*.api.local" → "wildcard.api.local".
@@ -111,4 +118,16 @@ func safeCertName(s string) string {
 		return "certificate"
 	}
 	return s
+}
+
+func writeCertPair(path, cert, key string) (SavedCert, error) {
+	base := strings.TrimSuffix(path, filepath.Ext(path))
+	certPath, keyPath := base+".crt", base+".key"
+	if err := os.WriteFile(certPath, []byte(cert), 0o644); err != nil {
+		return SavedCert{}, err
+	}
+	if err := os.WriteFile(keyPath, []byte(key), 0o600); err != nil {
+		return SavedCert{}, err
+	}
+	return SavedCert{Cert: certPath, Key: keyPath}, nil
 }
