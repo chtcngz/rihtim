@@ -6,16 +6,23 @@
 const TL_TOOLS = [["cert", "Certificate Generator"]];
 const TL_DAYS = [30, 90, 365, 825, 3650];
 const TL_STORE = "rihtim.tools.cert";
+// The subject fields a root fills: the new certificate is usually the root's organization.
+const TL_ROOT_FIELDS = ["o", "ou", "c", "st", "l"];
 
 const TL = {
   tool: "cert",
   form: tlLoadForm(),
   ca: { cert: "", certPath: "", key: "", keyPath: "" },
+  root: null,      // the root certificate's subject (RootSubject), once it is read
+  rootError: "",
+  rootTimer: 0,
   busy: false,
   error: "",
   result: null,
   saved: null,
+  fileName: "",    // the saved files' name (no extension); "" = from the CN
 };
+const TL_DIR_STORE = "rihtim.tools.certDir";
 
 function tlDefaults() {
   return { cn: "", sanText: "", o: "", ou: "", c: "", st: "", l: "", days: 365, keyBits: 2048, chain: false };
@@ -58,6 +65,11 @@ function tlProblems() {
   return out;
 }
 
+function tlFileName() {
+  const r = TL.result;
+  return TL.fileName || tlBaseName(TL.form.cn || (r && r.sans || [])[0]);
+}
+
 function tlBaseName(s) {
   return String(s || "").trim().replace("*", "wildcard").replace(/[<>:"/\\|?*\s\x00-\x1f]/g, "_") || "certificate";
 }
@@ -90,6 +102,7 @@ function tlPemBox(kind, label, placeholder) {
         <button class="btn small-btn" data-tl="pick-${kind}">Choose file…</button>
         ${TL.ca[kind] ? `<button class="btn small-btn" data-tl="clear-${kind}" title="Forget it">Clear</button>` : ""}</div>
       <textarea class="code tl-pem-text" data-tl-ca="${kind}" rows="5" spellcheck="false" placeholder="${placeholder}">${esc(TL.ca[kind])}</textarea>
+      ${kind === "cert" ? `<div id="tl-root-info">${tlRootInfo()}</div>` : ""}
     </div>`;
 }
 
@@ -105,7 +118,7 @@ function tlCert() {
         ${tlPemBox("key", "Private key (.key)", "-----BEGIN RSA PRIVATE KEY-----")}
       </div>
       <div class="pf-card">
-        <h2>Subject</h2>
+        <h2>Subject <button class="btn card-btn" data-tl="fill-root" ${TL.root ? "" : "disabled"} title="Copy O, OU, C, ST and L from the root certificate">Fill from root</button></h2>
         ${tlField("cn", "Common Name (CN)", "api.local")}
         <label class="field tl-san"><span>SAN</span><textarea data-tl-f="sanText" rows="3" spellcheck="false" placeholder="api.local, *.api.local, 127.0.0.1">${esc(f.sanText)}</textarea></label>
         <div class="tl-hint muted small">DNS names, IP addresses or e-mails; separated by commas, spaces or lines. With none, the CN is used.</div>
@@ -133,6 +146,56 @@ function tlCert() {
   </div></div>`;
 }
 
+function tlRootInfo() {
+  if (TL.rootError) return `<div class="tl-root-info warn small">⚠ ${esc(TL.rootError)}</div>`;
+  const r = TL.root;
+  if (!r) return "";
+  const until = String(r.notAfter || "").slice(0, 10);
+  const expired = until && new Date(r.notAfter) < new Date();
+  return `<div class="tl-root-info small muted">Root: <b>${esc(r.cn || "(no CN)")}</b>${r.o ? " · " + esc(r.o) : ""} · ${expired ? `<span class="warn">expired ${esc(until)}</span>` : "valid until " + esc(until)}${r.isCA ? "" : ' · <span class="warn">not a CA</span>'}</div>`;
+}
+
+// Puts the root's O, OU, C, ST, L in the form (where the root has them), and in the fields on screen
+// without painting the page again, so a textarea being typed in keeps its caret.
+function tlFillFromRoot() {
+  const r = TL.root;
+  if (!r) return 0;
+  let n = 0;
+  for (const k of TL_ROOT_FIELDS) {
+    if (!r[k]) continue;
+    TL.form[k] = r[k];
+    n++;
+    const el = document.querySelector(`[data-tl-f="${k}"]`);
+    if (el) el.value = r[k];
+  }
+  tlSaveForm();
+  tlRefreshGo();
+  return n;
+}
+
+// Reads the root certificate's subject and fills the form with it (a new root only).
+async function tlReadRoot() {
+  const text = TL.ca.cert;
+  const before = TL.root;
+  if (!/-----BEGIN CERTIFICATE-----/.test(text)) {
+    TL.root = null; TL.rootError = "";
+  } else {
+    try {
+      TL.root = await api().RootSubject(text);
+      TL.rootError = "";
+    } catch (e) {
+      TL.root = null;
+      TL.rootError = "Cannot read the root certificate: " + String(e && e.message || e);
+    }
+  }
+  if (TL.ca.cert !== text) return; // changed again meanwhile
+  const info = document.getElementById("tl-root-info");
+  if (info) info.innerHTML = tlRootInfo();
+  const btn = document.querySelector('[data-tl="fill-root"]');
+  if (btn) btn.disabled = !TL.root;
+  if (TL.root && JSON.stringify(TL.root) !== JSON.stringify(before)) tlFillFromRoot();
+}
+
 function tlProblemsHtml(problems) {
   return problems.length ? `<ul class="tl-problems muted small">${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "";
 }
@@ -141,18 +204,22 @@ function tlResult(r) {
   const row = (k, v) => `<div class="tl-kv"><span>${k}</span><span class="mono selectable">${esc(v)}</span></div>`;
   const day = (s) => String(s).replace("T", " ").replace(/(:\d\d)([+-Z].*)$/, "$1");
   return `<div class="pf-card">
-      <h2>Certificate ready <button class="btn primary card-btn" data-tl="save">Save .crt + .key…</button></h2>
+      <h2>Certificate ready</h2>
+      <div class="tl-save">
+        <label class="tl-save-name"><span class="muted small">File name</span><input type="text" data-tl-name value="${esc(tlFileName())}" spellcheck="false" autocomplete="off"><span class="muted small mono">.crt / .key</span></label>
+        <button class="btn primary" data-tl="save" title="Choose a folder: the certificate and key are written there">Save both to folder…</button>
+      </div>
+      ${TL.saved ? `<div class="note info small tl-saved">Saved <span class="mono selectable">${esc(TL.saved.cert)}</span><br>and <span class="mono selectable">${esc(TL.saved.key)}</span> <button class="link small" data-tl="reveal">Show in folder</button></div>` : ""}
       ${(r.warnings || []).map((w) => `<div class="note warn small">⚠ ${esc(w)}</div>`).join("")}
-      ${TL.saved ? `<div class="note info small">Saved <span class="mono">${esc(TL.saved.cert)}</span> and <span class="mono">${esc(TL.saved.key)}</span></div>` : ""}
       ${row("Subject", r.subject)}${row("Issuer", r.issuer)}${row("SAN", (r.sans || []).join(", "))}
       ${row("Valid", day(r.notBefore) + " → " + day(r.notAfter))}${row("Serial", r.serial)}${row("SHA-256", r.fingerprint)}
     </div>
     <div class="pf-card">
-      <h2>Certificate (.crt) <button class="btn card-btn" data-tl="copy-cert">Copy</button><button class="btn card-btn" data-tl="save-cert">Save…</button></h2>
+      <h2>Certificate (.crt) <button class="btn card-btn" data-tl="copy-cert">Copy</button><button class="btn card-btn" data-tl="save-cert" title="Save only the certificate, anywhere">Save as…</button></h2>
       <textarea class="code tl-pem-text" readonly rows="10" spellcheck="false">${esc(r.cert)}</textarea>
     </div>
     <div class="pf-card">
-      <h2>Private key (.key) <button class="btn card-btn" data-tl="copy-key">Copy</button><button class="btn card-btn" data-tl="save-key">Save…</button></h2>
+      <h2>Private key (.key) <button class="btn card-btn" data-tl="copy-key">Copy</button><button class="btn card-btn" data-tl="save-key" title="Save only the key, anywhere">Save as…</button></h2>
       <textarea class="code tl-pem-text" readonly rows="10" spellcheck="false">${esc(r.key)}</textarea>
     </div>`;
 }
@@ -171,6 +238,7 @@ function tlInput(ev) {
   if (state.view !== "tools") return;
   const t = ev.target;
   if (!t || !t.dataset) return;
+  if ("tlName" in t.dataset) { TL.fileName = t.value.trim(); return; }
   if (t.dataset.tlF) {
     const k = t.dataset.tlF;
     TL.form[k] = t.type === "checkbox" ? t.checked : t.value;
@@ -181,6 +249,10 @@ function tlInput(ev) {
     TL.ca[t.dataset.tlCa] = t.value;
     TL.ca[t.dataset.tlCa + "Path"] = "";
     tlRefreshGo();
+    if (t.dataset.tlCa === "cert") {
+      clearTimeout(TL.rootTimer);
+      TL.rootTimer = setTimeout(tlReadRoot, 300);
+    }
   }
 }
 
@@ -199,12 +271,20 @@ async function tlClick(ev) {
       if (!f || !f.path) return;
       TL.ca[kind] = f.text;
       TL.ca[kind + "Path"] = f.path;
-      return paintTools();
+      paintTools();
+      if (kind === "cert") await tlReadRoot();
+      return;
     }
     if (act === "clear-cert" || act === "clear-key") {
       const kind = act.slice(6);
       TL.ca[kind] = ""; TL.ca[kind + "Path"] = "";
+      if (kind === "cert") { TL.root = null; TL.rootError = ""; }
       return paintTools();
+    }
+    if (act === "fill-root") {
+      const n = tlFillFromRoot();
+      if (!n) toast("Nothing to fill", "The root certificate has no O, OU, C, ST or L.");
+      return;
     }
     if (act === "reset") {
       const keep = { days: TL.form.days, keyBits: TL.form.keyBits, chain: TL.form.chain };
@@ -214,7 +294,7 @@ async function tlClick(ev) {
     }
     if (act === "generate") {
       if (tlProblems().length) return tlRefreshGo();
-      TL.busy = true; TL.error = ""; TL.saved = null;
+      TL.busy = true; TL.error = ""; TL.saved = null; TL.fileName = "";
       paintTools();
       try {
         TL.result = await api().IssueCertificate(tlRequest());
@@ -228,7 +308,7 @@ async function tlClick(ev) {
     }
     const r = TL.result;
     if (!r) return;
-    const name = tlBaseName(TL.form.cn || (r.sans || [])[0]);
+    const name = tlBaseName(tlFileName());
     if (act === "copy-cert" || act === "copy-key") {
       await api().CopyText(act === "copy-cert" ? r.cert : r.key);
       return toast(act === "copy-cert" ? "Certificate copied" : "Private key copied", "");
@@ -239,12 +319,19 @@ async function tlClick(ev) {
       return;
     }
     if (act === "save") {
-      const s = await api().SaveCertificate(name, r.cert, r.key);
-      if (!s || !s.cert) return;
+      let last = "";
+      try { last = localStorage.getItem(TL_DIR_STORE) || ""; } catch (e) { /* private mode */ }
+      const dir = await api().ChooseCertFolder(last);
+      if (!dir) return;
+      const there = (await api().CertFilesExist(dir, name)) || [];
+      if (there.length && !(await askConfirm("Replace the files?", `These are in the folder already:\n${there.join("\n")}`, { ok: "Replace", danger: true }))) return;
+      const s = await api().SaveCertificate(dir, name, r.cert, r.key);
+      try { localStorage.setItem(TL_DIR_STORE, dir); } catch (e) { /* private mode */ }
       TL.saved = s;
       toast("Certificate saved", `${s.cert}\n${s.key}`);
       return paintTools();
     }
+    if (act === "reveal" && TL.saved) return api().RevealPath(TL.saved.cert);
   } catch (e) {
     toast("Certificate generator", String(e && e.message || e), "error");
   }

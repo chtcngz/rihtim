@@ -126,3 +126,14 @@ func TestIssueErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestReadSubject(t *testing.T) {
+	caCert, _ := makeCA(t, false, 1)
+	s, err := ReadSubject(caCert)
+	if err != nil || s.CommonName != "Test Root" || s.Organization != "Rıhtım" || !s.IsCA || s.Country != "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if _, err := ReadSubject("junk"); err == nil {
+		t.Fatal("no error")
+	}
+}
