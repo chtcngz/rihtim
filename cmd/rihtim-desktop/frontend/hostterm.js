@@ -325,7 +325,7 @@ function htSyncSidebar() {
   const running = HT.sessions.filter((s) => s.status === "open" || s.status === "connecting").length;
   const active = typeof state === "object" && state.view === "terminal";
   btn.classList.toggle("selected", active);
-  btn.title = `${__("Workspace terminal")}${sk ? ` (${sk})` : ""}${running ? ` · ${running} active` : ""}`;
+  btn.title = `${__("Workspace terminal")}${sk ? ` (${sk})` : ""}${running ? ` ${__("· {0} active", running)}` : ""}`;
   if (kbd) kbd.textContent = sk || "Ctrl+T";
   if (dot) {
     dot.classList.toggle("hidden", running === 0);
@@ -781,7 +781,7 @@ window.addEventListener("DOMContentLoaded", () => {
       s.id = null;
       s.status = "ended";
       s.code = code;
-      const why = error ? `error: ${error}` : code >= 0 ? `${__("exited with code {0}", code)}` : __("session ended");
+      const why = error ? `${__("error: {0}", error)}` : code >= 0 ? `${__("exited with code {0}", code)}` : __("session ended");
       s.term.write(`${__("\r\n\u001b[2m── {0} · Press Enter to start again ──\u001b[0m\r\n", why)}`);
       htPaintHeader();
       htSyncSidebar();

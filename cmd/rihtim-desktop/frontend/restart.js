@@ -154,7 +154,7 @@ function paintRestartModal(focus = "go") {
         : `${__("{0} restarts; its other services are not touched.", what)}`}</p>
     <label class="check rs-wipe ${canWipe() ? "" : "disabled"}"><input type="checkbox" id="rs-wipe" ${RS.wipe ? "checked" : ""} ${canWipe() ? "" : "disabled"}>
       ${t.stack ? __("Also delete the stack's data") : __("Also delete its data")}${RS.plan && (RS.plan.delete || []).length
-        ? ` (${RS.plan.delete.length} volume${RS.plan.delete.length === 1 ? "" : "s"})` : ""}</label>
+        ? ` ${__("({0} volume{1})", RS.plan.delete.length, RS.plan.delete.length === 1 ? "" : "s")}` : ""}</label>
     ${planNote(t, what)}
     ${backupBlock(t)}
     ${RS.wipe ? `<div class="rs-type"><span class="small">${__("To confirm, type <b class=\"mono selectable\">{0}</b> below:", esc(t.word))}</span>

@@ -173,8 +173,8 @@ function ago(iso) {
   const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return __("just now");
   if (s < 3600) return `${__("{0} min ago", Math.floor(s / 60))}`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
+  if (s < 86400) return `${__("{0} h ago", Math.floor(s / 3600))}`;
+  return `${__("{0} d ago", Math.floor(s / 86400))}`;
 }
 
 function baseWhere(s) {
@@ -265,10 +265,10 @@ function renderWorkspaceSwitcher() {
   const dotCls = ws.error ? "down" : anyFail ? "down" : up > 0 ? "docker" : enabled.length ? "stopped" : "missing";
   const name = ws.project || (ws.root ? baseName(ws.root) : __("No workspace"));
   const subParts = [];
-  if (ws.baseProject) subParts.push(`from ${ws.baseProject}`);
+  if (ws.baseProject) subParts.push(`${__("from {0}", ws.baseProject)}`);
   if (ws.error) subParts.push(__("cannot load"));
   else if (!state.statusLoaded && ws.root) subParts.push(__("loading…"));
-  else if (enabled.length) subParts.push(`${up}/${enabled.length} running`);
+  else if (enabled.length) subParts.push(__("{0}/{1} running", up, enabled.length));
   else if (ws.root) subParts.push(__("no services"));
   else subParts.push(__("click to create or open"));
   const curRoot = (ws.root || "").toLowerCase();
@@ -381,7 +381,7 @@ function renderSidebar() {
     const foldKey = off ? "open:" + g.key : g.key;
     const closed = off ? !query && !folded.includes(foldKey) : !query && folded.includes(g.key);
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
-    const count = off ? `${p.services.length} off` : `${up}/${g.items.length}`;
+    const count = off ? `${__("{0} off", p.services.length)}` : `${up}/${g.items.length}`;
     const toggle = `<button class="group-title group-toggle ${off ? "profile-off" : ""}" data-group-toggle="${esc(foldKey)}" title="${__("{0} its services", closed ? __("Show") : __("Hide"))}${g.note ? ` — ${esc(g.note)}` : ""}">
       <span class="chev-g ${closed ? "" : "open"}">▸</span><span class="gname">${esc(g.name)}</span>
       <span class="gdots">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}</span><span class="gcount">${count}</span>
@@ -409,7 +409,7 @@ function renderSidebar() {
   }).join("") + (state.services.length ? dotLegend() : "") + empty);
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
-  badge.textContent = running ? `${running} running` : state.unseenTasks;
+  badge.textContent = running ? `${__("{0} running", running)}` : state.unseenTasks;
   badge.classList.toggle("hidden", !running && !state.unseenTasks);
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
   if (typeof htSyncSidebar === "function") htSyncSidebar();
@@ -795,7 +795,7 @@ function logToolbar(l) {
         <button class="gt-tog ${l.regex ? "on" : ""}" id="${b}-regex" data-log-toggle="regex" data-box="${b}" aria-pressed="${!!l.regex}" title="${__("Regular expression (JavaScript, case-insensitive)")}">.*</button>
       </div>
       <select id="${b}-level" title="${__("Show lines by log level")}">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
-      <select id="${b}-context" class="log-ctx-select ${l.filter ? "" : "inactive"}" title="${__("Lines shown around each line that matches the filter")}">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `±${n} lines` : __("Matches only")}</option>`).join("")}</select>
+      <select id="${b}-context" class="log-ctx-select ${l.filter ? "" : "inactive"}" title="${__("Lines shown around each line that matches the filter")}">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `${__("±{0} lines", n)}` : __("Matches only")}</option>`).join("")}</select>
       <span class="spacer"></span>
       <div class="seg" role="group" aria-label="${__("Log display options")}">
         <button class="${l.time ? "on" : ""}" id="${b}-time" data-log-toggle="time" data-box="${b}" aria-pressed="${!!l.time}" title="${__("Show Docker timestamps in your local time")}">${__("Time")}</button>
@@ -1389,7 +1389,7 @@ function prependLog(raws) {
 function pauseLabel(l) {
   if (!l.paused) return `<span title="Stop the view while incoming lines wait">${IC.pause}${__("Pause")}</span>`;
   const n = (l.held || []).filter((line) => !line.note).length + (l.heldOut || 0);
-  return `${IC.play}${__("Resume")}${n ? ` · ${n.toLocaleString()} new` : ""}`;
+  return `${IC.play}${__("Resume")}${n ? ` ${__("· {0} new", n.toLocaleString())}` : ""}`;
 }
 
 function paintPause(l) {
@@ -1597,7 +1597,7 @@ function paintBranches() {
   if (!menu || !button) return;
   const m = state.branchMenu;
   const all = state.branches[state.selected];
-  button.textContent = m.loading ? __("Loading…") : all ? `${all.length} branches ▾` : __("Load branches");
+  button.textContent = m.loading ? __("Loading…") : all ? `${__("{0} branches ▾", all.length)}` : __("Load branches");
   button.disabled = m.loading;
   const open = m.service === state.selected;
   menu.classList.toggle("hidden", !open);
@@ -2037,9 +2037,9 @@ function fileTag(x) {
   if (x.outside) return `${__("outside · read-only")}`;
   if (m.kind === "env") return `${__("env file")}`;
   if (m.kind === "compose") return `${__("compose file")}`;
-  if (m.kind === "extends") return `extends ${esc(m.base)}`;
+  if (m.kind === "extends") return `${__("extends {0}", esc(m.base))}`;
   if (m.kind === "static") return `${__("static config")}${m.target ? ` → ${esc(m.target)}` : ""}`;
-  if (m.kind === "generated") return `generated`;
+  if (m.kind === "generated") return `${__("generated")}`;
   if (m.kind === "file") return `→ ${esc(m.target)}${m.readOnly ? __(" · ro") : ""}`;
   return "";
 }
@@ -2506,7 +2506,7 @@ function traefikHTML(s) {
   const users = (m) => {
     if ((m.usedBy || []).length) return m.usedBy;
     const out = [];
-    for (const r of info.routes || []) if ((r.middlewares || []).includes(m.name)) out.push(`route ${r.route}`);
+    for (const r of info.routes || []) if ((r.middlewares || []).includes(m.name)) out.push(`${__("route {0}", r.route)}`);
     for (const c of mws) {
       if (c.type.toLowerCase() !== "chain") continue;
       const prov = c.name.includes("@") ? c.name.slice(c.name.lastIndexOf("@")) : "";
@@ -2532,7 +2532,7 @@ function traefikHTML(s) {
     ${routes.length ? `<table class="grid"><tr><th>${__("Prefix")}</th><th>${__("Service")}</th><th>${__("Entry points")}</th><th>${__("Middlewares")}</th><th>${__("Goes to")}</th><th></th></tr>
       ${routes.map((x) => {
         const r = routeInfo(x.name) || {};
-        const chain = [...(r.strip ? [`strip ${r.route}`] : []), ...(r.middlewares || [])];
+        const chain = [...(r.strip ? [`${__("strip {0}", r.route)}`] : []), ...(r.middlewares || [])];
         return `<tr><td class="mono">${esc(x.route)}</td><td><button class="link" data-select="${esc(x.name)}">${esc(x.label)}</button></td>
         <td>${(r.entryPoints || []).map((e) => `<span class="tag">${esc(e)}</span>`).join("")}${r.tls ? `<span class="tag on">${__("TLS")}</span>` : ""}</td>
         <td class="mono small">${esc(chain.join(" → "))}</td>
@@ -2740,7 +2740,7 @@ async function deleteWorkspace(root) {
   const n = (a) => (a || []).length;
   const gone = [];
   if (n(res.stopped)) gone.push(`${__("stopped {0} services", n(res.stopped))}`);
-  gone.push(`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`);
+  gone.push(`${__("{0} containers", n(res.containers))}`, `${__("{0} volumes", n(res.volumes))}`, `${__("{0} images", n(res.images))}`);
   if (n(res.backupJobs)) gone.push(`${__("{0} backup jobs", n(res.backupJobs))}`);
   if (n(res.warnings)) toast(`${__("{0} is deleted, with warnings", plan.name)}`, res.warnings.join("\n"), "error");
   else toast(`${__("{0} is deleted", plan.name)}`, (res.closed ? __("Closed it, ") : "") + gone.join(", "));
@@ -3084,7 +3084,7 @@ function askSwitch(chk) {
         <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", target)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>
-        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> ${__("Also stop the {0} of other projects holding them", others.length === 1 ? `container` : `${others.length} containers`)}</label>` : ""}
+        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> ${__("Also stop the {0} of other projects holding them", others.length === 1 ? `${__("container")}` : `${__("{0} containers", others.length)}`)}</label>` : ""}
       </div>` : ""}
       ${chk.error ? `<p class="dim small">${__("Could not read everything: {0}", esc(chk.error))}</p>` : ""}
       <div class="row sw-actions"><button class="btn" data-sw="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
@@ -3682,7 +3682,7 @@ function paintFilter(l) {
   const bad = filterError(l);
   box.classList.toggle("invalid", !!bad);
   box.title = bad;
-  box.placeholder = `${l.regex ? __("Regex filter") : __("Filter logs")} (Ctrl+F)`;
+  box.placeholder = `${__("{0} (Ctrl+F)", l.regex ? __("Regex filter") : __("Filter logs"))}`;
   const wrap = $(`#${l.box}-search-box`);
   if (wrap) { wrap.classList.toggle("invalid", !!bad); wrap.title = bad; }
   paintLogCount(l);

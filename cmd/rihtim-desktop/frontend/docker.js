@@ -170,7 +170,7 @@ const DK_TABS = [["overview", __("Overview")], ["computer", __("This computer")]
 function renderDocker(main) {
   main.innerHTML = `<div class="head">
       <div class="title-row"><h1>${__("Docker Engine")}</h1>
-        <div class="ctx-slot" id="dk-sub">${typeof contextSwitcherHTML === "function" ? contextSwitcherHTML() : (dk.info ? `${esc(dk.info.os)} · Engine ${esc(dk.info.version)}` : __("The whole engine, every project"))}</div>
+        <div class="ctx-slot" id="dk-sub">${typeof contextSwitcherHTML === "function" ? contextSwitcherHTML() : (dk.info ? `${__("{0} · Engine {1}", esc(dk.info.os), esc(dk.info.version))}` : __("The whole engine, every project"))}</div>
         <span class="spacer"></span>
         <button class="btn" data-dk-refresh title="${__("Read everything again")}">${IC.restart}${__("Refresh")}</button>
       </div>
@@ -308,7 +308,7 @@ async function dkLoadHost() {
 
 function uptime(sec) {
   const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
-  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+  return d ? `${d} d ${h} h` : h ? `${__("{0} h {1} min", h, m)}` : `${__("{0} min", m)}`;
 }
 
 const rate = (b) => `${bytes(b)}/s`;
@@ -322,7 +322,7 @@ function computerHTML() {
     <div class="tile"><div class="tl">${__("CPU")}</div><div class="tv">${pct(h.cpu)}</div>
       <div class="ts" title="${esc(h.info.cpuModel)}">${__("{0} cores · {1} threads", h.info.cores, h.info.threads)}</div>${sparkline(hh.cpu, 100, "cpu")}</div>
     <div class="tile"><div class="tl">${__("Memory")}</div><div class="tv">${bytes(h.memUsed)}</div>
-      <div class="ts">${__("of {0} · {1}", bytes(h.memTotal), pct(memPct))}${h.swapTotal ? ` · swap ${bytes(h.swapUsed)}` : ""}</div>
+      <div class="ts">${__("of {0} · {1}", bytes(h.memTotal), pct(memPct))}${h.swapTotal ? ` ${__("· swap {0}", bytes(h.swapUsed))}` : ""}</div>
       ${meter(h.memUsed, h.memTotal, memPct > 85 ? "hot" : "")}${sparkline(hh.mem, h.memTotal, "mem")}</div>
     <div class="tile"><div class="tl">${__("Network")}</div><div class="tv small-tv">↓ ${rate(h.netRx)}</div>
       <div class="ts">↑ ${rate(h.netTx)}</div>${sparkline(hh.rx, 0, "net")}</div>
@@ -391,7 +391,7 @@ function overviewHTML() {
     <div class="tile"><div class="tl">${__("Memory")}</div><div class="tv">${bytes(memNow)}</div>
       <div class="ts">${__("of {0} given to Docker", bytes(memTotal))}</div>${meter(memNow, memTotal, memNow / (memTotal || 1) > .85 ? "hot" : "")}${sparkline(dk.history.mem, memTotal, "mem")}</div>
     <div class="tile"><div class="tl">${__("Containers")}</div><div class="tv">${running}<span class="tu"> ${__("running")}</span></div>
-      <div class="ts">${__("{0} in all · {1} stopped", cs.length, cs.length - running - paused)}${paused ? ` · ${paused} paused` : ""}</div>
+      <div class="ts">${__("{0} in all · {1} stopped", cs.length, cs.length - running - paused)}${paused ? ` ${__("· {0} paused", paused)}` : ""}</div>
       <div class="ts">${__("Network ↓ {0} ↑ {1}", bytes(netRx), bytes(netTx))}</div>
       ${alertChips ? `<div class="tile-alerts">${alertChips}</div>` : (running ? `<div class="tile-alerts"><span class="tile-pill ok">${__("Healthy")}</span></div>` : "")}</div>
     <div class="tile"><div class="tl">${__("Disk")}</div><div class="tv">${dk.df ? bytes(diskTotal) : "…"}</div>
@@ -423,7 +423,7 @@ function overviewHTML() {
       <tr><th>${__("What")}</th><th>${__("Count")}</th><th>${__("In use")}</th><th style="width:38%">${__("Size")}</th><th>${__("Freeable")}</th><th></th></tr>
       ${df.map((u) => {
         const [tab, label, prune] = kinds[u.type] || [];
-        return `<tr><td>${tab ? `<button class="link" data-dk-tab="${tab}">${esc(u.type)}</button>` : esc(u.type)}</td>
+        return `<tr><td>${tab ? `<button class="link" data-dk-tab="${tab}">${esc(__(u.type))}</button>` : esc(__(u.type))}</td>
           <td>${u.count}</td><td>${u.active}</td>
           <td><div class="row" style="flex-wrap:nowrap"><div class="stack-bar"><span class="used" style="width:${((u.size - u.reclaimable) / maxSize * 100).toFixed(1)}%"></span><span class="free" style="width:${(u.reclaimable / maxSize * 100).toFixed(1)}%"></span></div><b>${bytes(u.size)}</b></div></td>
           <td class="${u.reclaimable > 1e9 ? "warn-text" : "dim"}">${bytes(u.reclaimable)}</td>
@@ -597,7 +597,7 @@ function containersHTML() {
     const all = g.key ? dk.containers.filter((c) => c.project === g.key).length : 0;
     return `<tr class="grp"><td colspan="7">
         <button class="link grp-toggle" data-dk-collapse="${esc(g.key)}">${closed ? "▸" : "▾"} <b>${g.key ? esc(g.key) : __("Standalone containers")}</b></button>
-        ${grpStates(g.items)}<span class="dim small">${run ? `CPU ${pct(cpu)} · ${bytes(mem)}` : ""}</span>
+        ${grpStates(g.items)}<span class="dim small">${run ? `${__("CPU {0} · {1}", pct(cpu), bytes(mem))}` : ""}</span>
       </td><td class="acts">${dk.busy["project:" + g.key] ? `<span class="spin">●</span>` : `<span class="ct-acts">
         ${g.key ? `<button class="icon-btn" data-dk-plogs="${esc(g.key)}" title="${__("Their logs together, live")}">${IC.logs}</button>` : ""}
         ${run < g.items.length ? `<button class="icon-btn" data-dk-group="start" data-ids="${esc(ids)}" title="${__("Start them all")}">${IC.play}</button>` : ""}
@@ -697,7 +697,7 @@ function age(iso) {
   const d = Math.max(0, (Date.now() - t) / 86400e3);
   if (d < 1) return "today";
   if (d < 45) return `${Math.floor(d)} d`;
-  if (d < 365) return `${Math.floor(d / 30)} mo`;
+  if (d < 365) return `${__("{0} mo", Math.floor(d / 30))}`;
   return `${(d / 365).toFixed(d < 3650 ? 1 : 0).replace(/\.0$/, "")} y`;
 }
 
@@ -827,7 +827,7 @@ function paintDetailModal(host) {
         <div class="small dt-img">${c ? imageFacts(c, true) : ""}
           ${c ? `${imageFacts(c, true) ? " · " : ""}<button class="link small" data-dk-check="${esc(image)}" ${dk.updatesChecking ? "disabled" : ""}>${dk.updatesChecking ? __("checking…") : dk.updates[image] ? __("check again") : __("check for a newer version")}</button>` : ""}</div></dd>
       <dt>${__("Image ID")}</dt><dd class="mono small dim">${esc(shortId(j.Image))}</dd>
-      ${s ? `<dt>${__("Now")}</dt><dd class="mono small">${__("CPU {0} · {1}{2} · {3} processes", pct(s.cpu), bytes(s.memory), s.memLimit ? ` of ${bytes(s.memLimit)}` : "", s.pids)}</dd>` : ""}
+      ${s ? `<dt>${__("Now")}</dt><dd class="mono small">${__("CPU {0} · {1}{2} · {3} processes", pct(s.cpu), bytes(s.memory), s.memLimit ? ` ${__("of {0}", bytes(s.memLimit))}` : "", s.pids)}</dd>` : ""}
       <dt>${__("Command")}</dt><dd class="mono small">${esc(cmd(cfg.Entrypoint))} ${esc(cmd(cfg.Cmd))}</dd>
       ${cfg.WorkingDir ? `<dt>${__("Working dir")}</dt><dd class="mono small">${esc(cfg.WorkingDir)}</dd>` : ""}
       ${cfg.User ? `<dt>${__("User")}</dt><dd class="mono small">${esc(cfg.User)}</dd>` : ""}
@@ -931,7 +931,7 @@ function volumesHTML() {
     && matches(v.name, v.project, ...volumeUsers(v.name).map((c) => c.name)));
   const total = list.reduce((a, v) => a + v.size, 0);
   const sum = $("#dk-summary");
-  if (sum) sum.textContent = `${list.length} volumes · ${bytes(total)}${dk.objectsLoading ? __(" · refreshing…") : ""}`;
+  if (sum) sum.textContent = `${__("{0} volumes · {1}", list.length, bytes(total))}${dk.objectsLoading ? __(" · refreshing…") : ""}`;
   const max = Math.max(1, ...list.map((v) => v.size));
   if (!list.length) return `<div class="note">${__("No volume{0}.", dkFilter() || show !== "all" ? " matches" : "")}</div>`;
   return `<table class="grid dk-table">
@@ -943,7 +943,7 @@ function volumesHTML() {
           <div class="sub mono">${esc(v.mountpoint)}</div></td>
         <td class="small">${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}</td>
         <td><div class="row" style="flex-wrap:nowrap">${meter(v.size, max)}<span class="mono small">${bytes(v.size)}</span></div></td>
-        <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : v.links ? `${v.links} container(s)` : `<span class="tag">${__("unused")}</span>`}</td>
+        <td class="small">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : v.links ? `${__("{0} container(s)", v.links)}` : `<span class="tag">${__("unused")}</span>`}</td>
         <td class="small dim">${esc(v.driver)}</td>
         <td class="acts"><span class="ct-acts">
           <button class="icon-btn" data-bk-now="${esc(v.name)}" title="${__("Back up now (.tar.gz)")}">${IC.download}</button>
@@ -961,7 +961,7 @@ function networksHTML() {
   if (!dk.networks) return down() || `${loadingNote(__("Loading…"))}`;
   const list = dk.networks.filter((n) => matches(n.name, n.project, n.driver));
   const sum = $("#dk-summary");
-  if (sum) sum.textContent = `${list.length} networks`;
+  if (sum) sum.textContent = `${__("{0} networks", list.length)}`;
   return `<table class="grid dk-table">
     <tr><th>${__("Network")}</th><th>${__("Driver")}</th><th>${__("Scope")}</th><th>${__("Project")}</th><th>${__("Containers")}</th><th></th></tr>
     ${list.map((n) => {
@@ -1150,7 +1150,7 @@ async function removeProject(project, count) {
   try {
     const res = await api().DockerRemoveProject(project);
     const n = (res.containers || []).length, nets = (res.networks || []).length;
-    toast(`${project} removed`, `${n} container${n === 1 ? "" : "s"}${nets ? `, ${nets} network${nets === 1 ? "" : "s"}` : ""}`);
+    toast(`${__("{0} removed", project)}`, `${__("{0} container", n)}${n === 1 ? "" : "s"}${nets ? `${__(", {0} network", nets)}${nets === 1 ? "" : "s"}` : ""}`);
   } catch (e) {
     toast(`${__("Could not remove all of {0}", project)}`, String(e), "error");
   }
@@ -1225,7 +1225,7 @@ document.addEventListener("click", async (ev) => {
       return i >= 0 && SECRET_KEY.test(line.slice(0, i)) ? line.slice(0, i + 1) + "********" : line;
     });
     await api().CopyText(values.join("\n") + "\n");
-    return toast(__("Copied"), `${env.length} variables`);
+    return toast(__("Copied"), `${__("{0} variables", env.length)}`);
   }
   if (d.dkSecToggle !== undefined) { dk.secOpen = !dk.secOpen; return paintDocker(); }
   if (d.dkBstack !== undefined) { dk.busiestStack = d.dkBstack; return paintDocker(); }

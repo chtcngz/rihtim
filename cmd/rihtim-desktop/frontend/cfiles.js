@@ -341,7 +341,7 @@ async function cfUpload() {
   try {
     const names = await api().DockerUpload(f.id, f.dir);
     if (!names || !names.length) return;
-    toast(`${__("Put {0} in {1}", names.length === 1 ? names[0] : `${names.length} files`, f.dir)}`);
+    toast(`${__("Put {0} in {1}", names.length === 1 ? names[0] : `${__("{0} files", names.length)}`, f.dir)}`);
     cfGo(f.dir, names[0]);
   } catch (e) {
     toast(__("Could not upload"), String(e), "error");

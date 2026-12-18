@@ -59,6 +59,18 @@ var tr = map[string]string{
 	"All files": "Tüm dosyalar",
 	"Folder to save the certificate (.crt) and key (.key) in": "Sertifikanın (.crt) ve anahtarın (.key) kaydedileceği klasör",
 
+	// What the backend reports into the window: log rotation, the security audit, extensions.
+	"%d running container(s) created before log rotation lack max-size/max-file limits.":                                             "Log döndürmeden önce oluşturulan çalışan %d konteynerde max-size/max-file sınırı yok.",
+	"Remote daemon log-opts cannot be verified without running containers; ensure /etc/docker/daemon.json sets max-size & max-file.": "Uzak daemon'un log-opts ayarı çalışan konteyner olmadan doğrulanamaz; /etc/docker/daemon.json dosyasının max-size ve max-file ayarladığından emin olun.",
+	"No log rotation (max-size / max-file) configured; %d running container(s) can fill disk.":                                       "Log döndürme (max-size / max-file) ayarlı değil; çalışan %d konteyner diski doldurabilir.",
+	"daemon.json has no log-opts max-size / max-file configured for json-file logs.":                                                 "daemon.json, json-file logları için log-opts max-size / max-file ayarlamıyor.",
+	"Running in privileged mode (--privileged)":                                                                                      "Ayrıcalıklı modda çalışıyor (--privileged)",
+	"Running as root user (UID 0)":                                                           "root kullanıcısıyla çalışıyor (UID 0)",
+	"%s port %d/%s exposed on 0.0.0.0":                                                       "%s portu %d/%s 0.0.0.0 üzerinde açık",
+	"Port %d/%s bound to 0.0.0.0 (consider 127.0.0.1)":                                       "Port %d/%s 0.0.0.0'a bağlı (127.0.0.1 düşünün)",
+	"A web UI for Kafka. Topics, messages, consumer groups and schemas.":                     "Kafka için bir web arayüzü. Topic'ler, mesajlar, tüketici grupları ve şemalar.",
+	"Redis's own web UI. Browse and edit keys, run commands, watch memory and slow queries.": "Redis'in kendi web arayüzü. Anahtarlara göz atın ve düzenleyin, komut çalıştırın, belleği ve yavaş sorguları izleyin.",
+
 	// Tasks with no name in them.
 	"Start the stack":                                        "Yığını başlat",
 	"Stop the stack":                                         "Yığını durdur",

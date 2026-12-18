@@ -1,8 +1,12 @@
 package i18n
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -58,6 +62,62 @@ func TestFormatsMatch(t *testing.T) {
 		}
 		if strings.Contains(en, "%") && strings.Contains(fmt.Sprintf(tr, 1, 2, 3), "%!") && !strings.Contains(fmt.Sprintf(en, 1, 2, 3), "%!") {
 			t.Errorf("%q: %q does not format", en, tr)
+		}
+	}
+}
+
+// The window's own dictionary (frontend/i18n-tr.js) has every text the frontend asks for
+// (__("…")), with its markup and no argument the English does not give. CI runs internal's tests,
+// so the frontend's are checked here too.
+func TestFrontendDictionary(t *testing.T) {
+	dir := filepath.Join("..", "..", "cmd", "rihtim-desktop", "frontend")
+	data, err := os.ReadFile(filepath.Join(dir, "i18n-tr.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dict := map[string]string{}
+	entry := regexp.MustCompile(`(?m)^  ("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),$`)
+	for _, m := range entry.FindAllStringSubmatch(string(data), -1) {
+		var k, v string
+		if json.Unmarshal([]byte(m[1]), &k) != nil || json.Unmarshal([]byte(m[2]), &v) != nil {
+			t.Fatalf("not JSON: %s", m[0])
+		}
+		dict[k] = v
+	}
+	if len(dict) < 1000 {
+		t.Fatalf("only %d entries read", len(dict))
+	}
+	call := regexp.MustCompile(`\b__\(("(?:[^"\\]|\\.)*")`)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.js"))
+	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "i18n") {
+			continue
+		}
+		src, _ := os.ReadFile(f)
+		for _, m := range call.FindAllStringSubmatch(string(src), -1) {
+			var k string
+			if err := json.Unmarshal([]byte(m[1]), &k); err != nil {
+				t.Errorf("%s: %s: %v", filepath.Base(f), m[1], err)
+				continue
+			}
+			if _, ok := dict[k]; !ok {
+				t.Errorf("%s: no Turkish for %q", filepath.Base(f), k)
+			}
+		}
+	}
+	tag := regexp.MustCompile(`</?\w+`)
+	arg := regexp.MustCompile(`\{\d+\}`)
+	for en, tr := range dict {
+		a, b := tag.FindAllString(en, -1), tag.FindAllString(tr, -1)
+		sort.Strings(a)
+		sort.Strings(b)
+		if strings.Join(a, " ") != strings.Join(b, " ") {
+			t.Errorf("%q: markup differs in %q", en, tr)
+		}
+		for _, p := range arg.FindAllString(tr, -1) {
+			if !strings.Contains(en, p) {
+				t.Errorf("%q: %q takes %s", en, tr, p)
+			}
 		}
 	}
 }

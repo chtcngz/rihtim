@@ -80,8 +80,8 @@ function alarmChipsHTML() {
 
 function alarmRowHTML(a, ignored) {
   const k = AL_KINDS[a.kind];
-  const detail = a.kind === "crash" ? (a.restartCount ? `restarted ${a.restartCount}×` : "restarting")
-    : a.kind === "gaveup" ? `exit ${a.exitCode ?? "?"}${a.restartCount ? ` ${__("after {0} restart", a.restartCount)}${a.restartCount > 1 ? "s" : ""}` : ""}`
+  const detail = a.kind === "crash" ? (a.restartCount ? `${__("restarted {0}×", a.restartCount)}` : __("restarting"))
+    : a.kind === "gaveup" ? `${__("exit {0}", a.exitCode ?? "?")}${a.restartCount ? ` ${__("after {0} restart", a.restartCount)}${a.restartCount > 1 ? "s" : ""}` : ""}`
     : a.kind === "unhealthy" ? __("health check failing")
     : __("exit 255");
   const busy = dk.busy[a.id];
@@ -170,7 +170,7 @@ function quickLinksHTML() {
     </div>
     ${al.qlCollapsed ? "" : (list.length ? list.map((g) => `<div class="ql-group${g.up ? "" : " down"}">
       <div class="ql-ghead"><b>${g.project ? esc(g.project) : __("Other")}</b>
-        <span class="small dim">${g.up === g.links.length ? `${g.up} link${g.up === 1 ? "" : "s"}` : g.up ? `${__("{0} of {1} up", g.up, g.links.length)}` : "stopped"}</span></div>
+        <span class="small dim">${g.up === g.links.length ? `${__("{0} link", g.up)}${g.up === 1 ? "" : "s"}` : g.up ? `${__("{0} of {1} up", g.up, g.links.length)}` : __("stopped")}</span></div>
       <div class="ql-list">${g.links.map(item).join("")}</div>
     </div>`).join("") : `<div class="small dim">${__("No active links right now.")}${stoppedTotal ? ` ${__("Click <b>Show {0} stopped</b> to inspect stopped routes and ports.", stoppedTotal)}` : ""}</div>`)}
   </div>`;
@@ -210,7 +210,7 @@ function pruneSections(what) {
     case "images": sec(__("Dangling images"), dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow)); break;
     case "images-all": sec(__("Images no container uses"), dk.objects.images.filter((im) => !im.containers).map(imgRow)); break;
     case "volumes": sec(__("Volumes no container uses"), dk.objects.volumes.filter((v) => !v.links).map((v) => ({
-      name: v.anonymous ? `${shortId(v.name)}… (anonymous)` : v.name, sub: v.project || v.driver, size: v.size })), __("Their data is lost for good.")); break;
+      name: v.anonymous ? `${shortId(v.name)}${__("… (anonymous)")}` : v.name, sub: v.project || v.driver, size: v.size })), __("Their data is lost for good.")); break;
     case "networks": sec(__("Networks no container uses"), netRows(false)); break;
     case "build-cache": sec(__("Build cache"), cacheRow()); break;
     case "system":
@@ -253,7 +253,7 @@ function paintPrunePreview() {
     ${body}
     ${count ? `<p class="dim small" style="margin:10px 0 0">${__("Docker decides when it runs: a container that stops or starts in the meantime changes the list.")}</p>` : ""}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-pv="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
-      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? __("Clean up anyway") : secs && count ? `${__("Remove {0} item", count)}${count === 1 ? "" : "s"}${total ? ` · free ${bytes(total)}` : ""}` : __("Remove")}</button></div>
+      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? __("Clean up anyway") : secs && count ? `${__("Remove {0} item", count)}${count === 1 ? "" : "s"}${total ? ` ${__("· free {0}", bytes(total))}` : ""}` : __("Remove")}</button></div>
   </div>`;
   // Cancel has the focus: Enter alone deletes nothing.
   const f = el.querySelector(`[data-pv="${hadFocus || "cancel"}"]`);

@@ -13,7 +13,7 @@ const ds = {
 
 const DS_TASKS = ["Change Docker's settings", "Start Docker", "Stop Docker", "Restart Docker"];
 const DS_WSL = [
-  ["processors", __("Processors"), (d) => `all ${d.threads}`, ""],
+  ["processors", __("Processors"), (d) => `${__("all {0}", d.threads)}`, ""],
   ["memory", __("Memory"), (d) => `${__("half of {0} GB", Math.round(d.memoryMB / 1024))}`, __("such as 8GB · ")],
   ["swap", __("Swap"), () => __("a quarter of it"), __("such as 2GB, 0: none · ")],
 ];
@@ -49,7 +49,7 @@ function dsChanges() {
   if (!d) return [];
   return [
     ...DS_WSL.filter(([k]) => k in ds.edit.wsl).map(([k, label]) => ({
-      label: `WSL 2: ${label}`,
+      label: `${__("WSL 2: {0}", label)}`,
       from: (d.wsl && d.wsl[k]) || "default",
       to: ds.edit.wsl[k] || "default",
     })),
@@ -271,7 +271,7 @@ function dsAsk(changes) {
     el.innerHTML = `<div class="modal sw-modal">
       <h2>${changes.length ? `${__("Apply changes and restart {0}?", dsEngineLabel(ds.data))}` : `${__("Restart {0}?", dsEngineLabel(ds.data))}`}</h2>
       ${changes.length ? `<div class="sw-block ds-changes"><table class="grid">${changes.map((c) => `<tr><td>${esc(c.label)}</td><td class="mono small">${c.from ? `<span class="dim">${esc(c.from)} →</span> ` : ""}<b>${esc(c.to)}</b></td></tr>`).join("")}</table></div>` : ""}
-      <div class="sw-block warn"><div class="sw-title"><span class="hi-icon">!</span><b>${n ? `${__("{0} running container{1} will stop", n, n > 1 ? "s" : "")}` : `${dsEngineLabel(ds.data)} restarts`}</b></div>
+      <div class="sw-block warn"><div class="sw-title"><span class="hi-icon">!</span><b>${n ? `${__("{0} running container{1} will stop", n, n > 1 ? "s" : "")}` : `${__("{0} restarts", dsEngineLabel(ds.data))}`}</b></div>
         <p>${__("{0} stops briefly and starts again with the updated configuration. No container, image or volume is deleted.", dsEngineLabel(ds.data))}</p>
         ${others.length ? `<p>${__("WSL stops too: save open work in <b>{0}</b>.", esc(others.join(", ")))}</p>` : ""}
         ${n ? `<label class="check"><input type="checkbox" id="ds-again" checked> ${__("Start {0} again afterwards", n > 1 ? `${__("those {0} containers", n)}` : __("it"))}</label>` : ""}</div>

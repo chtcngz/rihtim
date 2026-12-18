@@ -174,7 +174,7 @@ function pfKeymap() {
         : PF.byKey ? `<span class="km-filter">${__("Shortcut:")} <kbd class="km-key">${esc(kmLabel(PF.byKey))}</kbd><button class="link" data-pf-find="clear" title="${__("Show every action")}">✕</button></span>`
         : `<button class="btn small-btn" data-pf-find="start" title="${__("Press a shortcut to see the actions it runs")}">${__("⌨ Find by shortcut")}</button>`}
       <span class="spacer"></span>
-      <span class="km-count">${changed ? `${changed} changed` : __("The defaults (IntelliJ IDEA's)")}</span>
+      <span class="km-count">${changed ? `${__("{0} changed", changed)}` : __("The defaults (IntelliJ IDEA's)")}</span>
       <button class="btn small-btn" data-pf-reset-all ${changed ? "" : "disabled"} title="${__("Every action's keys back to the default")}">${__("Reset all")}</button>
     </div>
     <div class="scroll km-list">${cats || `<div class="note">${__("No action matches{0}.", PF.byKey ? ` ${esc(kmLabel(PF.byKey))}` : "")}</div>`}

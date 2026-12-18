@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/plugins"
 )
 
@@ -37,7 +38,11 @@ func extTitle(id, what string) string {
 
 // Extensions lists the catalog with each extension's state and connections.
 func (a *App) Extensions() []plugins.Status {
-	return a.plugins.List(a.ctx, a.extWorkspace())
+	list := a.plugins.List(a.ctx, a.extWorkspace())
+	for i := range list {
+		list[i].Description = i18n.T(list[i].Description)
+	}
+	return list
 }
 
 // ExtensionHealth asks the running extension whether it reaches each of its connections, as it

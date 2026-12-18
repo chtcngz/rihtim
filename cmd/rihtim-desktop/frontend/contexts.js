@@ -43,7 +43,7 @@ function contextSwitcherHTML() {
   return `<div class="ctx-wrap" id="ctx-wrap">
     <button class="ctx-btn ${CTX.open ? "open" : ""}" data-ctx-toggle title="${__("Switch Docker environment ({0})", esc(act.host || act.type))}">
       <span class="ctx-badge ${envBadgeClass(env)}">${envBadgeLabel(env)}</span>
-      <span class="ctx-name">${esc(act.name)}</span>
+      <span class="ctx-name">${esc(act.id === "local" ? __(act.name) : act.name)}</span>
       <span class="ctx-meta">${esc(osPart)}${esc(ver)}</span>
       <span class="ctx-chev">▾</span>
     </button>
@@ -56,7 +56,7 @@ function contextSwitcherHTML() {
           <button class="ctx-pick" data-ctx-switch="${esc(c.id)}">
             <span class="dot ${isAct ? "docker" : "missing"}"></span>
             <span class="ctx-pick-body">
-              <span class="ctx-pick-top"><b>${esc(c.name)}</b><span class="ctx-badge ${envBadgeClass(cEnv)}">${envBadgeLabel(cEnv)}</span></span>
+              <span class="ctx-pick-top"><b>${esc(c.id === "local" ? __(c.name) : c.name)}</b><span class="ctx-badge ${envBadgeClass(cEnv)}">${envBadgeLabel(cEnv)}</span></span>
               <span class="ctx-pick-host mono">${esc(c.host || c.type)}</span>
             </span>
           </button>

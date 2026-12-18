@@ -925,7 +925,7 @@ function edReplaceAll(ed) {
   edEdit(ta, first, end, out);
   ta.setSelectionRange(first, first);
   edFindRun(ed, first, false);
-  bar.querySelector(".code-find-n").textContent = `${n} replaced`;
+  bar.querySelector(".code-find-n").textContent = `${__("{0} replaced", n)}`;
   bar.classList.remove("none");
 }
 

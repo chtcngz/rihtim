@@ -78,7 +78,7 @@ function impStepDetail(s, now) {
   const n = (x) => Number(x || 0).toLocaleString("en-US");
   if (s.id === "list" && s.total) return `${__("{0} files found · {1}", n(s.total), impSize(s.totalBytes))}`;
   if (s.id === "copy" && s.total) {
-    let line = `${n(s.done)} / ${n(s.total)} files · ${impSize(s.bytes)} / ${impSize(s.totalBytes)}`;
+    let line = `${__("{0} / {1} files · {2} / {3}", n(s.done), n(s.total), impSize(s.bytes), impSize(s.totalBytes))}`;
     const spent = now - (s.started || 0);
     if (s.done > 0 && spent > 2000 && s.done < s.total) {
       const left = (spent / s.done) * (s.total - s.done);

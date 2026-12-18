@@ -335,7 +335,7 @@ function gtFacts(s) {
   if (s.where === "host" && s.localPort) out.push(`${__("your process :")}${s.localPort}`);
   else if (s.url) out.push(s.url.replace(/^https?:\/\//, "").replace(/\/$/, ""));
   const st = state.stats && state.stats[s.name];
-  if (st && st.cpu) out.push(`CPU ${st.cpu} · ${st.memory}`);
+  if (st && st.cpu) out.push(`${__("CPU {0} · {1}", st.cpu, st.memory)}`);
   if (s.envOverrides) out.push(`${__("{0} variable{1} changed", s.envOverrides, s.envOverrides > 1 ? "s" : "")}`);
   return out;
 }
@@ -623,7 +623,7 @@ async function gtReplace(scope) {
     const skipped = new Set(rows.filter((r) => r.x.readOnly).map((r) => r.m.path)).size;
     const what = `${__("{0} match{1} in {2} file", kept.length, kept.length > 1 ? "es" : "", targets.length)}${targets.length > 1 ? "s" : ""}`;
     const note = [
-      `"${gtFind.text}" becomes "${gtFind.with}".`,
+      `${__("\"{0}\" becomes \"{1}\".", gtFind.text, gtFind.with)}`,
       skipped ? (skipped > 1 ? __("{0} read-only files are left out.", skipped) : __("1 read-only file is left out.")) : "",
       g.excluded.size ? __("The matches you left out of the list stay as they are.") : "",
       scope === "all" && g.result.truncated ? __("Only the matches listed are changed: the search found more than it lists.") : "",

@@ -389,19 +389,19 @@ func (m *Manager) CheckLogRotation(ctx context.Context, cl *docker.Client, inspe
 		st.Configured = true
 	case daemonConfigured && unbounded > 0:
 		st.Configured = false
-		st.Warning = fmt.Sprintf("%d running container(s) created before log rotation lack max-size/max-file limits.", unbounded)
+		st.Warning = i18n.F("%d running container(s) created before log rotation lack max-size/max-file limits.", unbounded)
 	case !isLocal && runningInspects == 0:
 		// Remote engine with no running containers: cannot inspect daemon.json directly.
 		st.Configured = st.Driver != "json-file"
 		if !st.Configured {
-			st.Warning = "Remote daemon log-opts cannot be verified without running containers; ensure /etc/docker/daemon.json sets max-size & max-file."
+			st.Warning = i18n.T("Remote daemon log-opts cannot be verified without running containers; ensure /etc/docker/daemon.json sets max-size & max-file.")
 		}
 	default:
 		st.Configured = false
 		if unbounded > 0 {
-			st.Warning = fmt.Sprintf("No log rotation (max-size / max-file) configured; %d running container(s) can fill disk.", unbounded)
+			st.Warning = i18n.F("No log rotation (max-size / max-file) configured; %d running container(s) can fill disk.", unbounded)
 		} else {
-			st.Warning = "daemon.json has no log-opts max-size / max-file configured for json-file logs."
+			st.Warning = i18n.T("daemon.json has no log-opts max-size / max-file configured for json-file logs.")
 		}
 	}
 	return st

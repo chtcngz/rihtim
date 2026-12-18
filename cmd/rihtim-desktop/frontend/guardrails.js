@@ -158,7 +158,7 @@ function bkDayLabel(d) { const f = BK_DAYS.find(([v]) => v === d); return f ? f[
 function newBackupJob(vol) {
   return {
     id: "",
-    name: vol ? `${vol} backup` : "",
+    name: vol ? `${__("{0} backup", vol)}` : "",
     enabled: true,
     volumes: vol ? [vol] : [],
     schedule: "daily",
@@ -331,7 +331,7 @@ function bkFilterVolumes() {
   const cnt = document.getElementById("bk-vol-count");
   if (cnt) {
     const n = document.querySelectorAll("#bk-modal .bk-vol-chk:checked").length;
-    cnt.textContent = `${n} selected${shown < total ? ` ${__("· {0} of {1} shown", shown, total)}` : ""}`;
+    cnt.textContent = `${__("{0} selected", n)}${shown < total ? ` ${__("· {0} of {1} shown", shown, total)}` : ""}`;
   }
 }
 
@@ -388,7 +388,7 @@ function bkNextRun(j) {
   const s = (t - Date.now()) / 1000;
   if (s < 60) return "now";
   if (s < 3600) return `${__("in {0} min", Math.round(s / 60))}`;
-  if (s < 86400) return `${__("in {0} h", Math.floor(s / 3600))}${Math.round((s % 3600) / 60) ? ` ${Math.round((s % 3600) / 60)} min` : ""}`;
+  if (s < 86400) return `${__("in {0} h", Math.floor(s / 3600))}${Math.round((s % 3600) / 60) ? ` ${__("{0} min", Math.round((s % 3600) / 60))}` : ""}`;
   const d = new Date(t);
   return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 }

@@ -3,6 +3,8 @@ package docker
 import (
 	"fmt"
 	"strings"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 var sensitivePorts = map[int]string{
@@ -36,7 +38,7 @@ func AuditContainerSecurity(inspects []ContainerInspectSummary) []SecurityFindin
 				ContainerID:   ins.ID,
 				ContainerName: ins.Name,
 				Project:       ins.Project,
-				Detail:        "Running in privileged mode (--privileged)",
+				Detail:        i18n.T("Running in privileged mode (--privileged)"),
 			})
 		}
 		if isRootUser(ins.User) {
@@ -46,7 +48,7 @@ func AuditContainerSecurity(inspects []ContainerInspectSummary) []SecurityFindin
 				ContainerID:   ins.ID,
 				ContainerName: ins.Name,
 				Project:       ins.Project,
-				Detail:        "Running as root user (UID 0)",
+				Detail:        i18n.T("Running as root user (UID 0)"),
 			})
 		}
 		isGateway := strings.EqualFold(ins.Service, "gateway") ||
@@ -77,7 +79,7 @@ func AuditContainerSecurity(inspects []ContainerInspectSummary) []SecurityFindin
 					ContainerName: ins.Name,
 					Project:       ins.Project,
 					Port:          p.Public,
-					Detail:        fmt.Sprintf("%s port %d/%s exposed on 0.0.0.0", svcLabel, p.Public, p.Protocol),
+					Detail:        i18n.F("%s port %d/%s exposed on 0.0.0.0", svcLabel, p.Public, p.Protocol),
 				})
 			} else {
 				findings = append(findings, SecurityFinding{
@@ -87,7 +89,7 @@ func AuditContainerSecurity(inspects []ContainerInspectSummary) []SecurityFindin
 					ContainerName: ins.Name,
 					Project:       ins.Project,
 					Port:          p.Public,
-					Detail:        fmt.Sprintf("Port %d/%s bound to 0.0.0.0 (consider 127.0.0.1)", p.Public, p.Protocol),
+					Detail:        i18n.F("Port %d/%s bound to 0.0.0.0 (consider 127.0.0.1)", p.Public, p.Protocol),
 				})
 			}
 		}
