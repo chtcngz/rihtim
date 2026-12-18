@@ -8,8 +8,10 @@
 package explorer
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -57,6 +59,42 @@ type BasePather interface {
 // session's secret path) keep other sites from writing.
 type CSRFEchoer interface {
 	CSRFEcho() (cookie, header string)
+}
+
+// AutoLoginer is a provider whose tool has a login of its own, which it signs in to with the
+// connection it was given, so that the tool opens connected. It returns the path (under the base
+// path) the panel opens at.
+type AutoLoginer interface {
+	AutoLogin(ctx context.Context, client *http.Client, base string, target Target) (startPath string, err error)
+}
+
+// Login is a login the developer typed, where the service's own settings hold none (or a wrong
+// one).
+type Login struct {
+	Mechanism string `json:"mechanism,omitempty"` // Kafka: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+}
+
+// LoginNeeded: the tool cannot connect without a login the developer gives (the panel asks for
+// it). Reason says why: none found, or the one found was refused.
+type LoginNeeded struct {
+	Reason     string
+	Mechanisms []string // the ones the service offers, where known
+}
+
+func (e *LoginNeeded) Error() string { return e.Reason }
+
+// LoginTaker is a provider whose tool's login Rıhtım asks the developer for where it cannot find
+// it (Redpanda Console has no login page of its own). WhoDB has one: its own page asks.
+type LoginTaker interface {
+	WithLogin(login Login) ExplorerProvider
+}
+
+// Verifier is a provider whose tool answers before it knows whether it reaches the service: it
+// says so once it is up (a LoginNeeded where the login was refused).
+type Verifier interface {
+	Verify(ctx context.Context, client *http.Client, base string) error
 }
 
 // Providers are the services supported, asked in order: the first that detects a container opens

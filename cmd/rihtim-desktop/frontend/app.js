@@ -592,6 +592,11 @@ function serviceHeader(s) {
     } else {
       const noContainerOps = isBusy || s.where === "host" || s.pinned;
       if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}Stop</button>`);
+      // Its own UI (WhoDB, Redpanda Console) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
+      if (running && typeof explorerButton === "function") {
+        const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));
+        if (dc) a.push(explorerButton(dc, "btn"));
+      }
       else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>${IC.play}${s.where === "done" ? "Run again" : "Start"}</button>`);
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
       a.push(`<div class="split-btn">

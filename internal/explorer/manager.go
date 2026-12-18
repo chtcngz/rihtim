@@ -33,6 +33,9 @@ type Engine interface {
 	HelperHostPort(ctx context.Context, id, port string) (int, error)
 	RemoveHelper(ctx context.Context, id string)
 	InternalContainers(ctx context.Context) ([]string, error)
+	HelperLogs(ctx context.Context, id string) (io.ReadCloser, error)
+	ImageSize(ctx context.Context, ref string) (int64, bool)
+	RemoveImageAPI(ctx context.Context, ref string, force bool) error
 }
 
 // Session phases, as the panel shows them.
@@ -42,6 +45,7 @@ const (
 	PhaseStarting  = "starting"  // the tool's container starting
 	PhaseWaiting   = "waiting"   // waiting for the tool to answer
 	PhaseReady     = "ready"     // URL is set: the panel shows it
+	PhaseLogin     = "login"     // the tool needs a login the developer gives (Open again with it)
 	PhaseError     = "error"
 	PhaseClosed    = "closed"
 )
@@ -51,12 +55,15 @@ type SessionInfo struct {
 	ID       string `json:"id"`
 	Type     string `json:"type"`     // postgres, redis, kafka
 	Tool     string `json:"tool"`     // WhoDB, Redpanda Console
+	Image    string `json:"image"`    // the tool's image
 	Target   string `json:"target"`   // the service's container name
 	TargetID string `json:"targetId"` // and id
 	Phase    string `json:"phase"`
 	Text     string `json:"text"`
 	URL      string `json:"url,omitempty"` // once ready: the iframe's address
 	Error    string `json:"error,omitempty"`
+	// PhaseLogin: the mechanisms the service offers (Kafka SASL), where known.
+	Mechanisms []string `json:"mechanisms,omitempty"`
 }
 
 // session is an open explorer: the tool's container and its place behind the proxy.
@@ -70,6 +77,7 @@ type session struct {
 	upstream *url.URL
 	jar      http.CookieJar
 	csrf     [2]string // cookie, header (CSRFEchoer)
+	loginErr string    // the automatic sign-in failed (AutoLoginer)
 	proxy    http.Handler
 }
 
@@ -92,6 +100,7 @@ type Manager struct {
 	sessions map[string]*session // by id
 	proxy    *proxyServer
 	loading  map[string]*sync.Mutex // image -> its load, one at a time
+	resolved map[string]string      // image -> the tag loaded in its place (an archive of another tag)
 }
 
 // NewManager makes a Manager with the providers given (Providers() where none) and a fresh
@@ -112,6 +121,7 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 		tokenHex:  hex.EncodeToString(token),
 		sessions:  map[string]*session{},
 		loading:   map[string]*sync.Mutex{},
+		resolved:  map[string]string{},
 	}, nil
 }
 
@@ -153,7 +163,8 @@ func toolName(p ExplorerProvider) string {
 
 // Open starts an explorer for a running container: it returns at once, the session preparing; its
 // progress, then its URL (or what went wrong), come through OnStatus.
-func (m *Manager) Open(ctx context.Context, containerID string) (SessionInfo, error) {
+// login, where given, is one the developer typed (after a PhaseLogin).
+func (m *Manager) Open(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
 	eng, err := m.Engine()
 	if err != nil {
 		return SessionInfo{}, err
@@ -169,6 +180,9 @@ func (m *Manager) Open(ctx context.Context, containerID string) (SessionInfo, er
 	if p == nil {
 		return SessionInfo{}, fmt.Errorf("%s runs no service Rıhtım has an explorer for", target.Name)
 	}
+	if lt, ok := p.(LoginTaker); ok && login != nil {
+		p = lt.WithLogin(*login)
+	}
 	if _, ok := p.(BasePather); !ok {
 		return SessionInfo{}, fmt.Errorf("the %s explorer cannot serve under a path", p.Type())
 	}
@@ -183,7 +197,7 @@ func (m *Manager) Open(ctx context.Context, containerID string) (SessionInfo, er
 	segment := id + "." + m.mac(id)
 	s := &session{
 		info: SessionInfo{
-			ID: id, Type: p.Type(), Tool: toolName(p), Target: target.Name, TargetID: target.ID,
+			ID: id, Type: p.Type(), Tool: toolName(p), Image: imageOf(p), Target: target.Name, TargetID: target.ID,
 			Phase: PhasePreparing, Text: "Preparing the UI…",
 		},
 		segment:  segment,
@@ -215,7 +229,13 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		m.mu.Lock()
 		helper := s.helper
 		s.helper = ""
-		s.info.Phase, s.info.Error, s.info.Text = PhaseError, err.Error(), "The UI could not be opened"
+		var need *LoginNeeded
+		if errors.As(err, &need) {
+			// Not an error: the panel asks for the login.
+			s.info.Phase, s.info.Error, s.info.Text, s.info.Mechanisms = PhaseLogin, "", need.Reason, need.Mechanisms
+		} else {
+			s.info.Phase, s.info.Error, s.info.Text = PhaseError, err.Error(), "The UI could not be opened"
+		}
 		m.mu.Unlock()
 		if helper != "" {
 			eng.RemoveHelper(context.Background(), helper)
@@ -250,6 +270,23 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		fail(fmt.Errorf("start %s: %w", toolName(p), err))
 		return
 	}
+	logs := &logTail{}
+	if rc, err := eng.HelperLogs(ctx, helper); err == nil {
+		go func() { defer rc.Close(); _, _ = io.Copy(logs, rc) }()
+	}
+	// What it said before it stopped: a refused login asks for another one; anything else is
+	// told with its last lines.
+	explain := func(err error) error {
+		out := logs.String()
+		low := strings.ToLower(out)
+		if _, ok := p.(LoginTaker); ok && (strings.Contains(low, "sasl_authentication_failed") || strings.Contains(low, "authentication failed")) {
+			return &LoginNeeded{Reason: "The broker refused the login: invalid username or password."}
+		}
+		if last := lastLines(out, 6); last != "" {
+			return fmt.Errorf("%w\n\n%s", err, last)
+		}
+		return err
+	}
 	m.mu.Lock()
 	s.helper = helper
 	closed := ctx.Err() != nil
@@ -266,8 +303,28 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	upstream := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(hostPort)}
 	m.setPhase(s, PhaseWaiting, "Waiting for "+toolName(p)+" to answer…")
 	if err := waitReady(ctx, eng, helper, upstream.String()+s.basePath+"/", 2*time.Minute); err != nil {
-		fail(fmt.Errorf("%s did not answer: %w", toolName(p), err))
+		fail(explain(fmt.Errorf("%s did not answer: %w", toolName(p), err)))
 		return
+	}
+	start := "/"
+	if al, ok := p.(AutoLoginer); ok {
+		m.setPhase(s, PhaseWaiting, "Signing in to "+target.Name+"…")
+		client := &http.Client{Jar: s.jar, Timeout: 30 * time.Second}
+		path, err := al.AutoLogin(ctx, client, upstream.String()+s.basePath, target)
+		if path != "" {
+			start = path
+		}
+		if err != nil {
+			// Its own login page then, the connection filled in: the developer signs in there.
+			s.loginErr = err.Error()
+		}
+	}
+	if v, ok := p.(Verifier); ok {
+		m.setPhase(s, PhaseWaiting, "Connecting to "+target.Name+"…")
+		if err := v.Verify(ctx, &http.Client{Timeout: 10 * time.Second}, upstream.String()+s.basePath); err != nil {
+			fail(explain(err))
+			return
+		}
 	}
 	m.mu.Lock()
 	if ctx.Err() != nil {
@@ -277,7 +334,14 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	s.upstream = upstream
 	s.proxy = newReverseProxy(s)
 	s.info.Phase, s.info.Text = PhaseReady, ""
-	s.info.URL = fmt.Sprintf("http://127.0.0.1:%d%s/?%s=%s", m.proxy.port, s.basePath, tokenParam, m.tokenHex)
+	sep := "?"
+	if strings.Contains(start, "?") {
+		sep = "&"
+	}
+	s.info.URL = fmt.Sprintf("http://127.0.0.1:%d%s%s%s%s=%s", m.proxy.port, s.basePath, start, sep, tokenParam, m.tokenHex)
+	if s.loginErr != "" {
+		s.info.Text = "Not signed in automatically: " + s.loginErr
+	}
 	m.mu.Unlock()
 	m.emit(s)
 }
@@ -298,6 +362,12 @@ func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvide
 	if eng.ImageExists(ctx, image) {
 		return image, nil
 	}
+	m.mu.Lock()
+	other := m.resolved[image]
+	m.mu.Unlock()
+	if other != "" && eng.ImageExists(ctx, other) {
+		return other, nil
+	}
 	path := m.archive(archive)
 	if path == "" {
 		m.setPhase(s, PhaseImage, "No image archive found, pulling "+image+"…")
@@ -314,10 +384,22 @@ func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvide
 	if eng.ImageExists(ctx, image) {
 		return image, nil
 	}
-	// An archive of another tag of the same image.
+	return m.resolveLoaded(image, path, loaded)
+}
+
+// resolveLoaded: the image just loaded, or another tag of it (kept for the next times).
+func (m *Manager) resolveLoaded(image, path string, loaded []string) (string, error) {
 	repo := image[:strings.LastIndex(image, ":")]
 	for _, ref := range loaded {
+		if ref == image {
+			return ref, nil
+		}
+	}
+	for _, ref := range loaded {
 		if strings.HasPrefix(ref, repo+":") {
+			m.mu.Lock()
+			m.resolved[image] = ref
+			m.mu.Unlock()
 			return ref, nil
 		}
 	}
@@ -522,4 +604,144 @@ func randomHex(n int) string {
 		panic(err) // crypto/rand does not fail on the systems Rıhtım runs on
 	}
 	return hex.EncodeToString(b)
+}
+
+// logTail keeps the last 16 KiB written to it.
+type logTail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (l *logTail) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, p...)
+	if over := len(l.buf) - 16<<10; over > 0 {
+		l.buf = l.buf[over:]
+	}
+	return len(p), nil
+}
+
+func (l *logTail) String() string {
+	// Its last lines may still be on their way when the container stopped.
+	time.Sleep(200 * time.Millisecond)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(l.buf)
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// --- the tools' images: prepared ahead of time (the Tools screen) -----------------------------------
+
+// ToolImage is a tool's image and where it stands.
+type ToolImage struct {
+	Tool      string   `json:"tool"`  // WhoDB
+	Image     string   `json:"image"` // clidey/whodb:latest
+	For       []string `json:"for"`   // postgres, redis
+	Installed bool     `json:"installed"`
+	Ref       string   `json:"ref"`               // the tag the engine has it under (another tag's archive)
+	Size      int64    `json:"size"`              // bytes, where installed
+	Archive   string   `json:"archive,omitempty"` // the archive next to Rıhtım, where there is one
+	Expected  string   `json:"expected"`          // where that archive is looked for
+}
+
+// ToolImages are the tools' images, one each, and whether the engine has them.
+func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
+	eng, err := m.Engine()
+	if err != nil {
+		return nil, err
+	}
+	var out []ToolImage
+	idx := map[string]int{}
+	for _, p := range m.providers {
+		image, archive := p.ImageSpec()
+		if i, ok := idx[image]; ok {
+			out[i].For = append(out[i].For, p.Type())
+			continue
+		}
+		t := ToolImage{Tool: toolName(p), Image: image, For: []string{p.Type()}, Ref: image, Archive: m.archive(archive), Expected: archive}
+		m.mu.Lock()
+		other := m.resolved[image]
+		m.mu.Unlock()
+		if size, ok := eng.ImageSize(ctx, image); ok {
+			t.Installed, t.Size = true, size
+		} else if size, ok := eng.ImageSize(ctx, other); other != "" && ok {
+			t.Installed, t.Size, t.Ref = true, size, other
+		}
+		idx[image] = len(out)
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (m *Manager) toolImage(image string) error {
+	for _, p := range m.providers {
+		if i, _ := p.ImageSpec(); i == image {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is not a tool's image", image)
+}
+
+// LoadImageFile loads a tool's image from an archive the developer chose (docker save's .tar, or
+// .tar.gz), streamed into the engine.
+func (m *Manager) LoadImageFile(ctx context.Context, image, path string) (string, error) {
+	if err := m.toolImage(image); err != nil {
+		return "", err
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return "", err
+	}
+	loaded, err := loadArchive(ctx, eng, path)
+	if err != nil {
+		return "", fmt.Errorf("load %s: %w", filepath.Base(path), err)
+	}
+	return m.resolveLoaded(image, path, loaded)
+}
+
+// PullImage downloads a tool's image from its registry (an engine that is online).
+func (m *Manager) PullImage(ctx context.Context, image string) error {
+	if err := m.toolImage(image); err != nil {
+		return err
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return err
+	}
+	return eng.ImagePull(ctx, image)
+}
+
+// RemoveImage removes a tool's image from the engine (it is loaded again when next needed).
+func (m *Manager) RemoveImage(ctx context.Context, image string) error {
+	if err := m.toolImage(image); err != nil {
+		return err
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	other := m.resolved[image]
+	delete(m.resolved, image)
+	m.mu.Unlock()
+	if other != "" {
+		_ = eng.RemoveImageAPI(ctx, other, false)
+	}
+	if err := eng.RemoveImageAPI(ctx, image, false); err != nil && other == "" {
+		return err
+	}
+	return nil
+}
+
+func imageOf(p ExplorerProvider) string {
+	image, _ := p.ImageSpec()
+	return image
 }

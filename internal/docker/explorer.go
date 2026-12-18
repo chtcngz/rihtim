@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -297,4 +298,41 @@ func (c *Client) InternalContainers(ctx context.Context) ([]string, error) {
 		ids = append(ids, r.ID)
 	}
 	return ids, nil
+}
+
+// HelperLogs follows a helper's output (stdout and stderr, demultiplexed) until it stops or ctx
+// ends: read while it starts, so that why it stopped is known even once AutoRemove took it.
+func (c *Client) HelperLogs(ctx context.Context, id string) (io.ReadCloser, error) {
+	resp, err := c.DoRaw(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/logs?follow=1&stdout=1&stderr=1", nil)
+	if err != nil {
+		return nil, err
+	}
+	pr, pw := io.Pipe()
+	go func() {
+		defer resp.Body.Close()
+		hdr := make([]byte, 8)
+		for {
+			if _, err := io.ReadFull(resp.Body, hdr); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+			n := int64(binary.BigEndian.Uint32(hdr[4:8]))
+			if _, err := io.CopyN(pw, resp.Body, n); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+	}()
+	return pr, nil
+}
+
+// ImageSize is the size of an image the engine has (0, false: it has not).
+func (c *Client) ImageSize(ctx context.Context, ref string) (int64, bool) {
+	var raw struct {
+		Size int64 `json:"Size"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, "/images/"+ref+"/json", nil, &raw); err != nil {
+		return 0, false
+	}
+	return raw.Size, true
 }

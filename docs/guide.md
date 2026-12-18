@@ -120,13 +120,15 @@ The **Extensions** page installs shared tools in an independent `rihtim-common` 
 
 ## Service Explorers (PostgreSQL, Redis, Kafka)
 
-In **Docker Engine → Containers**, a running PostgreSQL, Redis or Kafka container has an **Open UI** button (also in its details dialog). It opens the service's own management UI in a panel inside Rıhtım, with the connection already filled in from the container's settings:
+A running PostgreSQL, Redis or Kafka service has an **Open WhoDB** / **Open Redpanda Console** button in its workspace service page, and an **Open UI** button in **Docker Engine → Containers** (also in its details dialog). It opens the service's own management UI in a panel inside Rıhtım, already signed in with the connection taken from the container's settings:
 
 | Service | Tool | Connection taken from |
 |---|---|---|
 | PostgreSQL | WhoDB (`clidey/whodb`) | `POSTGRES_USER` (default `postgres`), `POSTGRES_PASSWORD`, `POSTGRES_DB` (default: the user), bitnami's `POSTGRESQL_*` |
 | Redis / Valkey | WhoDB | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
-| Kafka / Redpanda | Redpanda Console (`redpandadata/console`) | the plaintext listener other containers use (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`) |
+| Kafka / Redpanda | Redpanda Console (`redpandadata/console`) | the listener other containers use (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`): `PLAINTEXT`, or `SASL_PLAINTEXT` with `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` (login from the listener's JAAS config, `user_<name>` entries, or bitnami's `KAFKA_CLIENT_USERS`/`KAFKA_CLIENT_PASSWORDS`) |
+
+**When the password is not in the settings or is wrong** (for example a `POSTGRES_PASSWORD_FILE`), nothing fails: PostgreSQL and Redis open at WhoDB's login page with host, user, database and port filled in, and Kafka shows a sign-in form in the panel (mechanism, username, password) that is tried again on **Connect**. SSL/SASL_SSL listeners are not supported.
 
 The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `com.rihtim.internal=true`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only.
 
@@ -137,7 +139,9 @@ The tool runs as a helper container **on the service's own Docker network**, so 
 <folder of rihtim-desktop>/tools/redpanda-console.tar.gz  # docker save redpandadata/console:latest | gzip > redpanda-console.tar.gz
 ```
 
-On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` points elsewhere. An archive of another tag of the same image is accepted. Without an archive, Rıhtım pulls the image (online engines only).
+On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` points elsewhere. An archive of another tag of the same image is accepted. Without an archive, Rıhtım pulls the image (online engines only); if that fails too, the error card offers **Load image from file…**.
+
+**Tools → Service UI Images** lists both images with their state and size, and has **Download**, **Load from file…** (a `.tar.gz`, `.tgz` or `.tar` made with `docker save`) and **Remove** buttons.
 
 **Security.** The UI is shown through a reverse proxy that listens on `127.0.0.1` only (a free port), and the tools' ports are published on `127.0.0.1` only. A random 32-byte token is made at each start; every request must carry the session's path (`/api/explorer-proxy/<id>.<HMAC(token,id)>/`), the first load carries the token itself (then kept in an `HttpOnly; SameSite=Strict` cookie), any token given must be right, `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), and cross-site requests other than the panel's own page load are refused with `403` (`Origin`, `Sec-Fetch-Site`). `X-Frame-Options` and `Content-Security-Policy` are removed from the tools' answers so they show in the panel. Because Rıhtım's window is another site than the proxy, the browser keeps no cookie for the panel: the proxy keeps the tool's cookies (WhoDB's session) for it, per session.
 
