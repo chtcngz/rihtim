@@ -41,7 +41,7 @@ const state = {
   stats: {},
   hidden: false,          // the window is hidden in the tray: no stats are read meanwhile
   trayReady: false,       // the tray's icon is there (its event; the workspace's read says so too)
-  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js)
+  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js) | tools (tools.js)
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
@@ -533,6 +533,7 @@ function render() {
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
   if (state.view === "settings") return renderPrefs(main);
+  if (state.view === "tools") return renderTools(main);
 }
 
 // Leaves the welcome screen for the services once the workspace is known to load and has some; tells

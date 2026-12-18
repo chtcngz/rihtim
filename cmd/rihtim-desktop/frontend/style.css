@@ -1603,3 +1603,25 @@ kbd.km-key { padding: 2px 7px; }
 .imp-log summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 .imp-log pre { max-height: 180px; overflow: auto; margin: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
 .imp-actions { margin-top: 14px; align-items: center; gap: 8px; }
+
+/* Tools (tools.js): certificate generator */
+.tl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 14px; align-items: start; }
+.tl-grid .muted { color: var(--muted); }
+.tl-grid .field { grid-template-columns: 140px minmax(0, 1fr); margin-bottom: 0; }
+.tl-grid .field input[type=text], .tl-grid .field textarea, .tl-grid .field select { width: 100%; }
+.tl-grid .field input.tl-short { width: 70px; text-transform: uppercase; }
+.tl-san { align-items: start; }
+.tl-san > span { padding-top: 6px; }
+.tl-hint { margin: -6px 0 0 150px; }
+.tl-pem { display: grid; gap: 6px; }
+.tl-pem-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tl-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc(11.5px * var(--fs))/1.5 var(--mono); }
+.tl-days { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.tl-days input { width: 90px; }
+.tl-go { display: flex; gap: 8px; }
+.tl-problems { margin: 0; padding-left: 18px; }
+.tl-kv { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+.tl-kv > span:first-child { color: var(--muted); }
+.tl-out .pf-card h2 { display: flex; align-items: center; gap: 6px; }
+.tl-out .pf-card h2 .card-btn + .card-btn { margin-left: 0; }

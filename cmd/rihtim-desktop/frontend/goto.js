@@ -731,6 +731,8 @@ function gtActions() {
     { label: "Stop the stack", hint: "keeping its data", run: click('[data-action="down"]') },
     { label: "Docker", hint: "screen: containers, images, volumes, disk", run: click('[data-view="docker"]') },
     { label: "Extensions", hint: "screen", run: click('[data-view="extensions"]') },
+    { label: "Tools", hint: "screen: certificate generator", run: () => { state.view = "tools"; render(); } },
+    { label: "Certificate Generator", hint: "Tools: a certificate and key signed by your root CA", run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
     { label: "Activity", hint: "screen: tasks and audit log", run: click('[data-view="activity"]') },
     { label: "Workspace Terminal", hint: `local shell in active workspace${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
     { label: "Open External Terminal", hint: "launch system terminal window in active workspace", run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },
