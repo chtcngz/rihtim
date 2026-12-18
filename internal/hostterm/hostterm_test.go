@@ -135,7 +135,10 @@ func TestPowerShellInWorkspaceDir(t *testing.T) {
 	if !strings.Contains(got, "PS_OK:") {
 		t.Fatalf("expected PS_OK: in PowerShell PTY output, got: %q", got)
 	}
-	if !strings.Contains(strings.ToLower(got), strings.ToLower(dir)) {
+	// PowerShell prints the long form of the temp path (C:\Users\runneradmin\...) where Go may give
+	// its 8.3 short form (C:\Users\RUNNER~1\...): compare the part below the temp folder.
+	tail := strings.ToLower(strings.TrimPrefix(dir, filepath.Dir(filepath.Dir(filepath.Dir(dir)))))
+	if !strings.Contains(strings.ToLower(got), tail) {
 		t.Fatalf("expected working directory %q in PowerShell PTY output, got: %q", dir, got)
 	}
 	if strings.Contains(got, "PS "+dir) {
