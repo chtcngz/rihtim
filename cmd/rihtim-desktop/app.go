@@ -1626,36 +1626,147 @@ func (a *App) PlanImport(opts importer.Options) (*importer.Plan, error) {
 	return importer.Make(opts)
 }
 
-// ApplyImport makes the workspace and opens it. A bundle is unpacked into opts.Target.
-func (a *App) ApplyImport(opts importer.Options) (WorkspaceInfo, error) {
+// ImportStep is one event of a workspace being created, for the screen that follows it
+// ("import:progress"). Step is read, unpack, list, copy, write, open or load; State is run, done or
+// error; At is the time since it began, in milliseconds.
+type ImportStep struct {
+	importer.Progress
+	State string `json:"state"`
+	At    int64  `json:"at"`
+	// How long the step took, in milliseconds (State done or error).
+	Took int64 `json:"took,omitempty"`
+}
+
+// importRun is the creation under way: CancelImport stops it.
+var importRun struct {
+	sync.Mutex
+	cancel context.CancelFunc
+}
+
+// CancelImport stops the workspace being created; what it wrote so far is removed.
+func (a *App) CancelImport() {
+	importRun.Lock()
+	defer importRun.Unlock()
+	if importRun.cancel != nil {
+		importRun.cancel()
+	}
+}
+
+// ApplyImport makes the workspace and opens it. A bundle is unpacked into opts.Target. Each step,
+// with how long it took, goes to the window as import:progress.
+func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	importRun.Lock()
+	importRun.cancel = cancel
+	importRun.Unlock()
+	defer func() {
+		importRun.Lock()
+		importRun.cancel = nil
+		importRun.Unlock()
+		cancel()
+	}()
+
+	started := time.Now()
+	emit := func(e ImportStep) {
+		e.At = time.Since(started).Milliseconds()
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "import:progress", e)
+		}
+	}
+	var current string
+	var stepStart time.Time
+	begin := func(step, text string) {
+		current, stepStart = step, time.Now()
+		emit(ImportStep{Progress: importer.Progress{Step: step, Text: text}, State: "run"})
+	}
+	end := func(text string) {
+		emit(ImportStep{Progress: importer.Progress{Step: current, Text: text}, State: "done", Took: time.Since(stepStart).Milliseconds()})
+	}
+	defer func() {
+		status, detail := "ok", opts.Source
+		if err != nil {
+			status, detail = "error", err.Error()
+			if errors.Is(err, context.Canceled) {
+				err = errors.New("cancelled: what was written is removed")
+			}
+			emit(ImportStep{Progress: importer.Progress{Step: current, Text: err.Error()}, State: "error", Took: time.Since(stepStart).Milliseconds()})
+		}
+		a.recordAudit("create", "workspace:"+opts.Source, status, time.Since(started), detail)
+	}()
+
 	if bundle.IsZip(opts.Source) {
 		if opts.Target == "" {
 			return a.Workspace(), errors.New("a bundle needs a folder to be unpacked into")
 		}
+		begin("unpack", "Unpacking "+opts.Source+" into "+opts.Target)
 		if _, err := bundle.Extract(opts.Source, opts.Target, true); err != nil {
 			return a.Workspace(), err
 		}
+		end("")
 		if config.FileIn(opts.Target) != "" {
 			if opts.Name != "" {
 				if err := importer.Rename(opts.Target, opts.Name); err != nil {
 					return a.Workspace(), err
 				}
 			}
-			return a.OpenWorkspace(opts.Target)
+			return a.openImported(opts.Target, begin, end)
 		}
 		// A zip of a compose project: imported where it was unpacked (a copy already).
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
 	opts.KeepVolumes = true
+	opts.NoPreview = true
+	begin("read", "Reading the project with docker compose config")
 	plan, err := importer.Make(opts)
 	if err != nil {
 		return a.Workspace(), err
 	}
-	root, err := importer.Apply(plan)
+	end(fmt.Sprintf("%d services, compose files: %s", len(plan.Services), strings.Join(plan.Files, ", ")))
+	if err := ctx.Err(); err != nil {
+		return a.Workspace(), err
+	}
+	if plan.InPlace {
+		begin("write", "Writing rihtim.yaml into "+plan.Target)
+	} else {
+		begin("list", "Listing the files to copy into "+plan.Target)
+	}
+	root, err := importer.ApplyWith(ctx, plan, func(pr importer.Progress) {
+		if pr.Step != current {
+			// The importer moved on: list → copy → write.
+			end("")
+			begin(pr.Step, "")
+		}
+		emit(ImportStep{Progress: pr, State: "run"})
+	})
 	if err != nil {
 		return a.Workspace(), err
 	}
-	return a.OpenWorkspace(root)
+	end("")
+	return a.openImported(root, begin, end)
+}
+
+// openImported opens the workspace just made, and reads it once (docker compose config in its own
+// folder) so that the window finds it read.
+func (a *App) openImported(root string, begin func(step, text string), end func(text string)) (WorkspaceInfo, error) {
+	begin("open", "Opening "+root)
+	found, err := stack.Find(root)
+	if err != nil {
+		return a.Workspace(), err
+	}
+	if err := a.open(found); err != nil {
+		return a.Workspace(), err
+	}
+	if a.watcher != nil {
+		a.watcher.poke()
+	}
+	end("")
+	begin("load", "Loading the workspace (docker compose config in its folder) and asking Docker")
+	info := a.Workspace()
+	if info.Error != "" {
+		return info, errors.New(info.Error)
+	}
+	end(info.Project)
+	return info, nil
 }
 
 // ExportZip saves the workspace as a bundle where the developer says; returns its path.

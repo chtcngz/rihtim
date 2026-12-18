@@ -2685,6 +2685,8 @@ function lockScreen(title, line) {
   const stop = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   const events = ["keydown", "keyup", "keypress", "mousedown", "click", "dblclick", "contextmenu", "wheel"];
   events.forEach((t) => window.addEventListener(t, stop, { capture: true, passive: false }));
+  // Keys go through keymap.js's first listener, before the shortcuts registered on window.
+  window.rihtimKeyLock = stop;
   const off = window.runtime && window.runtime.EventsOn
     ? window.runtime.EventsOn("wsdelete:step", (text) => { const l = back.querySelector(".busy-line"); if (l) l.textContent = text; })
     : null;
@@ -2692,6 +2694,7 @@ function lockScreen(title, line) {
   document.body.appendChild(back);
   return () => {
     events.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+    if (window.rihtimKeyLock === stop) window.rihtimKeyLock = null;
     if (typeof off === "function") off();
     back.remove();
   };
@@ -2989,26 +2992,35 @@ async function applyImport() {
   const o = { ...imp.opts };
   o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
   imp.applying = true;
-  $("#imp-scroll").inert = true;
   imp.error = "";
   const btn = $("[data-imp-apply]");
   if (btn) {
     // Only the button changes: painting the page again would lose where it was scrolled.
     btn.disabled = true;
     btn.textContent = imp.source && imp.source.zip ? "Unpacking…" : "Creating…";
-  } else render();
+  }
+  // The window is covered until it is made: each step, the copy's progress, the log, what failed.
+  const prog = openImportProgress({
+    name: o.name || (imp.plan && imp.plan.name) || "",
+    target: o.inPlace ? (imp.plan && imp.plan.target) || o.source : o.target,
+    mode: imp.source.zip ? "zip" : o.inPlace ? "inplace" : "copy",
+  });
   try {
-    enterWorkspace(await api().ApplyImport(o));
-    if (state.workspace.error) throw new Error(state.workspace.error);
+    const ws = await api().ApplyImport(o);
+    if (ws.error) throw new Error(ws.error);
+    prog.finish();
+    enterWorkspace(ws);
     toast("Workspace ready", `${state.workspace.project}: Start all to run it.`);
 
     await refreshWorkspace();
     api().Workspaces().then((list) => { state.workspaces = list || []; renderWorkspaceSwitcher(); }).catch(() => {});
     render();
   } catch (e) {
+    prog.fail(e);
     imp.applying = false;
     imp.error = String(e);
-    render();
+    if (imp === state.imp) render();
+    await prog.closed;
     // The error is shown above the files; it is brought into view, not the top of the page.
     const note = $("#imp-scroll .note.error");
     if (note) note.scrollIntoView({ block: "nearest" });

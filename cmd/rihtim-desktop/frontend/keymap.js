@@ -246,6 +246,12 @@ function kmLabel(key) {
 const kmShort = (id) => kmLabel(kmKeys(id)[0] || "");
 
 if (typeof window !== "undefined" && window.addEventListener) {
+  // A screen covering the window (a workspace being created or deleted) sees every key before any
+  // other listener does, the shortcuts registered on window included: window.rihtimKeyLock, set
+  // while it is up, stops what it will not let through.
+  for (const type of ["keydown", "keyup", "keypress"]) {
+    window.addEventListener(type, (ev) => { if (typeof window.rihtimKeyLock === "function") window.rihtimKeyLock(ev); }, true);
+  }
   // First of every keydown listener (this file is the first script): the double taps, and the
   // keymap's own recording, which no other key handler sees.
   window.addEventListener("keydown", (ev) => {

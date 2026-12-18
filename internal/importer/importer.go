@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -45,6 +47,10 @@ type Options struct {
 	// The volumes the compose project has from before stay: the new workspace's first start uses
 	// them instead of installing afresh.
 	KeepVolumes bool `json:"keepVolumes"`
+	// NoPreview: the plan is made to be applied, not shown: what only the preview tells (what is
+	// copied, how many files, the volumes Docker has) is not worked out. Walking a big project
+	// once more, and asking Docker, would only make the creation longer.
+	NoPreview bool `json:"-"`
 }
 
 // ServicePlan is one service as the workspace will have it.
@@ -253,13 +259,16 @@ func Make(opts Options) (*Plan, error) {
 	for _, t := range c.Templates {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%s has no image: a base of extends, not a service of its own", t))
 	}
+	p.Fresh = !opts.KeepVolumes && !isWorkspace(p.Target)
+	if opts.NoPreview {
+		return p, nil
+	}
 	if !p.InPlace {
 		if err := p.listCopy(); err != nil {
 			return nil, err
 		}
 	}
 	// What the first start deletes, as Docker has it now (nothing when Docker does not answer).
-	p.Fresh = !opts.KeepVolumes && !isWorkspace(p.Target)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	p.Volumes, _ = docker.ProjectVolumes(ctx, p.Name)
@@ -349,8 +358,36 @@ func relTo(dir, path string) string {
 	return filepath.ToSlash(rel)
 }
 
+// Progress is how far the writing of a workspace is, for the screen that follows it.
+type Progress struct {
+	// "list": the project's files are counted; "copy": they are copied; "write": rihtim.yaml.
+	Step string `json:"step"`
+	// A line for the log, when there is one.
+	Text       string `json:"text,omitempty"`
+	Done       int    `json:"done"`
+	Total      int    `json:"total"`
+	Bytes      int64  `json:"bytes"`
+	TotalBytes int64  `json:"totalBytes"`
+	// The file being copied now.
+	Current string `json:"current,omitempty"`
+}
+
 // Apply writes the workspace and returns its folder.
 func Apply(p *Plan) (string, error) {
+	return ApplyWith(context.Background(), p, nil)
+}
+
+// copyWorkers copy a project's files side by side: on Windows each file costs far more to open and
+// close (and to be scanned) than to read, so one at a time is what makes a big copy slow.
+const copyWorkers = 8
+
+// ApplyWith is Apply that tells how far it is (report may be nil) and stops when ctx is done. A
+// workspace folder it made (one that was not there, or empty) is removed again when it fails or is
+// stopped, so that it can be tried again at once.
+func ApplyWith(ctx context.Context, p *Plan, report func(Progress)) (root string, err error) {
+	if report == nil {
+		report = func(Progress) {}
+	}
 	if !p.Options.Overwrite {
 		for _, n := range []string{"rihtim.yaml", "devenv.yaml"} {
 			if _, err := os.Stat(filepath.Join(p.Target, n)); err == nil {
@@ -358,26 +395,36 @@ func Apply(p *Plan) (string, error) {
 			}
 		}
 	}
-	if !p.InPlace && !p.Options.Overwrite {
-		if entries, err := os.ReadDir(p.Target); err == nil && len(entries) > 0 {
+	made := false
+	if !p.InPlace {
+		entries, statErr := os.ReadDir(p.Target)
+		if statErr == nil && len(entries) > 0 && !p.Options.Overwrite {
 			return "", fmt.Errorf("%s is not empty: pick a new folder for the workspace", p.Target)
 		}
+		made = statErr != nil || len(entries) == 0
 	}
 	if err := os.MkdirAll(p.Target, 0o755); err != nil {
 		return "", err
 	}
-	if !p.InPlace {
-		_, err := p.walkCopy(func(rel string, info os.FileInfo) error {
-			dst := filepath.Join(p.Target, filepath.FromSlash(rel))
-			if info.IsDir() {
-				return os.MkdirAll(dst, 0o755)
+	if made {
+		defer func() {
+			if err != nil {
+				_ = os.RemoveAll(p.Target)
 			}
-			return copyFile(filepath.Join(p.ProjectDir, filepath.FromSlash(rel)), dst, info.Mode())
-		})
-		if err != nil {
+		}()
+	}
+	if !p.InPlace {
+		if err := p.copyTo(ctx, report); err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			return "", fmt.Errorf("copying the project: %w", err)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	report(Progress{Step: "write", Text: "Writing rihtim.yaml"})
 	path := filepath.Join(p.Target, "rihtim.yaml")
 	if p.Options.Overwrite {
 		// An older workspace's rihtim.yaml is kept next to the new one.
@@ -394,6 +441,158 @@ func Apply(p *Plan) (string, error) {
 		}
 	}
 	return p.Target, nil
+}
+
+// copyTo copies the project into p.Target: its files are listed first (to tell how many there are),
+// then copied by copyWorkers at once.
+func (p *Plan) copyTo(ctx context.Context, report func(Progress)) error {
+	type item struct {
+		rel  string
+		mode os.FileMode
+		size int64
+	}
+	var dirs []string
+	var files []item
+	var total int64
+	perTop := map[string]int{}
+	last := time.Now()
+	started := time.Now()
+	unreadable, err := p.walkCopy(func(rel string, info os.FileInfo) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if info.IsDir() {
+			dirs = append(dirs, rel)
+			return nil
+		}
+		files = append(files, item{rel, info.Mode(), info.Size()})
+		total += info.Size()
+		top := strings.SplitN(rel, "/", 2)
+		if len(top) == 2 {
+			perTop[top[0]+"/"]++
+		} else {
+			perTop["(top-level files)"]++
+		}
+		if time.Since(last) > 150*time.Millisecond {
+			last = time.Now()
+			report(Progress{Step: "list", Total: len(files), TotalBytes: total, Current: rel})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	report(Progress{Step: "list", Total: len(files), TotalBytes: total,
+		Text: fmt.Sprintf("Found %d files (%s) in %d folders to copy, in %s", len(files), sizeText(total), len(dirs), roundTime(time.Since(started)))})
+	if len(unreadable) > 0 {
+		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: "Not copied, they cannot be read: " + strings.Join(unreadable, ", ")})
+	}
+	if len(files) >= 2000 {
+		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: "Most files: " + largest(perTop, 5)})
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(p.Target, filepath.FromSlash(d)), 0o755); err != nil {
+			return err
+		}
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		next, done atomic.Int64
+		bytes      atomic.Int64
+		current    atomic.Value
+		firstErr   error
+		errOnce    sync.Once
+		wg         sync.WaitGroup
+	)
+	current.Store("")
+	started = time.Now()
+	for w := 0; w < copyWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= len(files) {
+					return
+				}
+				f := files[i]
+				current.Store(f.rel)
+				src := filepath.Join(p.ProjectDir, filepath.FromSlash(f.rel))
+				if err := copyFile(src, filepath.Join(p.Target, filepath.FromSlash(f.rel)), f.mode); err != nil {
+					errOnce.Do(func() { firstErr = fmt.Errorf("%s: %w", f.rel, err) })
+					cancel()
+					return
+				}
+				bytes.Add(f.size)
+				done.Add(1)
+			}
+		}()
+	}
+	finished := make(chan struct{})
+	go func() { wg.Wait(); close(finished) }()
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			report(Progress{Step: "copy", Done: int(done.Load()), Total: len(files), Bytes: bytes.Load(), TotalBytes: total, Current: current.Load().(string)})
+			continue
+		case <-finished:
+		}
+		break
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	report(Progress{Step: "copy", Done: len(files), Total: len(files), Bytes: total, TotalBytes: total,
+		Text: fmt.Sprintf("Copied %d files (%s) in %s", len(files), sizeText(total), roundTime(time.Since(started)))})
+	return nil
+}
+
+// largest names the n entries of counts with the most files.
+func largest(counts map[string]int, n int) string {
+	names := make([]string, 0, len(counts))
+	for k := range counts {
+		names = append(names, k)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if counts[names[i]] != counts[names[j]] {
+			return counts[names[i]] > counts[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	if len(names) > n {
+		names = names[:n]
+	}
+	parts := make([]string, len(names))
+	for i, k := range names {
+		parts[i] = fmt.Sprintf("%s %d", k, counts[k])
+	}
+	return strings.Join(parts, ", ")
+}
+
+func sizeText(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+func roundTime(d time.Duration) time.Duration {
+	if d < time.Second {
+		return d.Round(time.Millisecond)
+	}
+	return d.Round(100 * time.Millisecond)
 }
 
 var projectLine = regexp.MustCompile(`(?m)^project:.*$`)
