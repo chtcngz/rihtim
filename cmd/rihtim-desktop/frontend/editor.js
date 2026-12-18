@@ -742,7 +742,7 @@ function codeRefresh(ta) {
 function codeSync(ta) {
   const ed = ta.closest(".code-editor");
   if (!ed) return;
-  ed.querySelector("pre.hl code").style.transform = `${__("translate({0}px, {1}px)", -ta.scrollLeft, -ta.scrollTop)}`;
+  ed.querySelector("pre.hl code").style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   ed.querySelector(".gutter-inner").style.transform = `translateY(${-ta.scrollTop}px)`;
   codeErrLine(ed, ta);
   codeCaret(ta);
@@ -1055,7 +1055,7 @@ function edFindPaint(ed, ta) {
     html += `<div class="${k === f.cur ? "cur" : ""}" style="top:${ED_PAD + line * lh}px;left:${12 + c0 * cw}px;width:${Math.max(2, (c1 - c0) * cw)}px"></div>`;
   }
   layer.innerHTML = html;
-  layer.style.transform = `${__("translate({0}px, {1}px)", -ta.scrollLeft, -ta.scrollTop)}`;
+  layer.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
 }
 
 // The marks move with the text's scroll; an edit looks again (without moving the selection).
@@ -1063,7 +1063,7 @@ document.addEventListener("scroll", (ev) => {
   const t = ev.target;
   if (!t.classList || !t.classList.contains("code-input")) return;
   const layer = t.closest(".code-editor") && t.closest(".code-editor").querySelector(".findmarks");
-  if (layer) layer.style.transform = `${__("translate({0}px, {1}px)", -t.scrollLeft, -t.scrollTop)}`;
+  if (layer) layer.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
 }, true);
 
 document.addEventListener("input", (ev) => {

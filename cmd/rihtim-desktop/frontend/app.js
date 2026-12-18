@@ -3600,6 +3600,7 @@ document.addEventListener("change", (ev) => {
     return replan();
   }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
+  if (t.id === "pf-lang" && t.value !== LANG) return i18nSetLang(t.value);
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
   if (t.id === "keep-tray") { api().SetKeepInTray(t.checked); state.workspace.keepInTray = t.checked; }
 });

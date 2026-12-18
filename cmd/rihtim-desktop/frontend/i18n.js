@@ -29,15 +29,15 @@ function __(s, ...args) {
 // tray's menu and the system notifications.
 function i18nSetLang(lang) {
   try { localStorage.setItem(I18N_KEY, lang); } catch (e) { /* this run only */ }
-  i18nTellBackend(lang);
-  location.reload();
+  i18nTellBackend(lang).finally(() => location.reload());
 }
 
 function i18nTellBackend(lang) {
   try {
     const b = window.go && window.go.main && window.go.main.App;
-    if (b && b.SetLanguage) b.SetLanguage(lang).catch(() => {});
+    if (b && b.SetLanguage) return Promise.resolve(b.SetLanguage(lang)).catch(() => {});
   } catch (e) { /* the backend keeps its own */ }
+  return Promise.resolve();
 }
 
 // i18nStatic translates the page's fixed markup (index.html): its text and its titles, placeholders

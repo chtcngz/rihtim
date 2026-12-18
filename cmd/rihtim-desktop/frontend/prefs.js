@@ -50,6 +50,15 @@ function pfGeneral() {
   const termKey = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
   return `<div class="scroll"><div class="pf-cards">
     <div class="pf-card">
+      <h2>${__("Language")}</h2>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>${__("Interface language")}</b><span>${__("The language of menus, messages and the tray. Names (Docker, Kafka, WSL…) stay as they are. Rıhtım reloads in the new language.")}</span></div>
+        <select id="pf-lang" style="min-width:190px">
+          ${I18N_LANGS.map(([v, name]) => `<option value="${v}" ${LANG === v ? "selected" : ""}>${name}</option>`).join("")}
+        </select>
+      </div>
+    </div>
+    <div class="pf-card">
       <h2>${__("Desktop &amp; Tray")}</h2>
       <div class="pf-row">
         <div class="pf-row-info"><b>${__("Desktop notifications")}</b><span>${__("Notify when a container crashes unexpectedly or a background task finishes")}</span></div>

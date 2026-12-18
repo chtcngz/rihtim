@@ -80,8 +80,9 @@ function paintRestoreModal(focus = "") {
       <span class="dim small">${__("A backup on S3 can be downloaded and chosen here.")}</span></div>
     <div class="note rs-danger">
       ${__("<b>Everything in {0} is replaced.</b> The data it holds now is deleted and the backup's put in its place.", esc(BR.volume))}
-      ${users.length ? `<br>${users.length === 1 ? __("The running container") : `${__("The {0} running containers", users.length)}`} ${__("using it")}
-        ${__("({0}) {1} stopped for the restore and started again after it.", users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", "), users.length === 1 ? __("is") : __("are"))}` : ""}
+      ${users.length ? `<br>${users.length === 1
+        ? __("The running container using it ({0}) is stopped for the restore and started again after it.", users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", "))
+        : __("The {0} running containers using it ({1}) are stopped for the restore and started again after it.", users.length, users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", "))}` : ""}
     </div>
     <label class="check" style="margin:10px 0"><input type="checkbox" id="br-safety" ${BR.safety ? "checked" : ""}>
       ${__("First save the current data as a backup (so this restore can be undone)")}</label>

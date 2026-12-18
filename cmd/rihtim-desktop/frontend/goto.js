@@ -176,7 +176,7 @@ function gtSize(pop, kind) {
     const r = pop.getBoundingClientRect();
     const x = Math.max(-r.left - r.width + 120, Math.min(window.innerWidth - r.left - 120, z.x || 0));
     const y = Math.max(-r.top, Math.min(window.innerHeight - r.top - 40, z.y || 0));
-    pop.style.transform = `${__("translate({0}px, {1}px)", x, y)}`;
+    pop.style.transform = `translate(${x}px, ${y}px)`;
   }
 }
 
@@ -903,7 +903,7 @@ function gtDrag(ev) {
     // Its title stays in the window.
     x = Math.max(-left0 - r.width + 120, Math.min(window.innerWidth - left0 - 120, e.clientX - x0));
     y = Math.max(-top0, Math.min(window.innerHeight - top0 - 40, e.clientY - y0));
-    pop.style.transform = `${__("translate({0}px, {1}px)", x, y)}`;
+    pop.style.transform = `translate(${x}px, ${y}px)`;
   };
   const up = () => {
     window.removeEventListener("mousemove", move, true);

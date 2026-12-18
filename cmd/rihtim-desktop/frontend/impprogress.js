@@ -228,7 +228,7 @@ function openImportProgress({ name, target, mode }) {
       back.querySelector(".imp-title-text").textContent = cancelled ? __("Creation cancelled") : __("Could not create the workspace");
       const step = run.failed && IMP_STEPS[run.failed.step];
       const err = back.querySelector(".imp-error");
-      err.className = `${__("note {0} imp-error", cancelled ? "info" : "error")}`;
+      err.className = `note ${cancelled ? "info" : "error"} imp-error`;
       err.innerHTML = `${step && !cancelled ? `<b>${esc(step.title)}</b> ${__("failed:")} ` : ""}<span class="selectable">${esc(text)}</span>`;
       back.querySelector(".imp-note").textContent = cancelled ? __("What was written is removed: it can be created again.") : __("Nothing is left half made: fix it and create it again.");
       btn("cancel").classList.add("hidden");
