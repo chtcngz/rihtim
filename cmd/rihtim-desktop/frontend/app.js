@@ -318,10 +318,14 @@ function renderSidebar() {
     setLink.classList.toggle("selected", state.view === "settings");
     setLink.title = `App settings: General, Appearance and Keymap${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
   }
+  const tbSet = $("#tb-settings");
+  if (tbSet) {
+    tbSet.classList.toggle("selected", state.view === "settings");
+    tbSet.title = `App settings${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
+  }
   const evKbd = $("#everywhere-kbd");
   if (evKbd) {
     const sk = kmShort("nav.searchEverywhere");
-    evKbd.textContent = sk === "Shift Shift" ? "Shift×2" : (sk || "Search");
     evKbd.title = `Search Everywhere: services, files, actions and text${sk ? ` (${sk})` : ""}`;
   }
   const svcKbd = $("#service-jump-kbd");

@@ -7,11 +7,13 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"github.com/chtcngz/rihtim/internal/docker"
@@ -55,6 +57,9 @@ func main() {
 		MinWidth:         980,
 		MinHeight:        620,
 		BackgroundColour: background,
+		// The page draws its own title bar, as IntelliJ IDEA does (frontend/titlebar.js): no system frame
+		// on Windows and Linux; macOS keeps its traffic lights over the page's top-left corner.
+		Frameless: goruntime.GOOS != "darwin",
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 			Middleware: func(next http.Handler) http.Handler {
@@ -72,6 +77,7 @@ func main() {
 			OnSecondInstanceLaunch: app.secondInstance,
 		},
 		Windows: &windows.Options{Theme: theme},
+		Mac:     &mac.Options{TitleBar: mac.TitleBarHidden()},
 		Linux:   &linux.Options{ProgramName: "rihtim", Icon: icon},
 	})
 	if err != nil {
