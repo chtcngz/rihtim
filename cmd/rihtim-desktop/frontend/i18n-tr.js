@@ -1901,6 +1901,23 @@ const I18N_TR = {
   "＋ New terminal": "＋ Yeni terminal",
   "＋ New workspace…": "＋ Yeni çalışma alanı…",
   "＋ a variable only your machine has": "＋ yalnızca makinenizde olan bir değişken",
+  "Open UI: {0} in {1}, inside Rıhtım": "Arayüzü aç: {1} içinde {0}, Rıhtım'ın içinde",
+  "Open UI": "Arayüzü aç",
+  "Could not open the UI": "Arayüz açılamadı",
+  "Service UI": "Servis arayüzü",
+  "Close: stops and removes the tool's container": "Kapat: aracın konteynerini durdurur ve kaldırır",
+  "The service's container": "Servisin konteyneri",
+  "via {0}": "{0} ile",
+  "Reload the UI": "Arayüzü yeniden yükle",
+  "Back to Rıhtım; the UI stays open (Esc)": "Rıhtım'a dön; arayüz açık kalır (Esc)",
+  "Stop and remove the tool's container": "Aracın konteynerini durdur ve kaldır",
+  "The UI could not be opened": "Arayüz açılamadı",
+  "Preparing the UI…": "Arayüz hazırlanıyor…",
+  "{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.": "{1} için {0}. İlk seferde imajı Rıhtım'ın yanındaki arşivden yüklenir: bir dakika sürebilir.",
+  "Starting {0}…": "{0} başlatılıyor…",
+  "Waiting for {0} to answer…": "{0} yanıtı bekleniyor…",
+  "No image archive found, pulling {0}…": "İmaj arşivi bulunamadı, {0} çekiliyor…",
+  "Loading {0} from {1}…": "{0}, {1} dosyasından yükleniyor…",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

@@ -23,6 +23,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
@@ -53,6 +54,7 @@ type App struct {
 	tray       trayParts
 	domains    domainServer
 	plugins    *plugins.Manager
+	explorers  *explorer.Manager
 	// Shared with the window's first reads (startup.go).
 	dockerOK dockerCheck
 	statuses statusReads
@@ -128,7 +130,12 @@ func (a *App) startup(ctx context.Context) {
 		sec := docker.AuditContainerSecurity(inspects)
 		return sec, &rot
 	})
+	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
+		// The tools ran on the engine left: their sessions end with it.
+		if a.explorers != nil {
+			go a.explorers.CloseAll()
+		}
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()
 		a.watcher.poke()
@@ -167,6 +174,10 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	closeAllHostTerminals()
+	// The tools' containers are stopped (and so removed) before the engine's client is closed.
+	if a.explorers != nil {
+		a.explorers.Shutdown()
+	}
 	if icon := a.notificationIcon(); icon != nil {
 		icon.quit()
 	}
