@@ -64,7 +64,11 @@ func TestDetachedChild(t *testing.T) {
 		}
 	}()
 	time.Sleep(3 * time.Second)
-	sess.Write([]byte("echo MARK_\"OK\"\r\n"))
+	line := "echo MARK_\"OK\"\r\n"
+	if os.Getenv("RIHTIM_HT_SHELL") == "cmd" {
+		line = "echo MARK_^OK\r\n"
+	}
+	sess.Write([]byte(line))
 	time.Sleep(3 * time.Second)
 	sess.Write([]byte("exit\r\n"))
 	select {
