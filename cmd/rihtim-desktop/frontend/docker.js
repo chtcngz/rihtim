@@ -648,6 +648,7 @@ function containerRow(c) {
       ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="Stop">${IC.stop}</button>`
         : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="Resume">${IC.play}</button>`
         : `<button class="icon-btn" data-dk-act="start" data-id="${c.id}" title="Start">${IC.play}</button>`}
+      ${explorerButton(c)}
       <button class="icon-btn" data-dk-logs="${c.id}" data-name="${esc(c.name)}" title="Logs">${IC.logs}</button>
       ${on ? `<button class="icon-btn term-btn" data-term-open="${c.id}" data-name="${esc(c.service || c.name)}" title="Open a terminal in it">${IC.terminal}</button>`
         : `<button class="icon-btn fo-btn" data-dk-files="${c.id}" data-name="${esc(c.service || c.name)}" title="Browse files (archive)">${IC.folder}</button>`}
@@ -786,7 +787,7 @@ function paintDetailModal(host) {
   const nets = Object.entries(ns.Networks || {});
   const counts = { env: env.length, mounts: mounts.length, ports: ports.length, labels: labels.length };
   // Repainted only when what it shows changes: the logs, a scroll, a selection would be lost.
-  const sig = JSON.stringify([d.tab, d.loading, d.error, d.reveal, !!d.inspect, c && c.state, c && containerState(c).label, c && dk.busy[c.id], c && dk.updates[c.image], c && dk.imageMeta[c.image] && dk.imageMeta[c.image].id, d.tab === "overview" && c && dk.stats[c.id] ? Math.round(dk.stats[c.id].cpu) + ":" + Math.round(dk.stats[c.id].memory / 1e6) : ""]);
+  const sig = JSON.stringify([d.tab, d.loading, d.error, d.reveal, !!d.inspect, c && c.state, c && c.explorerType, c && containerState(c).label, c && dk.busy[c.id], c && dk.updates[c.image], c && dk.imageMeta[c.image] && dk.imageMeta[c.image].id, d.tab === "overview" && c && dk.stats[c.id] ? Math.round(dk.stats[c.id].cpu) + ":" + Math.round(dk.stats[c.id].memory / 1e6) : ""]);
   if (host.querySelector(".dk-detail") && host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   if (!c && !d.inspect) {
@@ -807,6 +808,7 @@ function paintDetailModal(host) {
       ${!c ? "" : b ? `<span class="spin">●</span>` : `
         ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">${IC.stop}Stop</button>` : `<button class="btn primary" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">${IC.play}${c.state === "paused" ? "Resume" : "Start"}</button>`}
         <button class="btn" data-dk-act="restart" data-id="${esc(c.id)}" ${on ? "" : "disabled"}>${IC.restart}Restart</button>
+        ${explorerButton(c, "btn")}
         <button class="btn" data-dk-files="${esc(c.id)}" data-name="${esc(name)}">${IC.folder}Files</button>
         <button class="btn" data-dk-inspect="container" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="docker inspect's full JSON">${IC.json}JSON</button>`}
       <button class="btn" data-dk-close>Close</button></div>
