@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // The desktop app is a GUI program: it has no console of its own. A shell started under ConPTY
@@ -21,12 +23,12 @@ func TestShellFromProcessWithoutConsole(t *testing.T) {
 		t.Skip("child run")
 	}
 	for _, shell := range []string{"cmd", "powershell"} {
-		for _, nostd := range []string{"", "1"} {
-			name := shell + "/nostd=" + nostd
+		for _, nostd := range []string{"", "nullstd", "nullstd-nostd"} {
+			name := shell + "/" + nostd
 			t.Run(name, func(t *testing.T) {
 				out := filepath.Join(t.TempDir(), "out.txt")
 				cmd := exec.Command(os.Args[0], "-test.run=^TestDetachedChild$", "-test.v")
-				cmd.Env = append(os.Environ(), "RIHTIM_HT_DETACHED_CHILD="+out, "RIHTIM_HT_SHELL="+shell, "RIHTIM_HT_EXP_NOSTD="+nostd)
+				cmd.Env = append(os.Environ(), "RIHTIM_HT_DETACHED_CHILD="+out, "RIHTIM_HT_SHELL="+shell, "RIHTIM_HT_VARIANT="+nostd)
 				cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008} // DETACHED_PROCESS
 				log, _ := cmd.CombinedOutput()
 				got, _ := os.ReadFile(out)
@@ -43,6 +45,16 @@ func TestDetachedChild(t *testing.T) {
 	out := os.Getenv("RIHTIM_HT_DETACHED_CHILD")
 	if out == "" {
 		t.Skip("only run by TestShellFromProcessWithoutConsole")
+	}
+	v := os.Getenv("RIHTIM_HT_VARIANT")
+	if strings.HasPrefix(v, "nullstd") {
+		// A GUI program started from Explorer has no standard handles at all.
+		windows.SetStdHandle(windows.STD_INPUT_HANDLE, 0)
+		windows.SetStdHandle(windows.STD_OUTPUT_HANDLE, 0)
+		windows.SetStdHandle(windows.STD_ERROR_HANDLE, 0)
+	}
+	if strings.HasSuffix(v, "-nostd") {
+		os.Setenv("RIHTIM_HT_EXP_NOSTD", "1")
 	}
 	sess, err := Start(Options{Dir: t.TempDir(), Shell: os.Getenv("RIHTIM_HT_SHELL"), Cols: 100, Rows: 30})
 	if err != nil {
