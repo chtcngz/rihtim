@@ -4,13 +4,13 @@
 // (impReduce) so that it can be tested on its own.
 
 const IMP_STEPS = {
-  unpack: { title: "Unpack the bundle" },
-  read: { title: "Read the project", hint: "docker compose config, from where the project is" },
-  list: { title: "List the files to copy", hint: ".git, node_modules and the like are left out" },
-  copy: { title: "Copy the project", hint: "into the workspace folder; the original is not touched" },
-  write: { title: "Write rihtim.yaml" },
-  open: { title: "Open the workspace" },
-  load: { title: "Load the workspace", hint: "docker compose config in its own folder, and Docker asked" },
+  unpack: { title: __("Unpack the bundle") },
+  read: { title: __("Read the project"), hint: __("docker compose config, from where the project is") },
+  list: { title: __("List the files to copy"), hint: ".git, node_modules and the like are left out" },
+  copy: { title: __("Copy the project"), hint: __("into the workspace folder; the original is not touched") },
+  write: { title: __("Write rihtim.yaml") },
+  open: { title: __("Open the workspace") },
+  load: { title: __("Load the workspace"), hint: __("docker compose config in its own folder, and Docker asked") },
 };
 const IMP_ORDER = ["unpack", "read", "list", "copy", "write", "open", "load"];
 
@@ -48,7 +48,7 @@ function impReduce(run, e) {
     run.finished = true;
   }
   if (e.text) run.log.push({ at: e.at || 0, step: id, level: e.state === "error" ? "error" : "", text: e.text });
-  else if (e.state === "done") run.log.push({ at: e.at || 0, step: id, level: "", text: `${IMP_STEPS[id] ? IMP_STEPS[id].title : id}: done in ${impDur(e.took || 0)}` });
+  else if (e.state === "done") run.log.push({ at: e.at || 0, step: id, level: "", text: `${IMP_STEPS[id] ? IMP_STEPS[id].title : id}${__(": done in {0}", impDur(e.took || 0))}` });
   return run;
 }
 
@@ -57,7 +57,7 @@ function impDur(ms) {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
   const m = Math.floor(ms / 60000), s = Math.round((ms % 60000) / 1000);
-  return `${m} min ${String(s).padStart(2, "0")} s`;
+  return `${__("{0} min {1} s", m, String(s).padStart(2, "0"))}`;
 }
 
 function impClock(ms) {
@@ -76,13 +76,13 @@ function impSize(n) {
 function impStepDetail(s, now) {
   if (s.state === "done" || s.state === "error") return "";
   const n = (x) => Number(x || 0).toLocaleString("en-US");
-  if (s.id === "list" && s.total) return `${n(s.total)} files found · ${impSize(s.totalBytes)}`;
+  if (s.id === "list" && s.total) return `${__("{0} files found · {1}", n(s.total), impSize(s.totalBytes))}`;
   if (s.id === "copy" && s.total) {
-    let line = `${n(s.done)} / ${n(s.total)} files · ${impSize(s.bytes)} / ${impSize(s.totalBytes)}`;
+    let line = `${__("{0} / {1} files · {2} / {3}", n(s.done), n(s.total), impSize(s.bytes), impSize(s.totalBytes))}`;
     const spent = now - (s.started || 0);
     if (s.done > 0 && spent > 2000 && s.done < s.total) {
       const left = (spent / s.done) * (s.total - s.done);
-      line += ` · about ${impDur(left)} left`;
+      line += ` ${__("· about {0} left", impDur(left))}`;
     }
     return line;
   }
@@ -118,13 +118,13 @@ function openImportProgress({ name, target, mode }) {
       <div class="small dim mono selectable imp-target"></div>
       <ol class="imp-steps"></ol>
       <div class="imp-error hidden"></div>
-      <details class="imp-log" open><summary>Log</summary><pre class="block mono selectable"></pre></details>
-      <div class="row imp-actions"><span class="small dim imp-note">Other screens are locked until the workspace is created.</span><span class="spacer" style="flex:1"></span>
-        <button class="btn hidden" data-imp-prog="copy">Copy log</button>
-        <button class="btn hidden" data-imp-prog="back">Back to the settings</button>
-        <button class="btn" data-imp-prog="cancel">Cancel</button></div>
+      <details class="imp-log" open><summary>${__("Log")}</summary><pre class="block mono selectable"></pre></details>
+      <div class="row imp-actions"><span class="small dim imp-note">${__("Other screens are locked until the workspace is created.")}</span><span class="spacer" style="flex:1"></span>
+        <button class="btn hidden" data-imp-prog="copy">${__("Copy log")}</button>
+        <button class="btn hidden" data-imp-prog="back">${__("Back to the settings")}</button>
+        <button class="btn" data-imp-prog="cancel">${__("Cancel")}</button></div>
     </div>`;
-  back.querySelector(".imp-title-text").textContent = `Creating ${name || "the workspace"}…`;
+  back.querySelector(".imp-title-text").textContent = `${__("Creating {0}…", name || __("the workspace"))}`;
   back.querySelector(".imp-target").textContent = target || "";
   const box = back.querySelector(".imp-box");
 
@@ -162,12 +162,12 @@ function openImportProgress({ name, target, mode }) {
           ${detail ? `<div class="small dim">${esc(detail)}</div>` : ""}
           ${pct !== null ? `<div class="imp-bar"><span style="width:${pct}%"></span></div>` : ""}
           ${s.state === "run" && s.file ? `<div class="small dim mono imp-file">${esc(s.file)}</div>` : ""}
-          ${s.state === "run" && spent > 20000 && (id === "read" || id === "load") ? `<div class="small warn-text">docker compose is slow to answer: is Docker Desktop busy or starting?</div>` : ""}
+          ${s.state === "run" && spent > 20000 && (id === "read" || id === "load") ? `<div class="small warn-text">${__("docker compose is slow to answer: is Docker Desktop busy or starting?")}</div>` : ""}
         </div></li>`;
     }).join("");
     const pre = back.querySelector(".imp-log pre");
     const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
-    pre.textContent = impLogText(run) || "Starting…";
+    pre.textContent = impLogText(run) || __("Starting…");
     if (atEnd) pre.scrollTop = pre.scrollHeight;
   };
 
@@ -188,18 +188,18 @@ function openImportProgress({ name, target, mode }) {
   const btn = (k) => back.querySelector(`[data-imp-prog="${k}"]`);
   btn("cancel").addEventListener("click", () => {
     btn("cancel").disabled = true;
-    btn("cancel").textContent = "Cancelling…";
+    btn("cancel").textContent = __("Cancelling…");
     try { api().CancelImport(); } catch (e) { /* older build */ }
   });
   btn("back").addEventListener("click", remove);
   btn("copy").addEventListener("click", async () => {
     const text = impLogText(run);
-    try { await navigator.clipboard.writeText(text); btn("copy").textContent = "Copied"; } catch (e) {
+    try { await navigator.clipboard.writeText(text); btn("copy").textContent = __("Copied"); } catch (e) {
       const sel = window.getSelection(), r = document.createRange();
       r.selectNodeContents(back.querySelector(".imp-log pre"));
       sel.removeAllRanges(); sel.addRange(r);
       document.execCommand("copy");
-      btn("copy").textContent = "Copied";
+      btn("copy").textContent = __("Copied");
     }
   });
   btn("cancel").focus();
@@ -213,7 +213,7 @@ function openImportProgress({ name, target, mode }) {
       paint();
       back.setAttribute("aria-busy", "false");
       back.querySelector(".busy-title .spinner").outerHTML = `<span class="imp-ok">✓</span>`;
-      back.querySelector(".imp-title-text").textContent = `${name || "The workspace"} is ready · ${impDur(Date.now() - began)}`;
+      back.querySelector(".imp-title-text").textContent = `${__("{0} is ready · {1}", name || __("The workspace"), impDur(Date.now() - began))}`;
       btn("cancel").classList.add("hidden");
       setTimeout(remove, 1200);
     },
@@ -225,12 +225,12 @@ function openImportProgress({ name, target, mode }) {
       back.setAttribute("aria-busy", "false");
       const cancelled = /^cancelled/.test(text);
       back.querySelector(".busy-title .spinner").outerHTML = `<span class="imp-fail">✕</span>`;
-      back.querySelector(".imp-title-text").textContent = cancelled ? "Creation cancelled" : "Could not create the workspace";
+      back.querySelector(".imp-title-text").textContent = cancelled ? __("Creation cancelled") : __("Could not create the workspace");
       const step = run.failed && IMP_STEPS[run.failed.step];
       const err = back.querySelector(".imp-error");
       err.className = `note ${cancelled ? "info" : "error"} imp-error`;
-      err.innerHTML = `${step && !cancelled ? `<b>${esc(step.title)}</b> failed: ` : ""}<span class="selectable">${esc(text)}</span>`;
-      back.querySelector(".imp-note").textContent = cancelled ? "What was written is removed: it can be created again." : "Nothing is left half made: fix it and create it again.";
+      err.innerHTML = `${step && !cancelled ? `<b>${esc(step.title)}</b> ${__("failed:")} ` : ""}<span class="selectable">${esc(text)}</span>`;
+      back.querySelector(".imp-note").textContent = cancelled ? __("What was written is removed: it can be created again.") : __("Nothing is left half made: fix it and create it again.");
       btn("cancel").classList.add("hidden");
       btn("copy").classList.remove("hidden");
       btn("back").classList.remove("hidden");

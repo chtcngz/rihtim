@@ -504,12 +504,12 @@ function codeMarks(ta) {
   for (let i = first; i <= last; i++) {
     const top = ED_PAD + i * lh - ta.scrollTop;
     if (folded.has(i)) {
-      marks += `<div class="fm folded" data-line="${i}" style="top:${top}px" title="Expand (Ctrl+=)"></div>`;
+      marks += `<div class="fm folded" data-line="${i}" style="top:${top}px" title="${__("Expand (Ctrl+=)")}"></div>`;
       cw = cw || edCharWidth(ed);
       const x = 12 + edCol(lines[i], 0, lines[i].length) * cw + cw - ta.scrollLeft;
-      dots += `<div data-line="${i}" style="top:${top}px;left:${x}px" title="Expand">…</div>`;
+      dots += `<div data-line="${i}" style="top:${top}px;left:${x}px" title="${__("Expand")}">…</div>`;
     } else if (foldable(lines, i)) {
-      marks += `<div class="fm" data-line="${i}" style="top:${top}px" title="Collapse (Ctrl+−)"></div>`;
+      marks += `<div class="fm" data-line="${i}" style="top:${top}px" title="${__("Collapse (Ctrl+−)")}"></div>`;
     }
   }
   col.innerHTML = marks;
@@ -630,8 +630,8 @@ function codeEditor({ id = "", text = "", lang = "plain", readonly = false, chec
       <pre class="hl" aria-hidden="true"><code>${highlight(view, lang)}</code></pre>
       <textarea ${id ? `id="${id}"` : ""} class="code-input" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" ${readonly ? "readonly" : ""}>\n${edEsc(view)}</textarea>
       <div class="foldph"></div>
-      <button class="code-problem" hidden title="Go to the line"></button>
-      <button class="code-zoom" tabindex="-1" title="Reset the editor's font to the default (Ctrl+0)"></button>
+      <button class="code-problem" hidden title="${__("Go to the line")}"></button>
+      <button class="code-zoom" tabindex="-1" title="${__("Reset the editor's font to the default (Ctrl+0)")}"></button>
     </div></div>`;
 }
 
@@ -674,7 +674,7 @@ function codeProblem(ed, ta, problem) {
   if (b) {
     b.hidden = !problem;
     b.textContent = problem ? "⚠ " + msg : "";
-    b.title = problem ? (m ? `${problem}\nClick: go to line ${m[1]}` : problem) : "";
+    b.title = problem ? (m ? `${problem}${__("\nClick: go to line {0}", m[1])}` : problem) : "";
   }
   codeErrLine(ed, ta);
 }
@@ -868,16 +868,16 @@ function edFindOpen(ed, replace = false) {
   if (!bar) {
     bar = document.createElement("div");
     bar.className = "code-find";
-    bar.innerHTML = `<div class="code-find-f"><input class="code-find-q" type="text" placeholder="Find" spellcheck="false" autocomplete="off" autocapitalize="off">
+    bar.innerHTML = `<div class="code-find-f"><input class="code-find-q" type="text" placeholder="${__("Find")}" spellcheck="false" autocomplete="off" autocapitalize="off">
       <span class="code-find-n"></span>
-      <button type="button" class="code-find-case" data-find="case" title="Match case" aria-pressed="false">Aa</button>
-      <button type="button" data-find="prev" title="Previous match (Shift+Enter)">↑</button>
-      <button type="button" data-find="next" title="Next match (Enter)">↓</button>
-      <button type="button" data-find="close" title="Close (Escape)">✕</button></div>
+      <button type="button" class="code-find-case" data-find="case" title="${__("Match case")}" aria-pressed="false">Aa</button>
+      <button type="button" data-find="prev" title="${__("Previous match (Shift+Enter)")}">↑</button>
+      <button type="button" data-find="next" title="${__("Next match (Enter)")}">↓</button>
+      <button type="button" data-find="close" title="${__("Close (Escape)")}">✕</button></div>
       <div class="code-find-r">
-        <input class="code-find-rq" type="text" placeholder="Replace" spellcheck="false" autocomplete="off" autocapitalize="off">
-        <button type="button" data-find="replace" title="Replace this match and go to the next (Enter)">Replace</button>
-        <button type="button" data-find="all" title="Replace every match (Ctrl+Alt+Enter)">Replace all</button>
+        <input class="code-find-rq" type="text" placeholder="${__("Replace")}" spellcheck="false" autocomplete="off" autocapitalize="off">
+        <button type="button" data-find="replace" title="${__("Replace this match and go to the next (Enter)")}">${__("Replace")}</button>
+        <button type="button" data-find="all" title="${__("Replace every match (Ctrl+Alt+Enter)")}">${__("Replace all")}</button>
       </div>`;
     ed.querySelector(".code-area").appendChild(bar);
     const marks = document.createElement("div");
@@ -925,7 +925,7 @@ function edReplaceAll(ed) {
   edEdit(ta, first, end, out);
   ta.setSelectionRange(first, first);
   edFindRun(ed, first, false);
-  bar.querySelector(".code-find-n").textContent = `${n} replaced`;
+  bar.querySelector(".code-find-n").textContent = `${__("{0} replaced", n)}`;
   bar.classList.remove("none");
 }
 
@@ -981,7 +981,7 @@ function edFindShow(ed, ta, select) {
   const f = ed._find, bar = edFindBar(ed);
   if (!f || !bar) return;
   const n = bar.querySelector(".code-find-n");
-  n.textContent = !f.q ? "" : f.hits.length ? `${f.cur + 1}/${f.hits.length}` : "No results";
+  n.textContent = !f.q ? "" : f.hits.length ? `${f.cur + 1}/${f.hits.length}` : __("No results");
   bar.classList.toggle("none", !!f.q && !f.hits.length);
   if (select && f.cur >= 0) {
     const s = f.hits[f.cur];

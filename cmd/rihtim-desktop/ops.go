@@ -14,6 +14,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/backup"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/guardrails"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Contexts, live collector snapshots, guardrails, volume backups, audit log, and quick links.
@@ -167,7 +168,7 @@ func (a *App) RunBackupJobNow(id string) ([]backup.BackupArtifact, error) {
 func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.BackupArtifact, error) {
 	if dir == "" {
 		chosen, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-			Title:                "Select folder for " + volume + " backup",
+			Title:                i18n.F("Select folder for %s backup", volume),
 			DefaultDirectory:     backup.DefaultBackupDir(),
 			CanCreateDirectories: true,
 		})
@@ -193,9 +194,9 @@ func (a *App) BackupArchives(volume string) []backup.BackupArtifact {
 // ChooseBackupArchive asks for a .tar.gz backup file to restore into volume ("" when cancelled).
 func (a *App) ChooseBackupArchive(volume string) (string, error) {
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "Backup to restore into " + volume,
+		Title:            i18n.F("Backup to restore into %s", volume),
 		DefaultDirectory: backup.DefaultBackupDir(),
-		Filters:          []runtime.FileFilter{{DisplayName: "Volume backups (*.tar.gz)", Pattern: "*.tar.gz;*.tgz"}},
+		Filters:          []runtime.FileFilter{{DisplayName: i18n.T("Volume backups (*.tar.gz)"), Pattern: "*.tar.gz;*.tgz"}},
 	})
 }
 

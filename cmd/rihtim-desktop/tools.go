@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chtcngz/rihtim/internal/certgen"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -23,8 +24,8 @@ func (a *App) ChoosePEMFile(title string) (PEMFile, error) {
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: title,
 		Filters: []runtime.FileFilter{
-			{DisplayName: "Certificates and keys (*.crt, *.pem, *.cer, *.key)", Pattern: "*.crt;*.pem;*.cer;*.key"},
-			{DisplayName: "All files", Pattern: "*"},
+			{DisplayName: i18n.T("Certificates and keys (*.crt, *.pem, *.cer, *.key)"), Pattern: "*.crt;*.pem;*.cer;*.key"},
+			{DisplayName: i18n.T("All files"), Pattern: "*"},
 		},
 	})
 	if err != nil || path == "" {
@@ -74,7 +75,7 @@ type SavedCert struct {
 
 // ChooseCertFolder asks for the folder to save a certificate and its key in ("" when cancelled).
 func (a *App) ChooseCertFolder(start string) (string, error) {
-	opts := runtime.OpenDialogOptions{Title: "Folder to save the certificate (.crt) and key (.key) in", CanCreateDirectories: true}
+	opts := runtime.OpenDialogOptions{Title: i18n.T("Folder to save the certificate (.crt) and key (.key) in"), CanCreateDirectories: true}
 	if fi, err := os.Stat(start); err == nil && fi.IsDir() {
 		opts.DefaultDirectory = start
 	}

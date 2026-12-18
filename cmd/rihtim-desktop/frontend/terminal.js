@@ -142,7 +142,7 @@ async function connect(s) {
     if (T.active === s.key) s.term.focus();
   } catch (e) {
     s.status = "ended";
-    s.term.write(`\r\n\x1b[38;2;224;123;131m✗ ${String(e).replace(/\n/g, "\r\n")}\x1b[0m\r\n\x1b[2mPress Enter to try again.\x1b[0m\r\n`);
+    s.term.write(`${__("\r\n\u001b[38;2;224;123;131m✗ {0}\u001b[0m\r\n\u001b[2mPress Enter to try again.\u001b[0m\r\n", String(e).replace(/\n/g, "\r\n"))}`);
   }
   paintTermChrome();
 }
@@ -234,12 +234,12 @@ function runningContainers() {
 function terminalEmptyHTML() {
   const cs = runningContainers();
   return `<div class="term-empty">
-    <div class="term-empty-icon">&gt;_</div>
-    <h2>Open a shell in a container</h2>
-    <p class="dim">bash when the image has it, else sh. Ctrl+Shift+C / V copy and paste, a right click pastes, Ctrl + / − sizes the text.</p>
+    <div class="term-empty-icon">${__("&gt;_")}</div>
+    <h2>${__("Open a shell in a container")}</h2>
+    <p class="dim">${__("bash when the image has it, else sh. Ctrl+Shift+C / V copy and paste, a right click pastes, Ctrl + / − sizes the text.")}</p>
     ${cs.length ? `<div class="term-picks">${cs.map((c) => `<button class="term-pick" data-term-open="${esc(c.id)}" data-name="${esc(c.service || c.name)}">
         <span class="dot docker"></span><span class="n">${esc(c.service || c.name)}</span><span class="p">${esc(c.project || c.image)}</span></button>`).join("")}</div>`
-      : (dk.containers ? `<div class="note">No container is running.</div>` : loadingNote("Loading the containers…"))}
+      : (dk.containers ? `<div class="note">${__("No container is running.")}</div>` : loadingNote(__("Loading the containers…")))}
   </div>`;
 }
 
@@ -250,26 +250,26 @@ function paintTermChrome() {
   if (tabs) {
     tabs.innerHTML = T.sessions.map((s) => `<div class="term-tab ${s.key === T.active ? "on" : ""}" data-term-tab="${s.key}" title="${esc(s.name)}">
       <span class="dot ${dot(s)}"></span><span class="n">${esc(s.name)}</span>
-      <button class="term-x" data-term-close="${s.key}" title="Close (the shell ends)">×</button></div>`).join("");
+      <button class="term-x" data-term-close="${s.key}" title="${__("Close (the shell ends)")}">×</button></div>`).join("");
     paintPicker();
   }
   const s = activeSession();
   if (!s) { bar.innerHTML = ""; bar.classList.add("hidden"); return; }
   bar.classList.remove("hidden");
   bar.innerHTML = `
-    <span class="term-status ${dot(s)}">${s.status === "open" ? "Connected" : s.status === "connecting" ? "Connecting…" : "Ended"}</span>
+    <span class="term-status ${dot(s)}">${s.status === "open" ? __("Connected") : s.status === "connecting" ? __("Connecting…") : __("Ended")}</span>
     <span class="dim small mono">${esc(shortId(s.container))}</span>
     <span class="spacer"></span>
-    <label class="small dim">Shell <select id="term-shell">${["auto", "bash", "zsh", "ash", "sh"].map((x) => `<option ${s.shell === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
-    <label class="small dim">User <input type="text" id="term-user" placeholder="default" value="${esc(s.user)}" spellcheck="false"></label>
-    <button class="btn" data-term-reconnect title="Start the shell again with these">↻ Reconnect</button>
+    <label class="small dim">${__("Shell")} <select id="term-shell">${["auto", "bash", "zsh", "ash", "sh"].map((x) => `<option ${s.shell === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+    <label class="small dim">${__("User")} <input type="text" id="term-user" placeholder="${__("default")}" value="${esc(s.user)}" spellcheck="false"></label>
+    <button class="btn" data-term-reconnect title="${__("Start the shell again with these")}">${__("↻ Reconnect")}</button>
     <span class="sep"></span>
-    <button class="icon-btn" data-term-font="-1" title="Smaller (Ctrl −)">A−</button>
+    <button class="icon-btn" data-term-font="-1" title="${__("Smaller (Ctrl −)")}">A−</button>
     <span class="small dim mono" style="min-width:22px;text-align:center">${termPrefs.font}</span>
-    <button class="icon-btn" data-term-font="1" title="Larger (Ctrl +)">A+</button>
-    <button class="icon-btn" data-term-clear title="Clear the screen and scrollback">⌫</button>
-    <label class="check small" title="A colored prompt: user, directory and the command. Applies to new shells."><input type="checkbox" id="term-colors" ${termPrefs.colors ? "checked" : ""}> colors</label>
-    <label class="check small" title="Selected text is copied at once"><input type="checkbox" id="term-cos" ${termPrefs.copyOnSelect ? "checked" : ""}> copy on select</label>`;
+    <button class="icon-btn" data-term-font="1" title="${__("Larger (Ctrl +)")}">A+</button>
+    <button class="icon-btn" data-term-clear title="${__("Clear the screen and scrollback")}">⌫</button>
+    <label class="check small" title="${__("A colored prompt: user, directory and the command. Applies to new shells.")}"><input type="checkbox" id="term-colors" ${termPrefs.colors ? "checked" : ""}> ${__("colors")}</label>
+    <label class="check small" title="${__("Selected text is copied at once")}"><input type="checkbox" id="term-cos" ${termPrefs.copyOnSelect ? "checked" : ""}> ${__("copy on select")}</label>`;
 }
 
 // --- the New terminal menu: searchable, by keyboard too ---------------------------------------------
@@ -282,7 +282,7 @@ function pickerItems() {
 function pickerListHTML() {
   const items = pickerItems();
   T.picker.index = Math.max(0, Math.min(T.picker.index, items.length - 1));
-  if (!items.length) return `<div class="none">${runningContainers().length ? "No running container matches." : "No container is running."}</div>`;
+  if (!items.length) return `<div class="none">${runningContainers().length ? __("No running container matches.") : __("No container is running.")}</div>`;
   return items.map((c, i) => `<button class="item term-item ${i === T.picker.index ? "active" : ""}" data-term-open="${esc(c.id)}" data-name="${esc(c.service || c.name)}">
       <span class="dot docker"></span><span class="n">${esc(c.service || c.name)}</span><span class="p">${esc(c.project || c.image)}</span></button>`).join("");
 }
@@ -291,9 +291,9 @@ function paintPicker() {
   const host = $("#term-picker");
   if (!host) return;
   if (T.picker.open && $("#term-search")) { $("#term-list").innerHTML = pickerListHTML(); return; }
-  host.innerHTML = `<button class="term-new-btn ${T.picker.open ? "on" : ""}" data-term-picker title="Open a shell in a running container">＋ New terminal</button>
+  host.innerHTML = `<button class="term-new-btn ${T.picker.open ? "on" : ""}" data-term-picker title="${__("Open a shell in a running container")}">${__("＋ New terminal")}</button>
     ${T.picker.open ? `<div class="menu term-menu">
-      <input type="search" id="term-search" placeholder="Search containers…" value="${esc(T.picker.filter)}" spellcheck="false" autocomplete="off">
+      <input type="search" id="term-search" placeholder="${__("Search containers…")}" value="${esc(T.picker.filter)}" spellcheck="false" autocomplete="off">
       <div class="term-list" id="term-list">${pickerListHTML()}</div></div>` : ""}`;
   if (T.picker.open) $("#term-search").focus();
 }
@@ -352,7 +352,7 @@ document.addEventListener("click", (ev) => {
 document.addEventListener("change", (ev) => {
   const id = ev.target.id;
   const s = activeSession();
-  if (id === "term-colors") { termPrefs.colors = ev.target.checked; saveTermPrefs(); return toast("Applies to new shells", "Reconnect to see it here"); }
+  if (id === "term-colors") { termPrefs.colors = ev.target.checked; saveTermPrefs(); return toast(__("Applies to new shells"), __("Reconnect to see it here")); }
   if (id === "term-cos") { termPrefs.copyOnSelect = ev.target.checked; return saveTermPrefs(); }
   if (!s) return;
   if (id === "term-shell") { s.shell = termPrefs.shell = ev.target.value; saveTermPrefs(); }
@@ -373,8 +373,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!s) return;
     s.id = null;
     s.status = "ended";
-    const why = error ? `connection lost: ${error}` : code >= 0 ? `exited with ${code}` : "ended";
-    s.term.write(`\r\n\x1b[2m── ${why} · Enter to start it again ──\x1b[0m\r\n`);
+    const why = error ? `${__("connection lost: {0}", error)}` : code >= 0 ? `${__("exited with {0}", code)}` : __("ended");
+    s.term.write(`${__("\r\n\u001b[2m── {0} · Enter to start it again ──\u001b[0m\r\n", why)}`);
     paintTermChrome();
   });
   window.addEventListener("resize", fitActive);

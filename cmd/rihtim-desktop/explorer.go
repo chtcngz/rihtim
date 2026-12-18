@@ -9,6 +9,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // The service explorers (internal/explorer): a PostgreSQL's, a Redis' or a Kafka's own UI, in a
@@ -118,8 +119,8 @@ func (a *App) LoadExplorerImageFile(image string) (string, error) {
 		return "", errors.New("service explorers are unavailable")
 	}
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:   "The image archive of " + image,
-		Filters: []runtime.FileFilter{{DisplayName: "Image archives (*.tar.gz, *.tgz, *.tar)", Pattern: "*.tar.gz;*.tgz;*.tar"}},
+		Title:   i18n.F("The image archive of %s", image),
+		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
 	})
 	if err != nil || path == "" {
 		return "", err

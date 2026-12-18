@@ -44,7 +44,7 @@ async function cfGo(dir, select = "") {
     Object.assign(f, { dir: d.path, entries: d.entries || [], noShell: d.noShell, partial: d.partial, error: "", sel: select });
   } catch (e) {
     if (dk.files !== f || f.seq !== seq) return;
-    if (f.dir) toast(`Cannot open ${dir}`, String(e), "error");
+    if (f.dir) toast(`${__("Cannot open {0}", dir)}`, String(e), "error");
     else f.error = String(e);
   }
   f.loading = false;
@@ -57,7 +57,7 @@ async function cfGo(dir, select = "") {
 // cfOpen shows file p (asked: the entry's own path, a link's for one) on the right.
 async function cfOpen(p, sel) {
   const f = dk.files;
-  if (cfDirty() && !(await askConfirm("Discard the changes?", `${f.file.path} was changed and not saved.`))) return;
+  if (cfDirty() && !(await askConfirm(__("Discard the changes?"), `${__("{0} was changed and not saved.", f.file.path)}`))) return;
   f.sel = sel || "";
   f.asked = p;
   f.file = null;
@@ -87,24 +87,24 @@ function cfMount(p) {
 
 function cfMountTag(m) {
   const what = m.kind === "volume" ? `volume ${m.source}` : m.kind === "bind" ? `bind ${m.source}` : m.kind;
-  return `<span class="tag cf-mount" title="${esc(`${m.path}: ${what}${m.rw ? "" : " (read-only)"}`)}">${esc(m.kind === "volume" ? m.source : m.kind)}${m.rw ? "" : " · ro"}</span>`;
+  return `<span class="tag cf-mount" title="${esc(`${m.path}: ${what}${m.rw ? "" : " (read-only)"}`)}">${esc(m.kind === "volume" ? m.source : m.kind)}${m.rw ? "" : __(" · ro")}</span>`;
 }
 
 // Where a file lives, and so how long a change to it lasts.
 function cfWhere(p) {
   const m = cfMount(p);
-  if (!m) return "In the container's own layer: kept while the container lives, lost when it is recreated (a new image, a changed compose file).";
-  if (!m.rw) return `In ${m.kind === "volume" ? `volume ${m.source}` : m.source}, mounted read-only: it cannot be changed from here.`;
-  if (m.kind === "volume") return `In volume ${m.source}: kept when the container is recreated.`;
-  if (m.kind === "bind") return `Mounted from ${m.source} on the engine's computer: the same file there.`;
-  if (m.kind === "tmpfs") return "In memory (tmpfs): lost when the container stops.";
-  return `In a ${m.kind} mount.`;
+  if (!m) return __("In the container's own layer: kept while the container lives, lost when it is recreated (a new image, a changed compose file).");
+  if (!m.rw) return `${__("In {0}, mounted read-only: it cannot be changed from here.", m.kind === "volume" ? `volume ${m.source}` : m.source)}`;
+  if (m.kind === "volume") return `${__("In volume {0}: kept when the container is recreated.", m.source)}`;
+  if (m.kind === "bind") return `${__("Mounted from {0} on the engine's computer: the same file there.", m.source)}`;
+  if (m.kind === "tmpfs") return __("In memory (tmpfs): lost when the container stops.");
+  return `${__("In a {0} mount.", m.kind)}`;
 }
 
 // Why nothing can be removed: a stopped container's files, or one without a shell.
 function cfNoRemove() {
   const f = dk.files;
-  return f.info && !f.info.running ? "Removing needs the container running" : "The container has no shell to remove it with";
+  return f.info && !f.info.running ? __("Removing needs the container running") : __("The container has no shell to remove it with");
 }
 
 function cfTime(sec) {
@@ -138,17 +138,17 @@ function paintFilesModal(host) {
   const f = dk.files;
   if (!host || !f) return;
   host.innerHTML = `<div class="modal dk-modal dk-files">
-    <div class="row"><h2 style="margin:0">Files · ${esc(f.name)}</h2><span id="cf-state"></span>
+    <div class="row"><h2 style="margin:0">${__("Files · {0}", esc(f.name))}</h2><span id="cf-state"></span>
       <span class="spacer" style="flex:1"></span>
-      <button class="btn" data-dk-close>Close</button></div>
+      <button class="btn" data-dk-close>${__("Close")}</button></div>
     <div class="cf-bar" id="cf-bar"></div>
     <div class="cf-body">
       <div class="cf-side">
         <div class="cf-tools">
-          <input id="cf-filter" type="search" placeholder="Filter this folder" value="${esc(f.filter)}" spellcheck="false">
-          <button class="icon-btn" data-cf-new="file" title="New file">${IC.plus}</button>
-          <button class="icon-btn" data-cf-new="dir" title="New folder">${IC.folder}</button>
-          <button class="btn" data-cf-upload title="Put files of this computer in this folder">${IC.upload}Upload…</button>
+          <input id="cf-filter" type="search" placeholder="${__("Filter this folder")}" value="${esc(f.filter)}" spellcheck="false">
+          <button class="icon-btn" data-cf-new="file" title="${__("New file")}">${IC.plus}</button>
+          <button class="icon-btn" data-cf-new="dir" title="${__("New folder")}">${IC.folder}</button>
+          <button class="btn" data-cf-upload title="${__("Put files of this computer in this folder")}">${IC.upload}${__("Upload…")}</button>
         </div>
         <div class="cf-list" id="cf-list"></div>
       </div>
@@ -163,7 +163,7 @@ function paintFilesModal(host) {
 
 function paintCfState() {
   const el = $("#cf-state"), f = dk.files;
-  if (el && f) el.innerHTML = f.info && !f.info.running ? `<span class="tag" title="Its files are read from the engine's archive of it">not running</span>` : "";
+  if (el && f) el.innerHTML = f.info && !f.info.running ? `<span class="tag" title="Its files are read from the engine's archive of it">${__("not running")}</span>` : "";
 }
 
 // The folder's path: each part opens; a click beside them (or Ctrl+L) types one.
@@ -172,10 +172,10 @@ function paintCfBar() {
   if (!el || !f) return;
   const parts = f.dir.split("/").filter(Boolean);
   const m = f.dir && cfMount(f.dir);
-  el.innerHTML = `<button class="icon-btn" data-cf-go="${esc(cfParent(f.dir))}" title="Up (Alt+↑)" ${f.dir && f.dir !== "/" ? "" : "disabled"}>↑</button>
-    <button class="icon-btn" data-cf-reload title="Read the folder again">${IC.restart}</button>
+  el.innerHTML = `<button class="icon-btn" data-cf-go="${esc(cfParent(f.dir))}" title="${__("Up (Alt+↑)")}" ${f.dir && f.dir !== "/" ? "" : "disabled"}>↑</button>
+    <button class="icon-btn" data-cf-reload title="${__("Read the folder again")}">${IC.restart}</button>
     ${f.editing ? `<input id="cf-path" class="mono" value="${esc(f.dir)}" spellcheck="false" autocomplete="off">`
-      : `<div class="cf-crumbs" data-cf-edit title="Click to type a path (Ctrl+L)">
+      : `<div class="cf-crumbs" data-cf-edit title="${__("Click to type a path (Ctrl+L)")}">
         <button class="crumb" data-cf-go="/">/</button>${parts.map((p, i) => `<button class="crumb" data-cf-go="${esc("/" + parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join(`<span class="sep">/</span>`)}
       </div>`}
     ${m ? cfMountTag(m) : ""}
@@ -189,9 +189,9 @@ function paintCfList() {
   if (!el || !f) return;
   const arrow = (k) => (f.sort === k ? (f.desc ? " ▾" : " ▴") : "");
   el.innerHTML = `<div class="cf-head">
-      <button data-cf-sort="name">Name${arrow("name")}</button><span></span>
-      <button data-cf-sort="size" class="r">Size${arrow("size")}</button>
-      <button data-cf-sort="mtime">Modified${arrow("mtime")}</button><span>Mode</span></div>
+      <button data-cf-sort="name">${__("Name")}${arrow("name")}</button><span></span>
+      <button data-cf-sort="size" class="r">${__("Size")}${arrow("size")}</button>
+      <button data-cf-sort="mtime">${__("Modified")}${arrow("mtime")}</button><span>${__("Mode")}</span></div>
     <div class="cf-rows" id="cf-rows"></div>`;
   paintCfRows();
 }
@@ -200,16 +200,16 @@ function paintCfRows() {
   const el = $("#cf-rows"), f = dk.files;
   if (!el || !f) return;
   if (f.error) { el.innerHTML = `<div class="note error">${esc(f.error)}</div>`; return; }
-  if (!f.dir) { el.innerHTML = `${loadingNote("Reading…")}`; return; }
+  if (!f.dir) { el.innerHTML = `${loadingNote(__("Reading…"))}`; return; }
   const shown = cfShown();
   const notes = [];
   if (f.noShell) notes.push(f.info && !f.info.running
-    ? "Listed from the engine's archive: the container does not run. Files can be read, saved and downloaded; removing one needs it running."
-    : "Listed from the engine's archive: the container has no shell. Files can be read, saved and downloaded, not removed.");
-  if (f.partial) notes.push("A very big folder: only its first entries are shown.");
+    ? __("Listed from the engine's archive: the container does not run. Files can be read, saved and downloaded; removing one needs it running.")
+    : __("Listed from the engine's archive: the container has no shell. Files can be read, saved and downloaded, not removed."));
+  if (f.partial) notes.push(__("A very big folder: only its first entries are shown."));
   const newRow = f.creating ? `<div class="cf-row new">${cfIcon({ kind: f.creating, name: "" })}
-      <input id="cf-new" placeholder="Name of the new ${f.creating === "dir" ? "folder" : "file"}" spellcheck="false" autocomplete="off">
-      <span class="hint">Enter · Esc</span></div>` : "";
+      <input id="cf-new" placeholder="${f.creating === "dir" ? __("Name of the new folder") : __("Name of the new file")}" spellcheck="false" autocomplete="off">
+      <span class="hint">${__("Enter · Esc")}</span></div>` : "";
   const rows = shown.map((e) => {
     const p = cfJoin(f.dir, e.name);
     const m = (f.info && f.info.mounts || []).find((x) => x.path === p);
@@ -218,7 +218,7 @@ function paintCfRows() {
     return `<div class="cf-row k-${e.kind} ${f.sel === e.name ? "selected" : ""}" data-cf-entry="${esc(e.name)}">
       ${cfIcon(e)}<span class="n">${esc(e.name)}${e.link ? `<span class="hint"> → ${esc(e.link)}</span>` : ""}${m ? " " + cfMountTag(m) : ""}</span>
       <span class="cf-acts">
-        <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? "Download as a .tar…" : "Download…"}">${IC.download}</button>
+        <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? __("Download as a .tar…") : __("Download…")}">${IC.download}</button>
         <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="Remove"` : `disabled title="${noRm}"`}>${IC.trash}</button>
       </span>
       <span class="sz">${e.kind === "file" ? bytes(e.size) : ""}</span>
@@ -227,7 +227,7 @@ function paintCfRows() {
   }).join("");
   el.innerHTML = `${notes.map((n) => `<div class="note info small">${n}</div>`).join("")}${newRow}
     ${f.dir !== "/" ? `<div class="cf-row up" data-cf-go="${esc(cfParent(f.dir))}"><span class="cf-ic">↑</span><span class="n">..</span></div>` : ""}
-    ${rows || (f.filter ? `<div class="note">Nothing here matches “${esc(f.filter)}”.</div>` : `<div class="note">An empty folder.</div>`)}`;
+    ${rows || (f.filter ? `<div class="note">${__("Nothing here matches “{0}”.", esc(f.filter))}</div>` : `<div class="note">${__("An empty folder.")}</div>`)}`;
   const input = $("#cf-new");
   if (input) input.focus();
 }
@@ -237,7 +237,7 @@ function paintCfPane() {
   if (!el || !f) return;
   if (!f.asked) {
     const dirs = f.entries.filter((e) => e.kind === "dir" || e.linkDir).length, files = f.entries.length - dirs;
-    el.innerHTML = `<div class="note">Pick a file to see it here; a folder opens with a click.${f.dir ? ` <span class="dim">${esc(f.dir)}: ${dirs} folder${dirs === 1 ? "" : "s"}, ${files} file${files === 1 ? "" : "s"}.</span>` : ""}</div>`;
+    el.innerHTML = `<div class="note">${__("Pick a file to see it here; a folder opens with a click.")}${f.dir ? ` <span class="dim">${esc(f.dir)}${__(": {0} folder{1}, {2} file{3}.", dirs, dirs === 1 ? "" : "s", files, files === 1 ? "" : "s")}</span>` : ""}</div>`;
     return;
   }
   const file = f.file;
@@ -247,21 +247,21 @@ function paintCfPane() {
       ${file && real !== f.asked ? `<span class="dim small">→ <span class="mono selectable">${esc(real)}</span></span>` : ""}
       ${file ? `<span class="dim small mono">${bytes(file.size)} · ${esc(file.mode)}</span>` : ""}
       <span class="spacer"></span>
-      <button class="btn" data-cf-down="${esc(real)}" ${file ? "" : "disabled"}>${IC.download}Download…</button>
+      <button class="btn" data-cf-down="${esc(real)}" ${file ? "" : "disabled"}>${IC.download}${__("Download…")}</button>
       <button class="btn danger" data-cf-rm="${esc(real)}" ${file && !f.noShell ? "" : `disabled title="${cfNoRemove()}"`}>${IC.trash}Delete</button>
     </div>`;
-  if (f.reading) { el.innerHTML = `${head}${loadingNote("Reading…")}`; return; }
+  if (f.reading) { el.innerHTML = `${head}${loadingNote(__("Reading…"))}`; return; }
   if (!file) { el.innerHTML = `${head}${f.msg}`; return; }
-  if (file.tooBig) { el.innerHTML = `${head}<div class="note">${bytes(file.size)}: too big to show here. <b>Download…</b> saves it on this computer.</div>`; return; }
-  if (!file.text) { el.innerHTML = `${head}<div class="note">A binary file (${bytes(file.size)}): not shown here. <b>Download…</b> saves it on this computer.</div>`; return; }
+  if (file.tooBig) { el.innerHTML = `${head}<div class="note">${bytes(file.size)}${__(": too big to show here. <b>Download…</b> saves it on this computer.")}</div>`; return; }
+  if (!file.text) { el.innerHTML = `${head}<div class="note">${__("A binary file ({0}): not shown here. <b>Download…</b> saves it on this computer.", bytes(file.size))}</div>`; return; }
   const m = cfMount(real);
   const ro = !!(m && !m.rw);
   const dirty = cfDirty();
   el.innerHTML = `${head}${f.msg}
     ${codeEditor({ id: "cf-text", text: f.draft, lang: langOf(baseName(real)), readonly: ro })}
     <div class="row">
-      ${ro ? "" : `<button class="btn primary" data-cf-save ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
-      <button class="btn" data-cf-revert ${dirty ? "" : "disabled"}>Revert</button>`}
+      ${ro ? "" : `<button class="btn primary" data-cf-save ${dirty ? "" : "disabled"}>${__("Save (Ctrl+S)")}</button>
+      <button class="btn" data-cf-revert ${dirty ? "" : "disabled"}>${__("Revert")}</button>`}
       <span class="small dim">${esc(cfWhere(real))}</span>
     </div>`;
 }
@@ -277,7 +277,7 @@ async function cfSave() {
     f.file.content = text;
     f.file.size = new TextEncoder().encode(text).length;
     f.msg = "";
-    toast("Saved", f.file.path);
+    toast(__("Saved"), f.file.path);
   } catch (e) {
     f.msg = `<div class="note error">${esc(e)}</div>`;
   }
@@ -299,11 +299,11 @@ async function cfSave() {
 async function cfCreate(name) {
   const f = dk.files, kind = f.creating;
   name = name.trim();
-  if (!name || name === "." || name === ".." || name.includes("/")) return toast("Not a name for it", "A name without /: it is made in this folder.", "error");
+  if (!name || name === "." || name === ".." || name.includes("/")) return toast(__("Not a name for it"), __("A name without /: it is made in this folder."), "error");
   const p = cfJoin(f.dir, name);
   try {
     await api().DockerNewFile(f.id, p, kind === "dir");
-  } catch (e) { return toast(`Could not make ${name}`, String(e), "error"); }
+  } catch (e) { return toast(`${__("Could not make {0}", name)}`, String(e), "error"); }
   f.creating = "";
   await cfGo(f.dir, name);
   if (kind !== "file") return;
@@ -317,11 +317,11 @@ async function cfRemove(p) {
   const f = dk.files;
   const e = f.entries.find((x) => cfJoin(f.dir, x.name) === p);
   const dir = e ? e.kind === "dir" : false;
-  if (!(await askConfirm("Remove it from the container?", `${p}${dir ? " and all in it are" : " is"} removed for good.`))) return;
+  if (!(await askConfirm(__("Remove it from the container?"), `${p}${__("{0} removed for good.", dir ? __(" and all in it are") : " is")}`))) return;
   try {
     await api().DockerRemovePath(f.id, p);
-  } catch (err) { return toast(`Could not remove ${p}`, String(err), "error"); }
-  toast("Removed", p);
+  } catch (err) { return toast(`${__("Could not remove {0}", p)}`, String(err), "error"); }
+  toast(__("Removed"), p);
   const open = f.file ? f.file.path : f.asked;
   if (open && (open === p || open.startsWith(p + "/") || f.asked === p)) {
     f.file = null; f.asked = ""; f.draft = null; f.msg = "";
@@ -332,8 +332,8 @@ async function cfRemove(p) {
 async function cfDownload(p) {
   try {
     const to = await api().DockerDownload(dk.files.id, p);
-    if (to) toast("Saved", to);
-  } catch (e) { toast(`Could not download ${p}`, String(e), "error"); }
+    if (to) toast(__("Saved"), to);
+  } catch (e) { toast(`${__("Could not download {0}", p)}`, String(e), "error"); }
 }
 
 async function cfUpload() {
@@ -341,10 +341,10 @@ async function cfUpload() {
   try {
     const names = await api().DockerUpload(f.id, f.dir);
     if (!names || !names.length) return;
-    toast(`Put ${names.length === 1 ? names[0] : `${names.length} files`} in ${f.dir}`);
+    toast(`${__("Put {0} in {1}", names.length === 1 ? names[0] : `${__("{0} files", names.length)}`, f.dir)}`);
     cfGo(f.dir, names[0]);
   } catch (e) {
-    toast("Could not upload", String(e), "error");
+    toast(__("Could not upload"), String(e), "error");
     cfGo(f.dir);
   }
 }
@@ -388,7 +388,7 @@ document.addEventListener("click", async (ev) => {
     if (!e) return;
     const p = cfJoin(f.dir, e.name);
     if (e.kind === "dir" || e.linkDir) return cfGo(p);
-    if (e.kind === "other") { f.sel = e.name; paintCfRows(); return toast("Nothing to show", `${p} is a device, a socket or a pipe.`); }
+    if (e.kind === "other") { f.sel = e.name; paintCfRows(); return toast(__("Nothing to show"), `${__("{0} is a device, a socket or a pipe.", p)}`); }
     return cfOpen(p, e.name);
   }
   if (d.cfSort) {

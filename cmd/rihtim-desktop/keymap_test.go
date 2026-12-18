@@ -24,6 +24,7 @@ for (const platform of ["Win32", "MacIntel"]) {
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   };
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync("frontend/i18n.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync("frontend/keymap.js", "utf8") + ";this.KM = KM;", ctx);
   const ev = (o) => Object.assign({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, code: "", timeStamp: 0 }, o);
   // no two actions of one scope share a default key

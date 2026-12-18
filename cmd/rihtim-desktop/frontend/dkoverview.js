@@ -11,10 +11,10 @@
 
 const AL_KEY = "rihtim.dk.ignoredAlarms";
 const AL_KINDS = {
-  crash: { label: "Crashing", cls: "bad", hint: "Docker restarts them again and again", act: "restart", actLabel: "↻ Restart" },
-  gaveup: { label: "Gave up", cls: "bad", hint: "Exited with an error, and Docker no longer restarts them", act: "start", actLabel: "▶ Start" },
-  unhealthy: { label: "Unhealthy", cls: "warn", hint: "Running, but their health check fails", act: "restart", actLabel: "↻ Restart" },
-  closed: { label: "Stopped when Docker closed", cls: "info", hint: "Exit 255: they were running when Docker or Docker Desktop stopped, and nothing started them again", act: "start", actLabel: "▶ Start" },
+  crash: { label: __("Crashing"), cls: "bad", hint: __("Docker restarts them again and again"), act: "restart", actLabel: __("↻ Restart") },
+  gaveup: { label: __("Gave up"), cls: "bad", hint: __("Exited with an error, and Docker no longer restarts them"), act: "start", actLabel: __("▶ Start") },
+  unhealthy: { label: __("Unhealthy"), cls: "warn", hint: __("Running, but their health check fails"), act: "restart", actLabel: __("↻ Restart") },
+  closed: { label: __("Stopped when Docker closed"), cls: "info", hint: __("Exit 255: they were running when Docker or Docker Desktop stopped, and nothing started them again"), act: "start", actLabel: __("▶ Start") },
 };
 const AL_ORDER = ["crash", "gaveup", "unhealthy", "closed"];
 
@@ -80,22 +80,22 @@ function alarmChipsHTML() {
 
 function alarmRowHTML(a, ignored) {
   const k = AL_KINDS[a.kind];
-  const detail = a.kind === "crash" ? (a.restartCount ? `restarted ${a.restartCount}×` : "restarting")
-    : a.kind === "gaveup" ? `exit ${a.exitCode ?? "?"}${a.restartCount ? ` after ${a.restartCount} restart${a.restartCount > 1 ? "s" : ""}` : ""}`
-    : a.kind === "unhealthy" ? "health check failing"
-    : "exit 255";
+  const detail = a.kind === "crash" ? (a.restartCount ? `${__("restarted {0}×", a.restartCount)}` : __("restarting"))
+    : a.kind === "gaveup" ? `${__("exit {0}", a.exitCode ?? "?")}${a.restartCount ? ` ${__("after {0} restart", a.restartCount)}${a.restartCount > 1 ? "s" : ""}` : ""}`
+    : a.kind === "unhealthy" ? __("health check failing")
+    : __("exit 255");
   const busy = dk.busy[a.id];
   return `<div class="al-row${ignored ? " ignored" : ""}">
-    <button class="link al-name" data-dk-goto="${esc(a.name)}" title="${esc(a.name)} · show in Containers">${esc(a.service || a.name)}</button>
+    <button class="link al-name" data-dk-goto="${esc(a.name)}" title="${__("{0} · show in Containers", esc(a.name))}">${esc(a.service || a.name)}</button>
     ${a.project ? `<span class="tag">${esc(a.project)}</span>` : ""}
-    ${a.oom ? `<span class="al-oom" title="The kernel killed it: it ran out of memory">OOM</span>` : ""}
+    ${a.oom ? `<span class="al-oom" title="The kernel killed it: it ran out of memory">${__("OOM")}</span>` : ""}
     <span class="small dim al-detail" title="${esc(a.status || "")}">${esc(detail)}</span>
     <span class="spacer"></span>
     ${busy ? `<span class="spin">●</span>` : `<span class="al-acts">
-      <button class="btn small-btn" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}">${IC.logs}Logs</button>
-      <button class="btn small-btn" data-dk-act="${k.act}" data-id="${esc(a.id)}">${k.act === "start" ? IC.play : IC.restart}${k.act === "start" ? "Start" : "Restart"}</button>
-      ${ignored ? `<button class="btn small-btn" data-al-unignore="${esc(a.key)}" title="Alarm about it again">Unignore</button>`
-        : `<button class="btn small-btn" data-al-ignore="${esc(a.key)}" title="Hide it until it recovers or happens again">Ignore</button>`}
+      <button class="btn small-btn" data-dk-logs="${esc(a.id)}" data-name="${esc(a.name)}">${IC.logs}${__("Logs")}</button>
+      <button class="btn small-btn" data-dk-act="${k.act}" data-id="${esc(a.id)}">${k.act === "start" ? IC.play : IC.restart}${k.act === "start" ? __("Start") : __("Restart")}</button>
+      ${ignored ? `<button class="btn small-btn" data-al-unignore="${esc(a.key)}" title="${__("Alarm about it again")}">${__("Unignore")}</button>`
+        : `<button class="btn small-btn" data-al-ignore="${esc(a.key)}" title="${__("Hide it until it recovers or happens again")}">${__("Ignore")}</button>`}
     </span>`}
   </div>`;
 }
@@ -106,8 +106,8 @@ function alarmStripHTML() {
   const live = items.filter((a) => !al.ignored.has(a.key));
   const hidden = items.length - live.length;
   const shown = al.showIgnored ? items : live;
-  const toggle = hidden ? `<button class="link small" data-al-show>${al.showIgnored ? "Hide ignored" : `${hidden} ignored · show`}</button>` : "";
-  if (!shown.length) return `<div class="alarm-strip quiet"><span class="dim small">No alarms</span><span class="spacer"></span>${toggle}</div>`;
+  const toggle = hidden ? `<button class="link small" data-al-show>${al.showIgnored ? __("Hide ignored") : `${__("{0} ignored · show", hidden)}`}</button>` : "";
+  if (!shown.length) return `<div class="alarm-strip quiet"><span class="dim small">${__("No alarms")}</span><span class="spacer"></span>${toggle}</div>`;
   const worst = live.some((a) => AL_KINDS[a.kind].cls === "bad") ? "bad" : live.some((a) => AL_KINDS[a.kind].cls === "warn") ? "warn" : "info";
   const groups = AL_ORDER.map((kind) => {
     const rows = shown.filter((a) => a.kind === kind);
@@ -121,14 +121,14 @@ function alarmStripHTML() {
         <span class="al-tag">${esc(k.label)} · ${rows.length}</span>
         <span class="small dim">${esc(k.hint)}</span>
         <span class="spacer"></span>
-        ${many && toStart.length > 1 ? `<button class="link small" data-dk-group="start" data-ids="${esc(toStart.join(","))}">Start all</button>` : ""}
-        ${many ? `<button class="link small" data-al-ignore="${esc(liveRows.map((a) => a.key).join(" "))}">Ignore all</button>` : ""}
+        ${many && toStart.length > 1 ? `<button class="link small" data-dk-group="start" data-ids="${esc(toStart.join(","))}">${__("Start all")}</button>` : ""}
+        ${many ? `<button class="link small" data-al-ignore="${esc(liveRows.map((a) => a.key).join(" "))}">${__("Ignore all")}</button>` : ""}
       </div>
       ${rows.map((a) => alarmRowHTML(a, al.ignored.has(a.key))).join("")}
     </div>`;
   }).join("");
   return `<div class="alarm-strip ${worst}">
-    <div class="al-head"><span class="hi-icon">!</span><b>${live.length} container alarm${live.length === 1 ? "" : "s"}</b><span class="spacer"></span>${toggle}</div>
+    <div class="al-head"><span class="hi-icon">!</span><b>${__("{0} container alarm", live.length)}${live.length === 1 ? "" : "s"}</b><span class="spacer"></span>${toggle}</div>
     ${groups}
   </div>`;
 }
@@ -151,9 +151,9 @@ function quickLinksHTML() {
   const list = [...groups.entries()].map(([project, ls]) => ({
     project, links: ls.slice().sort((a, b) => (b.running - a.running)), up: ls.filter((l) => l.running).length,
   })).sort((a, b) => (!a.project - !b.project) || (!a.up - !b.up) || a.project.localeCompare(b.project));
-  const kind = (l) => `<span class="ql-kind ${esc(l.kind)}">${{ dashboard: "UI", route: "ROUTE", domain: "NAME" }[l.kind] || "PORT"}</span>`;
+  const kind = (l) => `<span class="ql-kind ${esc(l.kind)}">${{ dashboard: __("UI"), route: __("ROUTE"), domain: __("NAME") }[l.kind] || __("PORT")}</span>`;
   const item = (l) => l.running
-    ? `<button class="ql-item" data-open="${esc(l.url)}" title="Open ${esc(l.url)} in browser">
+    ? `<button class="ql-item" data-open="${esc(l.url)}" title="${__("Open {0} in browser", esc(l.url))}">
         ${kind(l)}<span class="ql-label">${esc(l.label)}</span>
         ${l.detail ? `<span class="ql-detail mono">${esc(l.detail)}</span>` : ""}<span class="ql-arrow">↗</span></button>`
     : `<span class="ql-item stopped" title="${esc(l.url)}: not running, start it to open this">
@@ -162,17 +162,17 @@ function quickLinksHTML() {
   return `<div class="card quick-links">
     <div class="ql-head-row ${al.qlCollapsed ? "collapsed" : ""}">
       <button class="ql-toggle" data-ql-collapse aria-expanded="${!al.qlCollapsed}">
-        <span>${al.qlCollapsed ? "▸" : "▾"}</span>Active Quick Links
+        <span>${al.qlCollapsed ? "▸" : "▾"}</span>${__("Active Quick Links")}
       </button>
-      ${upTotal ? `<span class="tag on">${upTotal} running</span>` : `<span class="tag">none running</span>`}
+      ${upTotal ? `<span class="tag on">${__("{0} running", upTotal)}</span>` : `<span class="tag">${__("none running")}</span>`}
       <span class="spacer" style="flex:1"></span>
-      ${stoppedTotal ? `<button class="link small" data-ql-stopped>${al.qlShowStopped ? "Hide stopped" : `Show ${stoppedTotal} stopped`}</button>` : ""}
+      ${stoppedTotal ? `<button class="link small" data-ql-stopped>${al.qlShowStopped ? __("Hide stopped") : `${__("Show {0} stopped", stoppedTotal)}`}</button>` : ""}
     </div>
     ${al.qlCollapsed ? "" : (list.length ? list.map((g) => `<div class="ql-group${g.up ? "" : " down"}">
-      <div class="ql-ghead"><b>${g.project ? esc(g.project) : "Other"}</b>
-        <span class="small dim">${g.up === g.links.length ? `${g.up} link${g.up === 1 ? "" : "s"}` : g.up ? `${g.up} of ${g.links.length} up` : "stopped"}</span></div>
+      <div class="ql-ghead"><b>${g.project ? esc(g.project) : __("Other")}</b>
+        <span class="small dim">${g.up === g.links.length ? `${__("{0} link", g.up)}${g.up === 1 ? "" : "s"}` : g.up ? `${__("{0} of {1} up", g.up, g.links.length)}` : __("stopped")}</span></div>
       <div class="ql-list">${g.links.map(item).join("")}</div>
-    </div>`).join("") : `<div class="small dim">No active links right now.${stoppedTotal ? ` Click <b>Show ${stoppedTotal} stopped</b> to inspect stopped routes and ports.` : ""}</div>`)}
+    </div>`).join("") : `<div class="small dim">${__("No active links right now.")}${stoppedTotal ? ` ${__("Click <b>Show {0} stopped</b> to inspect stopped routes and ports.", stoppedTotal)}` : ""}</div>`)}
   </div>`;
 }
 
@@ -198,7 +198,7 @@ function pruneSections(what) {
   const stoppedRows = () => pvStopped().map((c) => ({ name: c.service || c.name, sub: `${c.name}${c.project ? " · " + c.project : ""} · ${c.status}`, size: c.sizeRw || 0 }));
   const imgRow = (im) => ({ name: im.dangling ? `<none> ${shortId(im.id)}` : imageName(im), sub: im.since, size: im.unique });
   const cache = (dk.df || []).find((u) => u.type === "Build Cache");
-  const cacheRow = () => cache && cache.reclaimable > 0 ? [{ name: "Build cache", sub: `${cache.count} entr${cache.count === 1 ? "y" : "ies"}`, size: cache.reclaimable }] : [];
+  const cacheRow = () => cache && cache.reclaimable > 0 ? [{ name: __("Build cache"), sub: `${cache.count} entr${cache.count === 1 ? "y" : "ies"}`, size: cache.reclaimable }] : [];
   const stoppedIds = new Set(pvStopped().map((c) => c.id));
   const netRows = (alsoStopped) => (dk.networks || []).filter((n) => {
     if (n.builtin) return false;
@@ -206,18 +206,18 @@ function pruneSections(what) {
     return alsoStopped ? users.every((c) => stoppedIds.has(c.id)) : !users.length;
   }).map((n) => ({ name: n.name, sub: `${n.driver}${n.project ? " · " + n.project : ""}` }));
   switch (what) {
-    case "containers": sec("Stopped containers", stoppedRows()); break;
-    case "images": sec("Dangling images", dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow)); break;
-    case "images-all": sec("Images no container uses", dk.objects.images.filter((im) => !im.containers).map(imgRow)); break;
-    case "volumes": sec("Volumes no container uses", dk.objects.volumes.filter((v) => !v.links).map((v) => ({
-      name: v.anonymous ? `${shortId(v.name)}… (anonymous)` : v.name, sub: v.project || v.driver, size: v.size })), "Their data is lost for good."); break;
-    case "networks": sec("Networks no container uses", netRows(false)); break;
-    case "build-cache": sec("Build cache", cacheRow()); break;
+    case "containers": sec(__("Stopped containers"), stoppedRows()); break;
+    case "images": sec(__("Dangling images"), dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow)); break;
+    case "images-all": sec(__("Images no container uses"), dk.objects.images.filter((im) => !im.containers).map(imgRow)); break;
+    case "volumes": sec(__("Volumes no container uses"), dk.objects.volumes.filter((v) => !v.links).map((v) => ({
+      name: v.anonymous ? `${shortId(v.name)}${__("… (anonymous)")}` : v.name, sub: v.project || v.driver, size: v.size })), __("Their data is lost for good.")); break;
+    case "networks": sec(__("Networks no container uses"), netRows(false)); break;
+    case "build-cache": sec(__("Build cache"), cacheRow()); break;
     case "system":
-      sec("Stopped containers", stoppedRows());
-      sec("Networks no running container uses", netRows(true));
-      sec("Dangling images", dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow));
-      sec("Build cache", cacheRow());
+      sec(__("Stopped containers"), stoppedRows());
+      sec(__("Networks no running container uses"), netRows(true));
+      sec(__("Dangling images"), dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow));
+      sec(__("Build cache"), cacheRow());
       break;
   }
   return out;
@@ -235,25 +235,25 @@ function paintPrunePreview() {
   const secs = PV.failed ? [] : pruneSections(PV.what);
   const count = secs ? secs.reduce((a, s) => a + s.items.length, 0) : 0;
   const total = secs ? secs.reduce((a, s) => a + s.total, 0) : 0;
-  const body = PV.failed ? `<div class="note warn">Could not list what would be removed: ${esc(PV.failed)}</div>`
-    : !secs ? `<div class="note">Listing what would be removed…</div>`
-    : !count ? `<div class="note">Nothing to remove right now.</div>`
+  const body = PV.failed ? `<div class="note warn">${__("Could not list what would be removed: {0}", esc(PV.failed))}</div>`
+    : !secs ? `<div class="note">${__("Listing what would be removed…")}</div>`
+    : !count ? `<div class="note">${__("Nothing to remove right now.")}</div>`
     : secs.filter((s) => s.items.length).map((s) => `<div class="pv-sec">
         <div class="pv-head"><b>${esc(s.title)}</b><span class="dim small">${s.items.length}${s.total ? ` · ${bytes(s.total)}` : ""}</span>
           ${s.note ? `<span class="warn-text small">${esc(s.note)}</span>` : ""}</div>
         <div class="pv-list">${s.items.slice(0, 300).map((i) => `<div class="pv-row">
           <span class="mono selectable">${esc(i.name)}</span><span class="small dim pv-sub">${esc(i.sub || "")}</span>
           <span class="mono small">${i.size ? bytes(i.size) : ""}</span></div>`).join("")}
-          ${s.items.length > 300 ? `<div class="dim small">+${s.items.length - 300} more</div>` : ""}</div>
+          ${s.items.length > 300 ? `<div class="dim small">${__("+{0} more", s.items.length - 300)}</div>` : ""}</div>
       </div>`).join("");
   const hadFocus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.pv : "";
   el.innerHTML = `<div class="modal pv-modal">
     <h2>${esc(PV.title)}</h2>
     <p class="dim small">${esc(PV.text)}</p>
     ${body}
-    ${count ? `<p class="dim small" style="margin:10px 0 0">Docker decides when it runs: a container that stops or starts in the meantime changes the list.</p>` : ""}
-    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-pv="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? "Clean up anyway" : secs && count ? `Remove ${count} item${count === 1 ? "" : "s"}${total ? ` · free ${bytes(total)}` : ""}` : "Remove"}</button></div>
+    ${count ? `<p class="dim small" style="margin:10px 0 0">${__("Docker decides when it runs: a container that stops or starts in the meantime changes the list.")}</p>` : ""}
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-pv="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
+      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? __("Clean up anyway") : secs && count ? `${__("Remove {0} item", count)}${count === 1 ? "" : "s"}${total ? ` ${__("· free {0}", bytes(total))}` : ""}` : __("Remove")}</button></div>
   </div>`;
   // Cancel has the focus: Enter alone deletes nothing.
   const f = el.querySelector(`[data-pv="${hadFocus || "cancel"}"]`);
@@ -279,7 +279,7 @@ function confirmPrune(what, title, text) {
     if (["networks", "system"].includes(what) && !dk.networks) loads.push(dkLoadNetworks());
     if (["build-cache", "system"].includes(what) && !dk.df) loads.push(dkLoadDf(true));
     if (loads.length) Promise.all(loads).then(() => {
-      if (PV.what === what && !pruneSections(what)) PV.failed = dk.objectsError || dk.error || "Docker did not answer";
+      if (PV.what === what && !pruneSections(what)) PV.failed = dk.objectsError || dk.error || __("Docker did not answer");
       paintPrunePreview();
     });
   });

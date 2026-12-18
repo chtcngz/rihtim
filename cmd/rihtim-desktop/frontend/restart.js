@@ -21,7 +21,7 @@ const RS = { target: null, wipe: false, typed: "", busy: false, plan: null, seq:
 function openRestartModal(target) {
   const ws = state.workspace || {};
   RS.target = target.stack
-    ? { stack: true, word: ws.project || "", label: ws.project || "the stack" }
+    ? { stack: true, word: ws.project || "", label: ws.project || __("the stack") }
     : { name: target.name, word: target.name, label: target.label || target.name, recreate: !!target.recreate };
   RS.wipe = false; RS.typed = ""; RS.busy = false; RS.plan = null; RS.backup = true;
   paintRestartModal();
@@ -67,16 +67,16 @@ function backingUp() {
 function backupBlock(t) {
   if (!RS.wipe || !RS.plan) return "";
   if (RS.plan.error) {
-    return `<p class="small dim rs-backup-off">They cannot be backed up first while they cannot be listed: back them up on the Docker screen's Volumes tab.</p>`;
+    return `<p class="small dim rs-backup-off">${__("They cannot be backed up first while they cannot be listed: back them up on the Docker screen's Volumes tab.")}</p>`;
   }
   const n = toBackUp().length;
   if (!n) return "";
   return `<div class="rs-backup-box">
       <label class="check rs-backup"><input type="checkbox" id="rs-backup" ${RS.backup ? "checked" : ""}>
-        Back up ${n === 1 ? "the volume" : `the ${n} volumes`} first</label>
-      ${RS.backup ? `<div class="small dim rs-backup-dir">To <span class="mono selectable">${esc(RS.dir || "the backup folder")}</span>
-          <button class="link small" data-rs="dir">change…</button><br>
-          ${t.stack ? "Containers that use them stop" : "Its container stops"} for the copy. If a backup fails, nothing is deleted.</div>` : ""}
+        ${n === 1 ? __("Back up the volume first") : __("Back up the {0} volumes first", n)}</label>
+      ${RS.backup ? `<div class="small dim rs-backup-dir">${__("To")} <span class="mono selectable">${esc(RS.dir || __("the backup folder"))}</span>
+          <button class="link small" data-rs="dir">${__("change…")}</button><br>
+          ${t.stack ? __("Containers that use them stop for the copy. If a backup fails, nothing is deleted.") : __("Its container stops for the copy. If a backup fails, nothing is deleted.")}</div>` : ""}
     </div>`;
 }
 
@@ -98,27 +98,27 @@ function keptList(kept) {
 // planNote: under the checkbox, what deleting the data does.
 function planNote(t, what) {
   const p = RS.plan;
-  if (!p) return `<p class="dim small rs-plan"><span class="spinner"></span> Reading ${t.stack ? "the stack's" : "its"} volumes…</p>`;
+  if (!p) return `<p class="dim small rs-plan"><span class="spinner"></span> ${t.stack ? __("Reading the stack's volumes…") : __("Reading its volumes…")}</p>`;
   const kept = p.kept || [];
   const del = p.delete || [];
   if (p.error) {
     return RS.wipe ? `<div class="note rs-danger">
-        <b>All data will be deleted.</b> The volumes could not be listed (${esc(p.error)}).
-        ${t.stack ? "Every volume of the stack is deleted for good" : `The volumes ${what} mounts are deleted for good`}, and it starts afresh.
-        ${t.stack ? "One declared external is kept." : "A volume another service also mounts is kept, and so is one declared external."}
-        This cannot be undone.
+        ${__("<b>All data will be deleted.</b> The volumes could not be listed ({0}).", esc(p.error))}
+        ${t.stack ? __("Every volume of the stack is deleted for good, and it starts afresh.") : __("The volumes {0} mounts are deleted for good, and it starts afresh.", what)}
+        ${t.stack ? __("One declared external is kept.") : __("A volume another service also mounts is kept, and so is one declared external.")}
+        ${__("This cannot be undone.")}
       </div>` : "";
   }
   if (!del.length) {
-    return `<p class="dim small rs-plan">${t.stack ? "The stack has" : `${what} has`} no volume ${t.stack ? "" : "of its own "}to delete, so there is no data to delete.</p>
-      ${kept.length ? `<div class="small rs-plan">Kept, as on any restart:${keptList(kept)}</div>` : ""}`;
+    return `<p class="dim small rs-plan">${t.stack ? __("The stack has no volume to delete, so there is no data to delete.") : __("{0} has no volume of its own to delete, so there is no data to delete.", what)}</p>
+      ${kept.length ? `<div class="small rs-plan">${__("Kept, as on any restart:")}${keptList(kept)}</div>` : ""}`;
   }
   if (!RS.wipe) return "";
   return `<div class="note rs-danger">
-      <b>${del.length === 1 ? "This volume is" : `These ${del.length} volumes are`} deleted for good:</b>
+      <b>${del.length === 1 ? __("This volume is deleted for good:") : __("These {0} volumes are deleted for good:", del.length)}</b>
       ${volumeList(del, "gone")}
-      ${kept.length ? `<span class="rs-kept-head">Kept:</span>${keptList(kept)}` : ""}
-      ${t.stack ? "The stack starts" : `${what} starts`} afresh, as on its first start. This cannot be undone.
+      ${kept.length ? `<span class="rs-kept-head">${__("Kept:")}</span>${keptList(kept)}` : ""}
+      ${t.stack ? __("The stack starts afresh, as on its first start. This cannot be undone.") : __("{0} starts afresh, as on its first start. This cannot be undone.", what)}
     </div>`;
 }
 
@@ -144,22 +144,22 @@ function paintRestartModal(focus = "go") {
     el.className = "modal-back";
     document.body.appendChild(el);
   }
-  const what = t.stack ? "the stack" : `<b>${esc(t.label)}</b>`;
+  const what = t.stack ? __("the stack") : `<b>${esc(t.label)}</b>`;
   el.innerHTML = `<div class="modal rs-modal">
-    <h2>${t.recreate ? "Recreate" : "Restart"} ${t.stack ? "the stack" : esc(t.label)}</h2>
+    <h2>${t.stack ? (t.recreate ? __("Recreate the stack") : __("Restart the stack")) : (t.recreate ? __("Recreate {0}", esc(t.label)) : __("Restart {0}", esc(t.label)))}</h2>
     <p class="dim small">${t.stack
-      ? "Every container of the stack is removed and every service that is on starts again."
+      ? __("Every container of the stack is removed and every service that is on starts again.")
       : t.recreate
-        ? `${what}'s container is removed and created afresh from its current configuration: a changed mounted file (a realm or config it imports on start), variable or compose setting is picked up. Its volumes are kept unless ticked below; the other services are not touched.`
-        : `${what} restarts; its other services are not touched.`}</p>
+        ? `${__("{0}'s container is removed and created afresh from its current configuration: a changed mounted file (a realm or config it imports on start), variable or compose setting is picked up. Its volumes are kept unless ticked below; the other services are not touched.", what)}`
+        : `${__("{0} restarts; its other services are not touched.", what)}`}</p>
     <label class="check rs-wipe ${canWipe() ? "" : "disabled"}"><input type="checkbox" id="rs-wipe" ${RS.wipe ? "checked" : ""} ${canWipe() ? "" : "disabled"}>
-      Also delete ${t.stack ? "the stack's data" : "its data"}${RS.plan && (RS.plan.delete || []).length
-        ? ` (${RS.plan.delete.length} volume${RS.plan.delete.length === 1 ? "" : "s"})` : ""}</label>
+      ${t.stack ? __("Also delete the stack's data") : __("Also delete its data")}${RS.plan && (RS.plan.delete || []).length
+        ? ` ${__("({0} volume{1})", RS.plan.delete.length, RS.plan.delete.length === 1 ? "" : "s")}` : ""}</label>
     ${planNote(t, what)}
     ${backupBlock(t)}
-    ${RS.wipe ? `<div class="rs-type"><span class="small">To confirm, type <b class="mono selectable">${esc(t.word)}</b> below:</span>
+    ${RS.wipe ? `<div class="rs-type"><span class="small">${__("To confirm, type <b class=\"mono selectable\">{0}</b> below:", esc(t.word))}</span>
         <input type="text" id="rs-typed" class="mono" value="${esc(RS.typed)}" spellcheck="false" autocomplete="off"></div>` : ""}
-    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-rs="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-rs="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
       <button class="btn ${RS.wipe ? "danger-solid" : "primary"}" data-rs="go" ${RS.busy || !restartConfirmed() ? "disabled" : ""}>${goLabel(t)}</button></div>
   </div>`;
   const input = $("#rs-typed");
@@ -170,10 +170,9 @@ function paintRestartModal(focus = "go") {
 }
 
 function goLabel(t) {
-  const verb = t.recreate ? "recreate" : "restart";
-  if (backingUp()) return `Back up, delete data and ${verb}`;
-  if (RS.wipe) return `Delete data and ${verb}`;
-  return t.recreate ? "⟲ Recreate" : "↻ Restart";
+  if (backingUp()) return t.recreate ? __("Back up, delete data and recreate") : __("Back up, delete data and restart");
+  if (RS.wipe) return t.recreate ? __("Delete data and recreate") : __("Delete data and restart");
+  return t.recreate ? __("⟲ Recreate") : __("↻ Restart");
 }
 
 async function runRestart() {
@@ -190,7 +189,7 @@ async function runRestart() {
 
 async function chooseRestartBackupDir() {
   let d = "";
-  try { d = await api().ChooseBackupFolder(RS.dir); } catch (e) { return toast("Could not choose a folder", String(e), "error"); }
+  try { d = await api().ChooseBackupFolder(RS.dir); } catch (e) { return toast(__("Could not choose a folder"), String(e), "error"); }
   if (d && RS.target) { RS.dir = d; paintRestartModal("backup"); }
 }
 

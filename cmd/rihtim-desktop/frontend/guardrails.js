@@ -29,7 +29,7 @@ function bkRunningUsers(volume) {
   return ((typeof dk !== "undefined" && dk.containers) || []).filter((c) => c.state === "running" && (c.mounts || []).includes(volume));
 }
 
-const BK_LIVE_HELP = "The volume is copied while its containers keep running. A database writing at that moment can leave a copy that will not restore cleanly.";
+const BK_LIVE_HELP = __("The volume is copied while its containers keep running. A database writing at that moment can leave a copy that will not restore cleanly.");
 
 async function grLoad() {
   try {
@@ -49,7 +49,7 @@ function grUpdateSavebar() {
   if (!bar) return;
   bar.classList.toggle("dirty", GR.dirty);
   const lbl = bar.querySelector(".gr-dirty-label");
-  if (lbl) lbl.textContent = GR.dirty ? "Unsaved guardrail changes" : "Guardrails are up to date";
+  if (lbl) lbl.textContent = GR.dirty ? __("Unsaved guardrail changes") : __("Guardrails are up to date");
   const save = bar.querySelector("[data-gr-save]");
   if (save) save.disabled = GR.saving || !GR.dirty;
   const disc = bar.querySelector("[data-gr-discard]");
@@ -91,49 +91,49 @@ function grFormConfig() {
 }
 
 function guardrailsHTML() {
-  if (!GR.cfg) return (GR.error ? `<div class="note">${esc(GR.error)}</div>` : loadingNote("Loading production guardrails…"));
+  if (!GR.cfg) return (GR.error ? `<div class="note">${esc(GR.error)}</div>` : loadingNote(__("Loading production guardrails…")));
   const ap = GR.cfg.autoPrune || {};
   const ca = GR.cfg.crashAlert || {};
   return `<div class="ds-cols gr-cols">
     <div class="card">
-      <h2>Auto-Prune <span class="hint">automatic dangling image &amp; build cache cleanup</span></h2>
-      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ap-on" ${ap.enabled ? "checked" : ""}> <span>Enable scheduled auto-prune</span></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Threshold</span><input type="number" min="1" step="1" class="ds-num" id="gr-ap-gb" value="${esc(ap.thresholdGb ?? 10)}"><span class="dim small">GB reclaimable</span></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Check every</span><input type="number" min="5" step="5" class="ds-num" id="gr-ap-min" value="${esc(ap.intervalMinutes ?? 30)}"><span class="dim small">minutes</span></label></div>
-      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-img" ${ap.pruneDanglingImages !== false ? "checked" : ""}> <span>Prune dangling images</span></label></div>
-      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-bc" ${ap.pruneBuildCache !== false ? "checked" : ""}> <span>Prune build cache</span></label></div>
-      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>Dry run only (log without deleting)</span></label></div>
-      ${ap.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last check: ${esc(ago(ap.lastRun))}${ap.lastFreedBytes ? ` · freed <b>${bytes(ap.lastFreedBytes)}</b>` : ""}${ap.lastError ? ` · <span class="bad-text">${esc(ap.lastError)}</span>` : ""}</div>` : ""}
+      <h2>${__("Auto-Prune <span class=\"hint\">automatic dangling image &amp; build cache cleanup</span>")}</h2>
+      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ap-on" ${ap.enabled ? "checked" : ""}> <span>${__("Enable scheduled auto-prune")}</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Threshold")}</span><input type="number" min="1" step="1" class="ds-num" id="gr-ap-gb" value="${esc(ap.thresholdGb ?? 10)}"><span class="dim small">${__("GB reclaimable")}</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Check every")}</span><input type="number" min="5" step="5" class="ds-num" id="gr-ap-min" value="${esc(ap.intervalMinutes ?? 30)}"><span class="dim small">${__("minutes")}</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-img" ${ap.pruneDanglingImages !== false ? "checked" : ""}> <span>${__("Prune dangling images")}</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-bc" ${ap.pruneBuildCache !== false ? "checked" : ""}> <span>${__("Prune build cache")}</span></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>${__("Dry run only (log without deleting)")}</span></label></div>
+      ${ap.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last check: {0}", esc(ago(ap.lastRun)))}${ap.lastFreedBytes ? ` ${__("· freed")} <b>${bytes(ap.lastFreedBytes)}</b>` : ""}${ap.lastError ? ` · <span class="bad-text">${esc(ap.lastError)}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px">
-        <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? `<span class="spinner"></span>Checking…` : `${IC.play}Run prune check now`}</button>
+        <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? `<span class="spinner"></span>${__("Checking…")}` : `${IC.play}${__("Run prune check now")}`}</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>Crash Alert Webhook <span class="hint">Docker /events listener (die, OOM, unhealthy)</span></h2>
-      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ca-on" ${ca.enabled ? "checked" : ""}> <span>Send webhook on unexpected container crash</span></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Webhook URL</span><input type="text" class="ds-text" id="gr-ca-url" value="${esc(ca.webhookUrl || "")}" placeholder="https://hooks.slack.com/services/..." spellcheck="false"></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Payload format</span>
+      <h2>${__("Crash Alert Webhook <span class=\"hint\">Docker /events listener (die, OOM, unhealthy)</span>")}</h2>
+      <div class="ds-field"><label class="check ds-check"><input type="checkbox" id="gr-ca-on" ${ca.enabled ? "checked" : ""}> <span>${__("Send webhook on unexpected container crash")}</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Webhook URL")}</span><input type="text" class="ds-text" id="gr-ca-url" value="${esc(ca.webhookUrl || "")}" placeholder="https://hooks.slack.com/services/..." spellcheck="false"></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Payload format")}</span>
         <select id="gr-ca-fmt">
-          <option value="generic" ${ca.format === "generic" ? "selected" : ""}>Generic JSON</option>
-          <option value="slack" ${ca.format === "slack" ? "selected" : ""}>Slack</option>
-          <option value="discord" ${ca.format === "discord" ? "selected" : ""}>Discord</option>
+          <option value="generic" ${ca.format === "generic" ? "selected" : ""}>${__("Generic JSON")}</option>
+          <option value="slack" ${ca.format === "slack" ? "selected" : ""}>${__("Slack")}</option>
+          <option value="discord" ${ca.format === "discord" ? "selected" : ""}>${__("Discord")}</option>
         </select></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Critical groups</span><input type="text" class="ds-text" id="gr-ca-groups" value="${esc((ca.groups || []).join(", "))}" placeholder="core, infra" spellcheck="false"></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Services</span><input type="text" class="ds-text" id="gr-ca-services" value="${esc((ca.services || []).join(", "))}" placeholder="postgres, kafka" spellcheck="false"></label></div>
-      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ca-all" ${ca.notifyAll ? "checked" : ""}> <span>Alert on all containers (ignore group/service filter)</span></label></div>
-      <div class="ds-field"><label class="ds-row"><span>Cooldown</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">seconds per container</span></label></div>
-      ${ca.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">Last alert: ${esc(ago(ca.lastSent))}${ca.lastError ? ` · <span class="bad-text">${esc(ca.lastError)}</span>` : " · delivered"}</div>` : ""}
+      <div class="ds-field"><label class="ds-row"><span>${__("Critical groups")}</span><input type="text" class="ds-text" id="gr-ca-groups" value="${esc((ca.groups || []).join(", "))}" placeholder="${__("core, infra")}" spellcheck="false"></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Services")}</span><input type="text" class="ds-text" id="gr-ca-services" value="${esc((ca.services || []).join(", "))}" placeholder="${__("postgres, kafka")}" spellcheck="false"></label></div>
+      <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ca-all" ${ca.notifyAll ? "checked" : ""}> <span>${__("Alert on all containers (ignore group/service filter)")}</span></label></div>
+      <div class="ds-field"><label class="ds-row"><span>${__("Cooldown")}</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">${__("seconds per container")}</span></label></div>
+      ${ca.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last alert: {0}", esc(ago(ca.lastSent)))}${ca.lastError ? ` · <span class="bad-text">${esc(ca.lastError)}</span>` : __(" · delivered")}</div>` : ""}
       <div class="row" style="margin-top:12px">
-        <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? `<span class="spinner"></span>Sending…` : "Send test webhook"}</button>
+        <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? `<span class="spinner"></span>${__("Sending…")}` : __("Send test webhook")}</button>
       </div>
     </div>
   </div>
   <div class="gr-savebar ${GR.dirty ? "dirty" : ""}" id="gr-savebar">
-    <span class="gr-dirty-label">${GR.dirty ? "Unsaved guardrail changes" : "Guardrails are up to date"}</span>
+    <span class="gr-dirty-label">${GR.dirty ? __("Unsaved guardrail changes") : __("Guardrails are up to date")}</span>
     <span class="spacer"></span>
-    <button class="btn" data-gr-discard ${GR.saving || !GR.dirty ? "disabled" : ""}>Discard</button>
-    <button class="btn primary" data-gr-save ${GR.saving || !GR.dirty ? "disabled" : ""}>${GR.saving ? `<span class="spinner"></span>Saving…` : "Save Guardrails"}</button>
+    <button class="btn" data-gr-discard ${GR.saving || !GR.dirty ? "disabled" : ""}>${__("Discard")}</button>
+    <button class="btn primary" data-gr-save ${GR.saving || !GR.dirty ? "disabled" : ""}>${GR.saving ? `<span class="spinner"></span>${__("Saving…")}` : __("Save Guardrails")}</button>
   </div>`;
 }
 
@@ -152,13 +152,13 @@ async function openBackupModal(preselectVolume) {
   paintBackupModal();
 }
 
-const BK_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+const BK_DAYS = [["mon", __("Monday")], ["tue", __("Tuesday")], ["wed", __("Wednesday")], ["thu", __("Thursday")], ["fri", __("Friday")], ["sat", __("Saturday")], ["sun", __("Sunday")]];
 function bkDayLabel(d) { const f = BK_DAYS.find(([v]) => v === d); return f ? f[1] : d; }
 
 function newBackupJob(vol) {
   return {
     id: "",
-    name: vol ? `${vol} backup` : "",
+    name: vol ? `${__("{0} backup", vol)}` : "",
     enabled: true,
     volumes: vol ? [vol] : [],
     schedule: "daily",
@@ -194,76 +194,76 @@ function paintBackupModal() {
   const dest = e ? (e.destination || {}) : {};
 
   host.innerHTML = `<div class="modal bk-modal">
-    <div class="row"><h2 style="margin:0">${e ? (e.id ? `Edit backup · ${esc(e.name)}` : "New scheduled backup") : "Scheduled volume backups"}</h2>
+    <div class="row"><h2 style="margin:0">${e ? (e.id ? `${__("Edit backup · {0}", esc(e.name))}` : __("New scheduled backup")) : __("Scheduled volume backups")}</h2>
       <span class="spacer" style="flex:1"></span>
-      ${!e ? `<button class="btn primary small-btn" data-bk-new>＋ New schedule</button>` : ""}
-      <button class="btn" data-bk-close>Close</button>
+      ${!e ? `<button class="btn primary small-btn" data-bk-new>${__("＋ New schedule")}</button>` : ""}
+      <button class="btn" data-bk-close>${__("Close")}</button>
     </div>
     ${BK.error ? `<div class="note error" style="margin:10px 0 0">${esc(BK.error)}</div>` : ""}
     ${e ? `<div class="bk-form">
-      <label class="field"><span>Job name</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="Nightly DB backup"></label>
-      <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> Enabled</label>
-      <div class="field" style="align-items:start"><span>Volumes</span>
-        ${vols.length ? bkVolumePicker(vols, e) : `<div class="bk-vols"><input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="pgdata, redis_data"></div>`}
+      <label class="field"><span>${__("Job name")}</span><input type="text" id="bk-name" value="${esc(e.name)}" placeholder="${__("Nightly DB backup")}"></label>
+      <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-enabled" ${e.enabled ? "checked" : ""}> ${__("Enabled")}</label>
+      <div class="field" style="align-items:start"><span>${__("Volumes")}</span>
+        ${vols.length ? bkVolumePicker(vols, e) : `<div class="bk-vols"><input type="text" id="bk-vols-csv" value="${esc((e.volumes || []).join(", "))}" placeholder="${__("pgdata, redis_data")}"></div>`}
       </div>
-      <div class="field"><span>Schedule</span>
+      <div class="field"><span>${__("Schedule")}</span>
         <div class="bk-inline">
           <select id="bk-sched">
-            <option value="hourly" ${e.schedule === "hourly" ? "selected" : ""}>Hourly</option>
-            <option value="daily" ${e.schedule === "daily" ? "selected" : ""}>Daily</option>
-            <option value="weekly" ${e.schedule === "weekly" ? "selected" : ""}>Weekly</option>
-            <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>Every 6 hours</option>
-            <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>Every 12 hours</option>
+            <option value="hourly" ${e.schedule === "hourly" ? "selected" : ""}>${__("Hourly")}</option>
+            <option value="daily" ${e.schedule === "daily" ? "selected" : ""}>${__("Daily")}</option>
+            <option value="weekly" ${e.schedule === "weekly" ? "selected" : ""}>${__("Weekly")}</option>
+            <option value="every:6h" ${e.schedule === "every:6h" ? "selected" : ""}>${__("Every 6 hours")}</option>
+            <option value="every:12h" ${e.schedule === "every:12h" ? "selected" : ""}>${__("Every 12 hours")}</option>
           </select>
-          ${e.schedule === "weekly" ? `<select id="bk-day" title="Day of the week">${BK_DAYS.map(([v, l]) => `<option value="${v}" ${(e.scheduleDay || "mon") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
-          ${e.schedule === "daily" || e.schedule === "weekly" ? `<span class="dim small">at</span><input type="time" id="bk-time" required value="${esc(bkValidTime(e.scheduleTime) ? bkPadTime(e.scheduleTime) : "03:00")}" title="Time of day (24-hour)">` : ""}
-          <span class="dim small">Keep</span>
+          ${e.schedule === "weekly" ? `<select id="bk-day" title="${__("Day of the week")}">${BK_DAYS.map(([v, l]) => `<option value="${v}" ${(e.scheduleDay || "mon") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+          ${e.schedule === "daily" || e.schedule === "weekly" ? `<span class="dim small">${__("at")}</span><input type="time" id="bk-time" required value="${esc(bkValidTime(e.scheduleTime) ? bkPadTime(e.scheduleTime) : "03:00")}" title="${__("Time of day (24-hour)")}">` : ""}
+          <span class="dim small">${__("Keep")}</span>
           <input type="number" id="bk-ret" min="1" style="width:66px" value="${esc(e.retention || 7)}">
-          <span class="dim small">backups</span>
+          <span class="dim small">${__("backups")}</span>
         </div>
       </div>
       ${(() => {
         const users = [...new Set((e.volumes || []).flatMap((v) => bkRunningUsers(v).map((c) => c.service || c.name)))];
-        return `<div class="field" style="align-items:start"><span>Running containers</span><div>
-          <label class="check"><input type="checkbox" id="bk-stop" ${e.stopContainers ? "checked" : ""}> Stop the containers using these volumes during the backup, then start them again</label>
-          ${e.stopContainers ? `<div class="small dim ds-help" style="margin:6px 0 0">A consistent copy: the services are down for the seconds the copy takes.</div>`
-            : `<div class="note warn bk-live-warn" style="margin:8px 0 0"><b>⚠ Live copy.</b> ${BK_LIVE_HELP}
-              ${users.length ? `<br>Running now on the selected volumes: <b>${users.map(esc).join(", ")}</b>.` : ""}
-              For databases, tick the box above, or back up with the database's own tool (pg_dump, mysqldump…).</div>`}
+        return `<div class="field" style="align-items:start"><span>${__("Running containers")}</span><div>
+          <label class="check"><input type="checkbox" id="bk-stop" ${e.stopContainers ? "checked" : ""}> ${__("Stop the containers using these volumes during the backup, then start them again")}</label>
+          ${e.stopContainers ? `<div class="small dim ds-help" style="margin:6px 0 0">${__("A consistent copy: the services are down for the seconds the copy takes.")}</div>`
+            : `<div class="note warn bk-live-warn" style="margin:8px 0 0"><b>${__("⚠ Live copy.")}</b> ${BK_LIVE_HELP}
+              ${users.length ? `<br>${__("Running now on the selected volumes: <b>{0}</b>.", users.map(esc).join(", "))}` : ""}
+              ${__("For databases, tick the box above, or back up with the database's own tool (pg_dump, mysqldump…).")}</div>`}
         </div></div>`;
       })()}
-      <label class="field"><span>Destination</span>
+      <label class="field"><span>${__("Destination")}</span>
         <select id="bk-dest-type">
-          <option value="local" ${dest.type !== "s3" ? "selected" : ""}>Local directory (.tar.gz)</option>
-          <option value="s3" ${dest.type === "s3" ? "selected" : ""}>S3-compatible storage (S3 / MinIO / R2)</option>
+          <option value="local" ${dest.type !== "s3" ? "selected" : ""}>${__("Local directory (.tar.gz)")}</option>
+          <option value="s3" ${dest.type === "s3" ? "selected" : ""}>${__("S3-compatible storage (S3 / MinIO / R2)")}</option>
         </select>
       </label>
       ${dest.type === "s3" ? `
-        <label class="field"><span>Endpoint</span><input type="text" id="bk-s3-ep" class="mono" value="${esc(dest.s3Endpoint || "")}" placeholder="https://s3.eu-central-1.amazonaws.com or http://localhost:9000"></label>
-        <label class="field"><span>Region</span><input type="text" id="bk-s3-reg" value="${esc(dest.s3Region || "us-east-1")}"></label>
-        <label class="field"><span>Bucket</span><input type="text" id="bk-s3-bkt" class="mono" value="${esc(dest.s3Bucket || "")}" placeholder="my-backups"></label>
-        <label class="field"><span>Key prefix</span><input type="text" id="bk-s3-pfx" class="mono" value="${esc(dest.s3Prefix || "")}" placeholder="rihtim/prod"></label>
-        <label class="field"><span>Access key</span><input type="text" id="bk-s3-ak" class="mono" value="${esc(dest.s3AccessKey || "")}"></label>
-        <label class="field"><span>Secret key</span><input type="password" id="bk-s3-sk" class="mono" value="${esc(dest.s3SecretKey || "")}"></label>
-        <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> Use path-style URL (recommended for MinIO)</label>
+        <label class="field"><span>${__("Endpoint")}</span><input type="text" id="bk-s3-ep" class="mono" value="${esc(dest.s3Endpoint || "")}" placeholder="https://s3.eu-central-1.amazonaws.com or http://localhost:9000"></label>
+        <label class="field"><span>${__("Region")}</span><input type="text" id="bk-s3-reg" value="${esc(dest.s3Region || "us-east-1")}"></label>
+        <label class="field"><span>${__("Bucket")}</span><input type="text" id="bk-s3-bkt" class="mono" value="${esc(dest.s3Bucket || "")}" placeholder="my-backups"></label>
+        <label class="field"><span>${__("Key prefix")}</span><input type="text" id="bk-s3-pfx" class="mono" value="${esc(dest.s3Prefix || "")}" placeholder="rihtim/prod"></label>
+        <label class="field"><span>${__("Access key")}</span><input type="text" id="bk-s3-ak" class="mono" value="${esc(dest.s3AccessKey || "")}"></label>
+        <label class="field"><span>${__("Secret key")}</span><input type="password" id="bk-s3-sk" class="mono" value="${esc(dest.s3SecretKey || "")}"></label>
+        <label class="check" style="margin-left:150px"><input type="checkbox" id="bk-s3-path" ${dest.s3PathStyle ? "checked" : ""}> ${__("Use path-style URL (recommended for MinIO)")}</label>
       ` : `
-        <div class="field"><span>Folder</span>
+        <div class="field"><span>${__("Folder")}</span>
           <div class="bk-folder-row">
-            <input type="text" id="bk-local-dir" class="mono" value="${esc(dest.localDir || "")}" placeholder="Default app backup folder">
-            <button class="btn" type="button" data-bk-browse>Browse…</button>
+            <input type="text" id="bk-local-dir" class="mono" value="${esc(dest.localDir || "")}" placeholder="${__("Default app backup folder")}">
+            <button class="btn" type="button" data-bk-browse>${__("Browse…")}</button>
           </div>
         </div>
       `}
       <div class="row sw-actions">
-        <button class="btn" data-bk-edit-cancel>Back</button>
+        <button class="btn" data-bk-edit-cancel>${__("Back")}</button>
         <span class="spacer" style="flex:1"></span>
-        <button class="btn primary" data-bk-save ${BK.saving ? "disabled" : ""}>${BK.saving ? "Saving…" : "Save schedule"}</button>
+        <button class="btn primary" data-bk-save ${BK.saving ? "disabled" : ""}>${BK.saving ? __("Saving…") : __("Save schedule")}</button>
       </div>
     </div>` : `<div class="bk-list">${BK.jobs.length ? `<table class="grid">
-      <tr><th>Job</th><th>Volumes</th><th>Schedule</th><th>Target</th><th>Last run</th><th>Next run</th><th></th></tr>
+      <tr><th>${__("Job")}</th><th>${__("Volumes")}</th><th>${__("Schedule")}</th><th>${__("Target")}</th><th>${__("Last run")}</th><th>${__("Next run")}</th><th></th></tr>
       ${BK.jobs.map((j) => `<tr>
-        <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">on</span>` : `<span class="tag">off</span>`}
-          ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">stops containers</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">⚠ live copy</span>`}</td>
+        <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">${__("on")}</span>` : `<span class="tag">${__("off")}</span>`}
+          ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">${__("stops containers")}</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">${__("⚠ live copy")}</span>`}</td>
         <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
         <td class="small">${esc(j.schedule)}${j.scheduleDay ? ` · ${esc(bkDayLabel(j.scheduleDay))}` : ""}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
@@ -271,12 +271,12 @@ function paintBackupModal() {
           : `<td class="small ${j.lastStatus === "error" ? "bad-text" : "dim"}" title="${esc(j.lastError || "")}">${ago(j.lastRun) ? `${esc(ago(j.lastRun))} · ${esc(j.lastStatus || "ok")}` : "never"}${bkLastFolder(j)}</td>`}
         <td class="small dim" title="${esc(j.nextRun ? new Date(j.nextRun).toLocaleString() : "")}">${bkNextRun(j)}</td>
         <td class="acts" style="white-space:nowrap;text-align:right"><span class="ct-acts">
-          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> Running…` : `${IC.play}Run`}</button>
-          <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="Restore from a backup…">${IC.restore}</button>
-          <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="Edit">${IC.edit}</button>
+          <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> ${__("Running…")}` : `${IC.play}${__("Run")}`}</button>
+          <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="${__("Restore from a backup…")}">${IC.restore}</button>
+          <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="${__("Edit")}">${IC.edit}</button>
           <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">${IC.trash}</button>
         </span></td>
-      </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.</div>`}</div>`}
+      </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">${__("No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.")}</div>`}</div>`}
   </div>`;
   bkFilterVolumes();
   if (Object.keys(BK.running).length) bkStartTicker();
@@ -299,17 +299,17 @@ function bkVolumePicker(vols, e) {
   const sorted = [...vols].sort((a, b) => (sel.has(b.name) - sel.has(a.name)) || (a.anonymous - b.anonymous) || a.name.localeCompare(b.name));
   return `<div class="bk-vol-picker">
     <div class="bk-vol-tools">
-      <input type="search" id="bk-vol-q" placeholder="Search ${vols.length} volumes…" value="${esc(BK.volQuery)}" autocomplete="off">
-      ${anonCount ? `<label class="check small"><input type="checkbox" id="bk-vol-anon" ${BK.showAnon ? "checked" : ""}> Show ${anonCount} anonymous</label>` : ""}
+      <input type="search" id="bk-vol-q" placeholder="${__("Search {0} volumes…", vols.length)}" value="${esc(BK.volQuery)}" autocomplete="off">
+      ${anonCount ? `<label class="check small"><input type="checkbox" id="bk-vol-anon" ${BK.showAnon ? "checked" : ""}> ${__("Show {0} anonymous", anonCount)}</label>` : ""}
       <span class="dim small" id="bk-vol-count"></span>
     </div>
     <div class="bk-vols">${sorted.map((v) => `<label class="bk-vol-row${v.anonymous ? " anon" : ""}" data-name="${esc(v.name.toLowerCase())} ${esc((v.project || "").toLowerCase())}">
         <input type="checkbox" class="bk-vol-chk" value="${esc(v.name)}" ${sel.has(v.name) ? "checked" : ""}>
-        <span class="bk-vol-name mono" title="${esc(v.name)}">${v.anonymous ? `${esc(v.name.slice(0, 12))}… <span class="tag">anonymous</span>` : esc(v.name)}</span>
+        <span class="bk-vol-name mono" title="${esc(v.name)}">${v.anonymous ? `${esc(v.name.slice(0, 12))}… <span class="tag">${__("anonymous")}</span>` : esc(v.name)}</span>
         ${v.project ? `<span class="tag">${esc(v.project)}</span>` : ""}
         <span class="mono small dim">${bytes(v.size)}</span>
       </label>`).join("")}
-      <div class="dim small bk-vol-empty" hidden>No volume matches.</div>
+      <div class="dim small bk-vol-empty" hidden>${__("No volume matches.")}</div>
     </div>
   </div>`;
 }
@@ -331,7 +331,7 @@ function bkFilterVolumes() {
   const cnt = document.getElementById("bk-vol-count");
   if (cnt) {
     const n = document.querySelectorAll("#bk-modal .bk-vol-chk:checked").length;
-    cnt.textContent = `${n} selected${shown < total ? ` · ${shown} of ${total} shown` : ""}`;
+    cnt.textContent = `${__("{0} selected", n)}${shown < total ? ` ${__("· {0} of {1} shown", shown, total)}` : ""}`;
   }
 }
 
@@ -387,8 +387,8 @@ function bkNextRun(j) {
   if (!t) return "—";
   const s = (t - Date.now()) / 1000;
   if (s < 60) return "now";
-  if (s < 3600) return `in ${Math.round(s / 60)} min`;
-  if (s < 86400) return `in ${Math.floor(s / 3600)} h${Math.round((s % 3600) / 60) ? ` ${Math.round((s % 3600) / 60)} min` : ""}`;
+  if (s < 3600) return `${__("in {0} min", Math.round(s / 60))}`;
+  if (s < 86400) return `${__("in {0} h", Math.floor(s / 3600))}${Math.round((s % 3600) / 60) ? ` ${__("{0} min", Math.round((s % 3600) / 60))}` : ""}`;
   const d = new Date(t);
   return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 }
@@ -396,7 +396,7 @@ function bkNextRun(j) {
 // A "show in folder" link to the last run's archives, when they are on this computer.
 function bkLastFolder(j) {
   const f = (j.lastFiles || []).find((a) => a.location && !a.location.startsWith("s3://"));
-  return f ? `<br><button class="link small" style="white-space:nowrap" data-bk-reveal="${esc(f.location)}" title="${esc(f.location)}">${IC.folder} Show in folder</button>` : "";
+  return f ? `<br><button class="link small" style="white-space:nowrap" data-bk-reveal="${esc(f.location)}" title="${esc(f.location)}">${IC.folder} ${__("Show in folder")}</button>` : "";
 }
 
 function readBackupForm() {
@@ -468,9 +468,9 @@ document.addEventListener("click", async (ev) => {
     try {
       GR.cfg = await api().SaveGuardrailsConfig(grFormConfig());
       GR.dirty = false;
-      toast("Guardrails saved");
+      toast(__("Guardrails saved"));
     } catch (e) {
-      toast("Could not save guardrails", String(e), "error");
+      toast(__("Could not save guardrails"), String(e), "error");
     }
     GR.saving = false;
     paintSettings();
@@ -483,10 +483,10 @@ document.addEventListener("click", async (ev) => {
       await api().SaveGuardrailsConfig(grFormConfig());
       const res = await api().RunAutoPruneNow(false);
       await grLoad();
-      toast(res.triggered ? "Auto-prune complete" : "Auto-prune check", res.detail);
+      toast(res.triggered ? __("Auto-prune complete") : __("Auto-prune check"), res.detail);
       if (typeof dkLoadDf === "function") dkLoadDf(true);
     } catch (e) {
-      toast("Auto-prune failed", String(e), "error");
+      toast(__("Auto-prune failed"), String(e), "error");
     }
     GR.pruning = false;
     paintSettings();
@@ -498,9 +498,9 @@ document.addEventListener("click", async (ev) => {
     try {
       const cfg = grFormConfig();
       await api().TestCrashWebhook(cfg.crashAlert);
-      toast("Webhook delivered", "Test crash payload accepted");
+      toast(__("Webhook delivered"), __("Test crash payload accepted"));
     } catch (e) {
-      toast("Webhook test failed", String(e), "error");
+      toast(__("Webhook test failed"), String(e), "error");
     }
     GR.testing = false;
     paintSettings();
@@ -530,7 +530,7 @@ document.addEventListener("click", async (ev) => {
   if (d.bkSave !== undefined) {
     const job = readBackupForm();
     if (document.getElementById("bk-time") && !bkValidTime(job.scheduleTime)) {
-      BK.error = "Enter a valid time of day (HH:MM, 00:00 to 23:59).";
+      BK.error = __("Enter a valid time of day (HH:MM, 00:00 to 23:59).");
       paintBackupModal();
       const t = document.getElementById("bk-time");
       if (t) t.focus();
@@ -543,7 +543,7 @@ document.addEventListener("click", async (ev) => {
       await api().SaveBackupJob(job);
       BK.jobs = (await api().BackupJobs()) || [];
       BK.editing = null;
-      toast("Backup schedule saved", job.name);
+      toast(__("Backup schedule saved"), job.name);
     } catch (e) {
       BK.error = String(e);
     }
@@ -560,23 +560,23 @@ document.addEventListener("click", async (ev) => {
       const arts = await api().RunBackupJobNow(d.bkRun);
       BK.jobs = (await api().BackupJobs()) || [];
       const local = (arts || []).find((a) => a.location && !a.location.startsWith("s3://"));
-      toastWithFolder("Backup finished", `${(arts || []).length} volume(s) archived`, local ? local.location : "");
+      toastWithFolder(__("Backup finished"), `${__("{0} volume(s) archived", (arts || []).length)}`, local ? local.location : "");
     } catch (e) {
       BK.jobs = (await api().BackupJobs()) || [];
-      toast("Backup failed", String(e), "error");
+      toast(__("Backup failed"), String(e), "error");
     }
     delete BK.running[d.bkRun];
     paintBackupModal();
     return;
   }
   if (d.bkDel) {
-    if (!(await askConfirm("Delete backup schedule?", `Remove "${d.name}"? Existing backup files are kept.`))) return;
+    if (!(await askConfirm(__("Delete backup schedule?"), `${__("Remove \"{0}\"? Existing backup files are kept.", d.name)}`))) return;
     try {
       await api().DeleteBackupJob(d.bkDel);
       BK.jobs = (await api().BackupJobs()) || [];
-      toast("Backup schedule deleted", d.name);
+      toast(__("Backup schedule deleted"), d.name);
     } catch (e) {
-      toast("Could not delete", String(e), "error");
+      toast(__("Could not delete"), String(e), "error");
     }
     paintBackupModal();
     return;
@@ -600,13 +600,13 @@ function paintBackupLive() {
   }
   const { volume, users } = BK.live;
   el.innerHTML = `<div class="modal rs-modal">
-    <h2>Back up ${esc(volume)}</h2>
-    <div class="note warn" style="line-height:1.5"><b>⚠ ${users.length === 1 ? "A running container uses" : `${users.length} running containers use`} this volume:</b>
+    <h2>${__("Back up {0}", esc(volume))}</h2>
+    <div class="note warn" style="line-height:1.5"><b>${users.length === 1 ? __("⚠ A running container uses this volume:") : __("⚠ {0} running containers use this volume:", users.length)}</b>
       ${users.map((c) => `<b>${esc(c.service || c.name)}</b>`).join(", ")}.<br>${BK_LIVE_HELP}</div>
-    <p class="dim small">Stopping ${users.length === 1 ? "it" : "them"} for the copy gives a consistent backup; ${users.length === 1 ? "it is" : "they are"} started again right after, even if the copy fails.</p>
-    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-bk-live="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-      <button class="btn" data-bk-live="live" title="${esc(BK_LIVE_HELP)}">Back up live</button>
-      <button class="btn primary" data-bk-live="stop">Stop, back up, start again</button></div>
+    <p class="dim small">${users.length === 1 ? __("Stopping it for the copy gives a consistent backup; it is started again right after, even if the copy fails.") : __("Stopping them for the copy gives a consistent backup; they are started again right after, even if the copy fails.")}</p>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-bk-live="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
+      <button class="btn" data-bk-live="live" title="${esc(BK_LIVE_HELP)}">${__("Back up live")}</button>
+      <button class="btn primary" data-bk-live="stop">${__("Stop, back up, start again")}</button></div>
   </div>`;
 }
 
@@ -622,14 +622,14 @@ document.addEventListener("click", (ev) => {
 });
 
 async function backupVolumeNow(volume, stop) {
-  toast("Backing up " + volume + "…", stop ? "Stopping its containers for the copy" : "Writing tar.gz archive");
+  toast(__("Backing up {0}…", volume), stop ? __("Stopping its containers for the copy") : __("Writing tar.gz archive"));
   try {
     const art = await api().BackupVolumeNow(volume, "", stop);
     if (art && art.location) {
-      toastWithFolder("Volume backed up", `${art.location} (${bytes(art.size)})${stop ? " · containers started again" : ""}`, art.location);
+      toastWithFolder(__("Volume backed up"), `${art.location} (${bytes(art.size)})${stop ? __(" · containers started again") : ""}`, art.location);
     }
   } catch (e) {
-    toast("Volume backup failed", String(e), "error");
+    toast(__("Volume backup failed"), String(e), "error");
   }
 }
 
