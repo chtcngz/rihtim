@@ -24,6 +24,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/guardrails"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -76,6 +77,7 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.settings = loadSettings()
+	i18n.SetLang(startLanguage(a.settings.Language))
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
@@ -346,7 +348,7 @@ func (a *App) Workspace() WorkspaceInfo {
 // ChooseWorkspace asks for the folder with rihtim.yaml.
 func (a *App) ChooseWorkspace() (WorkspaceInfo, error) {
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "A workspace: the folder with rihtim.yaml",
+		Title:            i18n.T("A workspace: the folder with rihtim.yaml"),
 		DefaultDirectory: a.settings.Workspace,
 	})
 	if err != nil || dir == "" {
@@ -384,6 +386,36 @@ func (a *App) SetAppearance(theme string) {
 	default:
 		runtime.WindowSetDarkTheme(a.ctx)
 	}
+}
+
+// SetLanguage is the language picked in the window (App Settings › General, or the system's on the
+// first run): the tray's menu, the notifications and the dialogs follow it.
+func (a *App) SetLanguage(lang string) {
+	lang = i18n.Normalize(lang)
+	a.mu.Lock()
+	changed := a.settings.Language != lang
+	a.settings.Language = lang
+	settings := a.settings
+	a.mu.Unlock()
+	if changed {
+		saveSettings(settings)
+	}
+	if i18n.SetLang(lang) {
+		a.trayRefresh()
+	}
+}
+
+// startLanguage is the language before the window tells it: the one kept, else the system's.
+func startLanguage(kept string) string {
+	if kept != "" {
+		return kept
+	}
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return i18n.English
 }
 
 func (a *App) SetNotifications(on bool) {
@@ -467,6 +499,7 @@ func binaryBytes(n int64) string {
 type task struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
+	Label   string    `json:"label"` // the title in the interface's language
 	Service string    `json:"service"`
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended"`
@@ -485,7 +518,9 @@ func (a *App) Tasks() []task {
 	defer a.mu.Unlock()
 	out := make([]task, 0, len(a.tasks))
 	for _, t := range a.tasks {
-		out = append(out, *t)
+		c := *t
+		c.Label = i18n.Task(c.Title)
+		out = append(out, c)
 	}
 	sortTasks(out)
 	return out
@@ -530,7 +565,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 	a.nextID++
 	id := fmt.Sprintf("t%d", a.nextID)
 	ctx, cancel := context.WithCancel(a.ctx)
-	t := &task{ID: id, Title: title, Service: service, Started: time.Now(), Running: true, Notify: notify, cancel: cancel}
+	t := &task{ID: id, Title: title, Label: i18n.Task(title), Service: service, Started: time.Now(), Running: true, Notify: notify, cancel: cancel}
 	t.out = newEventWriter(a.ctx, "task:output", id, 4<<20)
 	a.tasks[id] = t
 	a.mu.Unlock()
@@ -574,7 +609,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			if done.Error != "" {
 				body = firstLine(done.Error)
 			}
-			a.notify(done.ID, done.Title+map[bool]string{true: " failed", false: " finished"}[done.Error != ""], body)
+			a.notify(done.ID, i18n.F(map[bool]string{true: "%s failed", false: "%s finished"}[done.Error != ""], i18n.Task(done.Title)), body)
 		}
 		a.watcher.poke()
 		if !isExtensionTask(done.Service) {
@@ -800,7 +835,7 @@ func (a *App) ChooseBackupFolder(current string) (string, error) {
 	}
 	_ = os.MkdirAll(current, 0o755)
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:                "Folder for the backups",
+		Title:                i18n.T("Folder for the backups"),
 		DefaultDirectory:     current,
 		CanCreateDirectories: true,
 	})
@@ -1364,6 +1399,8 @@ type Settings struct {
 	DomainsPort int  `json:"domainsPort,omitempty"`
 	// The window's theme (appearance.js): dark (""), light or system; the page keeps its own copy.
 	Theme string `json:"theme,omitempty"`
+	// The interface's language (i18n.js): en or tr; "" until the window tells it.
+	Language string `json:"language,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
@@ -1576,12 +1613,12 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 // that is a workspace already is opened) or a compose file or bundle (kind "file").
 func (a *App) ChooseImportSource(kind string) (string, error) {
 	if kind == "folder" {
-		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "A docker compose project, or a workspace to open"})
+		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("A docker compose project, or a workspace to open")})
 	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "A compose file, or a Rıhtım bundle (.zip)",
+		Title: i18n.T("A compose file, or a Rıhtım bundle (.zip)"),
 		Filters: []runtime.FileFilter{
-			{DisplayName: "Compose files and bundles (*.yml, *.yaml, *.zip)", Pattern: "*.yml;*.yaml;*.zip"},
+			{DisplayName: i18n.T("Compose files and bundles (*.yml, *.yaml, *.zip)"), Pattern: "*.yml;*.yaml;*.zip"},
 		},
 	})
 }
@@ -1780,7 +1817,7 @@ func (a *App) ExportZip(withEnv bool) (string, error) {
 		return "", err
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Export the workspace as a bundle",
+		Title:           i18n.T("Export the workspace as a bundle"),
 		DefaultFilename: c.Project + ".zip",
 		Filters:         []runtime.FileFilter{{DisplayName: "Zip (*.zip)", Pattern: "*.zip"}},
 	})
@@ -1805,7 +1842,7 @@ func (a *App) ExportCompose() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Where to write the compose project (a new folder is made in it)", CanCreateDirectories: true})
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("Where to write the compose project (a new folder is made in it)"), CanCreateDirectories: true})
 	if err != nil || dir == "" {
 		return "", err
 	}

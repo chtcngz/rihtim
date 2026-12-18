@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -402,7 +403,7 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 		if errMsg != "" {
 			onNotify("backup-"+id, "Backup failed: "+job.Name, errMsg)
 		} else {
-			onNotify("backup-"+id, "Backup finished: "+job.Name, fmt.Sprintf("%d volume(s) archived", len(artifacts)))
+			onNotify("backup-"+id, i18n.F("Backup finished: %s", job.Name), i18n.F("%d volume(s) archived", len(artifacts)))
 		}
 	}
 	if onProgress != nil {

@@ -13,6 +13,7 @@ function extensions(api = {}) {
     window: events, document: events, state: { tasks: [] },
     api: () => api, $: () => null, toast() {}, esc: String, clearTimeout,
   });
+  vm.runInContext(readFileSync(require.resolve("../frontend/i18n.js"), "utf8"), context);
   vm.runInContext(script + "\nthis.model = EXT;", context);
   context.click = (id, ext) => {
     context.state.view = "extensions";

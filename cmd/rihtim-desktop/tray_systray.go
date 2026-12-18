@@ -12,6 +12,7 @@ import (
 
 	"fyne.io/systray"
 
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/tray"
 )
 
@@ -28,7 +29,8 @@ type systrayIcon struct {
 	given  bool // a view was given
 	shown  bool // the view given is on the menu
 	level  tray.Level
-	iconOn bool // an icon was set
+	iconOn bool   // an icon was set
+	lang   string // the language the menu's fixed items are in
 
 	open, docker, stack, start, stop, keepItem, quitItem *systray.MenuItem
 }
@@ -68,21 +70,22 @@ func (t *systrayIcon) onReady() {
 	systray.SetIcon(t.icons[tray.Idle])
 	systray.SetTitle("Rıhtım")
 	systray.SetTooltip("Rıhtım")
-	t.open = systray.AddMenuItem("Open Rıhtım", "Show the window")
+	t.lang = i18n.Lang()
+	t.open = systray.AddMenuItem(i18n.T("Open Rıhtım"), i18n.T("Show the window"))
 	systray.AddSeparator()
-	t.stack = systray.AddMenuItem("No workspace is open", "The open workspace")
+	t.stack = systray.AddMenuItem(i18n.T("No workspace is open"), i18n.T("The open workspace"))
 	t.stack.Disable()
-	t.start = systray.AddMenuItem("Start all", "Start every service that is on; builds images it lacks")
-	t.stop = systray.AddMenuItem("Stop all", "Stop the stack, keeping its data")
+	t.start = systray.AddMenuItem(i18n.T("Start all"), i18n.T("Start every service that is on; builds images it lacks"))
+	t.stop = systray.AddMenuItem(i18n.T("Stop all"), i18n.T("Stop the stack, keeping its data"))
 	t.start.Disable()
 	t.stop.Disable()
 	systray.AddSeparator()
-	t.docker = systray.AddMenuItem("Docker", "The Docker engine")
+	t.docker = systray.AddMenuItem("Docker", i18n.T("The Docker engine"))
 	t.docker.Disable()
 	systray.AddSeparator()
-	t.keepItem = systray.AddMenuItemCheckbox("Keep running when the window closes",
-		"Closing the window hides it; the stack stays watched, auto-prune and backups go on", t.app.keepInTray())
-	t.quitItem = systray.AddMenuItem("Quit Rıhtım", "Close the window and stop watching")
+	t.keepItem = systray.AddMenuItemCheckbox(i18n.T("Keep running when the window closes"),
+		i18n.T("Closing the window hides it; the stack stays watched, auto-prune and backups go on"), t.app.keepInTray())
+	t.quitItem = systray.AddMenuItem(i18n.T("Quit Rıhtım"), i18n.T("Close the window and stop watching"))
 	systray.SetOnTapped(func() { go t.app.showWindow() })
 
 	t.up.Store(true)
@@ -149,6 +152,10 @@ func (t *systrayIcon) apply() {
 		systray.SetIcon(t.icons[v.Level])
 		t.iconOn, t.level = true, v.Level
 	}
+	if l := i18n.Lang(); l != t.lang {
+		t.lang = l
+		t.retitle()
+	}
 	systray.SetTooltip(v.Tooltip)
 	t.docker.SetTitle(v.Docker)
 	t.stack.SetTitle(v.Stack)
@@ -160,6 +167,25 @@ func (t *systrayIcon) apply() {
 		t.keepItem.Uncheck()
 	}
 	t.shown = true
+}
+
+// retitle writes the menu's fixed items again in the language now in use.
+func (t *systrayIcon) retitle() {
+	for _, it := range []struct {
+		item       *systray.MenuItem
+		title, tip string
+	}{
+		{t.open, "Open Rıhtım", "Show the window"},
+		{t.start, "Start all", "Start every service that is on; builds images it lacks"},
+		{t.stop, "Stop all", "Stop the stack, keeping its data"},
+		{t.keepItem, "Keep running when the window closes", "Closing the window hides it; the stack stays watched, auto-prune and backups go on"},
+		{t.quitItem, "Quit Rıhtım", "Close the window and stop watching"},
+	} {
+		it.item.SetTitle(i18n.T(it.title))
+		it.item.SetTooltip(i18n.T(it.tip))
+	}
+	t.stack.SetTooltip(i18n.T("The open workspace"))
+	t.docker.SetTooltip(i18n.T("The Docker engine"))
 }
 
 func enable(item *systray.MenuItem, on bool) {

@@ -60,10 +60,8 @@ function i18nStatic(root) {
   }
 }
 
-if (typeof document !== "undefined") {
-  document.documentElement.lang = LANG;
-  if (typeof window !== "undefined") window.addEventListener("DOMContentLoaded", () => i18nTellBackend(LANG));
-}
+if (typeof document !== "undefined" && document.documentElement) document.documentElement.lang = LANG;
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("DOMContentLoaded", () => i18nTellBackend(LANG));
 
 if (typeof module !== "undefined") module.exports = { __, LANG, i18nLang };
 if (typeof globalThis !== "undefined") globalThis.__ = __;

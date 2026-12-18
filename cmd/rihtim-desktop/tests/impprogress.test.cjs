@@ -1,6 +1,7 @@
 // Run with node --test cmd/rihtim-desktop/tests/impprogress.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
+require("../frontend/i18n.js");
 const p = require("../frontend/impprogress.js");
 
 test("a copy's steps follow the backend's events, with their times in the log", () => {

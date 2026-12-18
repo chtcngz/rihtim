@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -65,7 +66,7 @@ func (a *App) DockerRemovePath(id, p string) error {
 // DockerUpload asks for files of this computer and puts them in folder dir of a container. It
 // returns their names; none when the dialog was cancelled.
 func (a *App) DockerUpload(id, dir string) ([]string, error) {
-	from, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Files to put in " + docker.CPath(dir)})
+	from, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.F("Files to put in %s", docker.CPath(dir))})
 	if err != nil || len(from) == 0 {
 		return nil, err
 	}
@@ -102,7 +103,7 @@ func (a *App) DockerDownload(id, p string) (string, error) {
 	if dir {
 		name += ".tar"
 	}
-	to, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Save " + p, DefaultFilename: name})
+	to, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: i18n.F("Save %s", p), DefaultFilename: name})
 	if err != nil || to == "" {
 		return "", err
 	}
