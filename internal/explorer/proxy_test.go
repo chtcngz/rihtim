@@ -66,6 +66,13 @@ func (f *fakeEngine) RemoveHelper(_ context.Context, id string) {
 	delete(f.running, id)
 	f.removed = append(f.removed, id)
 }
+func (f *fakeEngine) HelperLogs(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("")), nil
+}
+func (f *fakeEngine) ImageSize(context.Context, string) (int64, bool) { return 42, f.hasImg }
+func (f *fakeEngine) RemoveImageAPI(context.Context, string, bool) error {
+	return nil
+}
 func (f *fakeEngine) InternalContainers(context.Context) ([]string, error) {
 	return f.orphans, nil
 }
@@ -90,6 +97,16 @@ func toolHandler(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "whodb_ce_session", Value: "sess-1", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.SetCookie(w, &http.Cookie{Name: "whodb_csrf", Value: "csrf-1", Path: "/"})
 		fmt.Fprint(w, "logged in")
+	case strings.HasSuffix(r.URL.Path, "/api/query") && r.Header.Get("X-Csrf-Token") == "" && r.Header.Get("Cookie") == "":
+		// Rıhtım's own sign-in with the connection's profile (AutoLogin).
+		b, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(b), `"Id":"db"`) {
+			http.Error(w, "unknown profile", http.StatusBadRequest)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "whodb_ce_session", Value: "sess-1", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: "whodb_csrf", Value: "csrf-1", Path: "/"})
+		fmt.Fprint(w, `{"data":{"LoginWithSourceProfile":{"Status":true}}}`)
 	case strings.HasSuffix(r.URL.Path, "/api/query"):
 		c, err := r.Cookie("whodb_ce_session")
 		if err != nil || c.Value != "sess-1" || r.Header.Get("X-Csrf-Token") != "csrf-1" {
@@ -131,7 +148,7 @@ func openReady(t *testing.T, m *Manager) SessionInfo {
 			ready <- s
 		}
 	}
-	if _, err := m.Open(context.Background(), "abc123"); err != nil {
+	if _, err := m.Open(context.Background(), "abc123", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -185,8 +202,13 @@ func TestOpenStartsToolOnTargetNetwork(t *testing.T) {
 		}
 	}
 	u, _ := url.Parse(s.URL)
-	if u.Hostname() != "127.0.0.1" || !strings.HasPrefix(u.Path, base+"/") || base == "" {
+	if u.Hostname() != "127.0.0.1" || u.Path != base+"/storage-unit" || base == "" {
 		t.Fatalf("url %s, base path %q", s.URL, base)
+	}
+	// Signed in by Rıhtım: the panel's first query already carries the tool's session.
+	resp := do(t, "POST", "http://"+u.Host+base+"/api/query", map[string]string{"Origin": "http://" + u.Host})
+	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != 200 {
+		t.Fatalf("not signed in: %d %s", resp.StatusCode, body)
 	}
 	m.Close(s.ID)
 	if len(eng.removed) != 1 || eng.removed[0] != "helper-1" {
@@ -202,7 +224,7 @@ func TestProxySecurity(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := openReady(t, m)
 	u, _ := url.Parse(s.URL)
-	base := "http://" + u.Host + u.Path // no token
+	base := "http://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit") // no token
 	origin := "http://" + u.Host
 
 	// The first load: the token is checked, kept in the cookie, taken out of the address.
@@ -256,7 +278,7 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := openReady(t, m)
 	u, _ := url.Parse(s.URL)
-	base := "http://" + u.Host + u.Path
+	base := "http://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit")
 
 	resp := do(t, "GET", base, nil)
 	body, _ := io.ReadAll(resp.Body)
@@ -280,7 +302,7 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 	}
 
 	// WebSockets go through, from the proxy's own origin only.
-	ws := "ws://" + u.Host + u.Path + "ws"
+	ws := "ws://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit") + "ws"
 	c, _, err := websocket.DefaultDialer.Dial(ws, http.Header{"Origin": {"http://" + u.Host}})
 	if err != nil {
 		t.Fatal(err)
@@ -331,7 +353,7 @@ func TestNoArchiveOfflineSaysSo(t *testing.T) {
 			got <- s
 		}
 	}
-	if _, err := m.Open(context.Background(), "abc123"); err != nil {
+	if _, err := m.Open(context.Background(), "abc123", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
