@@ -61,6 +61,11 @@ func (a *App) IssueCertificate(req CertRequest) (*certgen.Result, error) {
 	return certgen.Issue(r)
 }
 
+// RootSubject reads the subject of a root certificate, to fill the form with.
+func (a *App) RootSubject(cert string) (*certgen.Subject, error) {
+	return certgen.ReadSubject(cert)
+}
+
 // SavedCert is where a certificate and its key were written.
 type SavedCert struct {
 	Cert string `json:"cert"`

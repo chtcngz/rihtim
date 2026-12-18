@@ -1646,3 +1646,6 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .tl-kv > span:first-child { color: var(--muted); }
 .tl-out .pf-card h2 { display: flex; align-items: center; gap: 6px; }
 .tl-out .pf-card h2 .card-btn + .card-btn { margin-left: 0; }
+.tl-root-info { margin-top: 2px; }
+.tl-root-info .warn, .tl-root-info.warn { color: var(--warn-text); }
+.tl-grid .pf-card > h2 { display: flex; align-items: center; gap: 6px; }

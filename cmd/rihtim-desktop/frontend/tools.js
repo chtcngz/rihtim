@@ -6,11 +6,16 @@
 const TL_TOOLS = [["cert", "Certificate Generator"]];
 const TL_DAYS = [30, 90, 365, 825, 3650];
 const TL_STORE = "rihtim.tools.cert";
+// The subject fields a root fills: the new certificate is usually the root's organization.
+const TL_ROOT_FIELDS = ["o", "ou", "c", "st", "l"];
 
 const TL = {
   tool: "cert",
   form: tlLoadForm(),
   ca: { cert: "", certPath: "", key: "", keyPath: "" },
+  root: null,      // the root certificate's subject (RootSubject), once it is read
+  rootError: "",
+  rootTimer: 0,
   busy: false,
   error: "",
   result: null,
@@ -90,6 +95,7 @@ function tlPemBox(kind, label, placeholder) {
         <button class="btn small-btn" data-tl="pick-${kind}">Choose file…</button>
         ${TL.ca[kind] ? `<button class="btn small-btn" data-tl="clear-${kind}" title="Forget it">Clear</button>` : ""}</div>
       <textarea class="code tl-pem-text" data-tl-ca="${kind}" rows="5" spellcheck="false" placeholder="${placeholder}">${esc(TL.ca[kind])}</textarea>
+      ${kind === "cert" ? `<div id="tl-root-info">${tlRootInfo()}</div>` : ""}
     </div>`;
 }
 
@@ -105,7 +111,7 @@ function tlCert() {
         ${tlPemBox("key", "Private key (.key)", "-----BEGIN RSA PRIVATE KEY-----")}
       </div>
       <div class="pf-card">
-        <h2>Subject</h2>
+        <h2>Subject <button class="btn card-btn" data-tl="fill-root" ${TL.root ? "" : "disabled"} title="Copy O, OU, C, ST and L from the root certificate">Fill from root</button></h2>
         ${tlField("cn", "Common Name (CN)", "api.local")}
         <label class="field tl-san"><span>SAN</span><textarea data-tl-f="sanText" rows="3" spellcheck="false" placeholder="api.local, *.api.local, 127.0.0.1">${esc(f.sanText)}</textarea></label>
         <div class="tl-hint muted small">DNS names, IP addresses or e-mails; separated by commas, spaces or lines. With none, the CN is used.</div>
@@ -131,6 +137,56 @@ function tlCert() {
     </div>
     <div class="pf-cards tl-out">${r ? tlResult(r) : `<div class="pf-card"><h2>Result</h2><span class="muted">The certificate and key appear here.</span></div>`}</div>
   </div></div>`;
+}
+
+function tlRootInfo() {
+  if (TL.rootError) return `<div class="tl-root-info warn small">⚠ ${esc(TL.rootError)}</div>`;
+  const r = TL.root;
+  if (!r) return "";
+  const until = String(r.notAfter || "").slice(0, 10);
+  const expired = until && new Date(r.notAfter) < new Date();
+  return `<div class="tl-root-info small muted">Root: <b>${esc(r.cn || "(no CN)")}</b>${r.o ? " · " + esc(r.o) : ""} · ${expired ? `<span class="warn">expired ${esc(until)}</span>` : "valid until " + esc(until)}${r.isCA ? "" : ' · <span class="warn">not a CA</span>'}</div>`;
+}
+
+// Puts the root's O, OU, C, ST, L in the form (where the root has them), and in the fields on screen
+// without painting the page again, so a textarea being typed in keeps its caret.
+function tlFillFromRoot() {
+  const r = TL.root;
+  if (!r) return 0;
+  let n = 0;
+  for (const k of TL_ROOT_FIELDS) {
+    if (!r[k]) continue;
+    TL.form[k] = r[k];
+    n++;
+    const el = document.querySelector(`[data-tl-f="${k}"]`);
+    if (el) el.value = r[k];
+  }
+  tlSaveForm();
+  tlRefreshGo();
+  return n;
+}
+
+// Reads the root certificate's subject and fills the form with it (a new root only).
+async function tlReadRoot() {
+  const text = TL.ca.cert;
+  const before = TL.root;
+  if (!/-----BEGIN CERTIFICATE-----/.test(text)) {
+    TL.root = null; TL.rootError = "";
+  } else {
+    try {
+      TL.root = await api().RootSubject(text);
+      TL.rootError = "";
+    } catch (e) {
+      TL.root = null;
+      TL.rootError = "Cannot read the root certificate: " + String(e && e.message || e);
+    }
+  }
+  if (TL.ca.cert !== text) return; // changed again meanwhile
+  const info = document.getElementById("tl-root-info");
+  if (info) info.innerHTML = tlRootInfo();
+  const btn = document.querySelector('[data-tl="fill-root"]');
+  if (btn) btn.disabled = !TL.root;
+  if (TL.root && JSON.stringify(TL.root) !== JSON.stringify(before)) tlFillFromRoot();
 }
 
 function tlProblemsHtml(problems) {
@@ -181,6 +237,10 @@ function tlInput(ev) {
     TL.ca[t.dataset.tlCa] = t.value;
     TL.ca[t.dataset.tlCa + "Path"] = "";
     tlRefreshGo();
+    if (t.dataset.tlCa === "cert") {
+      clearTimeout(TL.rootTimer);
+      TL.rootTimer = setTimeout(tlReadRoot, 300);
+    }
   }
 }
 
@@ -199,12 +259,20 @@ async function tlClick(ev) {
       if (!f || !f.path) return;
       TL.ca[kind] = f.text;
       TL.ca[kind + "Path"] = f.path;
-      return paintTools();
+      paintTools();
+      if (kind === "cert") await tlReadRoot();
+      return;
     }
     if (act === "clear-cert" || act === "clear-key") {
       const kind = act.slice(6);
       TL.ca[kind] = ""; TL.ca[kind + "Path"] = "";
+      if (kind === "cert") { TL.root = null; TL.rootError = ""; }
       return paintTools();
+    }
+    if (act === "fill-root") {
+      const n = tlFillFromRoot();
+      if (!n) toast("Nothing to fill", "The root certificate has no O, OU, C, ST or L.");
+      return;
     }
     if (act === "reset") {
       const keep = { days: TL.form.days, keyBits: TL.form.keyBits, chain: TL.form.chain };

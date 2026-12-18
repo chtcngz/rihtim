@@ -233,6 +233,43 @@ func cleanList(in []string) []string {
 	return out
 }
 
+// Subject is the subject of a certificate, to fill the form with (the root's O, OU, C, ST, L).
+type Subject struct {
+	CommonName         string `json:"cn"`
+	Organization       string `json:"o"`
+	OrganizationalUnit string `json:"ou"`
+	Country            string `json:"c"`
+	Province           string `json:"st"`
+	Locality           string `json:"l"`
+	NotAfter           string `json:"notAfter"`
+	IsCA               bool   `json:"isCA"`
+}
+
+// ReadSubject reads the subject of the first certificate of a PEM text.
+func ReadSubject(text string) (*Subject, error) {
+	c, err := ParseCert(text)
+	if err != nil {
+		return nil, err
+	}
+	first := func(v []string) string {
+		if len(v) == 0 {
+			return ""
+		}
+		return v[0]
+	}
+	n := c.Subject
+	return &Subject{
+		CommonName:         n.CommonName,
+		Organization:       first(n.Organization),
+		OrganizationalUnit: first(n.OrganizationalUnit),
+		Country:            first(n.Country),
+		Province:           first(n.Province),
+		Locality:           first(n.Locality),
+		NotAfter:           c.NotAfter.Format(time.RFC3339),
+		IsCA:               c.IsCA,
+	}, nil
+}
+
 // ParseCert reads the first certificate of a PEM text.
 func ParseCert(text string) (*x509.Certificate, error) {
 	rest := []byte(strings.TrimSpace(text))
