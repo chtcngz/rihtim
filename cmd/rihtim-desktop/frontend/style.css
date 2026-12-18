@@ -1575,3 +1575,31 @@ kbd.km-key { padding: 2px 7px; }
   .path-pill { max-width: 220px; }
   .ht-cwd { max-width: 145px; }
 }
+
+/* The screen a new workspace is created under (impprogress.js): the steps, the copy's bar, the log. */
+.imp-lock { cursor: default; user-select: text; }
+.imp-box { width: min(640px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.imp-head { display: flex; align-items: center; gap: 12px; }
+.imp-head .busy-title { flex: 1; margin-bottom: 4px; }
+.imp-clock { font-size: 13px; }
+.imp-target { margin-bottom: 12px; word-break: break-all; }
+.imp-ok { color: var(--green); font-weight: 700; }
+.imp-fail { color: var(--red); font-weight: 700; }
+.imp-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.imp-step { display: flex; gap: 10px; align-items: flex-start; }
+.imp-step.wait { opacity: .55; }
+.imp-icon { width: 16px; flex: none; text-align: center; line-height: 20px; }
+.imp-icon .spinner { color: var(--accent); }
+.imp-step.done .imp-icon { color: var(--green); }
+.imp-step.error .imp-icon, .imp-step.error b { color: var(--red); }
+.imp-body { flex: 1; min-width: 0; }
+.imp-step-row { display: flex; align-items: baseline; gap: 6px; line-height: 20px; }
+.imp-file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-bar { height: 4px; margin: 5px 0 2px; border-radius: 2px; background: rgba(var(--ink), .12); overflow: hidden; }
+.imp-bar span { display: block; height: 100%; background: var(--accent); transition: width .15s linear; }
+.imp-step .warn-text { color: var(--warn-text); margin-top: 2px; }
+.imp-error { margin: 0 0 12px; }
+.imp-log { min-height: 0; display: flex; flex-direction: column; }
+.imp-log summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.imp-log pre { max-height: 180px; overflow: auto; margin: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.imp-actions { margin-top: 14px; align-items: center; gap: 8px; }
