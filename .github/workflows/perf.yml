@@ -100,11 +100,11 @@ jobs:
 
       - name: Clean leftovers of an earlier run
         shell: bash
-        run: scripts/perf-teardown.sh
+        run: bash scripts/perf-teardown.sh
 
       - name: Build the overloaded workspace
         shell: bash
-        run: scripts/perf-setup.sh 2>&1 | tee "$OUT/setup.log"
+        run: bash scripts/perf-setup.sh 2>&1 | tee "$OUT/setup.log"
 
       - name: Build the harness
         shell: bash
@@ -132,7 +132,7 @@ jobs:
       - name: Tear the workspace down
         if: always()
         shell: bash
-        run: scripts/perf-teardown.sh
+        run: bash scripts/perf-teardown.sh
 
       - name: Find the baseline run
         id: base
