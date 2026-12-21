@@ -1,0 +1,92 @@
+# The test gate of pull requests (CLAUDE.md, "Testler"): every PR runs the Go tests (internal, cmd,
+# tools) and the desktop frontend's node tests, and goes red when
+#   - a test fails,
+#   - Go code changed with no Go test changed, or frontend code with no frontend test changed
+#     (the "no-tests-needed" label skips this one, for a refactor or a comment fix), or
+#   - the total Go coverage drops more than 0.1 points below the base branch's.
+#
+# It runs on the self-hosted runners (WSL Ubuntu): runs-on is the repository variable RUNNER_LABELS,
+# a JSON array (Settings → Secrets and variables → Actions → Variables), ["self-hosted","rihtim-wsl"]
+# when it is not set. A PR from a fork runs on GitHub's runners instead: code from outside never
+# runs on the machine. The runner needs git, Docker with Compose ≥ 2.27, and network access to
+# download Go and Node (setup-go, setup-node).
+name: test-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNNER_LABELS || '["self-hosted","rihtim-wsl"]') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Built from the head, before the base is checked out to measure its coverage.
+      - name: Build the gate
+        run: go build -o "$RUNNER_TEMP/testgate" ./tools/testgate
+
+      - name: Vet
+        run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+
+      - name: Go tests (head, with coverage)
+        run: |
+          go test -count=1 ./tools/...
+          go test -count=1 -covermode=set -coverprofile="$RUNNER_TEMP/head.out" ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop
+
+      - name: Frontend tests
+        run: node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
+
+      - name: Tests come with the change
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'no-tests-needed')
+        run: '"$RUNNER_TEMP/testgate" changes -base "$BASE_SHA" -head "$HEAD_SHA"'
+
+      # The base's coverage, measured here on the same runner: no stored baseline to go stale.
+      # If the base's own tests fail, there is nothing to compare with and the step says so.
+      - name: Go coverage of the base
+        id: base
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add -q "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          if go test -count=1 -covermode=set -coverprofile="$RUNNER_TEMP/base.out" ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop > "$RUNNER_TEMP/base.log" 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            tail -n 40 "$RUNNER_TEMP/base.log"
+            echo "::warning::The base branch's tests fail: coverage is not compared."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Coverage does not drop
+        if: github.event_name == 'pull_request' && steps.base.outputs.ok == 'true'
+        run: |
+          "$RUNNER_TEMP/testgate" coverage -base "$RUNNER_TEMP/base.out" -head "$RUNNER_TEMP/head.out" -tolerance 0.1 | tee "$RUNNER_TEMP/coverage.txt"
+          { echo "### Go coverage"; echo; cat "$RUNNER_TEMP/coverage.txt"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up the base worktree
+        if: always()
+        run: git worktree remove --force "$RUNNER_TEMP/base" 2>/dev/null || true
