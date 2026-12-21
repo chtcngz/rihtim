@@ -1,0 +1,143 @@
+# Rıhtım: Claude için çalışma kuralları
+
+Bu dosya, bu repoda çalışan her Claude oturumunun (ve insan katkıcıların) uyduğu kuralları anlatır.
+Genel kurulum ve derleme için [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Testler (zorunlu)
+
+1. **Her yeni geliştirme ve her düzeltme, birim ya da entegrasyon testiyle birlikte gelir.** Davranışı
+   değişen ya da eklenen her kod için o davranışı doğrulayan bir test yazılır. Hata düzeltmesinde önce
+   hatayı yakalayan (düzeltmeden önce kırmızı olan) test yazılır, sonra düzeltme yapılır.
+2. **Performansı etkileyen değişikliklerde yük testi de çalıştırılır** (`scripts/perf-*`). Sıcak yollar,
+   döngüler, I/O, eşzamanlılık, önbellek, Docker/compose çağrıları ve başlangıç süresine dokunan her
+   değişiklik bu kapsamdadır. Sonuçlar (öncesi/sonrası) PR açıklamasına yazılır.
+3. Test eklemeden PR açılmaz. Gerçekten test gerektirmeyen değişiklikler (yalnızca yorum, yeniden
+   adlandırma, davranışı değiştirmeyen refactor) için PR'a `no-tests-needed` etiketi eklenir ve nedeni
+   açıklamada yazılır.
+4. Bir test atlanmaz, devre dışı bırakılmaz, gevşetilmez ya da `t.Skip` ile susturulmaz; yalnızca ortamda
+   gerçekten olmayan bir şey için (Docker yok, Windows'a özgü) koşullu atlama yapılır.
+
+### CI kapısı
+
+`.github/workflows/test-gate.yml` her PR'da self-hosted runner'larda (WSL Ubuntu) çalışır ve şu
+durumlarda PR'ı kırmızı yapar:
+
+- `go vet` ya da herhangi bir Go testi (`internal`, `cmd/rihtim`, `cmd/rihtim-desktop`, `tools`) ya da
+  frontend testi kırılırsa,
+- Go kodu değişip hiçbir `*_test.go` (ya da `testdata/`) değişmemişse; frontend kodu
+  (`cmd/rihtim-desktop/frontend/*.js`) değişip hiçbir `cmd/rihtim-desktop/tests/*.test.cjs`
+  değişmemişse (`no-tests-needed` etiketi bu kontrolü atlar),
+- toplam Go coverage'ı base dalınkinden 0.1 puandan fazla düşerse.
+
+Kontrollerin kendisi `tools/testgate` içindedir; yerelde de çalıştırılabilir:
+
+```bash
+go run ./tools/testgate changes -base origin/main -head HEAD
+go test -covermode=set -coverprofile=/tmp/head.out ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop
+go run ./tools/testgate coverage -base /tmp/base.out -head /tmp/head.out
+```
+
+## Test komutları
+
+```bash
+# PR'dan önce hepsi yeşil olmalı
+go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
+
+# Tek paket / tek test
+go test ./internal/stack -run TestFresh -v
+node --test cmd/rihtim-desktop/tests/logs.test.cjs
+
+# Coverage
+go test -coverprofile=/tmp/c.out ./internal/stack && go tool cover -func=/tmp/c.out | tail -1
+
+# Windows'a özgü terminal kodu (ConPTY) Windows'ta da test edilir
+go test ./internal/hostterm
+
+# Yük testi (performansa dokunan değişikliklerde)
+ls scripts/perf-*   # her betiğin başındaki açıklamaya göre çalıştırılır
+```
+
+Entegrasyon testlerinin bir kısmı Docker ve Docker Compose ≥ 2.27 ister (üretilen compose dosyalarını
+`docker compose` doğrular, `*e2e*_test.go` gerçek konteyner açar). Docker yoksa bu testler kendini atlar.
+
+## Klasör yapısı ve testlerin yeri
+
+| Yer | Ne | Testi |
+| --- | --- | --- |
+| `internal/<paket>/` | Uygulama mantığı (stack, config, generate, importer, plugins, explorer, docker…) | Aynı klasörde `<dosya>_test.go`, aynı paket (`package stack`). Girdi dosyaları `testdata/` altına. |
+| `internal/<paket>/*e2e*_test.go` | Gerçek Docker ile uçtan uca entegrasyon | Docker yoksa `t.Skip("no Docker engine")`; konteynerler `t.Cleanup` ile silinir. |
+| `cmd/rihtim/` | CLI | `cmd/rihtim/*_test.go` |
+| `cmd/rihtim-desktop/*.go` | Masaüstü uygulamasının Go tarafı (Wails) | `cmd/rihtim-desktop/*_test.go` |
+| `cmd/rihtim-desktop/frontend/*.js` | Masaüstü arayüzü (düz JS, paket yöneticisi yok) | `cmd/rihtim-desktop/tests/<ad>.test.cjs`, `node:test` ile |
+| `tools/` | Geliştirme/CI araçları (`testgate`) | Aynı klasörde `_test.go` |
+| `scripts/perf-*` | Yük/performans testleri | — |
+
+## Örnek test kalıpları
+
+**Tablo güdümlü birim testi (Go)**, repodaki genel kalıp:
+
+```go
+func TestClassify(t *testing.T) {
+	cases := map[string]Kind{
+		"internal/stack/stack.go":      GoCode,
+		"internal/stack/stack_test.go": GoTest,
+	}
+	for in, want := range cases {
+		if got := Classify(in); got != want {
+			t.Errorf("Classify(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+```
+
+**Dosya sistemiyle çalışan test**: geçici klasör `t.TempDir()`, girdi dosyaları `testdata/`:
+
+```go
+func TestCopyable(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.yml")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// ...
+}
+```
+
+**Docker gerektiren entegrasyon testi**: ortam yoksa atla, kendi kaynaklarını temizle:
+
+```go
+func TestE2EExplorers(t *testing.T) {
+	if docker.DefaultManager().ActiveClient() == nil {
+		t.Skip("no Docker engine")
+	}
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", "xp-pg").Run() })
+	// ...
+}
+```
+
+**Frontend testi**: `app.js` gibi dosyalardan test edilecek fonksiyonu `vm` ile tek başına çalıştır
+(bkz. `cmd/rihtim-desktop/tests/logs.test.cjs`):
+
+```js
+// Run with node --test cmd/rihtim-desktop/tests/logs.test.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const vm = require("node:vm");
+
+const app = readFileSync(require.resolve("../frontend/app.js"), "utf8");
+const context = vm.createContext({});
+vm.runInContext(app.slice(app.indexOf("const LOG_TIME"), /* ... */) + "\nthis.parseLines = parseLines;", context);
+
+test("JSON lines are records of their own", () => {
+  assert.deepEqual(/* ... */);
+});
+```
+
+## Commit ve PR
+
+- Başlıklar [Conventional Commits](https://www.conventionalcommits.org/) biçiminde (`feat(desktop): …`,
+  `fix(cli): …`). `main`'e her birleşme bir sürüm çıkarır (`build.yml`): `feat` minor, diğerleri patch.
+- PR açıklamasında "Testing" bölümüne hangi testlerin eklendiği ve (gerekiyorsa) yük testi sonuçları yazılır.
