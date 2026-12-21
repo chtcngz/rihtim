@@ -19,7 +19,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 - **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
 - **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
 - **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
-- **Service Explorers** — Open a running PostgreSQL or Redis in WhoDB, or a Kafka in Redpanda Console, in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline from bundled image archives, behind a loopback-only, token-checked proxy.
+- **Service Explorers** — Open a running PostgreSQL or Redis in [datacc](https://hub.docker.com/r/getccapps/datacc), or a Kafka in Redpanda Console, in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline from bundled image archives, updates its tools' images from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
 - **Portable Export** — Package a workspace into a secret-free `.zip` bundle for teammates, or export a standalone Compose project that runs without Rıhtım.
 
 ---

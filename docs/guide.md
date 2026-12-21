@@ -120,22 +120,22 @@ The **Extensions** page installs shared tools in an independent `rihtim-common` 
 
 ## Service Explorers (PostgreSQL, Redis, Kafka)
 
-A running PostgreSQL, Redis or Kafka service has an **Open WhoDB** / **Open Redpanda Console** button in its workspace service page, and an **Open UI** button in **Docker Engine → Containers** (also in its details dialog). It opens the service's own management UI in a panel inside Rıhtım, already signed in with the connection taken from the container's settings:
+A running PostgreSQL, Redis or Kafka service has an **Open datacc** / **Open Redpanda Console** button in its workspace service page, and an **Open UI** button in **Docker Engine → Containers** (also in its details dialog). It opens the service's own management UI in a panel inside Rıhtım, already signed in with the connection taken from the container's settings:
 
 | Service | Tool | Connection taken from |
 |---|---|---|
-| PostgreSQL | WhoDB (`clidey/whodb`) | `POSTGRES_USER` (default `postgres`), `POSTGRES_PASSWORD`, `POSTGRES_DB` (default: the user), bitnami's `POSTGRESQL_*` |
-| Redis / Valkey | WhoDB | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
+| PostgreSQL | datacc (`getccapps/datacc`) | `POSTGRES_USER` (default `postgres`), `POSTGRES_PASSWORD`, `POSTGRES_DB` (default: the user), bitnami's `POSTGRESQL_*` |
+| Redis / Valkey | datacc | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
 | Kafka / Redpanda | Redpanda Console (`redpandadata/console`) | the listener other containers use (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`): `PLAINTEXT`, or `SASL_PLAINTEXT` with `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` (login from the listener's JAAS config, `user_<name>` entries, or bitnami's `KAFKA_CLIENT_USERS`/`KAFKA_CLIENT_PASSWORDS`) |
 
-**When the password is not in the settings or is wrong** (for example a `POSTGRES_PASSWORD_FILE`), nothing fails: PostgreSQL and Redis open at WhoDB's login page with host, user, database and port filled in, and Kafka shows a sign-in form in the panel (mechanism, username, password) that is tried again on **Connect**. SSL/SASL_SSL listeners are not supported.
+**When the password is not in the settings or is wrong** (for example a `POSTGRES_PASSWORD_FILE`), nothing fails: PostgreSQL and Redis open in datacc with host, user, database and port set, and datacc's **Connect** dialog takes the password, and Kafka shows a sign-in form in the panel (mechanism, username, password) that is tried again on **Connect**. SSL/SASL_SSL listeners are not supported.
 
 The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `com.rihtim.internal=true`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only.
 
 **Offline (air-gapped) use.** Nothing is loaded at start. The first time a tool is needed and the engine does not have its image, Rıhtım streams it into the engine from an archive next to the executable:
 
 ```
-<folder of rihtim-desktop>/tools/whodb.tar.gz             # docker save clidey/whodb:latest | gzip > whodb.tar.gz
+<folder of rihtim-desktop>/tools/datacc.tar.gz            # docker save getccapps/datacc:latest | gzip > datacc.tar.gz
 <folder of rihtim-desktop>/tools/redpanda-console.tar.gz  # docker save redpandadata/console:latest | gzip > redpanda-console.tar.gz
 ```
 
@@ -143,7 +143,11 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 
 **Tools → Service UI Images** lists both images with their state and size, and has **Download**, **Load from file…** (a `.tar.gz`, `.tgz` or `.tar` made with `docker save`) and **Remove** buttons.
 
-**Security.** The UI is shown through a reverse proxy that listens on `127.0.0.1` only (a free port), and the tools' ports are published on `127.0.0.1` only. A random 32-byte token is made at each start; every request must carry the session's path (`/api/explorer-proxy/<id>.<HMAC(token,id)>/`), the first load carries the token itself (then kept in an `HttpOnly; SameSite=Strict` cookie), any token given must be right, `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), and cross-site requests other than the panel's own page load are refused with `403` (`Origin`, `Sec-Fetch-Site`). `X-Frame-Options` and `Content-Security-Policy` are removed from the tools' answers so they show in the panel. Because Rıhtım's window is another site than the proxy, the browser keeps no cookie for the panel: the proxy keeps the tool's cookies (WhoDB's session) for it, per session.
+**Updates.** **Check for updates** asks the registry (through the engine, nothing is pulled) whether a newer image is there under the tool's tag: each image then says *Up to date*, *Update available* (its **Download** button becomes **Update**), *Version unknown* (loaded from a file that kept no digest) or that the registry could not be reached (offline). **Update** pulls the newest image; offline, **Load from file…** with an archive of a newer version (another tag of the same image, e.g. `getccapps/datacc:0.6.0`) makes it the image that is run. UIs opened from then on use the new image.
+
+**Where images are pulled from.** Pulls never go to Docker Hub when a registry is set up: the registry chosen on that screen (it may carry a path, e.g. `nexus.example.com:8082/dockerhub`), else every registry `docker login` signed in to (read from the Docker CLI's `config.json`, its credential helpers included), tried in order, and only when there is none, Docker Hub. The image is pulled as `<registry>/getccapps/datacc:latest` with that login and named `getccapps/datacc:latest` in the engine. The screen shows where pulls go and which registries are logged in, and while a pull runs, where it pulls from, its layers and the megabytes downloaded (the panel shows the same when a UI pulls its image on opening).
+
+**Security.** The UI is shown through a reverse proxy that listens on `127.0.0.1` only (a free port), and the tools' ports are published on `127.0.0.1` only. A random 32-byte token is made at each start; every request must carry the session's path (`/api/explorer-proxy/<id>.<HMAC(token,id)>/`), the first load carries the token itself (then kept in an `HttpOnly; SameSite=Strict` cookie), any token given must be right, `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), and cross-site requests other than the panel's own page load are refused with `403` (`Origin`, `Sec-Fetch-Site`). `X-Frame-Options` and `Content-Security-Policy` are removed from the tools' answers so they show in the panel. Because Rıhtım's window is another site than the proxy, the browser keeps no cookie for the panel: the proxy keeps the tool's cookies for it, per session. datacc is started with a random `AUTH_TOKEN` per session that only the proxy adds to its requests (`X-Auth-Token`), so its loopback port answers no other program, and it serves at its root: the proxy takes the session's path off its requests.
 
 ## System Tray & Appearance
 

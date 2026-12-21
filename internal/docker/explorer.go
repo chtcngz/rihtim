@@ -183,15 +183,6 @@ func (c *Client) ImageLoad(ctx context.Context, archive io.Reader) ([]string, er
 	}
 }
 
-// ImagePull pulls name:tag from its registry (for an engine that is online and has no archive).
-func (c *Client) ImagePull(ctx context.Context, ref string) error {
-	name, tag := ref, "latest"
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		name, tag = ref[:i], ref[i+1:]
-	}
-	return c.ensureImage(ctx, name, tag)
-}
-
 // HelperSpec is a helper container to run: its image and settings, the network it joins and the
 // one port of it published on the engine's loopback, on a port the engine picks.
 type HelperSpec struct {

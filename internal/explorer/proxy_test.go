@@ -30,6 +30,15 @@ type fakeEngine struct {
 	removed []string
 	orphans []string
 	hasImg  bool
+	// pulls: what was pulled; pullErr: per source, the pull's error; tags: src -> ref named;
+	// digests: the engine's image's RepoDigests; remote: per source, the registry's digest.
+	pulls   []string
+	pullErr map[string]error
+	tags    map[string]string
+	digests []string
+	remote  map[string]string
+	// authToken: the AUTH_TOKEN the last tool was started with.
+	authToken string
 }
 
 func (f *fakeEngine) ContainerDetailsAPI(_ context.Context, id string) (docker.ContainerDetails, error) {
@@ -47,11 +56,47 @@ func (f *fakeEngine) ImageExists(context.Context, string) bool { return f.hasImg
 func (f *fakeEngine) ImageLoad(context.Context, io.Reader) ([]string, error) {
 	return nil, errors.New("not here")
 }
-func (f *fakeEngine) ImagePull(context.Context, string) error { return errors.New("offline") }
+func (f *fakeEngine) ImagePull(_ context.Context, ref string, progress func(docker.PullProgress)) error {
+	f.mu.Lock()
+	f.pulls = append(f.pulls, ref)
+	err, ok := f.pullErr[ref]
+	f.mu.Unlock()
+	if !ok {
+		return errors.New("offline")
+	}
+	if err == nil && progress != nil {
+		progress(docker.PullProgress{Ref: ref, Layers: 2, Done: 1, Current: 1 << 20, Total: 4 << 20, Status: "Downloading"})
+		progress(docker.PullProgress{Ref: ref, Layers: 2, Done: 2, Current: 4 << 20, Total: 4 << 20, Status: "Pull complete"})
+	}
+	return err
+}
+func (f *fakeEngine) ImageTag(_ context.Context, src, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tags == nil {
+		f.tags = map[string]string{}
+	}
+	f.tags[src] = ref
+	return nil
+}
+func (f *fakeEngine) ImageRepoDigests(context.Context, string) ([]string, error) {
+	return f.digests, nil
+}
+func (f *fakeEngine) RegistryDigest(_ context.Context, ref string) (string, error) {
+	if d, ok := f.remote[ref]; ok {
+		return d, nil
+	}
+	return "", errors.New("dial tcp: lookup registry: no such host")
+}
 func (f *fakeEngine) RunHelper(_ context.Context, spec docker.HelperSpec) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.specs = append(f.specs, spec)
+	for _, e := range spec.Env {
+		if v, ok := strings.CutPrefix(e, "AUTH_TOKEN="); ok {
+			f.authToken = v
+		}
+	}
 	id := fmt.Sprintf("helper-%d", len(f.specs))
 	f.running[id] = true
 	return id, nil
@@ -79,62 +124,64 @@ func (f *fakeEngine) InternalContainers(context.Context) ([]string, error) {
 
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
-// toolHandler stands for WhoDB: a page that forbids framing, a session cookie, a CSRF cookie
-// wanted back in a header, and a WebSocket echo.
-func toolHandler(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case strings.HasSuffix(r.URL.Path, "/ws"):
-		c, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
+// toolHandler stands for datacc: it serves at its root (the proxy takes its base path off), its API
+// wants the session's AUTH_TOKEN in X-Auth-Token, its page forbids framing; a cookie the proxy keeps
+// for it, and a WebSocket echo.
+func toolHandler(token *string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, proxyPrefix) {
+			http.Error(w, "the base path reached the tool: "+r.URL.Path, http.StatusNotFound)
 			return
 		}
-		defer c.Close()
-		mt, msg, err := c.ReadMessage()
-		if err == nil {
-			_ = c.WriteMessage(mt, append([]byte("echo:"), msg...))
+		switch {
+		case r.URL.Path == "/ws":
+			c, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			mt, msg, err := c.ReadMessage()
+			if err == nil {
+				_ = c.WriteMessage(mt, append([]byte("echo:"), msg...))
+			}
+		case r.URL.Path == "/login":
+			http.SetCookie(w, &http.Cookie{Name: "tool_session", Value: "sess-1", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			fmt.Fprint(w, "logged in")
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			if *token == "" || r.Header.Get("X-Auth-Token") != *token {
+				http.Error(w, `{"error":{"code":"UNAUTHORIZED"}}`, http.StatusUnauthorized)
+				return
+			}
+			if strings.Contains(r.Header.Get("Cookie"), tokenCookie) {
+				http.Error(w, "the proxy's cookie leaked", http.StatusTeapot)
+				return
+			}
+			c, _ := r.Cookie("tool_session")
+			sess := ""
+			if c != nil {
+				sess = c.Value
+			}
+			fmt.Fprintf(w, "ok %s host=%s session=%s", r.URL.Path, r.Host, sess)
+		default:
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+			fmt.Fprint(w, `<html><script src="./assets/app.js"></script>tool</html>`)
 		}
-	case strings.HasSuffix(r.URL.Path, "/login"):
-		http.SetCookie(w, &http.Cookie{Name: "whodb_ce_session", Value: "sess-1", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		http.SetCookie(w, &http.Cookie{Name: "whodb_csrf", Value: "csrf-1", Path: "/"})
-		fmt.Fprint(w, "logged in")
-	case strings.HasSuffix(r.URL.Path, "/api/query") && r.Header.Get("X-Csrf-Token") == "" && r.Header.Get("Cookie") == "":
-		// Rıhtım's own sign-in with the connection's profile (AutoLogin).
-		b, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(b), `"Id":"db"`) {
-			http.Error(w, "unknown profile", http.StatusBadRequest)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: "whodb_ce_session", Value: "sess-1", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		http.SetCookie(w, &http.Cookie{Name: "whodb_csrf", Value: "csrf-1", Path: "/"})
-		fmt.Fprint(w, `{"data":{"LoginWithSourceProfile":{"Status":true}}}`)
-	case strings.HasSuffix(r.URL.Path, "/api/query"):
-		c, err := r.Cookie("whodb_ce_session")
-		if err != nil || c.Value != "sess-1" || r.Header.Get("X-Csrf-Token") != "csrf-1" {
-			http.Error(w, "unauthenticated", http.StatusUnauthorized)
-			return
-		}
-		if r.Header.Get("Cookie") != "" && strings.Contains(r.Header.Get("Cookie"), tokenCookie) {
-			http.Error(w, "the proxy's cookie leaked", http.StatusTeapot)
-			return
-		}
-		fmt.Fprintf(w, "ok host=%s", r.Host)
-	default:
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		fmt.Fprint(w, "<html>tool</html>")
 	}
 }
 
 func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	t.Helper()
-	tool := httptest.NewServer(http.HandlerFunc(toolHandler))
+	eng := &fakeEngine{hasImg: true, running: map[string]bool{}}
+	tool := httptest.NewServer(toolHandler(&eng.authToken))
 	t.Cleanup(tool.Close)
-	eng := &fakeEngine{tool: tool, hasImg: true, running: map[string]bool{}}
+	eng.tool = tool
 	eng.target = target("postgres:16", map[string]string{"POSTGRES_PASSWORD": "pw"})
 	m, err := NewManager(func() (Engine, error) { return eng, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.LoggedIn = func() []string { return nil } // not this computer's docker login
 	t.Cleanup(m.Shutdown)
 	return m, eng
 }
@@ -192,23 +239,26 @@ func TestOpenStartsToolOnTargetNetwork(t *testing.T) {
 		t.Fatalf("helpers: %d", len(eng.specs))
 	}
 	spec := eng.specs[0]
-	if spec.Network != "shop_default" || spec.Port != "8080" || spec.Image != whodbImage {
-		t.Fatalf("spec: %+v", spec)
+	if spec.Network != "shop_default" || spec.Port != "8080" || spec.Image != dataccImage || s.Tool != "datacc" {
+		t.Fatalf("spec: %+v, tool %q", spec, s.Tool)
 	}
-	var base string
-	for _, e := range spec.Env {
-		if v, ok := strings.CutPrefix(e, "WHODB_BASE_PATH="); ok {
-			base = v
+	env := strings.Join(spec.Env, "\n")
+	for _, want := range []string{"PG_HOST=shop-db-1", "PG_PASSWORD=pw", "AUTH_TOKEN="} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env lacks %q:\n%s", want, env)
 		}
 	}
-	u, _ := url.Parse(s.URL)
-	if u.Hostname() != "127.0.0.1" || u.Path != base+"/storage-unit" || base == "" {
-		t.Fatalf("url %s, base path %q", s.URL, base)
+	if len(eng.authToken) < 32 {
+		t.Fatalf("auth token %q", eng.authToken)
 	}
-	// Signed in by Rıhtım: the panel's first query already carries the tool's session.
-	resp := do(t, "POST", "http://"+u.Host+base+"/api/query", map[string]string{"Origin": "http://" + u.Host})
-	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != 200 {
-		t.Fatalf("not signed in: %d %s", resp.StatusCode, body)
+	u, _ := url.Parse(s.URL)
+	if u.Hostname() != "127.0.0.1" || !strings.HasPrefix(u.Path, proxyPrefix+s.ID+".") || !strings.HasSuffix(u.Path, "/") {
+		t.Fatalf("url %s", s.URL)
+	}
+	// datacc's API through the proxy: the base path taken off, its token added by the proxy alone.
+	resp := do(t, "POST", "http://"+u.Host+u.Path+"api/query", map[string]string{"Origin": "http://" + u.Host})
+	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != 200 || !strings.HasPrefix(string(body), "ok /api/query") {
+		t.Fatalf("api: %d %s", resp.StatusCode, body)
 	}
 	m.Close(s.ID)
 	if len(eng.removed) != 1 || eng.removed[0] != "helper-1" {
@@ -220,11 +270,76 @@ func TestOpenStartsToolOnTargetNetwork(t *testing.T) {
 	}
 }
 
+// The tool's own port answers no one without the session's token, which only the proxy has.
+func TestToolPortWantsTheProxysToken(t *testing.T) {
+	m, eng := newTestManager(t)
+	openReady(t, m)
+	resp, err := http.Get(eng.tool.URL + "/api/session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the tool answered %d without its token", resp.StatusCode)
+	}
+}
+
+// A tool that serves under the base path (BasePather, as Redpanda Console) gets it as it is, and is
+// given no token.
+func TestBasePatherKeepsThePrefix(t *testing.T) {
+	var gotPath string
+	tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		if r.Header.Get("X-Auth-Token") != "" {
+			http.Error(w, "a token it does not take", http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, "console")
+	}))
+	t.Cleanup(tool.Close)
+	eng := &fakeEngine{tool: tool, hasImg: true, running: map[string]bool{}}
+	eng.target = target("apache/kafka:3.9.0", nil)
+	m, err := NewManager(func() (Engine, error) { return eng, nil }, kafkaProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Shutdown)
+	m.LoggedIn = func() []string { return nil }
+	ready := make(chan SessionInfo, 8)
+	m.OnStatus = func(s SessionInfo) {
+		if s.Phase == PhaseReady || s.Phase == PhaseError {
+			ready <- s
+		}
+	}
+	if _, err := m.Open(context.Background(), "abc123", nil); err != nil {
+		t.Fatal(err)
+	}
+	var s SessionInfo
+	select {
+	case s = <-ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no status")
+	}
+	if s.Phase != PhaseReady {
+		// Verify asks the console for brokers; this one is not a console: its own error is fine,
+		// but the path it was asked under must still be the base path.
+		if !strings.HasPrefix(gotPath, proxyPrefix) {
+			t.Fatalf("asked at %q: %+v", gotPath, s)
+		}
+		return
+	}
+	u, _ := url.Parse(s.URL)
+	resp := do(t, "GET", "http://"+u.Host+u.Path+"topics", nil)
+	if resp.StatusCode != 200 || gotPath != u.Path+"topics" {
+		t.Fatalf("%d at %q", resp.StatusCode, gotPath)
+	}
+}
+
 func TestProxySecurity(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := openReady(t, m)
 	u, _ := url.Parse(s.URL)
-	base := "http://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit") // no token
+	base := "http://" + u.Host + u.Path // no token
 	origin := "http://" + u.Host
 
 	// The first load: the token is checked, kept in the cookie, taken out of the address.
@@ -278,11 +393,11 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := openReady(t, m)
 	u, _ := url.Parse(s.URL)
-	base := "http://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit")
+	base := "http://" + u.Host + u.Path
 
 	resp := do(t, "GET", base, nil)
 	body, _ := io.ReadAll(resp.Body)
-	if string(body) != "<html>tool</html>" {
+	if !strings.Contains(string(body), "tool</html>") {
 		t.Fatalf("body %q", body)
 	}
 	for _, h := range []string{"X-Frame-Options", "Content-Security-Policy"} {
@@ -290,19 +405,20 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 			t.Errorf("%s kept", h)
 		}
 	}
-	// The tool's cookies stay with the proxy, which sends them back (and the CSRF one as its header).
+	// The tool's cookies stay with the proxy, which sends them back.
 	resp = do(t, "POST", base+"login", map[string]string{"Origin": "http://" + u.Host})
 	if resp.Header.Get("Set-Cookie") != "" {
 		t.Fatalf("the tool's cookie reached the window: %q", resp.Header.Get("Set-Cookie"))
 	}
-	resp = do(t, "POST", base+"api/query", map[string]string{"Origin": "http://" + u.Host, "Cookie": tokenCookie + "=" + m.tokenHex})
+	// A token the window sends is never the tool's: the proxy's is.
+	resp = do(t, "POST", base+"api/query", map[string]string{"Origin": "http://" + u.Host, "Cookie": tokenCookie + "=" + m.tokenHex, "X-Auth-Token": "forged"})
 	body, _ = io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || string(body) != "ok host="+u.Host {
+	if resp.StatusCode != 200 || string(body) != "ok /api/query host="+u.Host+" session=sess-1" {
 		t.Fatalf("query: %d %q", resp.StatusCode, body)
 	}
 
 	// WebSockets go through, from the proxy's own origin only.
-	ws := "ws://" + u.Host + strings.TrimSuffix(u.Path, "storage-unit") + "ws"
+	ws := "ws://" + u.Host + u.Path + "ws"
 	c, _, err := websocket.DefaultDialer.Dial(ws, http.Header{"Origin": {"http://" + u.Host}})
 	if err != nil {
 		t.Fatal(err)
@@ -315,6 +431,20 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 	}
 	if _, resp, err := websocket.DefaultDialer.Dial(ws, http.Header{"Origin": {"https://evil.example"}}); err == nil || resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("foreign websocket was not refused: %v", err)
+	}
+}
+
+func TestStripBase(t *testing.T) {
+	cases := map[[2]string]string{
+		{"/api/explorer-proxy/a.b/api/query", "/api/explorer-proxy/a.b"}:   "/api/query",
+		{"/api/explorer-proxy/a.b/", "/api/explorer-proxy/a.b"}:            "/",
+		{"/api/explorer-proxy/a.b", "/api/explorer-proxy/a.b"}:             "/",
+		{"/api/explorer-proxy/a.b/assets/x.js", "/api/explorer-proxy/a.b"}: "/assets/x.js",
+	}
+	for in, want := range cases {
+		if got := stripBase(in[0], in[1]); got != want {
+			t.Errorf("stripBase(%q) = %q, want %q", in[0], got, want)
+		}
 	}
 }
 
@@ -347,6 +477,7 @@ func TestNoArchiveOfflineSaysSo(t *testing.T) {
 	m, eng := newTestManager(t)
 	eng.hasImg = false
 	m.Dirs = []string{t.TempDir()}
+	m.LoggedIn = func() []string { return nil }
 	got := make(chan SessionInfo, 8)
 	m.OnStatus = func(s SessionInfo) {
 		if s.Phase == PhaseError {
@@ -358,7 +489,7 @@ func TestNoArchiveOfflineSaysSo(t *testing.T) {
 	}
 	select {
 	case s := <-got:
-		if !strings.Contains(s.Error, "tools/whodb.tar.gz") {
+		if !strings.Contains(s.Error, "tools/datacc.tar.gz") {
 			t.Fatalf("error %q", s.Error)
 		}
 	case <-time.After(5 * time.Second):

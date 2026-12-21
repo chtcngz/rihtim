@@ -1,4 +1,4 @@
-// Service explorers (explorer.go, internal/explorer): a PostgreSQL's or a Redis' WhoDB, a Kafka's
+// Service explorers (explorer.go, internal/explorer): a PostgreSQL's or a Redis' datacc, a Kafka's
 // Redpanda Console, run beside the service and shown in a panel over the screen, in an iframe of
 // the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
 // closing a tab stops and removes the tool's container. Sessions are tabs of the one panel.
@@ -40,7 +40,7 @@ const expKind = (type) => EXP_KINDS[type] || { label: type, icon: IC.external };
 function explorerButton(c, cls = "icon-btn") {
   if (!c || !c.explorerType || c.state !== "running") return "";
   const k = expKind(c.explorerType);
-  const tool = c.explorerType === "kafka" ? "Redpanda Console" : "WhoDB";
+  const tool = c.explorerType === "kafka" ? "Redpanda Console" : "datacc";
   return `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>`;
 }
 
@@ -174,7 +174,7 @@ function paintExplorer() {
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh]");
+  const el = ev.target.closest("[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-reg-save]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
@@ -189,6 +189,8 @@ document.addEventListener("click", (ev) => {
   if (d.xpPull) return xpImageOp("pull", d.xpPull);
   if (d.xpRmi) return xpImageOp("remove", d.xpRmi);
   if (d.xpImgsRefresh !== undefined) return xpLoadImages();
+  if (d.xpCheck !== undefined) return xpCheckUpdates();
+  if (d.xpRegSave !== undefined) { const i = document.getElementById("xp-registry"); return xpSetRegistry(i ? i.value.trim() : ""); }
   if (d.xpRetry) { const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry); if (s) closeExplorer(s.id); return openExplorer(d.xpRetry); }
   if (d.xpTab) { XP.active = d.xpTab; return paintExplorer(); }
   if (d.xpHide !== undefined) return showExplorer(false);
@@ -223,11 +225,61 @@ document.addEventListener("submit", async (ev) => {
 
 // --- the tools' images (Tools → Service UI Images) ---------------------------------------------------
 
-const XI = { list: null, error: "", busy: {} }; // busy: image -> "pull" | "load" | "remove"
+// busy: image -> "pull" | "load" | "remove"; pull: image -> its last explorer:pull status; updates:
+// image -> what the registry said (CheckExplorerImageUpdates); sources: where pulls go.
+const XI = { list: null, error: "", busy: {}, pull: {}, updates: {}, checking: false, sources: null };
+const XI_REGISTRY = "rihtim.explorer.registry";
+
+// The registry chosen on this screen is the backend's from the start (a pull may come before the
+// screen is opened).
+function xpRegistry() {
+  try { return localStorage.getItem(XI_REGISTRY) || ""; } catch (e) { return ""; }
+}
+
+// Where a pull goes, said as the developer reads it: "docker.io" is Docker Hub.
+function xpRegistryName(r) {
+  return !r || r === "docker.io" ? "Docker Hub" : r;
+}
+
+// A pull's progress as a percent (null: the registry said no sizes yet).
+function xpPullPercent(p) {
+  if (!p || p.phase !== "pulling") return null;
+  if (p.total > 0) return Math.max(0, Math.min(100, Math.round((p.current / p.total) * 100)));
+  if (p.layers > 0) return Math.round((p.done / p.layers) * 100);
+  return null;
+}
+
+function xpMB(n) {
+  return (n / 1048576).toFixed(1) + " MB";
+}
+
+// A pull's status in a line: from where, how many layers, how many bytes.
+function xpPullLine(p) {
+  if (!p) return "";
+  const from = xpRegistryName(p.registry) + (p.loggedIn ? " " + __("(logged in)") : "");
+  if (p.phase === "error") return __("Could not pull from {0}: {1}", from, p.error || "");
+  if (p.phase === "done") return __("Pulled from {0}", from);
+  const parts = [__("Pulling from {0}", from)];
+  if (p.layers > 0) parts.push(__("{0}/{1} layers", p.done, p.layers));
+  if (p.total > 0) parts.push(`${xpMB(p.current)} / ${xpMB(p.total)}`);
+  return parts.join(" · ");
+}
+
+// What the registry said of an installed image, as a badge (and its tooltip).
+function xpUpdateBadge(u) {
+  if (!u) return "";
+  const where = xpRegistryName(u.registry);
+  if (u.error) return `<span class="st-badge" title="${esc(u.error)}">${esc(__("Could not check {0}", where))}</span>`;
+  if (u.newer) return `<span class="st-badge warn" title="${esc(u.remote || "")}">${esc(__("Update available"))}</span>`;
+  if (u.unknown) return `<span class="st-badge" title="${esc(__("Loaded from a file: its version cannot be compared with {0}'s", where))}">${esc(__("Version unknown"))}</span>`;
+  return `<span class="st-badge run" title="${esc(u.local || "")}">${esc(__("Up to date"))}</span>`;
+}
 
 async function xpLoadImages() {
   try {
-    XI.list = await api().ExplorerImages();
+    const [list, sources] = await Promise.all([api().ExplorerImages(), api().ExplorerPullSources().catch(() => null)]);
+    XI.list = list;
+    XI.sources = sources;
     XI.error = "";
   } catch (e) {
     XI.error = String(e);
@@ -235,19 +287,50 @@ async function xpLoadImages() {
   if (typeof paintTools === "function") paintTools();
 }
 
+// Asks the registry whether the installed images have newer versions (offline: each says so).
+async function xpCheckUpdates() {
+  if (XI.checking) return;
+  XI.checking = true;
+  if (typeof paintTools === "function") paintTools();
+  try {
+    XI.updates = {};
+    for (const u of (await api().CheckExplorerImageUpdates()) || []) XI.updates[u.image] = u;
+  } catch (e) {
+    toast(__("Could not check for updates"), String(e), "error");
+  } finally {
+    XI.checking = false;
+    if (typeof paintTools === "function") paintTools();
+  }
+}
+
+async function xpSetRegistry(value) {
+  try { localStorage.setItem(XI_REGISTRY, value); } catch (e) { /* private mode */ }
+  try {
+    XI.sources = await api().SetExplorerRegistry(value);
+  } catch (e) {
+    toast(__("Could not set the registry"), String(e), "error");
+  }
+  XI.updates = {};
+  if (typeof paintTools === "function") paintTools();
+}
+
 // op: pull, load (from a file the developer chooses), remove. then: a container whose UI is opened
 // again once the image is there (from the panel's error).
 async function xpImageOp(op, image, then) {
   XI.busy[image] = op;
+  delete XI.pull[image];
   if (typeof paintTools === "function") paintTools();
   try {
-    if (op === "pull") await api().PullExplorerImage(image);
-    else if (op === "remove") await api().RemoveExplorerImage(image);
+    if (op === "pull") {
+      await api().PullExplorerImage(image);
+      toast(__("Image downloaded"), (XI.pull[image] && XI.pull[image].source) || image);
+    } else if (op === "remove") await api().RemoveExplorerImage(image);
     else {
       const ref = await api().LoadExplorerImageFile(image);
       if (!ref) return; // no file chosen
       toast(__("Image loaded"), ref);
     }
+    delete XI.updates[image];
     if (then) {
       const old = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === then);
       if (old) closeExplorer(old.id);
@@ -261,24 +344,45 @@ async function xpImageOp(op, image, then) {
   }
 }
 
+function xpSourcesHTML() {
+  const s = XI.sources;
+  if (!s) return "";
+  const from = (s.from || []).map((r) => `<span class="mono">${esc(xpRegistryName(r))}</span>`).join(", ");
+  const logged = (s.loggedIn || []).length
+    ? __("Logged in with docker login: {0}", (s.loggedIn || []).map((r) => `<span class="mono">${esc(r)}</span>`).join(", "))
+    : __("No registry logged in with docker login: images come from Docker Hub.");
+  return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${__("Where images are pulled from")}</h2></div>
+    <div class="small">${__("Pulls go to: {0}", from)}</div>
+    <div class="dim small">${logged}</div>
+    <div class="row"><input id="xp-registry" class="mono" style="flex:1" placeholder="${esc(__("Registry (and path) to pull through, e.g. nexus.example.com:8082 · empty: the ones logged in"))}" value="${esc(s.chosen || "")}">
+      <button class="btn" data-xp-reg-save>${__("Save")}</button></div></div>`;
+}
+
 function xpImagesHTML() {
   const kinds = (list) => list.map((t) => expKind(t).label).join(", ");
   const rows = (XI.list || []).map((t) => {
     const b = XI.busy[t.image];
+    const u = XI.updates[t.image];
+    const p = XI.pull[t.image];
     const status = t.installed
-      ? `<span class="st-badge run">${__("Installed")}</span><span class="dim small mono">${bytes(t.size)}${t.ref !== t.image ? ` · ${esc(t.ref)}` : ""}</span>`
+      ? `<span class="st-badge run">${__("Installed")}</span><span class="dim small mono">${bytes(t.size)}${t.ref !== t.image ? ` · ${esc(t.ref)}` : ""}</span>${xpUpdateBadge(u)}`
       : `<span class="st-badge stop">${__("Not installed")}</span>`;
     const archive = t.archive ? `<div class="dim small">${__("Archive next to Rıhtım: {0} (loaded from it when first needed)", `<span class="mono selectable">${esc(t.archive)}</span>`)}</div>`
       : `<div class="dim small">${__("No archive at {0} next to Rıhtım: it is downloaded when first needed, if this computer is online.", `<span class="mono">${esc(t.expected)}</span>`)}</div>`;
+    const pct = xpPullPercent(p);
+    const progress = p && (b === "pull" || p.phase === "error")
+      ? `<div class="bk-progress"><div class="bk-prog-line small ${p.phase === "error" ? "warn" : "dim"}">${esc(xpPullLine(p))}</div>${pct !== null ? `<div class="bk-prog-bar"><div style="width:${pct}%"></div></div>` : ""}</div>` : "";
+    const pullLabel = u && u.newer ? __("Update") : __("Download");
     return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${esc(t.tool)}</h2><span class="dim small">${esc(__("for {0}", kinds(t.for)))}</span><span class="spacer" style="flex:1"></span>${status}</div>
-      <div class="mono small">${esc(t.image)}</div>${archive}
+      <div class="mono small">${esc(t.image)}</div>${archive}${progress}
       <div class="row">${b ? `<span class="spinner"></span><span class="dim">${b === "pull" ? __("Downloading…") : b === "load" ? __("Loading…") : __("Removing…")}</span>` : `
-        <button class="btn" data-xp-pull="${esc(t.image)}" title="${esc(__("docker pull {0}: needs internet", t.image))}">${IC.download}${__("Download")}</button>
+        <button class="btn${u && u.newer ? " primary" : ""}" data-xp-pull="${esc(t.image)}" title="${esc(__("docker pull {0}: needs internet", t.image))}">${IC.download}${pullLabel}</button>
         <button class="btn" data-xp-loadfile="${esc(t.image)}" title="${__("Load docker save's archive (.tar.gz or .tar) of it, offline")}">${IC.upload}${__("Load from file…")}</button>
         ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div></div>`;
   }).join("");
   return `<div class="scroll"><div class="xp-imgs">
-    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL, a Redis or a Kafka with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button></p>
+    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL, a Redis or a Kafka with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
+    ${xpSourcesHTML()}
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;
 }
@@ -289,6 +393,12 @@ document.addEventListener("keydown", (ev) => {
 
 if (window.runtime) {
   window.runtime.EventsOn("explorer:status", onExplorerStatus);
+  // A pull of a tool's image: where from, how far (Tools → Service UI Images).
+  window.runtime.EventsOn("explorer:pull", (p) => {
+    XI.pull[p.image] = p;
+    if (state.view === "tools" && typeof paintTools === "function") paintTools();
+  });
+  if (xpRegistry()) api().SetExplorerRegistry(xpRegistry()).catch(() => {});
   // A page loaded again: the sessions still open are the backend's; their tools are closed, the
   // panel's state being gone with the page.
   api().ExplorerSessions().then((list) => { for (const s of list || []) api().CloseExplorer(s.id).catch(() => {}); }).catch(() => {});

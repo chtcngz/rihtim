@@ -37,6 +37,7 @@ func (a *App) startExplorers(ctx context.Context) {
 		return
 	}
 	m.OnStatus = func(s explorer.SessionInfo) { runtime.EventsEmit(ctx, "explorer:status", s) }
+	m.OnPull = func(p explorer.PullStatus) { runtime.EventsEmit(ctx, "explorer:pull", p) }
 	a.explorers = m
 	docker.SetExplorerDetector(m.Detect)
 	go func() {
@@ -110,6 +111,35 @@ func (a *App) PullExplorerImage(image string) error {
 	err := a.explorers.PullImage(ctx, image)
 	a.recordAudit("pull", image, auditStatus(err), 0, "service explorer image")
 	return err
+}
+
+// ExplorerPullSources are where the tools' images are pulled from: the registry chosen, those docker
+// login signed in to, else Docker Hub.
+func (a *App) ExplorerPullSources() (explorer.PullSources, error) {
+	if a.explorers == nil {
+		return explorer.PullSources{}, errors.New("service explorers are unavailable")
+	}
+	return a.explorers.Sources(), nil
+}
+
+// SetExplorerRegistry chooses the registry (and path) the tools' images are pulled through; ""
+// for the ones docker login signed in to.
+func (a *App) SetExplorerRegistry(registry string) (explorer.PullSources, error) {
+	if a.explorers == nil {
+		return explorer.PullSources{}, errors.New("service explorers are unavailable")
+	}
+	a.explorers.SetRegistry(registry)
+	return a.explorers.Sources(), nil
+}
+
+// CheckExplorerImageUpdates asks the registry whether newer images of the tools are there.
+func (a *App) CheckExplorerImageUpdates() ([]explorer.ToolUpdate, error) {
+	if a.explorers == nil {
+		return nil, errors.New("service explorers are unavailable")
+	}
+	ctx, cancel := a.withTimeout(45 * time.Second)
+	defer cancel()
+	return a.explorers.CheckUpdates(ctx)
 }
 
 // LoadExplorerImageFile asks for an image archive (docker save's .tar or .tar.gz) and loads it as

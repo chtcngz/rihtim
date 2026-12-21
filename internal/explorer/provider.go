@@ -1,4 +1,4 @@
-// Package explorer opens a service's own management UI inside Rıhtım, offline: WhoDB for a
+// Package explorer opens a service's own management UI inside Rıhtım, offline: datacc for a
 // PostgreSQL or a Redis, Redpanda Console for a Kafka. The tool runs as a helper container next to
 // the service, on the service's Docker network (its port needs not be published), with the
 // connection already set from the service's own settings; Rıhtım shows it in a panel through a
@@ -38,7 +38,7 @@ type ExplorerProvider interface {
 	// environment. It is also asked of a listed container, with no environment.
 	Detect(target Target) bool
 	// ImageSpec is the tool's image and the archive it is loaded from where the engine has not got
-	// it ("tools/whodb.tar.gz"), relative to Rıhtım's own folder (or absolute): Manager.archive.
+	// it ("tools/datacc.tar.gz"), relative to Rıhtım's own folder (or absolute): Manager.archive.
 	ImageSpec() (imageName string, archivePath string)
 	// BuildContainerConfig is the tool's configuration for the target, which it reaches on the
 	// network named (the tool's container joins it).
@@ -48,24 +48,17 @@ type ExplorerProvider interface {
 }
 
 // BasePather is a provider whose tool can serve its UI under a path prefix: the proxy's
-// /api/explorer-proxy/{session}/. The tools Rıhtım ships with all can.
+// /api/explorer-proxy/{session}/. A tool that is not one serves it at its root, with relative
+// paths: the proxy takes the prefix off its requests.
 type BasePather interface {
 	BasePathEnv(basePath string) []string
 }
 
-// CSRFEchoer is a provider whose tool wants a cookie's value back in a header on its writes (the
-// double-submit pattern): the browser cannot read the tool's cookies, which the proxy keeps for it
-// (proxy.go), so the proxy echoes it instead. The proxy's own checks (Origin, Sec-Fetch-Site, the
-// session's secret path) keep other sites from writing.
-type CSRFEchoer interface {
-	CSRFEcho() (cookie, header string)
-}
-
-// AutoLoginer is a provider whose tool has a login of its own, which it signs in to with the
-// connection it was given, so that the tool opens connected. It returns the path (under the base
-// path) the panel opens at.
-type AutoLoginer interface {
-	AutoLogin(ctx context.Context, client *http.Client, base string, target Target) (startPath string, err error)
+// TokenAuther is a provider whose tool takes a secret of its own (env) and wants it on each request
+// in a header: the Manager makes one per session, and the proxy adds it, so that the tool's port
+// answers no one but the proxy.
+type TokenAuther interface {
+	AuthToken(token string) (env []string, header string)
 }
 
 // Login is a login the developer typed, where the service's own settings hold none (or a wrong
@@ -86,7 +79,7 @@ type LoginNeeded struct {
 func (e *LoginNeeded) Error() string { return e.Reason }
 
 // LoginTaker is a provider whose tool's login Rıhtım asks the developer for where it cannot find
-// it (Redpanda Console has no login page of its own). WhoDB has one: its own page asks.
+// it (Redpanda Console has no login page of its own). datacc has one: its own Connect dialog asks.
 type LoginTaker interface {
 	WithLogin(login Login) ExplorerProvider
 }

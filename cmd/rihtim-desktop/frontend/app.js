@@ -592,7 +592,7 @@ function serviceHeader(s) {
     } else {
       const noContainerOps = isBusy || s.where === "host" || s.pinned;
       if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
-      // Its own UI (WhoDB, Redpanda Console) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
+      // Its own UI (datacc, Redpanda Console) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
       if (running && typeof explorerButton === "function") {
         const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));
         if (dc) a.push(explorerButton(dc, "btn"));

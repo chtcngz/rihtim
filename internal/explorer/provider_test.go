@@ -1,7 +1,6 @@
 package explorer
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -29,15 +28,6 @@ func envMap(t *testing.T, cfg *ContainerConfig) map[string]string {
 		out[k] = v
 	}
 	return out
-}
-
-func profile(t *testing.T, raw string) whodbProfile {
-	t.Helper()
-	var ps []whodbProfile
-	if err := json.Unmarshal([]byte(raw), &ps); err != nil || len(ps) != 1 {
-		t.Fatalf("profile %q: %v", raw, err)
-	}
-	return ps[0]
 }
 
 func TestDetect(t *testing.T) {
@@ -76,15 +66,36 @@ func TestPostgresConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := profile(t, envMap(t, cfg)["WHODB_POSTGRES"])
-	want := whodbProfile{Alias: "db", Host: "shop-db-1", User: "shop", Password: "s3cret", Database: "shop", Port: "5432"}
-	if p != want {
-		t.Fatalf("got %+v, want %+v", p, want)
+	if cfg.Image != dataccImage {
+		t.Fatalf("image %s", cfg.Image)
 	}
-	// Defaults: postgres / postgres.
-	cfg, _ = postgresProvider{}.BuildContainerConfig(target("postgres:16", map[string]string{"POSTGRES_PASSWORD": "x"}), "shop_default")
-	if p := profile(t, envMap(t, cfg)["WHODB_POSTGRES"]); p.User != "postgres" || p.Database != "postgres" {
-		t.Fatalf("defaults: %+v", p)
+	e := envMap(t, cfg)
+	want := map[string]string{"PG_HOST": "shop-db-1", "PG_PORT": "5432", "PG_USER": "shop", "PG_PASSWORD": "s3cret", "PG_DATABASE": "shop"}
+	for k, v := range want {
+		if e[k] != v {
+			t.Errorf("%s=%q, want %q", k, e[k], v)
+		}
+	}
+	if _, ok := e["REDIS_HOST"]; ok {
+		t.Error("a PostgreSQL's datacc connects to a Redis too")
+	}
+	// Defaults: postgres / postgres; bitnami's names and port.
+	cases := []struct {
+		env            map[string]string
+		user, db, port string
+		password       string
+	}{
+		{map[string]string{"POSTGRES_PASSWORD": "x"}, "postgres", "postgres", "5432", "x"},
+		{map[string]string{"POSTGRESQL_USERNAME": "app", "POSTGRESQL_PASSWORD": "y", "POSTGRESQL_DATABASE": "appdb", "POSTGRESQL_PORT_NUMBER": "6543"}, "app", "appdb", "6543", "y"},
+		{map[string]string{"POSTGRESQL_POSTGRES_PASSWORD": "root"}, "postgres", "postgres", "5432", "root"},
+		{map[string]string{"PGPORT": "nope"}, "postgres", "postgres", "5432", ""},
+	}
+	for _, c := range cases {
+		cfg, _ := postgresProvider{}.BuildContainerConfig(target("postgres:16", c.env), "shop_default")
+		e := envMap(t, cfg)
+		if e["PG_USER"] != c.user || e["PG_DATABASE"] != c.db || e["PG_PORT"] != c.port || e["PG_PASSWORD"] != c.password {
+			t.Errorf("%v: %v", c.env, e)
+		}
 	}
 }
 
@@ -93,20 +104,49 @@ func TestRedisPassword(t *testing.T) {
 		env  map[string]string
 		cmd  []string
 		want string
+		port string
 	}{
-		{nil, []string{"redis-server", "--requirepass", "hunter2"}, "hunter2"},
-		{nil, []string{"redis-server --appendonly yes --requirepass 'quoted pw'"}, "quoted pw"},
-		{map[string]string{"REDIS_PASSWORD": "fromenv"}, []string{"sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"}, "fromenv"},
-		{map[string]string{"REDIS_PASSWORD": "bitnami"}, nil, "bitnami"},
-		{nil, []string{"redis-server"}, ""},
+		{nil, []string{"redis-server", "--requirepass", "hunter2"}, "hunter2", "6379"},
+		{nil, []string{"redis-server --appendonly yes --requirepass 'quoted pw' --port 6380"}, "quoted pw", "6380"},
+		{map[string]string{"REDIS_PASSWORD": "fromenv"}, []string{"sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"}, "fromenv", "6379"},
+		{map[string]string{"REDIS_PASSWORD": "bitnami", "REDIS_PORT_NUMBER": "7000"}, nil, "bitnami", "7000"},
+		{nil, []string{"redis-server"}, "", "6379"},
 	}
 	for _, c := range cases {
 		cfg, err := redisProvider{}.BuildContainerConfig(target("redis:7", c.env, c.cmd...), "shop_default")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p := profile(t, envMap(t, cfg)["WHODB_REDIS"]); p.Password != c.want || p.Port != "6379" {
-			t.Errorf("%v %v: got %+v, want password %q", c.env, c.cmd, p, c.want)
+		e := envMap(t, cfg)
+		if e["REDIS_HOST"] != "shop-db-1" || e["REDIS_PASSWORD"] != c.want || e["REDIS_PORT"] != c.port {
+			t.Errorf("%v %v: got %v, want password %q port %s", c.env, c.cmd, e, c.want, c.port)
+		}
+		if _, ok := e["PG_HOST"]; ok {
+			t.Error("a Redis' datacc connects to a PostgreSQL too")
+		}
+		if _, ok := e["REDIS_PASSWORD"]; ok != (c.want != "") {
+			t.Errorf("%v: REDIS_PASSWORD set=%v", c.cmd, ok)
+		}
+	}
+}
+
+// datacc takes its token from AUTH_TOKEN and wants it in X-Auth-Token; it is no BasePather, so the
+// proxy takes the base path off.
+func TestDataccServesAtItsRoot(t *testing.T) {
+	for _, p := range []ExplorerProvider{postgresProvider{}, redisProvider{}} {
+		if _, ok := p.(BasePather); ok {
+			t.Errorf("%s: datacc normalizes from the first /api/ of a path, the proxy's own prefix", p.Type())
+		}
+		ta, ok := p.(TokenAuther)
+		if !ok {
+			t.Fatalf("%s: no token", p.Type())
+		}
+		env, header := ta.AuthToken("t0k")
+		if len(env) != 1 || env[0] != "AUTH_TOKEN=t0k" || header != "X-Auth-Token" {
+			t.Errorf("%s: %v %s", p.Type(), env, header)
+		}
+		if image, archive := p.ImageSpec(); image != "getccapps/datacc:latest" || archive != "tools/datacc.tar.gz" {
+			t.Errorf("%s: %s %s", p.Type(), image, archive)
 		}
 	}
 }
