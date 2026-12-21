@@ -46,7 +46,7 @@ go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
 
 # Tek paket / tek test
-go test ./internal/stack -run TestFresh -v
+go test ./internal/stack -run TestInstallFresh -v
 node --test cmd/rihtim-desktop/tests/logs.test.cjs
 
 # Coverage
