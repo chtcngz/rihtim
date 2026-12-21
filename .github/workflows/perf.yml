@@ -81,6 +81,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Test the comparison
+        run: node --test scripts/perf/compare.test.mjs
+
       - name: Preflight
         shell: bash
         run: |

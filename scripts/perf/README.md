@@ -43,6 +43,7 @@ is updated in place. Results and profiles are kept as the `perf-results` artifac
 
 ```bash
 node scripts/perf/compare.mjs <baseline-dir> <current-dir> report.md [--fail-on-regression]
+node --test scripts/perf/compare.test.mjs   # its tests; the workflow runs them first
 ```
 
 A change is a regression when it is worse by more than 20 % (`PERF_THRESHOLD=0.2`) and by more than the
