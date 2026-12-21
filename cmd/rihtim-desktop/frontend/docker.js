@@ -251,6 +251,13 @@ function paintDocker(fromPush = false) {
     dk.pendingRepaint = true;
     return;
   }
+  // A dialog covers the tab: a push leaves the tab as it is until the dialog closes (closeModalDk),
+  // rather than building and comparing the whole table every few seconds under a log that streams.
+  if (fromPush && dk.modal) {
+    dk.pendingRepaint = true;
+    if (dk.modal.kind === "detail") paintModalDk();
+    return;
+  }
   dk.pendingRepaint = false;
   const html = {
     overview: overviewHTML, computer: computerHTML, containers: containersHTML, images: imagesHTML, volumes: volumesHTML, networks: networksHTML,
@@ -260,7 +267,11 @@ function paintDocker(fromPush = false) {
   // data changes, so a push every few seconds does not move their scroll, their focus or the text
   // being typed in them. A container's details show its live state and stats; that dialog repaints
   // only when what it shows changed (its signature).
-  morphHTML(inner, html);
+  // The same HTML as last time (nothing shown changed): no walk of the whole tree to find that out.
+  if (inner._painted !== html) {
+    morphHTML(inner, html);
+    inner._painted = html;
+  }
   if (dk.modal && dk.modal.kind === "detail") paintModalDk();
 }
 
@@ -1011,6 +1022,7 @@ function closeModalDk() {
   dk.files = null;
   dk.detail = null;
   paintModalDk();
+  if (dk.pendingRepaint) paintDocker();
 }
 
 // Closing the dialog by hand asks first when a file in it was changed and not saved.
@@ -1310,10 +1322,14 @@ document.addEventListener("click", async (ev) => {
   if (d.dkPrune) return prune(d.dkPrune);
 });
 
+// Typing in the filter repaints once the typing pauses (80 ms), not on every key: a fast typist's
+// keys each built and compared a table of every container.
+let dkFilterTimer = 0;
 document.addEventListener("input", (ev) => {
   if (ev.target.id !== "dk-filter") return;
   dk.filters[dk.tab] = ev.target.value;
-  paintDocker();
+  clearTimeout(dkFilterTimer);
+  dkFilterTimer = setTimeout(() => paintDocker(), 80);
 });
 
 document.addEventListener("keydown", (ev) => {

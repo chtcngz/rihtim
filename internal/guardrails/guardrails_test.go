@@ -128,6 +128,7 @@ func TestCrashEventWebhookAndSuppression(t *testing.T) {
 	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "die", "c-app", map[string]string{
 		"name": "web", "com.docker.compose.service": "web", "exitCode": "1",
 	})
+	mgr.alerts.Wait()
 	if len(payloads) != 0 {
 		t.Fatalf("expected non-core container not to trigger webhook, got %v", payloads)
 	}
@@ -137,6 +138,7 @@ func TestCrashEventWebhookAndSuppression(t *testing.T) {
 	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "die", "c-db-stopped", map[string]string{
 		"name": "postgres", "com.docker.compose.service": "postgres", "exitCode": "137",
 	})
+	mgr.alerts.Wait()
 	if len(payloads) != 0 {
 		t.Fatalf("expected user-stopped container to be suppressed, got %v", payloads)
 	}
@@ -145,6 +147,7 @@ func TestCrashEventWebhookAndSuppression(t *testing.T) {
 	mgr.handleDockerEvent(context.Background(), ctxMgr.Active(), "oom", "c-db-crash", map[string]string{
 		"name": "postgres", "com.docker.compose.service": "postgres",
 	})
+	mgr.alerts.Wait()
 	if len(payloads) != 1 || !strings.Contains(payloads[0], "postgres") || !strings.Contains(payloads[0], `"text"`) {
 		t.Fatalf("expected Slack webhook payload, got %v", payloads)
 	}

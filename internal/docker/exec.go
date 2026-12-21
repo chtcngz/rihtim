@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -65,7 +67,7 @@ func dial(ctx context.Context, h string) (net.Conn, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil && cl.EffectiveHost() == h {
 		return cl.Dial(ctx)
 	}
-	return NewClient(DockerContext{Host: h, Type: inferContextType(h, false)}).Dial(ctx)
+	return localClient(h).Dial(ctx)
 }
 
 // engine is an HTTP client of the engine's API.
@@ -83,8 +85,22 @@ func newEngine(ctx context.Context) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	cl := NewClient(DockerContext{Host: h, Type: inferContextType(h, false)})
+	cl := localClient(h)
 	return &engine{host: h, client: cl.httpClient, raw: cl}, nil
+}
+
+// localClients keeps one Client per local engine address, so that exec sessions and file reads reuse
+// its pooled connections: a Client for each call left its idle connections (and their goroutines)
+// open for a minute each.
+var localClients sync.Map // host -> *Client
+
+func localClient(h string) *Client {
+	if v, ok := localClients.Load(h); ok {
+		return v.(*Client)
+	}
+	// When two calls race, the one stored first wins; the other Client has made no connection yet.
+	v, _ := localClients.LoadOrStore(h, NewClient(DockerContext{Host: h, Type: inferContextType(h, false)}))
+	return v.(*Client)
 }
 
 func (e *engine) post(ctx context.Context, path string, body, into any) error {
@@ -176,11 +192,15 @@ export PS1
 
 // Session is a shell running in a container over a TTY.
 type Session struct {
-	e      *engine
-	execID string
-	conn   net.Conn
-	r      io.Reader
-	once   sync.Once
+	e         *engine
+	execID    string
+	container string
+	// mark is the value of RIHTIM_SESSION in the shell's environment, which its children inherit:
+	// Close finds the processes the session left by it.
+	mark string
+	conn net.Conn
+	r    io.Reader
+	once sync.Once
 }
 
 // ExecOptions say what to run: a shell (auto, bash, zsh, ash, sh) or a command of its own, as a
@@ -215,10 +235,11 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 			script = promptPrelude + script
 		}
 	}
+	mark := sessionMark()
 	create := map[string]any{
 		"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Tty": true,
 		"Cmd":         []string{"/bin/sh", "-c", script},
-		"Env":         []string{"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8"},
+		"Env":         []string{"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", sessionEnv + "=" + mark},
 		"ConsoleSize": []int{max(o.Rows, 1), max(o.Cols, 1)},
 	}
 	if o.User != "" {
@@ -264,7 +285,7 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 		conn.Close()
 		return nil, fmt.Errorf("starting the shell: %s %s", resp.Status, strings.TrimSpace(string(data)))
 	}
-	s := &Session{e: e, execID: created.ID, conn: conn, r: br}
+	s := &Session{e: e, execID: created.ID, container: container, mark: mark, conn: conn, r: br}
 	if o.Cols > 0 && o.Rows > 0 {
 		_ = s.Resize(o.Cols, o.Rows)
 	}
@@ -297,8 +318,63 @@ func (s *Session) ExitCode() int {
 	return st.ExitCode
 }
 
+// Close ends the session. Closing the connection alone leaves the shell running in the container
+// (the engine keeps its TTY open), and with it every program started from it: so, if the shell still
+// runs, its processes are sent SIGHUP, as a terminal that closes does, in the background.
 func (s *Session) Close() error {
 	var err error
-	s.once.Do(func() { err = s.conn.Close() })
+	s.once.Do(func() {
+		err = s.conn.Close()
+		if s.mark != "" && s.container != "" {
+			go s.hangUp()
+		}
+	})
 	return err
+}
+
+// CloseWait is Close, waiting (up to 5 s) for the hang-up to be sent: for when the app quits and a
+// goroutine would not get to run.
+func (s *Session) CloseWait() {
+	s.once.Do(func() {
+		_ = s.conn.Close()
+		if s.mark != "" && s.container != "" {
+			s.hangUp()
+		}
+	})
+}
+
+// sessionEnv names the variable that marks a session's processes.
+const sessionEnv = "RIHTIM_SESSION"
+
+func sessionMark() string {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
+}
+
+// hangUpScript sends SIGHUP to every process whose environment holds RIHTIM_SESSION=<mark> ($1): the
+// session's shell and what it started. Only /bin/sh, grep and kill are needed, as busybox has them.
+const hangUpScript = `for p in /proc/[0-9]*; do grep -q "` + sessionEnv + `=$1" "$p/environ" 2>/dev/null && kill -HUP "${p#/proc/}" 2>/dev/null; done; exit 0`
+
+func (s *Session) hangUp() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var st struct{ Running bool }
+	if err := s.e.get(ctx, "/exec/"+s.execID+"/json", &st); err != nil || !st.Running {
+		return // ended by itself (exit), or the container is gone
+	}
+	// As root, to reach processes of any user the session switched to (su, sudo).
+	var created struct {
+		ID string `json:"Id"`
+	}
+	create := map[string]any{
+		"Cmd":  []string{"/bin/sh", "-c", hangUpScript, "hangup", s.mark},
+		"User": "0",
+	}
+	if err := s.e.post(ctx, "/containers/"+url.PathEscape(s.container)+"/exec", create, &created); err != nil {
+		return
+	}
+	_ = s.e.post(ctx, "/exec/"+created.ID+"/start", map[string]any{"Detach": true}, nil)
 }

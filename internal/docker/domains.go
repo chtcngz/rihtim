@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -233,7 +234,16 @@ type DomainProxy struct {
 	Port int
 
 	transport http.RoundTripper
+
+	// The last Fresh read, shared: names nobody serves (a typo, a browser's guesses) would each read
+	// every container otherwise. One read at a time, and none within freshReuse of the last.
+	freshMu    sync.Mutex
+	freshAt    time.Time
+	freshTable []Domain
 }
+
+// freshReuse: how long one Fresh read answers for every name not in Table.
+const freshReuse = time.Second
 
 func NewDomainProxy(table func() []Domain, port int) *DomainProxy {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -241,6 +251,10 @@ func NewDomainProxy(table func() []Domain, port int) *DomainProxy {
 	// A container's https port has a certificate of its own making, for development.
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 	t.ResponseHeaderTimeout = 0
+	// Every request of an app goes to one or two targets: keep enough idle connections to them that
+	// a page's many requests reuse them, instead of a new connection each (2 by default).
+	t.MaxIdleConns = 256
+	t.MaxIdleConnsPerHost = 64
 	return &DomainProxy{Table: table, Port: port, transport: t}
 }
 
@@ -262,9 +276,7 @@ func (p *DomainProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	find := func() int { return slices.IndexFunc(table, func(d Domain) bool { return d.Host == host }) }
 	i := find()
 	if i < 0 && p.Fresh != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-		table = p.Fresh(ctx)
-		cancel()
+		table = p.fresh(r.Context())
 		i = find()
 	}
 	if i < 0 {
@@ -295,6 +307,19 @@ func (p *DomainProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// fresh is Fresh, read at most once per freshReuse whatever the number of requests asking.
+func (p *DomainProxy) fresh(ctx context.Context) []Domain {
+	p.freshMu.Lock()
+	defer p.freshMu.Unlock()
+	if !p.freshAt.IsZero() && time.Since(p.freshAt) < freshReuse {
+		return p.freshTable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	p.freshTable, p.freshAt = p.Fresh(ctx), time.Now()
+	return p.freshTable
 }
 
 // page is the proxy's own answer: what went wrong, and the names there are.

@@ -171,6 +171,7 @@ function paintSettings() {
   const focusId = a && a.id ? a.id : "";
   const wslKey = a && a.dataset ? a.dataset.dsWsl : "";
   inner.innerHTML = settingsHTML();
+  inner._painted = null; // paintDocker's last HTML is no longer what the tab shows
   inner.inert = !!ds.task;
   if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
   else if (wslKey) {

@@ -157,7 +157,11 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 			if !ok {
 				return
 			}
-			runtime.EventsEmit(ctx, "docker:snapshot", snap)
+			// Hidden in the tray, the window shows nothing: no 100+ KB of JSON for it each pass.
+			// Leaving idle collects at once, and that snapshot is sent.
+			if !a.collector.Idle() {
+				runtime.EventsEmit(ctx, "docker:snapshot", snap)
+			}
 			a.trayDocker(snap)
 		}
 	}
@@ -165,6 +169,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	closeAllHostTerminals()
+	closeAllTerminals()
 	if icon := a.notificationIcon(); icon != nil {
 		icon.quit()
 	}

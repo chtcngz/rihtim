@@ -94,3 +94,21 @@ func (a *App) TerminalClose(id string) {
 		s.Close()
 	}
 }
+
+// closeAllTerminals ends every container terminal when the app quits, so that no shell stays behind
+// in its container.
+func closeAllTerminals() {
+	terms.Lock()
+	all := make([]*docker.Session, 0, len(terms.m))
+	for id, s := range terms.m {
+		all = append(all, s)
+		delete(terms.m, id)
+	}
+	terms.Unlock()
+	var wg sync.WaitGroup
+	for _, s := range all {
+		wg.Add(1)
+		go func() { defer wg.Done(); s.CloseWait() }()
+	}
+	wg.Wait()
+}

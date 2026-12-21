@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -349,7 +350,7 @@ type engineLogs struct {
 }
 
 func (e *engineLogs) list(ctx context.Context) ([]LogSource, error) {
-	all, err := Containers(ctx)
+	all, err := e.candidates(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +374,27 @@ func (e *engineLogs) list(ctx context.Context) ([]LogSource, error) {
 		return nil, fmt.Errorf("no such container: %s", e.id)
 	}
 	return sourcesOf(picked, e.project != ""), nil
+}
+
+// candidates are the containers list picks from. Asked every poll for as long as the log is open, so
+// the engine filters them (the project's, or the one name) rather than sending every container.
+func (e *engineLogs) candidates(ctx context.Context) ([]Container, error) {
+	var filters map[string][]string
+	switch {
+	case e.project != "":
+		filters = map[string][]string{"label": {"com.docker.compose.project=" + e.project}}
+	case e.name != "":
+		filters = map[string][]string{"name": {"^/?" + regexp.QuoteMeta(e.name) + "$"}}
+	}
+	if cl := DefaultManager().ActiveClient(); cl != nil && filters != nil {
+		if list, err := cl.ContainersFilteredAPI(ctx, false, filters); err == nil {
+			sortContainers(list)
+			return list, nil
+		} else if !cliFallback(cl, err) {
+			return nil, err
+		}
+	}
+	return Containers(ctx)
 }
 
 // sourcesOf names a project's containers by their service, a replica past the first with its number
@@ -403,7 +425,7 @@ func (e *engineLogs) read(ctx context.Context, id, since string, tail int, follo
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		err := cl.ContainerLogStreamAPI(ctx, w, id, since, tail, follow)
 		// A stream cut in the middle is not read again: its lines would come twice.
-		if err == nil || w.wrote || ctx.Err() != nil || cl.Context().Type != ContextLocal {
+		if err == nil || w.wrote || ctx.Err() != nil || !cliFallback(cl, err) {
 			return err
 		}
 	}

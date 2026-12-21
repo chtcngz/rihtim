@@ -23,10 +23,12 @@ import (
 
 const (
 	// HelperLabel marks Rıhtım's own short-lived containers; they are left out of the lists.
-	HelperLabel     = "rihtim.helper"
-	logHelperImage  = "alpine"
-	logHelperTag    = "latest"
-	logSizeTTL      = 20 * time.Second
+	HelperLabel    = "rihtim.helper"
+	logHelperImage = "alpine"
+	logHelperTag   = "latest"
+	// logSizeTTL: each read starts a container, which is not free on the engine, and a log's size
+	// shown a minute or two late tells the same.
+	logSizeTTL      = 2 * time.Minute
 	logHelperBudget = 45 * time.Second
 )
 
@@ -53,6 +55,7 @@ func (c *Client) LogSizesViaHelper(ctx context.Context, paths []string) (map[str
 	if len(paths) == 0 {
 		return map[string]int64{}, nil
 	}
+	c.helperSweep.Do(func() { c.sweepHelpers(ctx) })
 	if err := c.ensureImage(ctx, logHelperImage, logHelperTag); err != nil {
 		return nil, err
 	}
@@ -97,6 +100,29 @@ func (c *Client) LogSizesViaHelper(ctx context.Context, paths []string) (map[str
 		return nil, fmt.Errorf("log size helper: %w", err)
 	}
 	return parseLogSizes(stdout.String()), nil
+}
+
+// sweepHelpers removes log-size helpers that a Rıhtım which quit while one ran left behind (its
+// deferred removal never ran): only Rıhtım's helpers, by their label, and only ones not running.
+func (c *Client) sweepHelpers(ctx context.Context) {
+	// Not through ContainersAPI: it leaves the helpers out.
+	filters, _ := json.Marshal(map[string][]string{
+		"label":  {HelperLabel + "=log-size"},
+		"status": {"created", "exited", "dead"},
+	})
+	var left []struct {
+		ID     string            `json:"Id"`
+		Labels map[string]string `json:"Labels"`
+	}
+	if c.DoJSON(ctx, "GET", "/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil, &left) != nil {
+		return
+	}
+	for _, h := range left {
+		if h.Labels[HelperLabel] != "log-size" {
+			continue
+		}
+		_ = c.DoJSON(ctx, "DELETE", "/containers/"+url.PathEscape(h.ID)+"?force=1&v=1", nil, nil)
+	}
 }
 
 // parseLogSizes reads the helper's "<size> <path>" lines.

@@ -73,7 +73,7 @@ func GetInfo(ctx context.Context) (Info, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if info, err := cl.InfoAPI(ctx); err == nil {
 			return info, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return Info{}, err
 		}
 	}
@@ -127,7 +127,7 @@ func DiskUsage(ctx context.Context) ([]Usage, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if usage, _, err := cl.DiskUsageAPI(ctx); err == nil {
 			return usage, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return nil, err
 		}
 	}
@@ -190,7 +190,7 @@ func Containers(ctx context.Context) ([]Container, error) {
 		if list, err := cl.ContainersAPI(ctx, false); err == nil {
 			sortContainers(list)
 			return list, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return nil, err
 		}
 	}
@@ -246,7 +246,7 @@ func ContainerAction(ctx context.Context, action, id string) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if err := cl.ContainerActionAPI(ctx, action, id); err == nil {
 			return nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return err
 		}
 	}
@@ -268,7 +268,7 @@ func Logs(ctx context.Context, id string, tail int) (string, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if out, err := cl.ContainerLogsAPI(ctx, id, tail); err == nil {
 			return out, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return "", err
 		}
 	}
@@ -287,7 +287,7 @@ func Inspect(ctx context.Context, kind, id string) (string, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if out, err := cl.InspectAPI(ctx, kind, id); err == nil {
 			return out, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return "", err
 		}
 	}
@@ -345,7 +345,7 @@ func GetObjects(ctx context.Context) (Objects, error) {
 			sort.SliceStable(obj.Images, func(i, j int) bool { return obj.Images[i].Size > obj.Images[j].Size })
 			sort.SliceStable(obj.Volumes, func(i, j int) bool { return obj.Volumes[i].Size > obj.Volumes[j].Size })
 			return obj, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return Objects{}, err
 		}
 	}
@@ -404,7 +404,7 @@ func RemoveImage(ctx context.Context, ref string, force bool) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if err := cl.RemoveImageAPI(ctx, ref, force); err == nil {
 			return nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return err
 		}
 	}
@@ -431,7 +431,7 @@ func RemoveVolume(ctx context.Context, name string) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if err := cl.RemoveVolumeAPI(ctx, name); err == nil {
 			return nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return err
 		}
 	}
@@ -463,7 +463,7 @@ func Networks(ctx context.Context) ([]Network, error) {
 		if list, err := cl.NetworksAPI(ctx); err == nil {
 			sort.SliceStable(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 			return list, nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return nil, err
 		}
 	}
@@ -491,7 +491,7 @@ func RemoveNetwork(ctx context.Context, id string) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if err := cl.RemoveNetworkAPI(ctx, id); err == nil {
 			return nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return err
 		}
 	}
@@ -514,7 +514,7 @@ func Prune(ctx context.Context, what string) (string, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if reclaimed, err := cl.PruneAPI(ctx, what); err == nil {
 			return fmt.Sprintf("Total reclaimed space: %s\n", FormatBytes(reclaimed)), nil
-		} else if cl.Context().Type != ContextLocal {
+		} else if !cliFallback(cl, err) {
 			return "", err
 		}
 	}
