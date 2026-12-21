@@ -866,7 +866,10 @@ func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, 
 	}
 
 	var cpuPct float64
-	if raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
+	// precpu_stats are empty (zero) in a one-shot read: a delta from zero would be the container's
+	// average since it started, not its use now.
+	if raw.PreCPUStats.SystemCPUUsage > 0 &&
+		raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
 		raw.CPUStats.SystemCPUUsage > raw.PreCPUStats.SystemCPUUsage {
 		cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage - raw.PreCPUStats.CPUUsage.TotalUsage)
 		sysDelta := float64(raw.CPUStats.SystemCPUUsage - raw.PreCPUStats.SystemCPUUsage)
