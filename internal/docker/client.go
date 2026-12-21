@@ -37,13 +37,18 @@ type Client struct {
 
 	sshMu     sync.Mutex
 	sshClient *ssh.Client
+
+	helperSweep sync.Once // log-size helpers left behind are removed once, see sweepHelpers
 }
 
 // NewClient constructs a Docker Engine API Client for the given context configuration.
 func NewClient(cfg DockerContext) *Client {
 	c := &Client{cfg: normalizeContext(cfg)}
 	tr := &http.Transport{
-		MaxIdleConns:        16,
+		MaxIdleConns: 16,
+		// Every request goes to one host: without this, Go keeps only 2 idle connections and the
+		// collector's 8 workers dial anew (a new npipe or SSH channel) for most requests.
+		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     60 * time.Second,
 		DisableCompression:  false,
 		DialContext:         c.dial,
@@ -384,6 +389,33 @@ func expandHome(p string) string {
 	return p
 }
 
+// APIError is the engine's answer to a request it refused (404 no such container, 409 conflict...): it
+// was reached, so asking the CLI the same would only get the same answer, later.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+func apiError(method, path string, resp *http.Response, data []byte) error {
+	var msg struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
+		return &APIError{Status: resp.StatusCode, Message: msg.Message}
+	}
+	return &APIError{Status: resp.StatusCode, Message: fmt.Sprintf("docker API %s %s: %s", method, path, resp.Status)}
+}
+
+// cliFallback reports whether a call that failed through the API is tried again with the docker CLI:
+// only for the local context (the CLI reaches the same engine), and only when the engine could not be
+// reached or answered oddly, not when it refused the request (APIError).
+func cliFallback(cl *Client, err error) bool {
+	var apiErr *APIError
+	return cl.Context().Type == ContextLocal && !errors.As(err, &apiErr)
+}
+
 // DoJSON sends an HTTP request to the Docker Engine API and decodes any JSON response into into.
 func (c *Client) DoJSON(ctx context.Context, method, path string, body, into any) error {
 	var r io.Reader
@@ -410,14 +442,11 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, body, into any
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusNotModified {
+		return nil // start of a running container, stop of a stopped one: as the CLI, done
+	}
 	if resp.StatusCode >= 300 {
-		var msg struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
-			return errors.New(msg.Message)
-		}
-		return fmt.Errorf("docker API %s %s: %s", method, path, resp.Status)
+		return apiError(method, path, resp, data)
 	}
 	if into != nil && len(data) > 0 {
 		return json.Unmarshal(data, into)
@@ -449,13 +478,7 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body any) (*htt
 	if resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		var msg struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
-			return nil, errors.New(msg.Message)
-		}
-		return nil, fmt.Errorf("docker API %s %s: %s", method, path, resp.Status)
+		return nil, apiError(method, path, resp, data)
 	}
 	return resp, nil
 }
@@ -537,9 +560,19 @@ func (c *Client) InfoAPI(ctx context.Context) (Info, error) {
 
 // ContainersAPI lists all containers via GET /containers/json.
 func (c *Client) ContainersAPI(ctx context.Context, withSize bool) ([]Container, error) {
+	return c.ContainersFilteredAPI(ctx, withSize, nil)
+}
+
+// ContainersFilteredAPI is ContainersAPI with the engine's list filters (label, name, id...): the
+// engine leaves out the rest, so a caller that wants a few containers does not read them all.
+func (c *Client) ContainersFilteredAPI(ctx context.Context, withSize bool, filters map[string][]string) ([]Container, error) {
 	path := "/containers/json?all=1"
 	if withSize {
 		path += "&size=1"
+	}
+	if len(filters) > 0 {
+		b, _ := json.Marshal(filters)
+		path += "&filters=" + url.QueryEscape(string(b))
 	}
 	var raw []struct {
 		ID      string            `json:"Id"`
@@ -765,8 +798,33 @@ func (c *Client) ContainerInspectAPI(ctx context.Context, id string) (ContainerI
 	}, nil
 }
 
-// ContainerStatsAPI reads one stats sample for a running container via GET /containers/{id}/stats?stream=false.
-func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, error) {
+// CPUSample is a container's cumulative CPU time and the host's, as one stats read gave them. CPU% is
+// the change between two samples: see CPUPercent.
+type CPUSample struct {
+	Total  uint64 // the container's CPU time, ns
+	System uint64 // the host's CPU time, ns
+	CPUs   int
+}
+
+// CPUPercent is the container's CPU use between prev and cur, in percent of one CPU (as docker stats
+// shows it); ok is false when the two do not make a valid interval (first sample, counter reset).
+func CPUPercent(prev, cur CPUSample) (pct float64, ok bool) {
+	if cur.Total < prev.Total || cur.System <= prev.System || prev.System == 0 {
+		return 0, false
+	}
+	cpus := cur.CPUs
+	if cpus <= 0 {
+		cpus = 1
+	}
+	return float64(cur.Total-prev.Total) / float64(cur.System-prev.System) * float64(cpus) * 100.0, true
+}
+
+// ContainerStatsAPI reads one stats sample for a running container via GET
+// /containers/{id}/stats?stream=false&one-shot=true. one-shot (API 1.41+) answers at once; without it
+// the engine waits about two seconds to have a second sample, which made a pass over many containers
+// take longer than its timeout. A one-shot sample has no precpu_stats, so CPU is 0 here unless an
+// older engine (one that ignores one-shot) sent them: the caller computes it from its previous sample.
+func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, CPUSample, error) {
 	var raw struct {
 		ID       string `json:"id"`
 		Name     string `json:"name"`
@@ -803,12 +861,15 @@ func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, 
 			Current int `json:"current"`
 		} `json:"pids_stats"`
 	}
-	if err := c.DoJSON(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/stats?stream=false", nil, &raw); err != nil {
-		return Stat{}, err
+	if err := c.DoJSON(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/stats?stream=false&one-shot=true", nil, &raw); err != nil {
+		return Stat{}, CPUSample{}, err
 	}
 
 	var cpuPct float64
-	if raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
+	// precpu_stats are empty (zero) in a one-shot read: a delta from zero would be the container's
+	// average since it started, not its use now.
+	if raw.PreCPUStats.SystemCPUUsage > 0 &&
+		raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
 		raw.CPUStats.SystemCPUUsage > raw.PreCPUStats.SystemCPUUsage {
 		cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage - raw.PreCPUStats.CPUUsage.TotalUsage)
 		sysDelta := float64(raw.CPUStats.SystemCPUUsage - raw.PreCPUStats.SystemCPUUsage)
@@ -820,6 +881,10 @@ func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, 
 			cpus = 1
 		}
 		cpuPct = (cpuDelta / sysDelta) * float64(cpus) * 100.0
+	}
+	sample := CPUSample{Total: raw.CPUStats.CPUUsage.TotalUsage, System: raw.CPUStats.SystemCPUUsage, CPUs: raw.CPUStats.OnlineCPUs}
+	if sample.CPUs <= 0 {
+		sample.CPUs = len(raw.CPUStats.CPUUsage.PercpuUsage)
 	}
 
 	memUsage := raw.MemoryStats.Usage
@@ -873,7 +938,7 @@ func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, 
 		BlockRead:  rd,
 		BlockWrite: wr,
 		PIDs:       raw.PidsStats.Current,
-	}, nil
+	}, sample, nil
 }
 
 // DiskUsageAPI reads GET /system/df and returns both summary usage rows and detailed objects.

@@ -111,7 +111,10 @@ type Manager struct {
 	httpClient  *http.Client
 
 	evResetCh chan struct{}
-	stopOnce  sync.Once
+	// alerts are the crash alerts being sent: each in its own goroutine, so that a slow webhook does
+	// not hold up the event stream (and the events after it).
+	alerts   sync.WaitGroup
+	stopOnce sync.Once
 	stopCh    chan struct{}
 }
 
@@ -705,6 +708,18 @@ func (m *Manager) handleDockerEvent(ctx context.Context, actCtx docker.DockerCon
 		Reason:        reason,
 	}
 
+	m.alerts.Add(1)
+	go func() {
+		defer m.alerts.Done()
+		// Not the stream's context: a stream that ends (context switch) does not cut the alert short.
+		sendCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		m.deliverCrashAlert(sendCtx, cfg, ce, name, kind, containerID, reason)
+	}()
+}
+
+// deliverCrashAlert sends the webhook, notes its outcome and tells the app (audit, notification).
+func (m *Manager) deliverCrashAlert(ctx context.Context, cfg CrashAlertConfig, ce CrashEvent, name, kind, containerID, reason string) {
 	err := m.SendWebhook(ctx, cfg, ce)
 	m.mu.Lock()
 	m.cfg.CrashAlert.LastSent = time.Now()

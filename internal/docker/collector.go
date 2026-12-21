@@ -1,7 +1,9 @@
 package docker
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"os"
 	"runtime"
 	"sort"
@@ -14,15 +16,23 @@ import (
 const (
 	defaultCollectInterval = 2500 * time.Millisecond
 	maxHistorySamples      = 60
-	inspectCacheTTL        = 12 * time.Second
-	dfCacheTTL             = 25 * time.Second
-	maxStatWorkers         = 8
+	// inspectCacheTTL: an inspect is read again when the container's state or health changes, when an
+	// event says it started, stopped or changed, and otherwise after this long (for restart counts).
+	inspectCacheTTL = 30 * time.Second
+	// inspectCacheTTLIdle: while idle, passes come every idleInterval; inspects stay this long.
+	inspectCacheTTLIdle = 2 * time.Minute
+	dfCacheTTL          = 25 * time.Second
+	maxStatWorkers      = 8
 	// sizeCacheTTL: size=1 makes the engine walk every container's writable layer, so it is asked
 	// for now and then, not on every pass.
 	sizeCacheTTL = 30 * time.Second
 	// idleInterval: with no window to show them, passes only keep the container list (tray, domains)
 	// current; no per-container stats and no sizes.
 	idleInterval = 15 * time.Second
+	// eventGap, eventGapIdle: a container event (start, die, health...) collects at once, but not more
+	// often than this, so that a crash-looping container does not keep the collector busy.
+	eventGap     = 1 * time.Second
+	eventGapIdle = 5 * time.Second
 )
 
 // ContainerAlert highlights an unhealthy, crash-looping, or OOM-killed container.
@@ -139,12 +149,21 @@ type StatsCollector struct {
 	sizes        map[string][2]int64 // container id -> SizeRw, SizeRootFs
 	sizesAt      time.Time
 	lastPass     time.Time
+	// The last CPU sample of each running container, for CPU% from one-shot stats reads.
+	cpuPrev map[string]CPUSample
+	// The last stats read and when: a pass that an event brings sooner than the interval reuses them
+	// (the containers' states are what it is for), so a busy engine is not read faster than the cadence.
+	lastStats []Stat
+	statsAt   time.Time
 
 	idle atomic.Bool
 
 	triggerCh chan struct{}
-	stopOnce  sync.Once
-	stopCh    chan struct{}
+	eventCh   chan struct{}
+	// evCancel ends the event stream of the current context (ResetForContext opens the next one).
+	evCancel context.CancelFunc
+	stopOnce sync.Once
+	stopCh   chan struct{}
 }
 
 // NewStatsCollector creates a StatsCollector bound to mgr.
@@ -158,6 +177,7 @@ func NewStatsCollector(mgr *ContextManager, interval time.Duration) *StatsCollec
 		inspectCache: map[string]cachedInspect{},
 		subs:         map[chan Snapshot]struct{}{},
 		triggerCh:    make(chan struct{}, 1),
+		eventCh:      make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
 	}
 }
@@ -171,9 +191,11 @@ func (sc *StatsCollector) SetEnricher(fn EnrichFunc) {
 
 // Start runs the collection loop until ctx is cancelled or Stop is called.
 func (sc *StatsCollector) Start(ctx context.Context) {
+	go sc.watchEvents(ctx)
 	sc.collectOnce(ctx)
 	ticker := time.NewTicker(sc.interval)
 	defer ticker.Stop()
+	var deferred <-chan time.Time // an event that came too soon after the last pass
 	for {
 		select {
 		case <-ctx.Done():
@@ -181,17 +203,108 @@ func (sc *StatsCollector) Start(ctx context.Context) {
 		case <-sc.stopCh:
 			return
 		case <-ticker.C:
-			sc.mu.RLock()
-			last := sc.lastPass
-			sc.mu.RUnlock()
-			if sc.idle.Load() && time.Since(last) < idleInterval {
+			if sc.idle.Load() && time.Since(sc.lastPassAt()) < idleInterval {
 				continue
 			}
 			sc.collectOnce(ctx)
 		case <-sc.triggerCh:
 			sc.collectOnce(ctx)
+		case <-sc.eventCh:
+			gap := eventGap
+			if sc.idle.Load() {
+				gap = eventGapIdle
+			}
+			if wait := gap - time.Since(sc.lastPassAt()); wait > 0 {
+				if deferred == nil {
+					deferred = time.After(wait)
+				}
+				continue
+			}
+			sc.collectOnce(ctx)
+		case <-deferred:
+			deferred = nil
+			sc.collectOnce(ctx)
 		}
 	}
+}
+
+func (sc *StatsCollector) lastPassAt() time.Time {
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	return sc.lastPass
+}
+
+// containerEvents are the events that change what a snapshot shows of a container.
+var containerEvents = []string{"create", "start", "restart", "die", "stop", "kill", "destroy", "pause", "unpause", "rename", "health_status", "oom"}
+
+// watchEvents follows the active engine's container events: each one drops that container's cached
+// inspect and asks for a pass (see eventGap), so a start, stop or crash shows at once rather than at the
+// next tick. When the stream ends (engine restart, context switch) it is opened again.
+func (sc *StatsCollector) watchEvents(ctx context.Context) {
+	backoff := time.Second
+	for {
+		evCtx, cancel := context.WithCancel(ctx)
+		sc.mu.Lock()
+		sc.evCancel = cancel
+		sc.mu.Unlock()
+		opened := sc.streamEvents(evCtx)
+		cancel()
+		if opened {
+			backoff = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-sc.stopCh:
+			return
+		case <-time.After(backoff):
+		}
+		if !opened && backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+// streamEvents reads one event stream until it ends; opened reports whether the engine answered.
+func (sc *StatsCollector) streamEvents(ctx context.Context) (opened bool) {
+	cl := sc.mgr.ActiveClient()
+	if cl == nil {
+		return false
+	}
+	rc, err := cl.EventsStream(ctx, map[string][]string{"type": {"container"}, "event": containerEvents})
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-sc.stopCh:
+		}
+		rc.Close()
+	}()
+	scan := bufio.NewScanner(rc)
+	scan.Buffer(make([]byte, 64<<10), 1<<20)
+	for scan.Scan() {
+		var ev struct {
+			Actor struct {
+				ID string `json:"ID"`
+			} `json:"Actor"`
+		}
+		if json.Unmarshal(scan.Bytes(), &ev) != nil {
+			continue
+		}
+		if ev.Actor.ID != "" {
+			sc.mu.Lock()
+			delete(sc.inspectCache, ev.Actor.ID)
+			sc.mu.Unlock()
+		}
+		select {
+		case sc.eventCh <- struct{}{}:
+		default:
+		}
+	}
+	return true
 }
 
 // SetIdle pauses the expensive part of collection (per-container stats, sizes) while nothing shows
@@ -242,6 +355,11 @@ func (sc *StatsCollector) ResetForContext() {
 	sc.logSizesNext = time.Time{}
 	sc.sizes = nil
 	sc.sizesAt = time.Time{}
+	sc.cpuPrev = nil
+	sc.lastStats, sc.statsAt = nil, time.Time{}
+	if sc.evCancel != nil {
+		sc.evCancel() // the stream of the context left; watchEvents opens the new one's
+	}
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
 	hostAddr := "localhost"
@@ -421,11 +539,12 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 
 	// Collect stats concurrently across running containers; not while idle.
 	var stats []Stat
+	statsRead := false
 	if idle {
 		stats = []Stat{}
 		snap.StatsPaused = true
 	} else {
-		stats = sc.collectStats(ctx, cl, containers)
+		stats, statsRead = sc.statsFor(ctx, cl, containers)
 	}
 	snap.Stats = stats
 
@@ -522,7 +641,8 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		sumMem += s.Memory
 	}
 	sc.mu.Lock()
-	if !idle {
+	// One sample per stats read: passes an event brought forward do not crowd the history.
+	if statsRead {
 		sc.historyCPU = appendSampleFloat(sc.historyCPU, sumCPU/float64(cpus), maxHistorySamples)
 		sc.historyMem = appendSampleInt64(sc.historyMem, sumMem, maxHistorySamples)
 	}
@@ -644,12 +764,16 @@ func (sc *StatsCollector) collectInspects(ctx context.Context, cl *Client, conta
 	var need []Container
 	out := make([]ContainerInspectSummary, 0, len(containers))
 
+	ttl := inspectCacheTTL
+	if sc.idle.Load() {
+		ttl = inspectCacheTTLIdle
+	}
 	sc.mu.RLock()
 	for _, c := range containers {
 		if cached, ok := sc.inspectCache[c.ID]; ok &&
 			cached.state == c.State &&
-			cached.status == c.Status &&
-			now.Sub(cached.at) < inspectCacheTTL {
+			cached.status == statusKey(c.Status) &&
+			now.Sub(cached.at) < ttl {
 			out = append(out, cached.summary)
 		} else {
 			need = append(need, c)
@@ -693,7 +817,7 @@ func (sc *StatsCollector) collectInspects(ctx context.Context, cl *Client, conta
 			sc.inspectCache[r.c.ID] = cachedInspect{
 				summary: r.ins,
 				state:   r.c.State,
-				status:  r.c.Status,
+				status:  statusKey(r.c.Status),
 				at:      now,
 			}
 			out = append(out, r.ins)
@@ -713,6 +837,35 @@ func (sc *StatsCollector) collectInspects(ctx context.Context, cl *Client, conta
 	return out
 }
 
+// statsFor reads the running containers' stats, or, when the last read is less than an interval old
+// (a pass brought forward by an event), reuses it for the containers that still run.
+func (sc *StatsCollector) statsFor(ctx context.Context, cl *Client, containers []Container) (stats []Stat, read bool) {
+	sc.mu.RLock()
+	fresh := !sc.statsAt.IsZero() && time.Since(sc.statsAt) < sc.interval*4/5
+	last := sc.lastStats
+	sc.mu.RUnlock()
+	if fresh {
+		running := make(map[string]bool, len(containers))
+		for _, c := range containers {
+			if strings.EqualFold(c.State, "running") {
+				running[c.ID] = true
+			}
+		}
+		out := make([]Stat, 0, len(last))
+		for _, st := range last {
+			if running[st.ID] {
+				out = append(out, st)
+			}
+		}
+		return out, false
+	}
+	stats = sc.collectStats(ctx, cl, containers)
+	sc.mu.Lock()
+	sc.lastStats, sc.statsAt = stats, time.Now()
+	sc.mu.Unlock()
+	return stats, true
+}
+
 func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containers []Container) []Stat {
 	var running []Container
 	for _, c := range containers {
@@ -724,8 +877,12 @@ func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containe
 		return []Stat{}
 	}
 
+	type res struct {
+		st     Stat
+		sample CPUSample
+	}
 	jobs := make(chan Container, len(running))
-	results := make(chan Stat, len(running))
+	results := make(chan res, len(running))
 	workers := min(maxStatWorkers, len(running))
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
@@ -733,9 +890,9 @@ func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containe
 		go func() {
 			defer wg.Done()
 			for c := range jobs {
-				st, err := cl.ContainerStatsAPI(ctx, c.ID, c.Name)
+				st, sample, err := cl.ContainerStatsAPI(ctx, c.ID, c.Name)
 				if err == nil {
-					results <- st
+					results <- res{st, sample}
 				}
 			}
 		}()
@@ -747,12 +904,55 @@ func (sc *StatsCollector) collectStats(ctx context.Context, cl *Client, containe
 	wg.Wait()
 	close(results)
 
+	// CPU% is the change since this container's previous sample; a container seen for the first time
+	// shows 0 (or what an older engine's precpu_stats gave) until the next pass.
 	stats := make([]Stat, 0, len(running))
-	for st := range results {
-		stats = append(stats, st)
+	sc.mu.Lock()
+	prev := sc.cpuPrev
+	next := make(map[string]CPUSample, len(running))
+	for r := range results {
+		if p, ok := prev[r.st.ID]; ok {
+			if pct, ok := CPUPercent(p, r.sample); ok {
+				r.st.CPU = pct
+			}
+		}
+		next[r.st.ID] = r.sample
+		stats = append(stats, r.st)
 	}
+	// Containers whose read failed this pass keep their sample, so one miss does not reset them.
+	live := make(map[string]bool, len(running))
+	for _, c := range running {
+		live[c.ID] = true
+	}
+	for id, p := range prev {
+		if _, ok := next[id]; !ok && live[id] {
+			next[id] = p
+		}
+	}
+	sc.cpuPrev = next
+	sc.mu.Unlock()
 	sort.SliceStable(stats, func(i, j int) bool { return stats[i].Name < stats[j].Name })
 	return stats
+}
+
+// statusKey is what of a container's status text calls for a new inspect: its parenthesized parts,
+// the health ("(healthy)", "(health: starting)"), exit code ("Exited (1) ...") or restart count, not
+// its age ("Up 3 minutes"), which changes on its own every pass and made every inspect a miss.
+func statusKey(status string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(status, '(')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(status[i:], ')')
+		if j < 0 {
+			break
+		}
+		b.WriteString(status[i : i+j+1])
+		status = status[i+j+1:]
+	}
+	return b.String()
 }
 
 // isCrashLoop: Docker restarts it now, or it runs again only moments after several restarts. A
