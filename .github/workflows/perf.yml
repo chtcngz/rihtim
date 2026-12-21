@@ -68,7 +68,6 @@ jobs:
       SCENARIO: ${{ inputs.scenario || 'all' }}
       SOAK: ${{ inputs.soak || '6m' }}
       LOGS: ${{ inputs.logs || '3m' }}
-      PERF_WORK: ${{ runner.temp }}/rihtim-perf
     steps:
       - uses: actions/checkout@v4
 
@@ -96,6 +95,8 @@ jobs:
             docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img"
           done
           mkdir -p "$OUT" "$BASE"
+          # The runner context is not available in the job's env: the scripts' work folder is set here.
+          echo "PERF_WORK=$RUNNER_TEMP/rihtim-perf" >> "$GITHUB_ENV"
 
       - name: Clean leftovers of an earlier run
         shell: bash
