@@ -1,0 +1,215 @@
+# Load, stress and correctness test (scripts/perf/README.md) on the self-hosted runner in WSL Ubuntu
+# on the developer's machine: labels self-hosted + rihtim-wsl. GitHub-hosted runners are not used:
+# the test needs a real Docker engine with ~100 containers and steady timings.
+#
+# When it runs:
+#   - by hand: Actions > perf > Run workflow (any branch; durations and the UI bench can be chosen).
+#     A run on main becomes the baseline that later runs are compared against.
+#   - on a pull request that carries the label "perf": when the label is added and on every push after
+# It never runs by itself otherwise: the test takes ~15 minutes and loads the machine.
+#
+# Every run compares itself with the latest successful main run (or with the run given by hand), writes the
+# report to the job summary and, on a pull request, keeps one comment on it up to date.
+#
+# Every Docker resource the test makes carries rihtim-perf-test=true; teardown removes only those,
+# before the run (leftovers of a broken run) and after it, whatever happened.
+name: perf
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Harness scenarios (startup,api,logs,bulk,cancel,proxy,soak,execlife or all)"
+        default: all
+      soak:
+        description: "Soak duration (Go duration)"
+        default: 6m
+      logs:
+        description: "How long the heavy log stays followed (Go duration)"
+        default: 3m
+      ui:
+        description: "Also run the UI bench (needs Chrome/Chromium on the runner, or PERF_BROWSER)"
+        type: boolean
+        default: false
+      baseline_run_id:
+        description: "Compare with this run id instead of the latest main run (empty: latest main)"
+        default: ""
+      fail_on_regression:
+        description: "Fail the job on a regression or a correctness failure"
+        type: boolean
+        default: false
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+# One machine, one Docker engine: runs wait for each other instead of measuring each other.
+concurrency:
+  group: rihtim-perf
+  cancel-in-progress: false
+
+jobs:
+  perf:
+    # Pull requests: only with the label, and never from a fork (the runner is a personal computer
+    # and the repository is public).
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'perf') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'perf') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, rihtim-wsl]
+    timeout-minutes: 75
+    env:
+      OUT: ${{ github.workspace }}/perf-out
+      BASE: ${{ github.workspace }}/perf-baseline
+      SCENARIO: ${{ inputs.scenario || 'all' }}
+      SOAK: ${{ inputs.soak || '6m' }}
+      LOGS: ${{ inputs.logs || '3m' }}
+      PERF_WORK: ${{ runner.temp }}/rihtim-perf
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the comparison
+        run: node --test scripts/perf/compare.test.mjs
+
+      - name: Preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! docker info --format 'engine {{.ServerVersion}} on {{.OperatingSystem}}, {{.NCPU}} CPUs' ; then
+            echo "::error::Docker is not reachable from the runner. Start Docker Desktop and turn on WSL integration for this distro (Settings > Resources > WSL integration)."
+            exit 1
+          fi
+          for img in alpine:3.20 traefik/whoami:v1.10 redis:7-alpine postgres:16-alpine; do
+            docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img"
+          done
+          mkdir -p "$OUT" "$BASE"
+
+      - name: Clean leftovers of an earlier run
+        shell: bash
+        run: scripts/perf-teardown.sh
+
+      - name: Build the overloaded workspace
+        shell: bash
+        run: scripts/perf-setup.sh 2>&1 | tee "$OUT/setup.log"
+
+      - name: Build the harness
+        shell: bash
+        run: go build -o "$RUNNER_TEMP/perf-harness" ./scripts/perf/harness
+
+      - name: Run the harness
+        shell: bash
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/perf-harness" -out "$OUT" -scenario "$SCENARIO" -soak "$SOAK" -logs "$LOGS" 2>&1 | tee "$OUT/run.log"
+
+      - name: UI bench
+        if: ${{ inputs.ui }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser=${PERF_BROWSER:-$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)}
+          if [ -z "$browser" ]; then
+            echo "::warning::No Chrome/Chromium on the runner (set PERF_BROWSER in the runner's .env); UI bench skipped."
+            exit 0
+          fi
+          "$RUNNER_TEMP/perf-harness" -out "$OUT" -scenario capture
+          node scripts/perf/ui-cdp.mjs --bench "$browser" "$OUT" 180 2>&1 | tee "$OUT/ui.log"
+
+      - name: Tear the workspace down
+        if: always()
+        shell: bash
+        run: scripts/perf-teardown.sh
+
+      - name: Find the baseline run
+        id: base
+        if: always() && hashFiles('perf-out/results.json') != ''
+        uses: actions/github-script@v7
+        env:
+          GIVEN: ${{ inputs.baseline_run_id }}
+        with:
+          script: |
+            if (process.env.GIVEN) { core.setOutput('run_id', process.env.GIVEN); return; }
+            // The latest successful run on main that is not this one and still has its results.
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner: context.repo.owner, repo: context.repo.repo, workflow_id: 'perf.yml',
+              branch: 'main', status: 'success', per_page: 30,
+            }, (r, done) => { done(); return r.data; });
+            for (const run of runs) {
+              if (run.id === context.runId) continue;
+              const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner, repo: context.repo.repo, run_id: run.id, name: 'perf-results',
+              });
+              if (data.artifacts.some((a) => !a.expired)) {
+                core.info(`baseline: run ${run.id} (${run.head_sha.slice(0, 7)}, ${run.created_at})`);
+                core.setOutput('run_id', String(run.id));
+                core.setOutput('sha', run.head_sha);
+                return;
+              }
+            }
+            core.info('no baseline run on main yet');
+
+      - name: Download the baseline
+        if: always() && steps.base.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: perf-results
+          path: perf-baseline
+          run-id: ${{ steps.base.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Compare
+        id: compare
+        if: always() && hashFiles('perf-out/results.json') != ''
+        shell: bash
+        env:
+          FAIL: ${{ inputs.fail_on_regression && '--fail-on-regression' || '' }}
+          BASE_RUN: ${{ steps.base.outputs.run_id }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          set -uo pipefail
+          node scripts/perf/compare.mjs "$BASE" "$OUT" "$OUT/report.md" $FAIL
+          code=$?
+          {
+            echo
+            echo "<sub>Koşu: [${GITHUB_RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) · commit ${GITHUB_SHA:0:7} · senaryo \`${SCENARIO}\`, soak ${SOAK}, logs ${LOGS}"
+            if [ -n "$BASE_RUN" ]; then echo " · baseline: [${BASE_RUN}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${BASE_RUN})${BASE_SHA:+ (${BASE_SHA:0:7})}"; fi
+            echo "</sub>"
+          } >> "$OUT/report.md"
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && hashFiles('perf-out/report.md') != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = require('fs').readFileSync('perf-out/report.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find((c) => c.user.type === 'Bot' && c.body.includes('<!-- rihtim-perf-report -->'));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: perf-out/
+          retention-days: 90
+          if-no-files-found: warn

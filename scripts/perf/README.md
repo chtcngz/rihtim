@@ -23,3 +23,40 @@ Notes:
 - The harness's goroutine counts include the relay's own (about 4 per open engine connection).
 - The bulk scenario removes two of the test containers with `docker rm -f` on purpose.
 - The app removes leftover log-size helper containers (`rihtim.helper=log-size`, stopped) once per engine client; they are not labelled for teardown.
+
+## Automated runs (GitHub Actions)
+
+`.github/workflows/perf.yml` runs all of the above on the self-hosted runner in WSL Ubuntu on the
+developer's machine (`runs-on: [self-hosted, rihtim-wsl]`), one run at a time:
+
+- **By hand:** Actions > perf > Run workflow, on any branch. Scenario, soak and log durations, the UI
+  bench, the baseline run and failing on a regression can be chosen.
+- **Pull requests:** add the label `perf`; it runs again on every push while the label is there. Pull
+  requests from forks never run on the runner.
+- It never runs by itself otherwise. A run started by hand on `main` is the baseline later runs are
+  compared with: start one after merging changes that should move the numbers.
+
+Each run tears down leftovers first, builds the workspace, runs the harness, tears down again (always),
+then `compare.mjs` compares `results.json` (and `ui-results.json`) with the latest successful main run's
+`perf-results` artifact. The report goes to the job summary and, on a pull request, to one comment that
+is updated in place. Results and profiles are kept as the `perf-results` artifact for 90 days.
+
+```bash
+node scripts/perf/compare.mjs <baseline-dir> <current-dir> report.md [--fail-on-regression]
+node --test scripts/perf/compare.test.mjs   # its tests; the workflow runs them first
+```
+
+A change is a regression when it is worse by more than 20 % (`PERF_THRESHOLD=0.2`) and by more than the
+noise floor of its unit (5 ms, 2 MB, 5 goroutines, 10 requests). Mismatched snapshots, skipped log lines
+and shells left running are reported as correctness failures.
+
+**Runner setup (once):** inside WSL, as the user the other runners run as:
+
+```bash
+bash scripts/perf/runner/setup-wsl-runner.sh
+```
+
+It copies an installed runner (no download), registers it as `rihtim-wsl` with a token from `gh.exe`
+on Windows (or `RUNNER_TOKEN`), and installs the systemd service (asks sudo). Docker Desktop's WSL
+integration has to be on for the distro. The UI bench needs Chrome/Chromium in WSL, or `PERF_BROWSER`
+in the runner's `.env`; without one it is skipped.
