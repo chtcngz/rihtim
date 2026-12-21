@@ -609,7 +609,7 @@ func (c *Client) ContainersFilteredAPI(ctx context.Context, withSize bool, filte
 
 	out := make([]Container, 0, len(raw))
 	for _, r := range raw {
-		if r.Labels[HelperLabel] != "" {
+		if isInternal(r.Labels) {
 			continue
 		}
 		name := ""
@@ -679,6 +679,7 @@ func (c *Client) ContainersFilteredAPI(ctx context.Context, withSize bool, filte
 			SizeRw:     r.SizeRw,
 			SizeRootFs: r.SizeRootFs,
 		})
+		out[len(out)-1].ExplorerType = detectExplorer(out[len(out)-1])
 	}
 	return out, nil
 }

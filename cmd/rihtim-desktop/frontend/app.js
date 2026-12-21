@@ -20,15 +20,15 @@ window.addEventListener("click", (ev) => {
 }, true);
 const WHERE = {
   docker: "Docker",
-  host: "Your machine",
-  pinned: "Pinned, not running",
-  paused: "Paused",
-  stopped: "Stopped",
-  down: "Down",
-  restarting: "Restarting (crash loop)",
-  done: "Completed",
-  missing: "Not started",
-  off: "Off",
+  host: __("Your machine"),
+  pinned: __("Pinned, not running"),
+  paused: __("Paused"),
+  stopped: __("Stopped"),
+  down: __("Down"),
+  restarting: __("Restarting (crash loop)"),
+  done: __("Completed"),
+  missing: __("Not started"),
+  off: __("Off"),
 };
 
 const state = {
@@ -41,7 +41,7 @@ const state = {
   stats: {},
   hidden: false,          // the window is hidden in the tray: no stats are read meanwhile
   trayReady: false,       // the tray's icon is there (its event; the workspace's read says so too)
-  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js)
+  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js) | tools (tools.js)
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
@@ -133,10 +133,10 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const svc = (name) => state.services.find((s) => s.name === name);
 // A part still loading: a spinner with what it waits for.
-const loadingNote = (text = "Loading…") => `<div class="note loading-note"><span class="spinner"></span>${esc(text)}</div>`;
+const loadingNote = (text = __("Loading…")) => `<div class="note loading-note"><span class="spinner"></span>${esc(text)}</div>`;
 // The sidebar's services until they are read: placeholder rows where they will come (as index.html has them).
 const SKEL_WIDTHS = [62, 48, 70, 55, 40, 66];
-const servicesSkeleton = () => `<div class="skel-list" aria-label="Loading the services"><div class="skel skel-title"></div>${
+const servicesSkeleton = () => `<div class="skel-list" aria-label="${__("Loading the services")}"><div class="skel skel-title"></div>${
   SKEL_WIDTHS.map((w) => `<div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line" style="width:${w}%"></span></div>`).join("")}</div>`;
 // The gateway's service: the project's Traefik service, or Rıhtım's own.
 const gatewayName = () => (state.services.find((s) => s.gateway) || { name: "gateway" }).name;
@@ -171,10 +171,10 @@ function ago(iso) {
   // Go's zero time ("0001-01-01T00:00:00Z") parses to a large negative number: treat it as unset.
   if (!t || t < 0) return "";
   const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
+  if (s < 60) return __("just now");
+  if (s < 3600) return `${__("{0} min ago", Math.floor(s / 60))}`;
+  if (s < 86400) return `${__("{0} h ago", Math.floor(s / 3600))}`;
+  return `${__("{0} d ago", Math.floor(s / 86400))}`;
 }
 
 function baseWhere(s) {
@@ -207,7 +207,7 @@ async function call(fn, ...args) {
   try {
     return await api()[fn](...args);
   } catch (e) {
-    toast("Could not do that", String(e), "error");
+    toast(__("Could not do that"), String(e), "error");
     throw e;
   }
 }
@@ -218,7 +218,7 @@ async function task(fn, ...args) {
     await api()[fn](...args);
     return true;
   } catch (e) {
-    toast("Could not start", String(e), "error");
+    toast(__("Could not start"), String(e), "error");
     return false;
   }
 }
@@ -230,7 +230,7 @@ async function stackTask(fn, ...args) {
   try {
     id = await api()[fn](...args);
   } catch (e) {
-    return toast("Could not start", String(e), "error");
+    return toast(__("Could not start"), String(e), "error");
   }
   if (!id) return;
   state.view = "activity";
@@ -263,18 +263,18 @@ function renderWorkspaceSwitcher() {
   const up = enabled.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
   const anyFail = enabled.some((s) => ["down", "restarting"].includes(displayWhere(s)));
   const dotCls = ws.error ? "down" : anyFail ? "down" : up > 0 ? "docker" : enabled.length ? "stopped" : "missing";
-  const name = ws.project || (ws.root ? baseName(ws.root) : "No workspace");
+  const name = ws.project || (ws.root ? baseName(ws.root) : __("No workspace"));
   const subParts = [];
-  if (ws.baseProject) subParts.push(`from ${ws.baseProject}`);
-  if (ws.error) subParts.push("cannot load");
-  else if (!state.statusLoaded && ws.root) subParts.push("loading…");
-  else if (enabled.length) subParts.push(`${up}/${enabled.length} running`);
-  else if (ws.root) subParts.push("no services");
-  else subParts.push("click to create or open");
+  if (ws.baseProject) subParts.push(`${__("from {0}", ws.baseProject)}`);
+  if (ws.error) subParts.push(__("cannot load"));
+  else if (!state.statusLoaded && ws.root) subParts.push(__("loading…"));
+  else if (enabled.length) subParts.push(__("{0}/{1} running", up, enabled.length));
+  else if (ws.root) subParts.push(__("no services"));
+  else subParts.push(__("click to create or open"));
   const curRoot = (ws.root || "").toLowerCase();
   const wsKey = kmShort("nav.workspaces");
   const list = state.workspaces || [];
-  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="Active workspace: ${esc(ws.root || "none")}${wsKey ? ` (${wsKey})` : ""}">
+  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${__("Active workspace: {0}", esc(ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
       <span class="dot ${dotCls}"></span>
       <span class="ws-switch-info">
         <span class="ws-switch-name">${esc(name)}</span>
@@ -283,20 +283,20 @@ function renderWorkspaceSwitcher() {
       <span class="ws-switch-chev">▾</span>
     </button>
     ${state.wsMenuOpen ? `<div class="ws-switch-menu" role="menu">
-      <div class="ws-menu-head">Workspaces</div>
+      <div class="ws-menu-head">${__("Workspaces")}</div>
       ${list.length ? list.map((w) => {
         const isCur = w.root.toLowerCase() === curRoot;
         return `<button class="ws-menu-item ${isCur ? "current" : ""} ${w.missing ? "missing" : ""}" ${isCur || w.missing ? "" : `data-ws-open="${esc(w.root)}"`} ${isCur ? 'data-ws-close-menu' : ""} ${w.missing ? "disabled" : ""}>
           <span class="dot ${isCur ? dotCls : w.missing ? "off" : "missing"}"></span>
           <span class="ws-menu-body">
-            <span class="ws-menu-top"><b>${esc(w.name)}</b>${w.base ? `<span class="tag">from ${esc(w.base)}</span>` : ""}${isCur ? `<span class="tag on" style="margin-left:auto">open</span>` : ""}${w.missing ? `<span class="tag">missing</span>` : ""}</span>
+            <span class="ws-menu-top"><b>${esc(w.name)}</b>${w.base ? `<span class="tag">${__("from {0}", esc(w.base))}</span>` : ""}${isCur ? `<span class="tag on" style="margin-left:auto">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("missing")}</span>` : ""}</span>
             <span class="ws-menu-path">${esc(shortPath(w.root))}</span>
           </span>
         </button>`;
-      }).join("") : `<div class="small dim" style="padding:6px 8px">No workspaces saved yet.</div>`}
+      }).join("") : `<div class="small dim" style="padding:6px 8px">${__("No workspaces saved yet.")}</div>`}
       <div class="ws-menu-sep"></div>
-      <button class="ws-menu-act accent" data-action="new-workspace">${IC.plus}New workspace…</button>
-      <button class="ws-menu-act" data-view="workspaces">${IC.folder}Manage workspaces…</button>
+      <button class="ws-menu-act accent" data-action="new-workspace">${IC.plus}${__("New workspace…")}</button>
+      <button class="ws-menu-act" data-view="workspaces">${IC.folder}${__("Manage workspaces…")}</button>
     </div>` : ""}`;
 }
 
@@ -316,26 +316,30 @@ function renderSidebar() {
   const setLink = $("#settings-link");
   if (setLink) {
     setLink.classList.toggle("selected", state.view === "settings");
-    setLink.title = `App settings: General, Appearance and Keymap${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
+    setLink.title = `${__("App settings: General, Appearance and Keymap")}${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
+  }
+  const tbSet = $("#tb-settings");
+  if (tbSet) {
+    tbSet.classList.toggle("selected", state.view === "settings");
+    tbSet.title = `${__("App settings")}${kmShort("view.settings") ? ` (${kmShort("view.settings")})` : ""}`;
   }
   const evKbd = $("#everywhere-kbd");
   if (evKbd) {
     const sk = kmShort("nav.searchEverywhere");
-    evKbd.textContent = sk === "Shift Shift" ? "Shift×2" : (sk || "Search");
-    evKbd.title = `Search Everywhere: services, files, actions and text${sk ? ` (${sk})` : ""}`;
+    evKbd.title = `${__("Search Everywhere: services, files, actions and text")}${sk ? ` (${sk})` : ""}`;
   }
   const svcKbd = $("#service-jump-kbd");
   if (svcKbd) {
     const sk = kmShort("nav.services");
     svcKbd.textContent = sk || "Ctrl+K";
-    svcKbd.title = `Jump to a service${sk ? ` (${sk})` : ""}`;
+    svcKbd.title = `${__("Jump to a service")}${sk ? ` (${sk})` : ""}`;
   }
   renderWorkspaceSwitcher();
   if (typeof htWorkspaceChanged === "function") htWorkspaceChanged();
   const v = ws && ws.version ? ws.version : "";
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
-  $("#app-version").textContent = !v ? "" : v === "dev" ? "Rıhtım · dev build"
-    : /^[0-9a-f]{40}$/.test(v) ? `Rıhtım · build ${v.slice(0, 7)}` : `Rıhtım ${v}`;
+  $("#app-version").textContent = !v ? "" : v === "dev" ? __("Rıhtım · dev build")
+    : /^[0-9a-f]{40}$/.test(v) ? `${__("Rıhtım · build {0}", v.slice(0, 7))}` : `Rıhtım ${v}`;
   const byProfile = groupByProfile();
   const query = $("#service-search").value.trim().toLowerCase();
   let groups = byProfile ? profileGroups() : fileGroups();
@@ -346,24 +350,24 @@ function renderSidebar() {
   const hidden = hiddenSvcs.length;
   const activeProfileTask = state.tasks.find((t) => t.running && (t.title.startsWith("Turn on the profile ") || t.title.startsWith("Turn off the profile ")));
   const activeProfileName = activeProfileTask ? activeProfileTask.title.replace(/^Turn (on|off) the profile /, "") : "";
-  const profileStatus = activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${activeProfileTask.title.startsWith("Turn off") ? "Removing" : "Adding"} ${esc(activeProfileName)} services…</span></div>` : "";
+  const profileStatus = activeProfileTask ? `<div class="profiles-status"><span class="spinner"></span><span>${__("{0} {1} services…", activeProfileTask.title.startsWith("Turn off") ? __("Removing") : __("Adding"), esc(activeProfileName))}</span></div>` : "";
   // With profiles, the list can be grouped by them (each header turns its profile on or off) or by
   // the compose files; the choice is kept in the browser storage.
-  const groupBy = state.profiles.length ? `<div class="group-by" role="group" title="How the services are grouped">
-      <span>Group by</span>
-      <button class="gb ${byProfile ? "on" : ""}" data-group-by="profile" title="One group per compose profile; services in no profile first">Profile</button>
-      <button class="gb ${byProfile ? "" : "on"}" data-group-by="file" title="One group per compose file">File</button>
+  const groupBy = state.profiles.length ? `<div class="group-by" role="group" title="${__("How the services are grouped")}">
+      <span>${__("Group by")}</span>
+      <button class="gb ${byProfile ? "on" : ""}" data-group-by="profile" title="${__("One group per compose profile; services in no profile first")}">${__("Profile")}</button>
+      <button class="gb ${byProfile ? "" : "on"}" data-group-by="file" title="${__("One group per compose file")}">${__("File")}</button>
     </div>` : "";
-  const profiles = !state.profiles.length ? "" : byProfile ? profileStatus : `<div class="group-title">Profiles</div>
+  const profiles = !state.profiles.length ? "" : byProfile ? profileStatus : `<div class="group-title">${__("Profiles")}</div>
     <div class="profiles">${state.profiles.map((p) => {
       const runningThis = activeProfileName === p.name;
       return `<button class="chip ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
-      title="${p.on ? "On: click to turn it off, stopping and removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${runningThis ? `<span class="spinner"></span> ` : (p.on ? "✓ " : "")}${esc(p.name)}<span class="chip-count">${p.services.length}</span></button>`;
+      title="${p.on ? __("On: click to turn it off, stopping and removing its services") : __("Off: click to add its services; Start all starts them")} — ${esc(p.services.join(", "))}">${runningThis ? `<span class="spinner"></span> ` : (p.on ? "✓ " : "")}${esc(p.name)}<span class="chip-count">${p.services.length}</span></button>`;
     }).join("")}</div>
     ${profileStatus}
-    ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${hidden} hidden in off profiles (${esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", "))}${hidden > 3 ? ", …" : ""})</div>` : ""}`;
+    ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${__("{0} hidden in off profiles ({1}{2})", hidden, esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", ")), hidden > 3 ? ", …" : "")}</div>` : ""}`;
   const folded = foldedGroups();
-  const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.">Older workspace: let docker compose read the project →</button>` : "";
+  const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="${__("Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.")}">${__("Older workspace: let docker compose read the project →")}</button>` : "";
   const empty = query && !groups.length ? '<div class="note">No matching services.</div>' : "";
   const list = $("#services");
   const loading = !state.statusLoaded && !!ws && !ws.error && !state.services.length;
@@ -377,18 +381,18 @@ function renderSidebar() {
     const foldKey = off ? "open:" + g.key : g.key;
     const closed = off ? !query && !folded.includes(foldKey) : !query && folded.includes(g.key);
     const up = g.items.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
-    const count = off ? `${p.services.length} off` : `${up}/${g.items.length}`;
-    const toggle = `<button class="group-title group-toggle ${off ? "profile-off" : ""}" data-group-toggle="${esc(foldKey)}" title="${closed ? "Show" : "Hide"} its services${g.note ? ` — ${esc(g.note)}` : ""}">
+    const count = off ? `${__("{0} off", p.services.length)}` : `${up}/${g.items.length}`;
+    const toggle = `<button class="group-title group-toggle ${off ? "profile-off" : ""}" data-group-toggle="${esc(foldKey)}" title="${__("{0} its services", closed ? __("Show") : __("Hide"))}${g.note ? ` — ${esc(g.note)}` : ""}">
       <span class="chev-g ${closed ? "" : "open"}">▸</span><span class="gname">${esc(g.name)}</span>
       <span class="gdots">${closed ? g.items.map((s) => `<span class="dot mini ${displayWhere(s)}"></span>`).join("") : ""}</span><span class="gcount">${count}</span>
     </button>`;
     const header = !p ? toggle : `<div class="group-head">${toggle}
       <button class="pswitch ${p.on ? "on" : ""}" data-profile="${esc(p.name)}" ${busy("*") ? "disabled" : ""}
-        title="${p.on ? "On: click to turn it off, stopping and removing its services" : "Off: click to add its services; Start all starts them"} — ${esc(p.services.join(", "))}">${activeProfileName === p.name ? `<span class="spinner"></span>` : `<span class="knob"></span>`}</button>
+        title="${p.on ? __("On: click to turn it off, stopping and removing its services") : __("Off: click to add its services; Start all starts them")} — ${esc(p.services.join(", "))}">${activeProfileName === p.name ? `<span class="spinner"></span>` : `<span class="knob"></span>`}</button>
     </div>`;
     return `
     ${header}
-    ${!closed && off && !g.items.length ? `<div class="group-off-note">Off: ${esc(p.services.join(", ") || "no services")}. Turn it on to add them to the stack.</div>` : ""}
+    ${!closed && off && !g.items.length ? `<div class="group-off-note">${__("Off: {0}. Turn it on to add them to the stack.", esc(p.services.join(", ") || __("no services")))}</div>` : ""}
     ${closed ? "" : g.items.map((s) => {
       const st = state.stats[s.name];
       const w = displayWhere(s);
@@ -397,15 +401,15 @@ function renderSidebar() {
         : w === "host" ? `<span style="color:var(--blue)">:${s.localPort}</span>`
         : st ? esc(compactMem(st.memory)) : "";
       const also = byProfile && p ? (s.profiles || []).filter((x) => x !== p.name) : [];
-      const statTip = st ? ` · CPU ${st.cpu}, Mem ${st.memory}` : "";
-      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${esc(statTip)}${also.length ? ` · also in ${esc(also.join(", "))}` : ""}">
+      const statTip = st ? ` ${__("· CPU {0}, Mem {1}", st.cpu, st.memory)}` : "";
+      return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${esc(statTip)}${also.length ? ` ${__("· also in {0}", esc(also.join(", ")))}` : ""}">
         ${statusIconHTML(w)}<span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-pill" title="${esc(driftTitle(s))}">↻</span>` : ""}${meta}</span>
       </button>`;
     }).join("")}`;
   }).join("") + (state.services.length ? dotLegend() : "") + empty);
   const running = state.tasks.filter((t) => t.running).length;
   const badge = $("#activity-badge");
-  badge.textContent = running ? `${running} running` : state.unseenTasks;
+  badge.textContent = running ? `${__("{0} running", running)}` : state.unseenTasks;
   badge.classList.toggle("hidden", !running && !state.unseenTasks);
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("selected", b.dataset.view === state.view));
   if (typeof htSyncSidebar === "function") htSyncSidebar();
@@ -418,31 +422,31 @@ function renderSidebar() {
   const updatingStack = state.tasks.some((t) => t.running && t.title === "Update the built services");
   const stoppingStack = state.tasks.some((t) => t.running && t.title === "Stop the stack");
   up.disabled = blocked || allUp;
-  up.innerHTML = startingStack ? `<span class="spinner"></span>Starting…` : allUp ? `✓ All running` : `${IC.play}Start all`;
-  up.title = allUp ? "All enabled services are already running" : "Start every service that is on; builds images it lacks";
+  up.innerHTML = startingStack ? `<span class="spinner"></span>${__("Starting…")}` : allUp ? `${__("✓ All running")}` : `${IC.play}${__("Start all")}`;
+  up.title = allUp ? __("All enabled services are already running") : __("Start every service that is on; builds images it lacks");
   upd.disabled = blocked;
-  upd.innerHTML = updatingStack ? `<span class="spinner"></span>Updating…` : `${IC.update}Update`;
+  upd.innerHTML = updatingStack ? `<span class="spinner"></span>${__("Updating…")}` : `${IC.update}${__("Update")}`;
   const restart = $("[data-action=restart-stack]");
   if (restart) restart.disabled = blocked || !state.services.some((s) => s.enabled);
   down.disabled = blocked || !anyRunning;
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
-  down.title = anyRunning ? "Stop the stack, keeping its data" : "Nothing runs";
+  down.title = anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
 }
 
 // What the sidebar's dot colors mean, under the services: folded to one line, opened on a click
 // (kept open in the browser storage). Each service's dot also says it on hover.
 const DOT_LEGEND = [
-  ["docker", "Running in Docker"],
-  ["host", "Running on your machine instead of in Docker"],
-  ["starting", "Starting, or its health check has not passed yet"],
-  ["restarting", "Crashing and restarting again and again"],
-  ["down", "Failed: its container stopped with an error"],
-  ["pinned", "Pinned to your machine, not running there"],
-  ["done", "Completed: a one-off job that finished"],
-  ["paused", "Paused in Docker; resume to continue"],
-  ["stopped", "Stopped"],
-  ["missing", "Not started yet"],
-  ["off", "Turned off: not in the stack"],
+  ["docker", __("Running in Docker")],
+  ["host", __("Running on your machine instead of in Docker")],
+  ["starting", __("Starting, or its health check has not passed yet")],
+  ["restarting", __("Crashing and restarting again and again")],
+  ["down", __("Failed: its container stopped with an error")],
+  ["pinned", __("Pinned to your machine, not running there")],
+  ["done", __("Completed: a one-off job that finished")],
+  ["paused", __("Paused in Docker; resume to continue")],
+  ["stopped", __("Stopped")],
+  ["missing", __("Not started yet")],
+  ["off", __("Turned off: not in the stack")],
 ];
 
 function legendOpen() {
@@ -454,8 +458,8 @@ function dotLegend() {
   // Only the states this build shows: "restarting" comes with crash-loop detection.
   const rows = DOT_LEGEND.filter(([cls]) => cls === "starting" || Object.prototype.hasOwnProperty.call(WHERE, cls));
   return `<div class="dot-legend">
-    <button class="legend-toggle" data-legend-toggle title="${open ? "Hide" : "Show"} what the indicators mean">
-      <span class="chev-g ${open ? "open" : ""}">▸</span>Status legend</button>
+    <button class="legend-toggle" data-legend-toggle title="${__("{0} what the indicators mean", open ? __("Hide") : __("Show"))}">
+      <span class="chev-g ${open ? "open" : ""}">▸</span>${__("Status legend")}</button>
     ${open ? `<ul>${rows.map(([cls, text]) => `<li>${statusIconHTML(cls)}<span>${esc(text)}</span></li>`).join("")}</ul>` : ""}
   </div>`;
 }
@@ -483,7 +487,7 @@ function profileGroups() {
   const shown = state.services.filter((s) => !profileHidden(s));
   const groups = [];
   const none = shown.filter((s) => !(s.profiles || []).length);
-  if (none.length) groups.push({ key: "profile:", name: "No profile", note: "always in the stack", items: none });
+  if (none.length) groups.push({ key: "profile:", name: __("No profile"), note: __("always in the stack"), items: none });
   // The profiles that are on first, the off ones at the bottom (each keeps its order otherwise).
   const ordered = [...state.profiles.filter((p) => p.on), ...state.profiles.filter((p) => !p.on)];
   for (const p of ordered) {
@@ -533,6 +537,7 @@ function render() {
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
   if (state.view === "settings") return renderPrefs(main);
+  if (state.view === "tools") return renderTools(main);
 }
 
 // Leaves the welcome screen for the services once the workspace is known to load and has some; tells
@@ -549,93 +554,98 @@ function leaveWelcome() {
 function renderWelcome(main) {
   const ws = state.workspace || {};
   if (!ws.error) {
-    main.innerHTML = `<div class="welcome loading-main"><div class="loading-label"><span class="spinner"></span>${ws.dockerError ? "Waiting for Docker…" : "Loading the services…"}</div></div>`;
+    main.innerHTML = `<div class="welcome loading-main"><div class="loading-label"><span class="spinner"></span>${ws.dockerError ? __("Waiting for Docker…") : __("Loading the services…")}</div></div>`;
     return;
   }
   const problem = ws.root ? `<div class="note error" style="text-align:left">${esc(ws.error)}</div>` : "";
   main.innerHTML = `<div class="welcome">
-    <h1>${ws.root ? "The workspace does not load" : "Welcome to Rıhtım"}</h1>
-    <p>Open a folder with <b>rihtim.yaml</b> or create a workspace from a Docker Compose project.
-    Rıhtım reads the services and lets you manage them here.</p>
+    <h1>${ws.root ? __("The workspace does not load") : __("Welcome to Rıhtım")}</h1>
+    <p>${__("Open a folder with <b>rihtim.yaml</b> or create a workspace from a Docker Compose project.")}
+    ${__("Rıhtım reads the services and lets you manage them here.")}</p>
     ${problem}
     <div class="row" style="justify-content:center;margin-top:18px">
-      <button class="btn primary" data-action="new-workspace">＋ New workspace…</button>
-      <button class="btn" data-view="workspaces">Workspaces</button>
-      <button class="btn" data-view="docker" title="Containers, images, volumes, disk and CPU of the whole engine">Docker</button>
-      ${ws.root ? `<button class="btn" data-view="config">Open the configuration</button>` : ""}
+      <button class="btn primary" data-action="new-workspace">${__("＋ New workspace…")}</button>
+      <button class="btn" data-view="workspaces">${__("Workspaces")}</button>
+      <button class="btn" data-view="docker" title="${__("Containers, images, volumes, disk and CPU of the whole engine")}">${__("Docker")}</button>
+      ${ws.root ? `<button class="btn" data-view="config">${__("Open the configuration")}</button>` : ""}
     </div></div>`;
 }
 
 function serviceHeader(s) {
   const w = displayWhere(s);
   const img = s.built
-    ? (s.image.exists ? `Image <b>${esc(s.image.ref)}</b> @ <b class="selectable">${esc(s.image.revision)}</b>, built ${esc(ago(s.image.created))}` : `<b>Not built yet</b>`)
-    : s.generated ? "" : `Image <b class="selectable">${esc(s.imageName)}</b>`;
+    ? (s.image.exists ? `${__("Image <b>{0}</b> @ <b class=\"selectable\">{1}</b>, built {2}", esc(s.image.ref), esc(s.image.revision), esc(ago(s.image.created)))}` : `<b>${__("Not built yet")}</b>`)
+    : s.generated ? "" : `${__("Image")} <b class="selectable">${esc(s.imageName)}</b>`;
   const stale = s.built && s.image.exists && s.desiredRef && s.image.ref !== s.desiredRef
-    ? `<span style="color:var(--amber)">Builds from <b>${esc(s.desiredRef)}</b> on the next update</span>` : "";
+    ? `<span style="color:var(--amber)">${__("Builds from <b>{0}</b> on the next update", esc(s.desiredRef))}</span>` : "";
   const st = state.stats[s.name];
-  const container = s.container ? `Container <b>${esc(s.container.status)}</b>` : `No container`;
+  const container = s.container ? `${__("Container")} <b>${esc(s.container.status)}</b>` : `${__("No container")}`;
   const isBusy = busy(s.name);
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
   if (s.where === "paused" && s.container?.id) {
-    a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>${IC.play}Resume</button>`);
+    a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>${IC.play}${__("Resume")}</button>`);
   } else if (!s.generated) {
     if (!s.enabled) {
-      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>${IC.power}Turn on</button>`);
-      for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="Every service of the profile">Turn on profile ${esc(p)}</button>`);
+      a.push(`<button class="btn primary" data-op="enable" ${isBusy ? "disabled" : ""}>${IC.power}${__("Turn on")}</button>`);
+      for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="${__("Every service of the profile")}">${__("Turn on profile {0}", esc(p))}</button>`);
     } else {
       const noContainerOps = isBusy || s.where === "host" || s.pinned;
-      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}Stop</button>`);
-      else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="It ran and exited with 0: run it once more"` : ""}>${IC.play}${s.where === "done" ? "Run again" : "Start"}</button>`);
+      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
+      // Its own UI (WhoDB, Redpanda Console) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
+      if (running && typeof explorerButton === "function") {
+        const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));
+        if (dc) a.push(explorerButton(dc, "btn"));
+      }
+      else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
       a.push(`<div class="split-btn">
-        <button class="btn" data-op="restart" ${noContainerOps ? "disabled" : ""} title="Quick restart keeping its container and data">${IC.restart}Restart</button>
-        <button class="btn split-caret" data-svc-menu ${isBusy ? "disabled" : ""} aria-haspopup="menu" aria-expanded="${!!state.svcMenuOpen}" title="More lifecycle actions: reset data, recreate, update">▾</button>
+        <button class="btn" data-op="restart" ${noContainerOps ? "disabled" : ""} title="${__("Quick restart keeping its container and data")}">${IC.restart}${__("Restart")}</button>
+        <button class="btn split-caret" data-svc-menu ${isBusy ? "disabled" : ""} aria-haspopup="menu" aria-expanded="${!!state.svcMenuOpen}" title="${__("More lifecycle actions: reset data, recreate, update")}">▾</button>
         ${state.svcMenuOpen ? `<div class="pop-menu" role="menu">
           <button class="pop-item" data-op="restart-dialog" ${noContainerOps ? "disabled" : ""}>
-            <span class="pt">${IC.restart}Restart &amp; reset data…</span>
-            <span class="ps">Restart container; optionally wipe its volumes</span>
+            <span class="pt">${IC.restart}${__("Restart &amp; reset data…")}</span>
+            <span class="ps">${__("Restart container; optionally wipe its volumes")}</span>
           </button>
           <button class="pop-item" data-op="recreate-dialog" ${noContainerOps ? "disabled" : ""}>
-            <span class="pt">${IC.recreate}Recreate container…</span>
-            <span class="ps">Pick up changed mounts, env or compose config</span>
+            <span class="pt">${IC.recreate}${__("Recreate container…")}</span>
+            <span class="ps">${__("Pick up changed mounts, env or compose config")}</span>
           </button>
           <button class="pop-item" data-op="update" ${isBusy ? "disabled" : ""}>
-            <span class="pt">${IC.update}${s.built ? `Rebuild from ${esc(s.desiredRef)}` : "Pull latest image &amp; restart"}</span>
-            <span class="ps">${s.built ? "Build from latest commit and restart" : "Pull tag again and restart container"}</span>
+            <span class="pt">${IC.update}${s.built ? `${__("Rebuild from {0}", esc(s.desiredRef))}` : __("Pull latest image &amp; restart")}</span>
+            <span class="ps">${s.built ? __("Build from latest commit and restart") : __("Pull tag again and restart container")}</span>
           </button>
           ${state.facts.realm[s.name] ? `<div class="pop-sep"></div><button class="pop-item" data-op="replace-realm" ${noContainerOps ? "disabled" : ""}>
-            <span class="pt">${IC.upload}Replace Keycloak realms…</span>
-            <span class="ps">Re-import realm JSON files; database is kept</span>
+            <span class="pt">${IC.upload}${__("Replace Keycloak realms…")}</span>
+            <span class="ps">${__("Re-import realm JSON files; database is kept")}</span>
           </button>` : ""}
         </div>` : ""}
       </div>`);
       if (s.switch) {
         a.push(`<span class="sep"></span>`);
-        const ideState = s.pinned ? "Pinned" : s.where === "host" ? `Active :${s.localPort}` : `Auto${s.localPort ? ` :${s.localPort}` : ""}`;
-        a.push(`<button class="btn ${s.pinned || s.where === "host" ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="${s.pinned ? "Container stays stopped for local IDE debugging — click to hand back to auto switching" : "Pin container stopped even while your IDE process is not running (for startup debugging)"}">${IC.switchIde}IDE Mode: ${esc(ideState)}</button>`);
+        const ideState = s.pinned ? __("Pinned") : s.where === "host" ? `${__("Active :")}${s.localPort}` : `${__("Auto")}${s.localPort ? ` :${s.localPort}` : ""}`;
+        a.push(`<button class="btn ${s.pinned || s.where === "host" ? "on" : ""}" data-op="pin" ${isBusy ? "disabled" : ""} title="${s.pinned ? __("Container stays stopped for local IDE debugging — click to hand back to auto switching") : __("Pin container stopped even while your IDE process is not running (for startup debugging)")}">${IC.switchIde}${__("IDE Mode: {0}", esc(ideState))}</button>`);
       }
-      a.push(`<span class="spacer"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="Take it out of the stack: its container is removed">${IC.power}Turn off</button>`);
+      a.push(`<span class="spacer"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="${__("Take it out of the stack: its container is removed")}">${IC.power}${__("Turn off")}</button>`);
     }
   }
   return `<div class="head">
     <div class="title-row">
       <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}
-      <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? "Starting" : WHERE[s.where] || s.where)}</span>
+      <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? __("Starting") : WHERE[s.where] || s.where)}</span>
       <span class="spacer"></span>
-      ${s.url ? `<button class="link mono small" data-open="${esc(s.url)}">${esc(s.url)} ${IC.external}</button><button class="btn small-btn ghost" data-trace-url="${esc(s.url)}" title="Follow a request through the route and its middlewares: the path the service gets">Trace route</button>` : ""}
-      ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">Traefik dashboard ${IC.external}</button>` : ""}
+      ${s.url ? `<button class="link mono small" data-open="${esc(s.url)}">${esc(s.url)} ${IC.external}</button><button class="btn small-btn ghost" data-trace-url="${esc(s.url)}" title="${__("Follow a request through the route and its middlewares: the path the service gets")}">${__("Trace route")}</button>` : ""}
+      ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">${__("Traefik dashboard")} ${IC.external}</button>` : ""}
     </div>
     <div class="facts">
-      ${s.where === "host" ? `<span>Your process on port <b>${s.localPort}</b>${s.switch ? "; its container is stopped" : ""}</span>` : ""}
+      ${s.where === "host" ? `<span>${__("Your process on port")} <b>${s.localPort}</b>${s.switch ? __("; its container is stopped") : ""}</span>` : ""}
       ${s.generated ? "" : `<span>${container}</span>`}
       ${img ? `<span>${img}</span>` : ""}
       ${stale}
       ${driftBadge(s)}
-      ${st ? `<span>CPU <b>${esc(st.cpu)}</b> · Memory <b>${esc(st.memory)}</b></span>` : ""}
-      ${(s.profiles || []).length ? `<span>Profiles ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
-      ${s.envOverrides ? `<span style="color:var(--amber)">${s.envOverrides} variable${s.envOverrides > 1 ? "s" : ""} changed</span>` : ""}
+      ${st ? `<span>${__("CPU <b>{0}</b> · Memory", esc(st.cpu))} <b>${esc(st.memory)}</b></span>` : ""}
+      ${(s.profiles || []).length ? `<span>${__("Profiles")} ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
+      ${s.envOverrides ? `<span style="color:var(--amber)">${__("{0} variable{1} changed", s.envOverrides, s.envOverrides > 1 ? "s" : "")}</span>` : ""}
     </div>
     <div class="actions">${a.join("")}</div>
   </div>`;
@@ -653,15 +663,15 @@ function renderService(main) {
 }
 
 function serviceTabs(s) {
-  const tabs = [["logs", "Logs"]];
-  if (!s.generated) tabs.push(["env", "Environment"], ["switch", "Switch"], ["build", s.built ? "Build" : "Image"], ["files", "Files"], ["yaml", "YAML"]);
+  const tabs = [["logs", __("Logs")]];
+  if (!s.generated) tabs.push(["env", __("Environment")], ["switch", __("Switch")], ["build", s.built ? __("Build") : __("Image")], ["files", __("Files")], ["yaml", "YAML"]);
   else if (s.gateway) {
     if (state.workspace && state.workspace.gatewayKind === "traefik") tabs.unshift(["traefik", "Traefik"]);
-    tabs.push(["files", "Files"], ["yaml", "YAML"]);
+    tabs.push(["files", __("Files")], ["yaml", "YAML"]);
   } else tabs.push(["yaml", "YAML"]);
   if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) {
     const li = tabs.findIndex(([k]) => k === "logs");
-    tabs.splice(li + 1, 0, ["terminal", "Terminal"]);
+    tabs.splice(li + 1, 0, ["terminal", __("Terminal")]);
   }
   return tabs;
 }
@@ -682,8 +692,8 @@ function driftTitle(s) {
   if (!d) return "";
   const files = d.files || [];
   return [
-    d.config ? "Its compose configuration changed since the container was created: recreate it." : "",
-    files.length ? `Changed since it started:\n${files.join("\n")}` : "",
+    d.config ? __("Its compose configuration changed since the container was created: recreate it.") : "",
+    files.length ? `${__("Changed since it started:\n")}${files.join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -692,9 +702,9 @@ function driftTitle(s) {
 function driftAction(s) {
   const d = driftOf(s);
   if (!d) return null;
-  if (state.facts.realm[s.name] && (d.files || []).some((f) => /\.json$/i.test(f))) return { op: "replace-realm", label: "Realm file changed · replace realms" };
-  if (d.config) return { op: "recreate-dialog", label: "Configuration changed · recreate" };
-  return { op: "restart", label: `${d.files.length === 1 ? "A mounted file" : `${d.files.length} mounted files`} changed · restart` };
+  if (state.facts.realm[s.name] && (d.files || []).some((f) => /\.json$/i.test(f))) return { op: "replace-realm", label: __("Realm file changed · replace realms") };
+  if (d.config) return { op: "recreate-dialog", label: __("Configuration changed · recreate") };
+  return { op: "restart", label: `${d.files.length === 1 ? __("A mounted file") : `${__("{0} mounted files", d.files.length)}`} ${__("changed · restart")}` };
 }
 
 function driftBadge(s) {
@@ -752,7 +762,7 @@ function renderTab() {
 
 // The levels a view can be cut to; a line without one counts as info.
 const LEVEL_RANK = { trace: 0, debug: 1, "": 2, info: 2, warn: 3, error: 4 };
-const LEVEL_CHOICES = [["", "All levels"], ["info", "Info and above"], ["warn", "Warnings and errors"], ["error", "Errors"]];
+const LEVEL_CHOICES = [["", __("All levels")], ["info", __("Info and above")], ["warn", __("Warnings and errors")], ["error", __("Errors")]];
 
 function logViews() {
   return [state.logs, typeof dk === "object" && dk.log].filter(Boolean);
@@ -785,23 +795,23 @@ function logToolbar(l) {
   const bad = filterError(l);
   return `<div class="toolbar">
       <div class="log-search-box ${bad ? "invalid" : ""}" id="${b}-search-box" title="${esc(bad)}">
-        <input type="search" id="${b}-filter" placeholder="${l.regex ? "Regex filter" : "Filter logs"} (Ctrl+F)" value="${esc(l.filter)}" class="${bad ? "invalid" : ""}" title="${esc(bad)}">
+        <input type="search" id="${b}-filter" placeholder="${__("{0} (Ctrl+F)", l.regex ? __("Regex filter") : __("Filter logs"))}" value="${esc(l.filter)}" class="${bad ? "invalid" : ""}" title="${esc(bad)}">
         <span class="log-match-count" id="${b}-count">${esc(logMatchCountText(l))}</span>
-        <button class="gt-tog ${l.regex ? "on" : ""}" id="${b}-regex" data-log-toggle="regex" data-box="${b}" aria-pressed="${!!l.regex}" title="Regular expression (JavaScript, case-insensitive)">.*</button>
+        <button class="gt-tog ${l.regex ? "on" : ""}" id="${b}-regex" data-log-toggle="regex" data-box="${b}" aria-pressed="${!!l.regex}" title="${__("Regular expression (JavaScript, case-insensitive)")}">.*</button>
       </div>
-      <select id="${b}-level" title="Show lines by log level">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
-      <select id="${b}-context" class="log-ctx-select ${l.filter ? "" : "inactive"}" title="Lines shown around each line that matches the filter">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `±${n} lines` : "Matches only"}</option>`).join("")}</select>
+      <select id="${b}-level" title="${__("Show lines by log level")}">${LEVEL_CHOICES.map(([v, t]) => `<option value="${v}" ${l.level === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <select id="${b}-context" class="log-ctx-select ${l.filter ? "" : "inactive"}" title="${__("Lines shown around each line that matches the filter")}">${LOG_CONTEXTS.map((n) => `<option value="${n}" ${l.context === n ? "selected" : ""}>${n ? `${__("±{0} lines", n)}` : __("Matches only")}</option>`).join("")}</select>
       <span class="spacer"></span>
-      <div class="seg" role="group" aria-label="Log display options">
-        <button class="${l.time ? "on" : ""}" id="${b}-time" data-log-toggle="time" data-box="${b}" aria-pressed="${!!l.time}" title="Show Docker timestamps in your local time">Time</button>
-        <button class="${l.wrap ? "on" : ""}" id="${b}-wrap" data-log-toggle="wrap" data-box="${b}" aria-pressed="${!!l.wrap}" title="Wrap long lines">Wrap</button>
-        <button class="${l.follow ? "on" : ""}" id="${b}-follow" data-log-toggle="follow" data-box="${b}" aria-pressed="${!!l.follow}" title="Auto-scroll to newest lines">Follow</button>
+      <div class="seg" role="group" aria-label="${__("Log display options")}">
+        <button class="${l.time ? "on" : ""}" id="${b}-time" data-log-toggle="time" data-box="${b}" aria-pressed="${!!l.time}" title="${__("Show Docker timestamps in your local time")}">${__("Time")}</button>
+        <button class="${l.wrap ? "on" : ""}" id="${b}-wrap" data-log-toggle="wrap" data-box="${b}" aria-pressed="${!!l.wrap}" title="${__("Wrap long lines")}">${__("Wrap")}</button>
+        <button class="${l.follow ? "on" : ""}" id="${b}-follow" data-log-toggle="follow" data-box="${b}" aria-pressed="${!!l.follow}" title="${__("Auto-scroll to newest lines")}">${__("Follow")}</button>
       </div>
       <button class="btn small-btn ${l.paused ? "primary" : ""}" data-log="pause" data-box="${b}" id="${b}-pause">${pauseLabel(l)}</button>
       <span class="sep"></span>
-      <button class="icon-btn" data-log="copy" data-box="${b}" title="Copy visible log lines">${IC.copy}</button>
-      <button class="icon-btn" data-log="save" data-box="${b}" title="Save log to file…">${IC.download}</button>
-      <button class="icon-btn danger-hover" data-log="clear" data-box="${b}" title="Clear log view">${IC.trash}</button>
+      <button class="icon-btn" data-log="copy" data-box="${b}" title="${__("Copy visible log lines")}">${IC.copy}</button>
+      <button class="icon-btn" data-log="save" data-box="${b}" title="${__("Save log to file…")}">${IC.download}</button>
+      <button class="icon-btn danger-hover" data-log="clear" data-box="${b}" title="${__("Clear log view")}">${IC.trash}</button>
     </div>`;
 }
 
@@ -839,7 +849,7 @@ function renderLogs(body, s) {
 
 function logNote(s) {
   return s.where === "host" && s.switch
-    ? `<div class="note info" style="margin:12px 24px 0">${esc(s.label)} runs on your machine: its output is in your IDE. Below is its container's last log.</div>`
+    ? `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`
     : "";
 }
 
@@ -1028,7 +1038,7 @@ function filterOf(l) {
 
 function filterError(l) {
   const f = filterOf(l);
-  return f && f.bad ? `Not a valid regex: ${f.bad}` : "";
+  return f && f.bad ? `${__("Not a valid regex: {0}", f.bad)}` : "";
 }
 
 // Lines around the matches are shown when a filter is typed and a context chosen.
@@ -1106,11 +1116,10 @@ function lineHTML(l, line) {
 // A note is a line too: lines are dropped and added by their count.
 function noteHTML(l, line, src) {
   if (line.note === "gap") return `<div class="line l-note n-gap">${l.time ? `<span class="l-at"></span>` : ""}···</div>`;
-  const it = l.multi ? "" : "the container ";
-  const text = line.note === "started" ? `${it}started`
-    : line.note === "stopped" ? `${it}stopped: its lines go on here when it runs again`
-    : line.note === "skipped" ? `${line.skipped} lines left out: the log${l.multi ? "s write" : " writes"} faster than they can be shown`
-    : line.src ? `its log cannot be read: ${line.error}` : line.error;
+  const text = line.note === "started" ? (l.multi ? __("started") : __("the container started"))
+    : line.note === "stopped" ? (l.multi ? __("stopped: its lines go on here when it runs again") : __("the container stopped: its lines go on here when it runs again"))
+    : line.note === "skipped" ? (l.multi ? __("{0} lines left out: the logs write faster than they can be shown", line.skipped) : __("{0} lines left out: the log writes faster than they can be shown", line.skipped))
+    : line.src ? `${__("its log cannot be read: {0}", line.error)}` : line.error;
   const time = l.time ? `<span class="l-at"></span>` : "";
   return `<div class="line l-note n-${line.note}">${time}${src}— ${esc(text)} —</div>`;
 }
@@ -1119,9 +1128,9 @@ function noteHTML(l, line, src) {
 function emptyLog(l) {
   if (l.error) return esc(l.error);
   if (filterError(l)) return esc(filterError(l));
-  if (l.lines.length) return "No line matches.";
-  if (l.ended) return "No log: the container is not running.";
-  return l.loaded ? "Nothing in the log yet." : "Waiting for the log…";
+  if (l.lines.length) return __("No line matches.");
+  if (l.ended) return __("No log: the container is not running.");
+  return l.loaded ? __("Nothing in the log yet.") : __("Waiting for the log…");
 }
 
 // The view: its lines that are shown (l.view) as rows. A log keeps up to thousands of them, and as
@@ -1132,7 +1141,7 @@ function paintLog(l = state.logs) {
   if (!el) return;
   makeView(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
-    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended ? `<div class="marker">— the log ended: the container stopped. It reconnects when it runs again. —</div>` : "")
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "")
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
   paintRows(l);
@@ -1231,7 +1240,7 @@ function receiveLog(text) {
     const raw = l.pending.join("");
     if (raw.length > limit) {
       const cut = raw.indexOf("\n", raw.length - limit / 2);
-      l.rest = "— earlier background output omitted —\n";
+      l.rest = __("— earlier background output omitted —\n");
       l.pending = [cut < 0 ? raw.slice(-limit / 2) : raw.slice(cut + 1)];
     } else l.pending = [raw];
     l.pendingSize = l.pending[0].length;
@@ -1244,7 +1253,7 @@ function appendLog(text) {
   const raws = (l.rest + text).split("\n");
   l.rest = raws.pop();
   if (raws.length > MAX_OLDER_LINES) {
-    raws.splice(0, raws.length - MAX_OLDER_LINES + 1, "— earlier output omitted —");
+    raws.splice(0, raws.length - MAX_OLDER_LINES + 1, __("— earlier output omitted —"));
   }
   showAdded(l, addLines(l, raws));
 }
@@ -1310,14 +1319,14 @@ function paintOlder(l) {
   const el = $(`#${l.box}-older`);
   if (!el) return;
   el.innerHTML = !l.lines.length ? "" : {
-    more: `<button class="link" data-log="older" data-box="${l.box}">Load older lines</button>`,
-    loading: "Loading older lines…",
-    failed: `Could not load older lines. <button class="link" data-log="older" data-box="${l.box}">Try again</button>`,
-    start: "— the log starts here —",
-    limit: `— the last ${MAX_OLDER_LINES} lines; rihtim logs has the older ones —`,
+    more: `<button class="link" data-log="older" data-box="${l.box}">${__("Load older lines")}</button>`,
+    loading: __("Loading older lines…"),
+    failed: `${__("Could not load older lines.")} <button class="link" data-log="older" data-box="${l.box}">${__("Try again")}</button>`,
+    start: __("— the log starts here —"),
+    limit: `${__("— the last {0} lines; rihtim logs has the older ones —", MAX_OLDER_LINES)}`,
     // A Docker log: the last lines it was opened with, or what is kept of it since.
-    tail: `— the last ${l.tail} lines${l.multi ? " of them all" : ""}: read back further with the numbers above —`,
-    dropped: `— older lines are left out as new ones come —`,
+    tail: `${__("— the last {0} lines{1}: read back further with the numbers above —", l.tail, l.multi ? __(" of them all") : "")}`,
+    dropped: `${__("— older lines are left out as new ones come —")}`,
   }[l.older] || "";
 }
 
@@ -1343,7 +1352,7 @@ async function loadOlder() {
     if (l.stream !== stream || l.older !== "loading") return;
     l.older = "failed";
     paintOlder(l);
-    return toast("Could not load older lines", String(e), "error");
+    return toast(__("Could not load older lines"), String(e), "error");
   }
   // Not the lines before the oldest one anymore: another log, or this one cleared or cut meanwhile.
   if (l.stream !== stream || l.older !== "loading" || oldest() !== before) return;
@@ -1383,9 +1392,9 @@ function prependLog(raws) {
 // --- pause, the lines that came meanwhile, and how fast they come
 
 function pauseLabel(l) {
-  if (!l.paused) return `<span title="Stop the view while incoming lines wait">${IC.pause}Pause</span>`;
+  if (!l.paused) return `<span title="Stop the view while incoming lines wait">${IC.pause}${__("Pause")}</span>`;
   const n = (l.held || []).filter((line) => !line.note).length + (l.heldOut || 0);
-  return `${IC.play}Resume${n ? ` · ${n.toLocaleString()} new` : ""}`;
+  return `${IC.play}${__("Resume")}${n ? ` ${__("· {0} new", n.toLocaleString())}` : ""}`;
 }
 
 function paintPause(l) {
@@ -1420,7 +1429,7 @@ function paintJump(l) {
   if (l.follow) l.unseen = 0;
   const n = l.unseen || 0;
   b.classList.toggle("hidden", l.follow || !n);
-  if (n) b.textContent = `↓ ${n.toLocaleString()} new line${n === 1 ? "" : "s"} · jump to the end`;
+  if (n) b.textContent = `${__("↓ {0} new line{1} · jump to the end", n.toLocaleString(), n === 1 ? "" : "s")}`;
 }
 
 function syncLogToggleBtn(id, on) {
@@ -1459,8 +1468,8 @@ function paintRate(l) {
   const n = l.ticks.reduce((a, [, x]) => a + x, 0), out = l.ticks.reduce((a, [, , x]) => a + x, 0);
   const rate = Math.round(n / (span / 1000));
   const fast = rate >= LOG_FAST || out > 0;
-  const html = !fast ? "" : `<span>⚡ Too fast to read: about ${rate.toLocaleString()} lines a second${out ? `, and ${out.toLocaleString()} more were left out in the last ${span / 1000} s (only a sample is shown)` : ""}.</span>
-    ${l.paused ? "" : `<button class="link" data-log="pause" data-box="${l.box}">Pause</button><span class="dim">or filter it.</span>`}`;
+  const html = !fast ? "" : `<span>${__("⚡ Too fast to read: about {0} lines a second{1}.", rate.toLocaleString(), out ? `${__(", and {0} more were left out in the last {1} s (only a sample is shown)", out.toLocaleString(), span / 1000)}` : "")}</span>
+    ${l.paused ? "" : `<button class="link" data-log="pause" data-box="${l.box}">${__("Pause")}</button><span class="dim">${__("or filter it.")}</span>`}`;
   if (el.classList.contains("hidden") === fast || el.innerHTML !== html) {
     el.innerHTML = html;
     el.classList.toggle("hidden", !fast);
@@ -1481,7 +1490,7 @@ async function loadEnv(name) {
 
 async function renderEnv(body, s) {
   if (state.env.service !== s.name) {
-    body.innerHTML = `<div class="scroll">${loadingNote("Loading…")}</div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote(__("Loading…"))}</div>`;
     try { await loadEnv(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
     if (state.selected !== s.name || state.tab !== "env") return;
   }
@@ -1489,35 +1498,35 @@ async function renderEnv(body, s) {
   const dirty = Object.keys(e.edits).length > 0;
   const host = e.host || { vars: [] };
   body.innerHTML = `<div class="scroll">
-    <h2>In Docker <span class="hint">The container's environment. A change recreates the container; the project's files stay as they are.</span></h2>
+    <h2>${__("In Docker <span class=\"hint\">The container's environment. A change recreates the container; the project's files stay as they are.</span>")}</h2>
     <table class="env">${e.docker.map((v) => {
       const edited = v.key in e.edits;
       const value = edited ? e.edits[v.key] : v.value;
       return `<tr class="${v.overridden ? "overridden" : ""}">
         <td class="key">${esc(v.key)}</td>
         <td class="val"><input type="text" data-env="${esc(v.key)}" value="${esc(value ?? "")}" class="${edited ? "changed" : ""}" spellcheck="false"></td>
-        <td class="state">${v.overridden ? `changed <button class="link small" data-env-reset="${esc(v.key)}" title="Back to its value from ${esc(v.source || "rihtim.yaml")}: ${esc(v.base)}">reset</button>` : v.inBase ? `<span title="Where the value comes from">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
+        <td class="state">${v.overridden ? `${__("changed")} <button class="link small" data-env-reset="${esc(v.key)}" title="${__("Back to its value from {0}: {1}", esc(v.source || "rihtim.yaml"), esc(v.base))}">${__("reset")}</button>` : v.inBase ? `<span title="Where the value comes from">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
       </tr>`;
     }).join("")}
       <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:calc(12px * var(--fs))" spellcheck="false"></td>
-      <td class="val"><input type="text" id="env-new-value" placeholder="value" spellcheck="false"></td>
-      <td class="state"><button class="btn small" data-env-add>Add</button></td></tr>
+      <td class="val"><input type="text" id="env-new-value" placeholder="${__("value")}" spellcheck="false"></td>
+      <td class="state"><button class="btn small" data-env-add>${__("Add")}</button></td></tr>
     </table>
     <div class="row" style="margin-top:12px">
-      <button class="btn primary" data-env-apply ${dirty && !busy(s.name) ? "" : "disabled"}>Apply${s.where === "docker" ? " and recreate" : ""}</button>
-      <button class="btn" data-env-discard ${dirty ? "" : "disabled"}>Discard</button>
+      <button class="btn primary" data-env-apply ${dirty && !busy(s.name) ? "" : "disabled"}>${__("Apply")}${s.where === "docker" ? __(" and recreate") : ""}</button>
+      <button class="btn" data-env-discard ${dirty ? "" : "disabled"}>${__("Discard")}</button>
     </div>
 
-    <h2>On your machine <span class="hint">Run ${esc(s.label)} from your IDE with these${host.localPort ? `, on port ${host.localPort}` : ""}; the gateway${host.route ? ` sends ${esc(host.route)} to it` : " prefers it"} and the switch stops its container.</span></h2>
+    <h2>${__("On your machine <span class=\"hint\">Run {0} from your IDE with these{1}; the gateway{2} and the switch stops its container.</span>", esc(s.label), host.localPort ? `${__(", on port {0}", host.localPort)}` : "", host.route ? ` ${__("sends {0} to it", esc(host.route))}` : __(" prefers it"))}</h2>
     ${host.vars && host.vars.length ? `
       <div class="row" style="margin-bottom:10px">
-        <button class="btn" data-copy="dotenv">Copy as .env</button>
-        <button class="btn" data-copy="intellij" title="Paste into IntelliJ's run configuration: Environment variables">Copy for IntelliJ</button>
-        <button class="btn" data-save-env>Save as…</button>
-        <span class="small" style="color:var(--faint)">Also in <span class="selectable">${esc(host.file)}</span> (EnvFile, VS Code)</span>
+        <button class="btn" data-copy="dotenv">${__("Copy as .env")}</button>
+        <button class="btn" data-copy="intellij" title="${__("Paste into IntelliJ's run configuration: Environment variables")}">${__("Copy for IntelliJ")}</button>
+        <button class="btn" data-save-env>${__("Save as…")}</button>
+        <span class="small" style="color:var(--faint)">${__("Also in <span class=\"selectable\">{0}</span> (EnvFile, VS Code)", esc(host.file))}</span>
       </div>
-      <pre class="block">${esc(host.dotenv)}</pre>` : `<div class="note">rihtim.yaml gives ${esc(s.name)} no host_env.</div>`}
-    <div class="small dim" style="margin-top:8px">The port, the switch and what differs on your machine: <button class="link small" data-tab="switch">the Switch tab</button>.</div>
+      <pre class="block">${esc(host.dotenv)}</pre>` : `<div class="note">${__("rihtim.yaml gives {0} no host_env.", esc(s.name))}</div>`}
+    <div class="small dim" style="margin-top:8px">${__("The port, the switch and what differs on your machine:")} <button class="link small" data-tab="switch">${__("the Switch tab")}</button>.</div>
   </div>`;
 }
 
@@ -1528,12 +1537,12 @@ function lastTaskOf(name) {
 }
 
 function buildCards(s) {
-  return `<div class="card"><div class="small" style="color:var(--muted)">Image built from</div>
-        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : "not built yet"}</div>
+  return `<div class="card"><div class="small" style="color:var(--muted)">${__("Image built from")}</div>
+        <div class="big">${s.image.exists ? `${esc(s.image.ref)} <span style="color:var(--faint)">@</span> <span class="selectable">${esc(s.image.revision)}</span>` : __("not built yet")}</div>
         <div class="small" style="color:var(--faint);margin-top:4px">${s.image.exists ? "built " + esc(ago(s.image.created)) : ""}</div></div>
-      <div class="card"><div class="small" style="color:var(--muted)">Builds from</div>
+      <div class="card"><div class="small" style="color:var(--muted)">${__("Builds from")}</div>
         <div class="big">${esc(s.desiredRef)}</div>
-        <div class="small" style="color:var(--faint);margin-top:4px">repository ${esc(s.repo)}; its latest commit on every update</div></div>`;
+        <div class="small" style="color:var(--faint);margin-top:4px">${__("repository {0}; its latest commit on every update", esc(s.repo))}</div></div>`;
 }
 
 // Brings an open Build tab up to the service's status: its image and ref change under it.
@@ -1553,9 +1562,9 @@ function renderBuild(body, s) {
   const t = lastTaskOf(s.name);
   if (!s.built) {
     body.innerHTML = `<div class="scroll">
-      <div class="card"><div class="small" style="color:var(--muted)">Pulled image</div><div class="big selectable">${esc(s.imageName)}</div>
-      <div class="small" style="color:var(--faint);margin-top:6px">Its tag is in its compose file or .env. Update pulls it again and restarts the service.</div></div>
-      <h2>Last update</h2><pre class="output" id="build-output"></pre></div>`;
+      <div class="card"><div class="small" style="color:var(--muted)">${__("Pulled image")}</div><div class="big selectable">${esc(s.imageName)}</div>
+      <div class="small" style="color:var(--faint);margin-top:6px">${__("Its tag is in its compose file or .env. Update pulls it again and restarts the service.")}</div></div>
+      <h2>${__("Last update")}</h2><pre class="output" id="build-output"></pre></div>`;
     return renderBuildOutput();
   }
   // Drawn again while open (a task started or ended): what is in the box stays.
@@ -1563,18 +1572,18 @@ function renderBuild(body, s) {
   const ref = box ? box.value : s.desiredRef;
   body.innerHTML = `<div class="scroll">
     <div class="grid2" id="build-cards" data-ref="${esc(s.desiredRef)}">${buildCards(s)}</div>
-    <h2>Build from another ref <span class="hint">A branch, tag or commit of origin; "." for your checkout's working tree, uncommitted changes included.</span></h2>
+    <h2>${__("Build from another ref <span class=\"hint\">A branch, tag or commit of origin; \".\" for your checkout's working tree, uncommitted changes included.</span>")}</h2>
     <div class="row">
       <div class="combo">
         <input type="text" class="ref-input" id="ref-input" value="${esc(ref)}" spellcheck="false" autocomplete="off" placeholder="main">
         <div class="menu hidden" id="branch-menu"></div>
       </div>
-      <button class="btn" data-branches title="origin's branches, as they are now"></button>
-      <button class="btn primary" data-build-update ${busy(s.name) ? "disabled" : ""}>Update from it</button>
-      <button class="btn" data-ref-save title="Keep it as the ref; the next update builds it">Save only</button>
-      <button class="link small" data-ref-reset>back to rihtim.yaml's</button>
+      <button class="btn" data-branches title="${__("origin's branches, as they are now")}"></button>
+      <button class="btn primary" data-build-update ${busy(s.name) ? "disabled" : ""}>${__("Update from it")}</button>
+      <button class="btn" data-ref-save title="${__("Keep it as the ref; the next update builds it")}">${__("Save only")}</button>
+      <button class="link small" data-ref-reset>${__("back to rihtim.yaml's")}</button>
     </div>
-    <h2>${t ? esc(t.title) : "Build output"} <span class="hint">${t ? (t.running ? "running…" : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
+    <h2>${t ? esc(t.title) : __("Build output")} <span class="hint">${t ? (t.running ? __("running…") : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
     <pre class="output" id="build-output"></pre>
   </div>`;
   paintBranches();
@@ -1593,14 +1602,14 @@ function paintBranches() {
   if (!menu || !button) return;
   const m = state.branchMenu;
   const all = state.branches[state.selected];
-  button.textContent = m.loading ? "Loading…" : all ? `${all.length} branches ▾` : "Load branches";
+  button.textContent = m.loading ? __("Loading…") : all ? `${__("{0} branches ▾", all.length)}` : __("Load branches");
   button.disabled = m.loading;
   const open = m.service === state.selected;
   menu.classList.toggle("hidden", !open);
   if (!open) return;
   const shown = matchingBranches();
   menu.innerHTML = shown.map((b, i) => `<button class="item ${i === m.active ? "active" : ""}" data-branch="${esc(b)}" tabindex="-1">${esc(b)}</button>`).join("")
-    || `<div class="none">${all ? "No branch matches; a tag or a commit works too." : "Loading the branches…"}</div>`;
+    || `<div class="none">${all ? __("No branch matches; a tag or a commit works too.") : __("Loading the branches…")}</div>`;
   const active = menu.querySelector(".active");
   if (active) active.scrollIntoView({ block: "nearest" });
 }
@@ -1632,7 +1641,7 @@ async function loadBranches(name) {
   try {
     state.branches[name] = (await api().Branches(name)) || [];
   } catch (e) {
-    toast("Could not list the branches", String(e), "error");
+    toast(__("Could not list the branches"), String(e), "error");
     if (!state.branches[name]) state.branchMenu.service = null;
   }
   state.branchMenu.loading = false;
@@ -1643,7 +1652,7 @@ function renderBuildOutput() {
   const el = $("#build-output");
   if (!el) return;
   const t = lastTaskOf(state.selected);
-  const text = t ? taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : "") : "Nothing built in this session yet.";
+  const text = t ? taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : "") : __("Nothing built in this session yet.");
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
   if (el.textContent === text) return;
   el.textContent = text;
@@ -1652,7 +1661,7 @@ function renderBuildOutput() {
 
 // --- activity --------------------------------------------------------------------------------------
 
-const AUDIT_CATS = [["", "All"], ["stack", "Stack"], ["container", "Containers"], ["prune", "Prune"], ["backup", "Backups"], ["context", "Contexts"], ["alerts", "Alerts"]];
+const AUDIT_CATS = [["", __("All")], ["stack", __("Stack")], ["container", __("Containers")], ["prune", __("Prune")], ["backup", __("Backups")], ["context", __("Contexts")], ["alerts", __("Alerts")]];
 
 async function loadAudit() {
   try {
@@ -1678,16 +1687,16 @@ function formatAuditDur(ms) {
 
 function auditTableHTML() {
   const rows = state.audit || [];
-  if (!state.auditLoaded) return `${loadingNote("Loading audit log…")}`;
-  if (!rows.length) return `<div class="note">No recorded actions match the current filter.</div>`;
+  if (!state.auditLoaded) return `${loadingNote(__("Loading audit log…"))}`;
+  if (!rows.length) return `<div class="note">${__("No recorded actions match the current filter.")}</div>`;
   return `<table class="grid audit-table">
-    <tr><th>Time</th><th>Environment</th><th>Action</th><th>Target</th><th>Status</th><th>Duration</th><th>Detail</th></tr>
+    <tr><th>${__("Time")}</th><th>${__("Environment")}</th><th>${__("Action")}</th><th>${__("Target")}</th><th>${__("Status")}</th><th>${__("Duration")}</th><th>${__("Detail")}</th></tr>
     ${rows.map((e) => `<tr>
       <td class="mono small dim" title="${esc(e.timestamp)}">${esc(formatAuditTime(e.timestamp))}</td>
       <td class="small">${e.contextName ? `<span class="tag">${esc(e.contextName)}</span>` : ""}</td>
       <td><span class="tag">${esc(e.action)}</span></td>
       <td class="mono small">${esc(e.target || "—")}</td>
-      <td class="small ${e.status === "error" ? "bad-text" : "ok-text"}">${e.status === "error" ? "✗ error" : "✓ ok"}</td>
+      <td class="small ${e.status === "error" ? "bad-text" : "ok-text"}">${e.status === "error" ? __("✗ error") : __("✓ ok")}</td>
       <td class="mono small dim">${esc(formatAuditDur(e.durationMs))}</td>
       <td class="small dim selectable">${esc(e.detail || "")}</td>
     </tr>`).join("")}
@@ -1700,28 +1709,28 @@ function renderActivity(main) {
   const isAudit = state.activityTab === "audit";
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>Activity</h1><span class="full-name">${isAudit ? "Persistent action history across environments" : "Running tasks and the latest 50 completed tasks"}</span></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
     <div class="tabs">
-      <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">Live Tasks${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
-      <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">Audit Log</button>
+      <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
+      <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">${__("Audit Log")}</button>
     </div>
     ${isAudit ? `<div class="toolbar audit-bar">
-      <input type="search" id="audit-search" placeholder="Search actions, targets, details…" value="${esc(state.auditFilter.search)}">
+      <input type="search" id="audit-search" placeholder="${__("Search actions, targets, details…")}" value="${esc(state.auditFilter.search)}">
       <div class="stack-chips">${AUDIT_CATS.map(([k, lbl]) => `<button class="chip ${state.auditFilter.action === k ? "on" : ""}" data-audit-cat="${k}">${lbl}</button>`).join("")}</div>
       <span class="spacer"></span>
-      <button class="btn danger small-btn" data-audit-clear title="Clear persistent audit history">Clear</button>
+      <button class="btn danger small-btn" data-audit-clear title="${__("Clear persistent audit history")}">${__("Clear")}</button>
     </div>
     <div class="scroll" id="audit-body">${auditTableHTML()}</div>` : `
     <div class="split">
       <div class="task-list">${state.tasks.length ? state.tasks.map((x) => `
         <button class="task ${x.id === state.selectedTask ? "selected" : ""}" data-task="${x.id}">
-          <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.title)}</div>
+          <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.label || x.title)}</div>
           <div class="when">${esc(ago(x.started))}${x.error ? " · " + esc(x.error.split("\n")[0]) : ""}</div>
-        </button>`).join("") : `<div class="note" style="margin:8px">Nothing yet.</div>`}</div>
+        </button>`).join("") : `<div class="note" style="margin:8px">${__("Nothing yet.")}</div>`}</div>
       <div class="task-output">${t ? `
-        <div class="row"><b>${esc(t.title)}</b><span class="spacer" style="flex:1"></span>
-        <button class="btn" data-save-output="${t.id}" title="Save the first 4 MiB of output">Save output…</button>
-        ${t.running ? `<button class="btn danger" data-cancel="${t.id}">Cancel</button>` : ""}</div>
+        <div class="row"><b>${esc(t.label || t.title)}</b><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-save-output="${t.id}" title="${__("Save the first 4 MiB of output")}">${__("Save output…")}</button>
+        ${t.running ? `<button class="btn danger" data-cancel="${t.id}">${__("Cancel")}</button>` : ""}</div>
         <pre class="output" id="task-output"></pre>` : ""}</div>
     </div>`}`;
   if (isAudit) loadAudit();
@@ -1732,7 +1741,7 @@ function paintTaskOutput(t) {
   const el = $("#task-output");
   if (!el || !t) return;
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-  el.textContent = taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : "\n✓ done\n");
+  el.textContent = taskTail(t.id) + (t.error ? `\n✗ ${t.error}\n` : t.running ? "" : __("\n✓ done\n"));
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
@@ -1758,7 +1767,7 @@ async function onConfigChanged(stamp) {
 
 async function renderConfig(main) {
   if (!state.config) {
-    main.innerHTML = `<div class="scroll">${loadingNote("Loading…")}</div>`;
+    main.innerHTML = `<div class="scroll">${loadingNote(__("Loading…"))}</div>`;
     try {
       const epoch = workspaceEpoch;
       const config = await api().ReadConfig();
@@ -1781,41 +1790,41 @@ async function renderConfig(main) {
   const file = state.configTab.startsWith("file:") ? (state.config.envFiles || []).find((f) => "file:" + f.path === state.configTab) : null;
   const ws = state.workspace || {};
   main.innerHTML = `<div class="head">
-      <div class="title-row"><h1>Configuration</h1>
-        <button class="path-pill" data-reveal="${esc(state.config.root)}" title="Open folder: ${esc(state.config.root)}">${IC.folder}<span>${esc(shortPath(state.config.root))}</span>${IC.external}</button>
+      <div class="title-row"><h1>${__("Configuration")}</h1>
+        <button class="path-pill" data-reveal="${esc(state.config.root)}" title="${__("Open folder: {0}", esc(state.config.root))}">${IC.folder}<span>${esc(shortPath(state.config.root))}</span>${IC.external}</button>
         <span class="spacer"></span>
         <div class="pop-wrap">
-          <button class="btn" data-cfg-export aria-haspopup="menu" aria-expanded="${!!state.cfgExportOpen}">${IC.download}Export ▾</button>
+          <button class="btn" data-cfg-export aria-haspopup="menu" aria-expanded="${!!state.cfgExportOpen}">${IC.download}${__("Export ▾")}</button>
           <div class="pop-menu right ${state.cfgExportOpen ? "" : "hidden"}" id="cfg-export-menu" role="menu">
             <button class="pop-item" data-action="export-zip">
-              <span class="pt">${IC.download}Export .zip bundle…</span>
-              <span class="ps">Portable workspace with secrets stripped (.env left out)</span>
+              <span class="pt">${IC.download}${__("Export .zip bundle…")}</span>
+              <span class="ps">${__("Portable workspace with secrets stripped (.env left out)")}</span>
             </button>
             <button class="pop-item" data-action="export-compose">
-              <span class="pt">${IC.file}Export standalone Compose…</span>
-              <span class="ps">Plain docker compose project that runs without Rıhtım</span>
+              <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
+              <span class="ps">${__("Plain docker compose project that runs without Rıhtım")}</span>
             </button>
           </div>
         </div>
-        <button class="btn danger" data-action="reset" title="Stop the stack and delete its volumes: the database is installed afresh on the next start">${IC.trash}Delete data…</button></div>
+        <button class="btn danger" data-action="reset" title="${__("Stop the stack and delete its volumes: the database is installed afresh on the next start")}">${IC.trash}${__("Delete data…")}</button></div>
       <div class="facts">${(ws.composeFiles || []).length
-        ? `<span>Services: <b>${esc(ws.composeFiles.join(", "))}</b> (docker compose reads them as they are; each service's Files and YAML tabs edit them)</span><span>Rıhtım's settings: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`
-        : `<span>Services, builds, routes and environments: <b>${esc(state.config.file || "rihtim.yaml")}</b> (shared)</span>`}<span>Your values and keys: <b>.env</b> (yours)</span>${ws.gatewayKind ? `<span>Gateway: <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>DEVELOPER = <b>${esc(ws.developer)}</b></span>` : ""}</div>
+        ? `<span>${__("Services:")} <b>${esc(ws.composeFiles.join(", "))}</b> ${__("(docker compose reads them as they are; each service's Files and YAML tabs edit them)")}</span><span>${__("Rıhtım's settings:")} <b>${esc(state.config.file || "rihtim.yaml")}</b> ${__("(shared)")}</span>`
+        : `<span>${__("Services, builds, routes and environments: <b>{0}</b> (shared)", esc(state.config.file || "rihtim.yaml"))}</span>`}<span>${__("Your values and keys: <b>.env</b> (yours)")}</span>${ws.gatewayKind ? `<span>${__("Gateway:")} <b>${esc(ws.gatewayKind)}</b></span>` : ""}${ws.developer ? `<span>${__("DEVELOPER =")} <b>${esc(ws.developer)}</b></span>` : ""}</div>
     </div>
     <div class="tabs">
       <button class="tab ${state.configTab === "rihtim" ? "active" : ""}" data-config-tab="rihtim">${esc(state.config.file || "rihtim.yaml")}</button>
       <button class="tab ${state.configTab === "env" ? "active" : ""}" data-config-tab="env">.env</button>
-      ${state.config.example ? `<button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example" title="From an exported bundle: .env with the values of keys that look secret emptied; read-only">.env.example</button>` : ""}
-      ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="Read by ${esc(f.services.join(", "))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
+      ${state.config.example ? `<button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example" title="${__("From an exported bundle: .env with the values of keys that look secret emptied; read-only")}">.env.example</button>` : ""}
+      ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="${__("Read by {0}", esc(f.services.join(", ")))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
     </div>
     <div class="editor">
-      <div id="config-msg">${file ? `<div class="note info">An env file of <b>${esc(file.services.join(", "))}</b>: KEY=value lines, read into the container's environment (the service's environment: goes over it). Saved, it applies on the next start or restart.</div>` : ""}</div>
+      <div id="config-msg">${file ? `<div class="note info">${__("An env file of <b>{0}</b>: KEY=value lines, read into the container's environment (the service's environment: goes over it). Saved, it applies on the next start or restart.", esc(file.services.join(", ")))}</div>` : ""}</div>
       ${codeEditor({ id: "config-text", text: state.configTab === "example" ? state.config.example : d[state.configTab], lang: state.configTab === "rihtim" ? "yaml" : "env", readonly: state.configTab === "example" })}
       <div class="row">
-        <button class="btn primary" data-config="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
-        <button class="btn" data-config="check">Check</button>
-        <button class="btn" data-config="revert" ${dirty ? "" : "disabled"}>Revert</button>
-        <span class="small" style="color:var(--faint)">Saved changes apply on the next start, update or restart; running containers are not touched.</span>
+        <button class="btn primary" data-config="save" ${dirty ? "" : "disabled"}>${__("Save (Ctrl+S)")}</button>
+        <button class="btn" data-config="check">${__("Check")}</button>
+        <button class="btn" data-config="revert" ${dirty ? "" : "disabled"}>${__("Revert")}</button>
+        <span class="small" style="color:var(--faint)">${__("Saved changes apply on the next start, update or restart; running containers are not touched.")}</span>
       </div>
     </div>`;
   if (state.configTab !== "example" && typeof recentTouch === "function") {
@@ -1846,7 +1855,7 @@ function serviceDirty() {
 
 function canLeave(workspace) {
   if (!serviceDirty() && !(workspace && anyConfigDirty())) return true;
-  return askConfirm("Discard unsaved changes?", "Leaving will discard your unsaved edits.", { ok: "Discard" });
+  return askConfirm(__("Discard unsaved changes?"), __("Leaving will discard your unsaved edits."), { ok: __("Discard") });
 }
 
 function resetService() {
@@ -1889,14 +1898,14 @@ function showSaving(sel) {
   const b = $(sel);
   if (!b) return;
   b.disabled = true;
-  b.textContent = "Saving…";
+  b.textContent = __("Saving…");
 }
 
 // The button back as it was, where no repaint put a new one in its place.
 function doneSaving(sel, dirty) {
   const b = $(sel);
   if (!b || b.textContent !== "Saving…") return;
-  b.textContent = "Save (Ctrl+S)";
+  b.textContent = __("Save (Ctrl+S)");
   b.disabled = !dirty;
 }
 
@@ -1916,7 +1925,7 @@ async function configAction(kind) {
       const path = tab === "example" ? ".env.example" : tab.slice(5);
       const content = tab === "example" ? state.config.example : d[tab];
       await api().CheckText(path, content, true);
-      if (tab === "example" || d[tab] === content) msg.innerHTML = `<div class="note info">${esc(path)} is valid.</div>`;
+      if (tab === "example" || d[tab] === content) msg.innerHTML = `<div class="note info">${__("{0} is valid.", esc(path))}</div>`;
       return;
     }
     if (tab.startsWith("file:")) {
@@ -1926,7 +1935,7 @@ async function configAction(kind) {
         if (state.configDraft !== d) return;
         state.config[tab] = content;
         if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab.slice(5).replace(/^\.\//, ""), edited: true });
-        toast("Saved", `${tab.slice(5)}: applies on the next start or restart of its services.`);
+        toast(__("Saved"), `${tab.slice(5)}${__(": applies on the next start or restart of its services.")}`);
       } else {
         d[tab] = state.config[tab];
       }
@@ -1934,7 +1943,7 @@ async function configAction(kind) {
     }
     if (kind === "check") {
       await api().CheckConfig(d.rihtim, d.env);
-      msg.innerHTML = `<div class="note info">rihtim.yaml and .env are valid.</div>`;
+      msg.innerHTML = `<div class="note info">${__("rihtim.yaml and .env are valid.")}</div>`;
     } else if (kind === "save") {
       const { rihtim, env } = d;
       await api().SaveConfig(rihtim, env, state.config.root);
@@ -1942,7 +1951,7 @@ async function configAction(kind) {
       Object.assign(state.config, { rihtim, env });
       if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab === "rihtim" ? state.config.file || "rihtim.yaml" : ".env", edited: true });
       // Saved: said now, not once the workspace is read again.
-      toast("Configuration saved", "It applies on the next start, update or restart.");
+      toast(__("Configuration saved"), __("It applies on the next start, update or restart."));
       configSaving = false;
       render();
       await refreshWorkspace();
@@ -2029,14 +2038,14 @@ function treeOpen(f, d, depth) {
 
 function fileTag(x) {
   const m = x.mount;
-  if (x.missing) return `<span class="tag bad">missing</span>`;
-  if (x.outside) return `outside · read-only`;
-  if (m.kind === "env") return `env file`;
-  if (m.kind === "compose") return `compose file`;
-  if (m.kind === "extends") return `extends ${esc(m.base)}`;
-  if (m.kind === "static") return `static config${m.target ? ` → ${esc(m.target)}` : ""}`;
-  if (m.kind === "generated") return `generated`;
-  if (m.kind === "file") return `→ ${esc(m.target)}${m.readOnly ? " · ro" : ""}`;
+  if (x.missing) return `<span class="tag bad">${__("missing")}</span>`;
+  if (x.outside) return `${__("outside · read-only")}`;
+  if (m.kind === "env") return `${__("env file")}`;
+  if (m.kind === "compose") return `${__("compose file")}`;
+  if (m.kind === "extends") return `${__("extends {0}", esc(m.base))}`;
+  if (m.kind === "static") return `${__("static config")}${m.target ? ` → ${esc(m.target)}` : ""}`;
+  if (m.kind === "generated") return `${__("generated")}`;
+  if (m.kind === "file") return `→ ${esc(m.target)}${m.readOnly ? __(" · ro") : ""}`;
   return "";
 }
 
@@ -2047,12 +2056,12 @@ function treeHTML(f, node, depth) {
     const open = treeOpen(f, d, depth);
     html += `<button class="tn dir ${d.mount ? "mounted" : ""}" style="--d:${depth}" data-dir="${esc(d.path)}" title="${esc(d.path)}">
       <span class="chev-box ${open ? "open" : ""}">${SVG_CHEV}</span>${SVG_FOLDER}<span class="n">${esc(d.name)}</span>
-      ${d.mount ? `<span class="hint">→ ${esc(d.mount.target)}${d.mount.readOnly ? " · ro" : ""}</span>` : ""}
+      ${d.mount ? `<span class="hint">→ ${esc(d.mount.target)}${d.mount.readOnly ? __(" · ro") : ""}</span>` : ""}
       ${d.outside ? "" : `<span class="add" data-new-in="${esc(d.path)}" title="New file in ${esc(d.path)}">+</span>`}
     </button>`;
     if (open) {
       html += treeHTML(f, d, depth + 1);
-      if (d.more) html += `<div class="tn more" style="--d:${depth + 1}">… ${d.more}${d.more > 10000 ? "+" : ""} more files</div>`;
+      if (d.more) html += `<div class="tn more" style="--d:${depth + 1}">${__("… {0}{1} more files", d.more, d.more > 10000 ? "+" : "")}</div>`;
     }
   }
   for (const x of node.files.sort((a, b) => byName({ name: baseName(a.rel) }, { name: baseName(b.rel) }))) {
@@ -2066,7 +2075,7 @@ async function renderFiles(body, s) {
   let f = state.files;
   if (f.service !== s.name || !f.data) {
     if (f.service !== s.name) f = state.files = { root: state.workspace.root, service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
-    body.innerHTML = `<div class="scroll">${loadingNote("Reading the files…")}</div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote(__("Reading the files…"))}</div>`;
     try {
       f.data = await api().ServiceFiles(s.name);
       f.small = allFiles(f.data).length <= 60;
@@ -2121,13 +2130,13 @@ function treePane(s) {
   const ws = state.workspace || {};
   const volumes = f.data.volumes || [];
   const empty = !(f.data.mounts || []).length;
-  return `<div class="tree-bar"><span>Project</span><span class="spacer"></span>
-      <button class="icon-btn" data-new-in="" title="New file">＋</button>
-      <button class="icon-btn" data-files-reload title="Read the files again">↻</button>
-      <button class="icon-btn" data-files-collapse title="Collapse all">⊟</button></div>
+  return `<div class="tree-bar"><span>${__("Project")}</span><span class="spacer"></span>
+      <button class="icon-btn" data-new-in="" title="${__("New file")}">＋</button>
+      <button class="icon-btn" data-files-reload title="${__("Read the files again")}">↻</button>
+      <button class="icon-btn" data-files-collapse title="${__("Collapse all")}">⊟</button></div>
     <div class="tn root">${SVG_FOLDER}<b>${esc(ws.project || "workspace")}</b><span class="hint selectable">${esc(ws.root || "")}</span></div>
-    ${empty ? `<div class="tn more" style="--d:1">${esc(s.label)} reads no file of the workspace yet. ＋ makes one: mounted into its container, or an env file.</div>` : treeHTML(f, treeOf(f.data), 1)}
-    ${volumes.length ? `<div class="tree-sep">Docker volumes</div>${volumes.map((v) => `<div class="tn vol" style="--d:1"><span class="chev-box"></span><span class="fi vol">◍</span><span class="n">${esc(v.split(": ")[0])}</span><span class="hint">→ ${esc(v.split(": ")[1] || "")}</span></div>`).join("")}` : ""}`;
+    ${empty ? `<div class="tn more" style="--d:1">${__("{0} reads no file of the workspace yet. ＋ makes one: mounted into its container, or an env file.", esc(s.label))}</div>` : treeHTML(f, treeOf(f.data), 1)}
+    ${volumes.length ? `<div class="tree-sep">${__("Docker volumes")}</div>${volumes.map((v) => `<div class="tn vol" style="--d:1"><span class="chev-box"></span><span class="fi vol">◍</span><span class="n">${esc(v.split(": ")[0])}</span><span class="hint">→ ${esc(v.split(": ")[1] || "")}</span></div>`).join("")}` : ""}`;
 }
 
 // paintTree redraws the tree only: the editor beside it keeps its caret and scroll.
@@ -2142,47 +2151,47 @@ function paintTree() {
 
 function filePane(s, file) {
   const f = state.files;
-  if (!file) return `<div class="note">Pick a file, or make one with ＋.</div>`;
+  if (!file) return `<div class="note">${__("Pick a file, or make one with ＋.")}</div>`;
   const m = file.mount;
   const inContainer = m.target ? (m.kind === "dir" ? `${m.target.replace(/\/$/, "")}/${file.name}` : m.target) : "";
   const dirty = f.draft !== null && f.draft !== f.content;
   const head = `<div class="row file-head">
       ${fileIcon(baseName(file.rel))}<b class="mono selectable">${esc(file.rel)}</b>
-      ${inContainer ? `<span class="dim small">in the container <span class="mono selectable">${esc(inContainer)}</span></span>` : ""}
+      ${inContainer ? `<span class="dim small">${__("in the container")} <span class="mono selectable">${esc(inContainer)}</span></span>` : ""}
       <span class="spacer"></span>
-      <button class="btn" data-reveal="${esc(file.missing ? "" : file.path)}" ${file.missing ? "disabled" : ""}>Show in folder</button>
-      ${file.generated || file.outside ? "" : `<button class="btn" data-replace="${esc(file.path)}" ${file.missing ? "disabled" : ""} title="Copy another file over this one">Replace…</button>`}
+      <button class="btn" data-reveal="${esc(file.missing ? "" : file.path)}" ${file.missing ? "disabled" : ""}>${__("Show in folder")}</button>
+      ${file.generated || file.outside ? "" : `<button class="btn" data-replace="${esc(file.path)}" ${file.missing ? "disabled" : ""} title="${__("Copy another file over this one")}">${__("Replace…")}</button>`}
     </div>`;
-  if (file.missing) return `${head}<div class="note error">${esc(m.source)} does not exist: docker would mount an empty folder in its place. Create it, or fix the path in the YAML tab.</div>`;
-  if (!file.text) return `${head}<div class="note">A binary file (${KB(file.size)}): not edited here. <b>Replace…</b> puts another file in its place; the container sees the new one at once.</div>`;
-  if (f.content === null) return `${head}${f.msg || `${loadingNote("Reading…")}`}`;
+  if (file.missing) return `${head}<div class="note error">${__("{0} does not exist: docker would mount an empty folder in its place. Create it, or fix the path in the YAML tab.", esc(m.source))}</div>`;
+  if (!file.text) return `${head}<div class="note">${__("A binary file ({0}): not edited here. <b>Replace…</b> puts another file in its place; the container sees the new one at once.", KB(file.size))}</div>`;
+  if (f.content === null) return `${head}${f.msg || `${loadingNote(__("Reading…"))}`}`;
   return `${head}
     ${f.msg || ""}
-    ${file.generated ? `<div class="note info">Rıhtım writes this from the project and rihtim.yaml: read-only here.</div>` : ""}
-    ${file.outside ? `<div class="note info">Out of the workspace (<span class="mono selectable">${esc(file.path)}</span>): Rıhtım does not change files outside it, read-only here.
-      To edit it, copy it into the workspace and point the mount there (YAML tab).</div>` : ""}
+    ${file.generated ? `<div class="note info">${__("Rıhtım writes this from the project and rihtim.yaml: read-only here.")}</div>` : ""}
+    ${file.outside ? `<div class="note info">${__("Out of the workspace (<span class=\"mono selectable\">{0}</span>): Rıhtım does not change files outside it, read-only here.", esc(file.path))}
+      ${__("To edit it, copy it into the workspace and point the mount there (YAML tab).")}</div>` : ""}
     ${codeEditor({ id: "file-text", text: f.draft, lang: m.kind === "env" && langOf(file.rel) === "plain" ? "env" : langOf(file.rel), readonly: file.generated || file.outside,
       check: /\.(ya?ml|json)$/i.test(file.rel) || m.kind === "env" || langOf(file.rel) === "env" ? baseName(file.rel) : "", env: m.kind === "env" })}
     ${file.generated || file.outside ? "" : `<div class="row">
-      <button class="btn primary" data-file-op="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
-      <button class="btn" data-file-op="revert" ${dirty ? "" : "disabled"}>Revert</button>
+      <button class="btn primary" data-file-op="save" ${dirty ? "" : "disabled"}>${__("Save (Ctrl+S)")}</button>
+      <button class="btn" data-file-op="revert" ${dirty ? "" : "disabled"}>${__("Revert")}</button>
       <span class="small dim">${fileHint(s, m)}</span>
     </div>`}`;
 }
 
 function fileHint(s, m) {
-  if (m.kind === "compose") return "The compose file the service is written in: saved once docker compose reads the project with it; the services take it on their next start or restart.";
+  if (m.kind === "compose") return __("The compose file the service is written in: saved once docker compose reads the project with it; the services take it on their next start or restart.");
   if (s.gateway) {
-    if (m.kind === "static") return "Static configuration: applies once the gateway is recreated (Traefik tab, Apply).";
-    return "Dynamic configuration (middlewares, routers, TLS): Traefik reloads it by itself. Certificates and other mounts: Apply in the Traefik tab.";
+    if (m.kind === "static") return __("Static configuration: applies once the gateway is recreated (Traefik tab, Apply).");
+    return __("Dynamic configuration (middlewares, routers, TLS): Traefik reloads it by itself. Certificates and other mounts: Apply in the Traefik tab.");
   }
-  if (m.kind === "env") return "Read into the container's environment on its next start or restart.";
-  if (m.kind === "extends") return `The base (${m.base}) of every service that extends it: they take the change on their next restart.`;
-  return "Saved in place: the container sees it at once; a program that reads it only at startup takes it on a restart.";
+  if (m.kind === "env") return __("Read into the container's environment on its next start or restart.");
+  if (m.kind === "extends") return `${__("The base ({0}) of every service that extends it: they take the change on their next restart.", m.base)}`;
+  return __("Saved in place: the container sees it at once; a program that reads it only at startup takes it on a restart.");
 }
 
 function restartButton(s) {
-  return !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
+  return !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">${__("↻ Restart {0}", esc(s.label))}</button>` : "";
 }
 
 async function fileOp(kind) {
@@ -2201,8 +2210,8 @@ async function fileOp(kind) {
     if (state.files !== f || f.path !== path) return;
     f.content = draft;
     if (typeof recentTouch === "function") recentTouch({ path, rel: file.rel, service: f.service, edited: true });
-    const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
-    f.msg = `<div class="note info row">Saved ${esc(baseName(file.rel))}.${restartButton(s)}${apply}</div>`;
+    const apply = s.gateway && file.mount.kind !== "dir" ? ` <button class="btn" data-traefik="apply">${__("Apply: recreate the gateway")}</button>` : "";
+    f.msg = `<div class="note info row">${__("Saved {0}.", esc(baseName(file.rel)))}${restartButton(s)}${apply}</div>`;
   } catch (e) {
     f.msg = `<div class="note error">${esc(e)}</div>`;
   } finally {
@@ -2263,26 +2272,26 @@ function paintModal() {
     document.body.appendChild(el);
   }
   el.innerHTML = `<div class="modal">
-    <h2>New file for ${esc(s.label)}</h2>
-    <label class="radio ${dirs.length ? "" : "disabled"}"><input type="radio" name="nf-kind" value="dir" ${nf.kind === "dir" ? "checked" : ""} ${dirs.length ? "" : "disabled"}> In a folder mounted into the container ${dirs.length ? "" : `<span class="dim small">(${esc(s.label)} mounts no folder)</span>`}</label>
+    <h2>${__("New file for {0}", esc(s.label))}</h2>
+    <label class="radio ${dirs.length ? "" : "disabled"}"><input type="radio" name="nf-kind" value="dir" ${nf.kind === "dir" ? "checked" : ""} ${dirs.length ? "" : "disabled"}> ${__("In a folder mounted into the container")} ${dirs.length ? "" : `<span class="dim small">${__("({0} mounts no folder)", esc(s.label))}</span>`}</label>
     ${nf.kind === "dir" ? `<div class="sub">
-      <div class="field"><span>Folder</span><select id="nf-dir">${dirs.map((m) => `<option value="${esc(m.source)}" ${m.source === nf.dir ? "selected" : ""}>${esc(m.source)}  →  ${esc(m.target)}</option>`).join("")}</select></div>
-      <div class="field"><span>Name</span><input type="text" id="nf-name" value="${esc(nf.name)}" placeholder="02-more.sql" spellcheck="false"></div>
-      <div class="small dim">In the container at once: <span class="mono" id="nf-preview">${esc(nfTarget())}</span></div></div>` : ""}
-    <label class="radio"><input type="radio" name="nf-kind" value="mount" ${nf.kind === "mount" ? "checked" : ""}> A new file mounted into the container</label>
+      <div class="field"><span>${__("Folder")}</span><select id="nf-dir">${dirs.map((m) => `<option value="${esc(m.source)}" ${m.source === nf.dir ? "selected" : ""}>${esc(m.source)}  →  ${esc(m.target)}</option>`).join("")}</select></div>
+      <div class="field"><span>${__("Name")}</span><input type="text" id="nf-name" value="${esc(nf.name)}" placeholder="02-more.sql" spellcheck="false"></div>
+      <div class="small dim">${__("In the container at once:")} <span class="mono" id="nf-preview">${esc(nfTarget())}</span></div></div>` : ""}
+    <label class="radio"><input type="radio" name="nf-kind" value="mount" ${nf.kind === "mount" ? "checked" : ""}> ${__("A new file mounted into the container")}</label>
     ${nf.kind === "mount" ? `<div class="sub">
-      <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path)}" placeholder="imports/${esc(s.name)}/app.properties" spellcheck="false"></div>
-      <div class="field"><span>In the container</span><input type="text" id="nf-target" value="${esc(nf.target)}" spellcheck="false"></div>
-      <label class="check"><input type="checkbox" id="nf-ro" ${nf.ro ? "checked" : ""}> read-only in the container</label>
-      <div class="small dim">Added to ${esc(s.label)}'s volumes in ${(state.workspace && (state.workspace.composeFiles || []).length) ? "its compose file" : "rihtim.yaml"}; mounted on its next start or restart.</div></div>` : ""}
-    ${s.generated ? "" : `<label class="radio"><input type="radio" name="nf-kind" value="env" ${nf.kind === "env" ? "checked" : ""}> A new env file</label>
+      <div class="field"><span>${__("In the workspace")}</span><input type="text" id="nf-path" value="${esc(nf.path)}" placeholder="imports/${esc(s.name)}/app.properties" spellcheck="false"></div>
+      <div class="field"><span>${__("In the container")}</span><input type="text" id="nf-target" value="${esc(nf.target)}" spellcheck="false"></div>
+      <label class="check"><input type="checkbox" id="nf-ro" ${nf.ro ? "checked" : ""}> ${__("read-only in the container")}</label>
+      <div class="small dim">${__("Added to {0}'s volumes in {1}; mounted on its next start or restart.", esc(s.label), (state.workspace && (state.workspace.composeFiles || []).length) ? __("its compose file") : "rihtim.yaml")}</div></div>` : ""}
+    ${s.generated ? "" : `<label class="radio"><input type="radio" name="nf-kind" value="env" ${nf.kind === "env" ? "checked" : ""}> ${__("A new env file")}</label>
     ${nf.kind === "env" ? `<div class="sub">
-      <div class="field"><span>In the workspace</span><input type="text" id="nf-path" value="${esc(nf.path || `envs/${s.name}.env`)}" spellcheck="false"></div>
-      <div class="small dim">Added to ${esc(s.label)}'s env_files; read on its next start or restart.</div></div>` : ""}`}
+      <div class="field"><span>${__("In the workspace")}</span><input type="text" id="nf-path" value="${esc(nf.path || `envs/${s.name}.env`)}" spellcheck="false"></div>
+      <div class="small dim">${__("Added to {0}'s env_files; read on its next start or restart.", esc(s.label))}</div></div>` : ""}`}
     ${nf.error ? `<div class="note error">${esc(nf.error)}</div>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:14px">
-      <button class="btn" data-nf="cancel">Cancel</button>
-      <button class="btn primary" data-nf="create" ${nf.busy ? "disabled" : ""}>Create</button>
+      <button class="btn" data-nf="cancel">${__("Cancel")}</button>
+      <button class="btn primary" data-nf="create" ${nf.busy ? "disabled" : ""}>${__("Create")}</button>
     </div></div>`;
 }
 
@@ -2339,9 +2348,9 @@ async function nfCreate() {
     if (nf.kind !== "dir") {
       if (!anyYamlDirty()) state.yaml = { service: null };
       if (!anyConfigDirty()) state.config = null;
-      f.msg = `<div class="note info row">Made it, and added it to ${esc(s.label)}'s volumes.${restartButton(s)}</div>`;
+      f.msg = `<div class="note info row">${__("Made it, and added it to {0}'s volumes.", esc(s.label))}${restartButton(s)}</div>`;
     } else {
-      f.msg = `<div class="note info">Made it: the container sees it already.</div>`;
+      f.msg = `<div class="note info">${__("Made it: the container sees it already.")}</div>`;
     }
     paintFiles();
     const ta = $("#file-text");
@@ -2359,7 +2368,7 @@ async function renderYaml(body, s) {
   let y = state.yaml;
   if (y.service !== s.name || !y.data) {
     if (y.service !== s.name) y = state.yaml = { root: state.workspace.root, service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
-    body.innerHTML = `<div class="scroll">${loadingNote("Reading its configuration…")}</div>`;
+    body.innerHTML = `<div class="scroll">${loadingNote(__("Reading its configuration…"))}</div>`;
     try {
       await loadYaml(y);
     } catch (e) {
@@ -2387,9 +2396,9 @@ function yamlDirty(y) {
 }
 
 function yamlHint(sec) {
-  if (sec.missing) return `Not in ${esc(sec.file)} yet: the defaults apply. Saved, the entry is added.`;
-  if (sec.id === "compose") return `The service as the project's compose file has it; the rest of ${esc(sec.file)} stays as it is.`;
-  return "What only Rıhtım reads (route, group, build from a branch…); the rest of the file stays as it is.";
+  if (sec.missing) return `${__("Not in {0} yet: the defaults apply. Saved, the entry is added.", esc(sec.file))}`;
+  if (sec.id === "compose") return `${__("The service as the project's compose file has it; the rest of {0} stays as it is.", esc(sec.file))}`;
+  return __("What only Rıhtım reads (route, group, build from a branch…); the rest of the file stays as it is.");
 }
 
 function paintYaml() {
@@ -2405,23 +2414,23 @@ function paintYaml() {
   body.innerHTML = `<div class="toolbar">
       <div class="seg">
         ${tabs}
-        <button class="${y.view === "resolved" ? "on" : ""}" data-yaml-view="resolved">docker compose gets</button>
+        <button class="${y.view === "resolved" ? "on" : ""}" data-yaml-view="resolved">${__("docker compose gets")}</button>
       </div>
       <span class="spacer"></span>
       <span class="small dim">${sec ? yamlHint(sec)
-        : "The service with Rıhtım's override merged over it: variables and env files read, paths absolute. Read-only."}</span>
+        : __("The service with Rıhtım's override merged over it: variables and env files read, paths absolute. Read-only.")}</span>
     </div>
     <div class="editor">
       <div id="yaml-msg">${y.msg || ""}</div>
       ${sec
         ? `${codeEditor({ id: "yaml-text", text: y.drafts[sec.id], lang: "yaml", entry: { service: s.name, id: sec.id } })}
           <div class="row">
-            <button class="btn primary" data-yaml="save" ${dirty ? "" : "disabled"}>Save (Ctrl+S)</button>
-            <button class="btn" data-yaml="check">Check</button>
-            <button class="btn" data-yaml="revert" ${dirty ? "" : "disabled"}>Revert</button>
-            <span class="small dim">${s.gateway ? "Applies once the gateway is recreated (Traefik tab, Apply)." : "Applies on the next start or restart; the running container is not touched."}</span>
+            <button class="btn primary" data-yaml="save" ${dirty ? "" : "disabled"}>${__("Save (Ctrl+S)")}</button>
+            <button class="btn" data-yaml="check">${__("Check")}</button>
+            <button class="btn" data-yaml="revert" ${dirty ? "" : "disabled"}>${__("Revert")}</button>
+            <span class="small dim">${s.gateway ? __("Applies once the gateway is recreated (Traefik tab, Apply).") : __("Applies on the next start or restart; the running container is not touched.")}</span>
           </div>`
-        : codeEditor({ text: d.compose || "# Not generated yet: start the stack once.\n", lang: "yaml", readonly: true })}
+        : codeEditor({ text: d.compose || __("# Not generated yet: start the stack once.\n"), lang: "yaml", readonly: true })}
     </div>`;
 }
 
@@ -2437,7 +2446,7 @@ async function yamlAction(kind) {
       y.msg = "";
     } else if (kind === "check") {
       await api().CheckServiceYAML(s.name, sec.id, y.drafts[sec.id]);
-      y.msg = `<div class="note info">Valid: the workspace loads with it.</div>`;
+      y.msg = `<div class="note info">${__("Valid: the workspace loads with it.")}</div>`;
     } else if (kind === "save") {
       y.saving = true;
       showSaving("[data-yaml=save]");
@@ -2445,9 +2454,9 @@ async function yamlAction(kind) {
       await api().SaveServiceYAML(s.name, sec.id, saved, y.root);
       if (state.yaml !== y) return;
       // Saved: said now; the entries and what docker compose gets for them are read again after.
-      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">↻ Restart ${esc(s.label)}</button>` : "";
-      const apply = s.gateway ? ` <button class="btn" data-traefik="apply">Apply: recreate the gateway</button>` : "";
-      y.msg = `<div class="note info row">Saved to ${esc(sec.file)}.${restart}${apply}</div>`;
+      const restart = !s.generated && s.enabled && (s.where === "docker" || s.where === "restarting") ? ` <button class="btn" data-op="restart">${__("↻ Restart {0}", esc(s.label))}</button>` : "";
+      const apply = s.gateway ? ` <button class="btn" data-traefik="apply">${__("Apply: recreate the gateway")}</button>` : "";
+      y.msg = `<div class="note info row">${__("Saved to {0}.", esc(sec.file))}${restart}${apply}</div>`;
       sec.text = saved;
       if (state.tab === "yaml") paintYaml();
       const fresh = { service: y.service, view: y.view };
@@ -2493,8 +2502,8 @@ function traefikHTML(s) {
   const t = state.traefik, ws = state.workspace || {}, info = t.data;
   const routeInfo = (name) => (info && info.routes || []).find((r) => r.service === name);
   const routes = state.services.filter((x) => x.route);
-  const target = (x) => x.where === "host" ? `<span class="tag host">your machine :${x.localPort}</span>`
-    : x.where === "docker" ? `<span class="tag on">container</span>` : `<span class="tag">${esc(WHERE[x.where] || x.where)}</span>`;
+  const target = (x) => x.where === "host" ? `<span class="tag host">${__("your machine :")}${x.localPort}</span>`
+    : x.where === "docker" ? `<span class="tag on">${__("container")}</span>` : `<span class="tag">${esc(WHERE[x.where] || x.where)}</span>`;
   const routers = info && info.routers || [];
   const mws = info && info.middlewares || [];
   const certs = info && info.certificates || [];
@@ -2502,7 +2511,7 @@ function traefikHTML(s) {
   const users = (m) => {
     if ((m.usedBy || []).length) return m.usedBy;
     const out = [];
-    for (const r of info.routes || []) if ((r.middlewares || []).includes(m.name)) out.push(`route ${r.route}`);
+    for (const r of info.routes || []) if ((r.middlewares || []).includes(m.name)) out.push(`${__("route {0}", r.route)}`);
     for (const c of mws) {
       if (c.type.toLowerCase() !== "chain") continue;
       const prov = c.name.includes("@") ? c.name.slice(c.name.lastIndexOf("@")) : "";
@@ -2513,91 +2522,91 @@ function traefikHTML(s) {
   };
   return `
     <div class="row" style="margin-bottom:14px">
-      <button class="btn primary" data-traefik="apply" ${busy(s.name) ? "disabled" : ""} title="Write traefik.yml afresh and start a new gateway container">Apply: recreate the gateway</button>
-      <button class="btn" data-traefik="reload">Reload</button>
-      ${ws.dashboardUrl ? `<button class="btn" data-open="${esc(ws.dashboardUrl)}">Dashboard ↗</button>` : ""}
+      <button class="btn primary" data-traefik="apply" ${busy(s.name) ? "disabled" : ""} title="${__("Write traefik.yml afresh and start a new gateway container")}">${__("Apply: recreate the gateway")}</button>
+      <button class="btn" data-traefik="reload">${__("Reload")}</button>
+      ${ws.dashboardUrl ? `<button class="btn" data-open="${esc(ws.dashboardUrl)}">${__("Dashboard ↗")}</button>` : ""}
       <span class="spacer"></span>
-      ${info && info.version ? `<span class="dim">Traefik ${esc(info.version)}</span>` : ""}
+      ${info && info.version ? `<span class="dim">${__("Traefik {0}", esc(info.version))}</span>` : ""}
     </div>
-    <h2>Try a URL <span class="hint">What a request goes through, and the path the service gets: in its container, or in your IDE</span></h2>
+    <h2>${__("Try a URL <span class=\"hint\">What a request goes through, and the path the service gets: in its container, or in your IDE</span>")}</h2>
     <div class="row"><input type="text" id="trace-url" value="${esc(state.trace.url)}" placeholder="https://localhost/api/train/actuator/health, or just /api/train/actuator/health" spellcheck="false" style="flex:1">
-      <button class="btn" data-traefik="trace" ${state.trace.loading ? "disabled" : ""}>Trace</button></div>
+      <button class="btn" data-traefik="trace" ${state.trace.loading ? "disabled" : ""}>${__("Trace")}</button></div>
     <div id="trace-result">${traceHTML(state.trace.data)}</div>
     ${info && (info.warnings || []).length ? `<div class="note warn" style="margin-top:14px">${info.warnings.map(esc).join("<br>")}</div>` : ""}
-    <h2>Routes of Rıhtım <span class="hint">Your machine first: a service listening on its local port gets the requests</span></h2>
-    ${routes.length ? `<table class="grid"><tr><th>Prefix</th><th>Service</th><th>Entry points</th><th>Middlewares</th><th>Goes to</th><th></th></tr>
+    <h2>${__("Routes of Rıhtım <span class=\"hint\">Your machine first: a service listening on its local port gets the requests</span>")}</h2>
+    ${routes.length ? `<table class="grid"><tr><th>${__("Prefix")}</th><th>${__("Service")}</th><th>${__("Entry points")}</th><th>${__("Middlewares")}</th><th>${__("Goes to")}</th><th></th></tr>
       ${routes.map((x) => {
         const r = routeInfo(x.name) || {};
-        const chain = [...(r.strip ? [`strip ${r.route}`] : []), ...(r.middlewares || [])];
+        const chain = [...(r.strip ? [`${__("strip {0}", r.route)}`] : []), ...(r.middlewares || [])];
         return `<tr><td class="mono">${esc(x.route)}</td><td><button class="link" data-select="${esc(x.name)}">${esc(x.label)}</button></td>
-        <td>${(r.entryPoints || []).map((e) => `<span class="tag">${esc(e)}</span>`).join("")}${r.tls ? `<span class="tag on">TLS</span>` : ""}</td>
+        <td>${(r.entryPoints || []).map((e) => `<span class="tag">${esc(e)}</span>`).join("")}${r.tls ? `<span class="tag on">${__("TLS")}</span>` : ""}</td>
         <td class="mono small">${esc(chain.join(" → "))}</td>
-        <td>${target(x)}${x.localPort ? ` <span class="small dim">IDE port ${x.localPort}</span>` : ""}</td>
-        <td>${x.url ? `<button class="link" data-open="${esc(x.url)}">${esc(x.url)} ↗</button> <button class="link small" data-trace-url="${esc(x.url)}">trace</button>` : ""}</td></tr>`;
+        <td>${target(x)}${x.localPort ? ` <span class="small dim">${__("IDE port {0}", x.localPort)}</span>` : ""}</td>
+        <td>${x.url ? `<button class="link" data-open="${esc(x.url)}">${esc(x.url)} ↗</button> <button class="link small" data-trace-url="${esc(x.url)}">${__("trace")}</button>` : ""}</td></tr>`;
       }).join("")}</table>`
-      : `<div class="note">No service has a route. Give one <span class="mono">route: /api</span> and <span class="mono">port</span> in its YAML tab.</div>`}
-    ${mws.length ? `<h2>Middlewares <span class="hint">What each does to a request; from the project's dynamic files${info.api ? " and the running Traefik" : ""}</span></h2>
-      <table class="grid"><tr><th>Middleware</th><th>What it does</th><th>Used by</th><th>From</th></tr>
+      : `<div class="note">${__("No service has a route. Give one <span class=\"mono\">route: /api</span> and <span class=\"mono\">port</span> in its YAML tab.")}</div>`}
+    ${mws.length ? `<h2>${__("Middlewares <span class=\"hint\">What each does to a request; from the project's dynamic files{0}</span>", info.api ? __(" and the running Traefik") : "")}</h2>
+      <table class="grid"><tr><th>${__("Middleware")}</th><th>${__("What it does")}</th><th>${__("Used by")}</th><th>${__("From")}</th></tr>
         ${mws.map((m) => `<tr class="${m.status && m.status !== "enabled" ? "off" : ""}">
           <td class="mono">${esc(m.name)}${m.status && m.status !== "enabled" ? ` <span class="tag bad">${esc(m.status)}</span>` : ""}
             <div class="small dim">${esc(m.type)}</div>${(m.error || []).length ? `<div class="small" style="color:var(--red)">${esc(m.error.join("; "))}</div>` : ""}</td>
           <td class="mono small">${esc(m.does)}</td>
-          <td class="small">${users(m).map(esc).join("<br>") || `<span class="dim">nothing</span>`}</td>
+          <td class="small">${users(m).map(esc).join("<br>") || `<span class="dim">${__("nothing")}</span>`}</td>
           <td class="small dim mono">${esc(m.source)}</td></tr>`).join("")}</table>` : ""}
-    ${certs.length ? `<h2>Certificates</h2><div class="certs">${certs.map((c) => `<div class="cert ${c.error ? "bad" : c.daysLeft < 0 ? "bad" : c.daysLeft < 30 ? "warn" : ""}">
-        <div><b class="mono">${esc(c.rel || c.file)}</b>${c.default ? ` <span class="tag">default</span>` : ""}${c.selfSigned ? ` <span class="tag">self-signed</span>` : ""}</div>
+    ${certs.length ? `<h2>${__("Certificates")}</h2><div class="certs">${certs.map((c) => `<div class="cert ${c.error ? "bad" : c.daysLeft < 0 ? "bad" : c.daysLeft < 30 ? "warn" : ""}">
+        <div><b class="mono">${esc(c.rel || c.file)}</b>${c.default ? ` <span class="tag">${__("default")}</span>` : ""}${c.selfSigned ? ` <span class="tag">${__("self-signed")}</span>` : ""}</div>
         ${c.error ? `<div class="small" style="color:var(--red)">${esc(c.error)}</div>` : `
-        <div class="small">For <span class="mono">${esc((c.names || []).join(", ") || "?")}</span></div>
-        <div class="small dim">Issued by ${esc(c.issuer || "?")} · ${c.daysLeft < 0 ? `<b style="color:var(--red)">expired ${-c.daysLeft} days ago</b>` : `valid until ${esc(c.notAfter.slice(0, 10))} (${c.daysLeft} days)`}</div>`}
+        <div class="small">${__("For")} <span class="mono">${esc((c.names || []).join(", ") || "?")}</span></div>
+        <div class="small dim">${__("Issued by {0} ·", esc(c.issuer || "?"))} ${c.daysLeft < 0 ? `<b style="color:var(--red)">${__("expired {0} days ago", -c.daysLeft)}</b>` : `${__("valid until {0} ({1} days)", esc(c.notAfter.slice(0, 10)), c.daysLeft)}`}</div>`}
       </div>`).join("")}</div>` : ""}
-    <h2>Where Traefik is configured</h2>
+    <h2>${__("Where Traefik is configured")}</h2>
     <table class="grid where">
-      <tr><td><b>Static</b>: entry points, providers, certificates resolvers, log, API</td>
-        <td>The project's <span class="mono">traefik.yml</span> (Files tab) and <span class="mono">gateway.static</span> (YAML tab), merged into <span class="mono">.rihtim/generated/traefik/traefik.yml</span></td>
-        <td><button class="btn" data-tab="files">Files</button> <button class="btn" data-tab="yaml">YAML</button><div class="small dim">Apply to take it</div></td></tr>
-      <tr><td><b>Dynamic files</b>: middlewares, routers, services, TLS</td>
-        <td>The project's dynamic configuration files (<span class="mono">middleware.yml</span>...)</td>
-        <td><button class="btn" data-tab="files">Files</button><div class="small dim">Traefik reloads them</div></td></tr>
-      <tr><td><b>Labels</b>: a service's own routers (<span class="mono">traefik.tcp.routers.kafka...</span>)</td>
-        <td>Each service's YAML tab, under <span class="mono">compose: labels:</span></td>
-        <td><div class="small dim">On the service's restart</div></td></tr>
-      <tr><td><b>Routes of Rıhtım</b>: a path prefix to a service, or to your IDE</td>
-        <td>A service's <span class="mono">route</span>, <span class="mono">port</span>, <span class="mono">local_port</span>, <span class="mono">router</span> (entry points, TLS, middlewares) in its YAML tab</td>
-        <td><div class="small dim">At once</div></td></tr>
-      <tr><td><b>Ports, mounts, certificates</b> of the gateway container</td>
-        <td><span class="mono">gateway.port</span>, <span class="mono">gateway.compose</span> (ports, volumes) in the YAML tab</td>
-        <td><button class="btn" data-tab="yaml">YAML</button><div class="small dim">Apply to take it</div></td></tr>
+      <tr><td>${__("<b>Static</b>: entry points, providers, certificates resolvers, log, API")}</td>
+        <td>${__("The project's <span class=\"mono\">traefik.yml</span> (Files tab) and <span class=\"mono\">gateway.static</span> (YAML tab), merged into <span class=\"mono\">.rihtim/generated/traefik/traefik.yml</span>")}</td>
+        <td><button class="btn" data-tab="files">${__("Files")}</button> <button class="btn" data-tab="yaml">YAML</button><div class="small dim">${__("Apply to take it")}</div></td></tr>
+      <tr><td>${__("<b>Dynamic files</b>: middlewares, routers, services, TLS")}</td>
+        <td>${__("The project's dynamic configuration files (<span class=\"mono\">middleware.yml</span>...)")}</td>
+        <td><button class="btn" data-tab="files">${__("Files")}</button><div class="small dim">${__("Traefik reloads them")}</div></td></tr>
+      <tr><td>${__("<b>Labels</b>: a service's own routers (<span class=\"mono\">traefik.tcp.routers.kafka...</span>)")}</td>
+        <td>${__("Each service's YAML tab, under <span class=\"mono\">compose: labels:</span>")}</td>
+        <td><div class="small dim">${__("On the service's restart")}</div></td></tr>
+      <tr><td>${__("<b>Routes of Rıhtım</b>: a path prefix to a service, or to your IDE")}</td>
+        <td>${__("A service's <span class=\"mono\">route</span>, <span class=\"mono\">port</span>, <span class=\"mono\">local_port</span>, <span class=\"mono\">router</span> (entry points, TLS, middlewares) in its YAML tab")}</td>
+        <td><div class="small dim">${__("At once")}</div></td></tr>
+      <tr><td>${__("<b>Ports, mounts, certificates</b> of the gateway container")}</td>
+        <td>${__("<span class=\"mono\">gateway.port</span>, <span class=\"mono\">gateway.compose</span> (ports, volumes) in the YAML tab")}</td>
+        <td><button class="btn" data-tab="yaml">YAML</button><div class="small dim">${__("Apply to take it")}</div></td></tr>
     </table>
-    <h2>Routers in Traefik ${t.loading ? `<span class="hint">asking Traefik…</span>` : ""}</h2>
+    <h2>${__("Routers in Traefik")} ${t.loading ? `<span class="hint">${__("asking Traefik…")}</span>` : ""}</h2>
     ${t.error ? `<div class="note error">${esc(t.error)}</div>`
-      : !info ? "" : !info.api ? `<div class="note">Traefik's API is off. Give the gateway a <span class="mono">dashboard_port</span> (YAML tab) to see every router here: labels, files and Rıhtım's.</div>`
+      : !info ? "" : !info.api ? `<div class="note">${__("Traefik's API is off. Give the gateway a <span class=\"mono\">dashboard_port</span> (YAML tab) to see every router here: labels, files and Rıhtım's.")}</div>`
       : info.error ? `<div class="note warn">${esc(info.error)}</div>`
-      : `<table class="grid"><tr><th></th><th>Router</th><th>Rule</th><th>Entry points</th><th>Service</th><th>Middlewares</th><th>From</th></tr>
+      : `<table class="grid"><tr><th></th><th>${__("Router")}</th><th>${__("Rule")}</th><th>${__("Entry points")}</th><th>${__("Service")}</th><th>${__("Middlewares")}</th><th>${__("From")}</th></tr>
         ${routers.map((r) => `<tr class="${r.status === "enabled" ? "" : "off"}"><td><span class="tag">${esc(r.protocol)}</span></td>
           <td class="mono">${esc(r.name)}${r.status !== "enabled" ? ` <span class="tag bad">${esc(r.status)}</span>` : ""}${(r.error || []).length ? `<div class="small" style="color:var(--red)">${esc(r.error.join("; "))}</div>` : ""}</td>
-          <td class="mono">${esc(r.rule)}</td><td>${esc((r.entryPoints || []).join(", "))}${r.tls ? ` <span class="tag on">TLS</span>` : ""}</td><td class="mono">${esc(r.service)}</td>
+          <td class="mono">${esc(r.rule)}</td><td>${esc((r.entryPoints || []).join(", "))}${r.tls ? ` <span class="tag on">${__("TLS")}</span>` : ""}</td><td class="mono">${esc(r.service)}</td>
           <td class="mono small">${esc((r.middlewares || []).join(", "))}</td><td class="dim">${esc(r.provider)}</td></tr>`).join("")}</table>
-        <h2>Entry points</h2>
+        <h2>${__("Entry points")}</h2>
         <div class="row">${(info.entryPoints || []).map((e) => `<span class="tag">${esc(e.name)} <span class="mono">${esc(e.address)}</span></span>`).join("")}</div>`}`;
 }
 
 // traceHTML shows a request followed through its route: each step and the path after it.
 function traceHTML(t) {
-  if (state.trace.loading) return `<div class="note">Following it…</div>`;
+  if (state.trace.loading) return `<div class="note">${__("Following it…")}</div>`;
   if (!t) return "";
   if (t.error) return `<div class="note warn">${esc(t.error)}</div>`;
   const mark = { changed: "→", same: "·", stop: "✗", note: "!" };
   const target = svc(t.service);
   const live = target && target.where === "host" ? "local" : "container";
-  return `<table class="grid trace"><tr><th></th><th>Step</th><th>What it does</th><th>Path after it</th></tr>
+  return `<table class="grid trace"><tr><th></th><th>${__("Step")}</th><th>${__("What it does")}</th><th>${__("Path after it")}</th></tr>
       ${t.steps.map((x) => `<tr class="${x.effect}"><td class="mk">${mark[x.effect] || ""}</td><td class="mono">${esc(x.what)}</td>
         <td class="small">${esc(x.does)}${x.note ? `<div class="${x.effect === "stop" ? "" : "dim"}">${esc(x.note)}</div>` : ""}</td>
         <td class="mono">${esc(x.path)}</td></tr>`).join("")}
     </table>
-    ${t.ended ? `<div class="note warn">The request ends before <b>${esc(t.service)}</b>.</div>`
-      : `<div class="note info"><b>${esc(t.service)}</b> gets <b class="mono selectable">${esc(t.path)}</b>
-        <div class="small ${live === "container" ? "" : "dim"}">in its container: <span class="mono selectable">${esc(t.container)}</span>${live === "container" ? " ← now" : ""}</div>
-        ${t.local ? `<div class="small ${live === "local" ? "" : "dim"}">in your IDE: <span class="mono selectable">${esc(t.local)}</span>${live === "local" ? " ← now" : ""}</div>` : ""}</div>`}`;
+    ${t.ended ? `<div class="note warn">${__("The request ends before <b>{0}</b>.", esc(t.service))}</div>`
+      : `<div class="note info"><b>${esc(t.service)}</b> ${__("gets")} <b class="mono selectable">${esc(t.path)}</b>
+        <div class="small ${live === "container" ? "" : "dim"}">${__("in its container:")} <span class="mono selectable">${esc(t.container)}</span>${live === "container" ? __(" ← now") : ""}</div>
+        ${t.local ? `<div class="small ${live === "local" ? "" : "dim"}">${__("in your IDE:")} <span class="mono selectable">${esc(t.local)}</span>${live === "local" ? __(" ← now") : ""}</div>` : ""}</div>`}`;
 }
 
 async function traceURL(url) {
@@ -2617,7 +2626,7 @@ async function traceURL(url) {
 async function traefikAction(kind) {
   if (kind === "apply") {
     if (!await task("RecreateGateway")) return;
-    toast("Recreating the gateway", "Its configuration is written afresh; routes answer again in a few seconds.");
+    toast(__("Recreating the gateway"), __("Its configuration is written afresh; routes answer again in a few seconds."));
     setTimeout(() => { if (state.tab === "traefik") renderTab(); }, 4000);
     return;
   }
@@ -2632,40 +2641,40 @@ async function renderWorkspaces(main) {
   await loadHome();
   if (state.view !== "workspaces") return;
   const cur = (state.workspace && state.workspace.root || "").toLowerCase();
-  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>Workspaces</h1>
-      <span class="full-name">Every compose project you work on, each with its own gateway, state and env files</span>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("Workspaces")}</h1>
+      <span class="full-name">${__("Every compose project you work on, each with its own gateway, state and env files")}</span>
       <span class="spacer"></span>
-      <button class="btn primary" data-action="new-workspace" title="From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens">${IC.plus}New workspace…</button></div></div>
+      <button class="btn primary" data-action="new-workspace" title="${__("From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens")}">${IC.plus}${__("New workspace…")}</button></div></div>
     <div class="scroll">
       ${state.home ? `<div class="ws-home">
-        <div><b>Workspaces folder</b> <span class="dim">· an import copies the project here, a bundle is unpacked here</span></div>
-        <div class="row"><span class="mono selectable">${esc(state.home.dir)}</span>${state.home.isDefault ? `<span class="tag">default</span>` : ""}
+        <div><b>${__("Workspaces folder")}</b> <span class="dim">${__("· an import copies the project here, a bundle is unpacked here")}</span></div>
+        <div class="row"><span class="mono selectable">${esc(state.home.dir)}</span>${state.home.isDefault ? `<span class="tag">${__("default")}</span>` : ""}
           <span class="spacer"></span>
-          <button class="btn" data-reveal="${esc(state.home.dir)}">Folder</button>
-          <button class="btn" data-home="choose">Change…</button>
-          ${state.home.isDefault ? "" : `<button class="btn" data-home="reset" title="${esc(state.home.default)}">Default</button>`}</div>
-        ${state.home.synced ? `<div class="note warn small">This folder is synced by OneDrive (or the like). Containers mount files from the workspaces: keep them on this device
-          (right click → <i>Always keep on this device</i>) or pick a folder outside the sync, so a file is not locked or offloaded while a container uses it.</div>` : ""}
+          <button class="btn" data-reveal="${esc(state.home.dir)}">${__("Folder")}</button>
+          <button class="btn" data-home="choose">${__("Change…")}</button>
+          ${state.home.isDefault ? "" : `<button class="btn" data-home="reset" title="${esc(state.home.default)}">${__("Default")}</button>`}</div>
+        ${state.home.synced ? `<div class="note warn small">${__("This folder is synced by OneDrive (or the like). Containers mount files from the workspaces: keep them on this device")}
+          ${__("(right click → <i>Always keep on this device</i>) or pick a folder outside the sync, so a file is not locked or offloaded while a container uses it.")}</div>` : ""}
       </div>` : ""}
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
-          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">from ${esc(w.base)}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">open</span>` : ""}${w.missing ? `<span class="tag">folder missing</span>` : ""}</div>
+          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">${__("from {0}", esc(w.base))}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("folder missing")}</span>` : ""}</div>
           <div class="acts">
-            ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">Open</button>`}
-            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>${IC.folder}Folder</button>
-            <button class="btn ghost" data-ws-remove="${esc(w.root)}" title="Take it off this list; the folder stays">Remove</button>
-            <button class="btn danger" data-ws-delete="${esc(w.root)}" title="Delete it and all it left: its folder, containers, volumes, built images and backup jobs">${IC.trash}Delete…</button>
+            ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">${__("Open")}</button>`}
+            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>${IC.folder}${__("Folder")}</button>
+            <button class="btn ghost" data-ws-remove="${esc(w.root)}" title="${__("Take it off this list; the folder stays")}">${__("Remove")}</button>
+            <button class="btn danger" data-ws-delete="${esc(w.root)}" title="${__("Delete it and all it left: its folder, containers, volumes, built images and backup jobs")}">${IC.trash}${__("Delete…")}</button>
           </div>
           <div class="p selectable">${esc(w.root)}</div>
-        </div>`).join("")}</div>` : `<div class="note">No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.</div>`}
-      <h2 style="margin-top:26px">How it works</h2>
+        </div>`).join("")}</div>` : `<div class="note">${__("No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.")}</div>`}
+      <h2 style="margin-top:26px">${__("How it works")}</h2>
       <div class="note">
-        <b>New workspace</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,
-        and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder
-        and writes a small <b>rihtim.yaml</b> there that names the compose files: docker compose reads them as they are, and runs them with Rıhtım's override on top
-        (the gateway's routes, the switch, the services you turn off). What you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.)
-        A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to your IDE instead of the container.<br><br>
-        <b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.
+        ${__("<b>New workspace</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,")}
+        ${__("and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder")}
+        ${__("and writes a small <b>rihtim.yaml</b> there that names the compose files: docker compose reads them as they are, and runs them with Rıhtım's override on top")}
+        ${__("(the gateway's routes, the switch, the services you turn off). What you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.)")}
+        ${__("A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to your IDE instead of the container.<br><br>")}
+        ${__("<b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.")}
       </div>
     </div>`;
 }
@@ -2681,10 +2690,12 @@ function lockScreen(title, line) {
   back.setAttribute("aria-busy", "true");
   back.innerHTML = `<div class="busy-box"><div class="busy-title"><span class="spinner"></span>${esc(title)}…</div>
     <div class="busy-line small dim">${esc(line || "")}</div>
-    <div class="busy-note small dim">Please wait: this can take a minute. Do not close Rıhtım.</div></div>`;
+    <div class="busy-note small dim">${__("Please wait: this can take a minute. Do not close Rıhtım.")}</div></div>`;
   const stop = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   const events = ["keydown", "keyup", "keypress", "mousedown", "click", "dblclick", "contextmenu", "wheel"];
   events.forEach((t) => window.addEventListener(t, stop, { capture: true, passive: false }));
+  // Keys go through keymap.js's first listener, before the shortcuts registered on window.
+  window.rihtimKeyLock = stop;
   const off = window.runtime && window.runtime.EventsOn
     ? window.runtime.EventsOn("wsdelete:step", (text) => { const l = back.querySelector(".busy-line"); if (l) l.textContent = text; })
     : null;
@@ -2692,6 +2703,7 @@ function lockScreen(title, line) {
   document.body.appendChild(back);
   return () => {
     events.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+    if (window.rihtimKeyLock === stop) window.rihtimKeyLock = null;
     if (typeof off === "function") off();
     back.remove();
   };
@@ -2700,31 +2712,31 @@ function lockScreen(title, line) {
 // deleteWorkspace deletes a workspace and all it left, once the developer has seen what goes.
 async function deleteWorkspace(root) {
   let plan;
-  try { plan = await api().PlanDeleteWorkspace(root); } catch (e) { return toast("Cannot delete it", String(e), "error"); }
+  try { plan = await api().PlanDeleteWorkspace(root); } catch (e) { return toast(__("Cannot delete it"), String(e), "error"); }
   if ((plan.variants || []).length) {
-    return toast("Delete its variants first", plan.variants.join("\n"), "error");
+    return toast(__("Delete its variants first"), plan.variants.join("\n"), "error");
   }
   const first = [];
-  if (plan.open) first.push(`${plan.name} is the open workspace: it is closed first, and its running tasks are stopped.`);
+  if (plan.open) first.push(`${__("{0} is the open workspace: it is closed first, and its running tasks are stopped.", plan.name)}`);
   const running = plan.running || [];
-  if (running.length) first.push(`Its ${running.length} running service${running.length === 1 ? " is" : "s are"} stopped first: ${running.join(", ")}.`);
+  if (running.length) first.push(`${__("Its {0} running service{1} stopped first: {2}.", running.length, running.length === 1 ? " is" : __("s are"), running.join(", "))}`);
   const lines = [];
-  if (plan.wholeFolder) lines.push(`• The folder ${plan.root}, with all in it`);
-  else if ((plan.files || []).length) lines.push(`• Rıhtım's files in ${plan.root} (${plan.files.map(baseName).join(", ")}); the project's own files are kept`);
+  if (plan.wholeFolder) lines.push(`${__("• The folder {0}, with all in it", plan.root)}`);
+  else if ((plan.files || []).length) lines.push(`${__("• Rıhtım's files in {0} ({1}); the project's own files are kept", plan.root, plan.files.map(baseName).join(", "))}`);
   if (plan.project && !plan.sharedWith) {
-    lines.push(`• The compose project ${plan.project}: its containers, networks, volumes (their data) and the images built for it`);
-    lines.push("• Its backup jobs (backup files already made are kept)");
+    lines.push(`${__("• The compose project {0}: its containers, networks, volumes (their data) and the images built for it", plan.project)}`);
+    lines.push(__("• Its backup jobs (backup files already made are kept)"));
   }
-  lines.push("• Its place in the workspaces list");
-  let msg = (first.length ? first.join("\n") + "\n\nThen deleted:\n" : "") + lines.join("\n");
-  if (plan.sharedWith) msg += `\n\nIts containers and volumes are kept: ${plan.sharedWith} runs the same compose project.`;
-  msg += "\n\nThis cannot be undone.";
-  if (!(await askConfirm(`Delete ${plan.name}?`, msg))) return;
-  const unlock = lockScreen(`Deleting ${plan.name}`, "Starting…");
+  lines.push(__("• Its place in the workspaces list"));
+  let msg = (first.length ? first.join("\n") + __("\n\nThen deleted:\n") : "") + lines.join("\n");
+  if (plan.sharedWith) msg += `${__("\n\nIts containers and volumes are kept: {0} runs the same compose project.", plan.sharedWith)}`;
+  msg += __("\n\nThis cannot be undone.");
+  if (!(await askConfirm(`${__("Delete {0}?", plan.name)}`, msg))) return;
+  const unlock = lockScreen(`${__("Deleting {0}", plan.name)}`, __("Starting…"));
   let res;
   try { res = await api().DeleteWorkspace(root); } catch (e) {
     unlock();
-    toast("Could not delete it", String(e), "error");
+    toast(__("Could not delete it"), String(e), "error");
     // It was closed before what failed.
     if (plan.open) { try { enterWorkspace(await api().Workspace()); } catch (e2) { /* the banner says why */ } state.view = "workspaces"; }
     return render();
@@ -2732,11 +2744,11 @@ async function deleteWorkspace(root) {
   unlock();
   const n = (a) => (a || []).length;
   const gone = [];
-  if (n(res.stopped)) gone.push(`stopped ${n(res.stopped)} services`);
-  gone.push(`${n(res.containers)} containers`, `${n(res.volumes)} volumes`, `${n(res.images)} images`);
-  if (n(res.backupJobs)) gone.push(`${n(res.backupJobs)} backup jobs`);
-  if (n(res.warnings)) toast(`${plan.name} is deleted, with warnings`, res.warnings.join("\n"), "error");
-  else toast(`${plan.name} is deleted`, (res.closed ? "Closed it, " : "") + gone.join(", "));
+  if (n(res.stopped)) gone.push(`${__("stopped {0} services", n(res.stopped))}`);
+  gone.push(`${__("{0} containers", n(res.containers))}`, `${__("{0} volumes", n(res.volumes))}`, `${__("{0} images", n(res.images))}`);
+  if (n(res.backupJobs)) gone.push(`${__("{0} backup jobs", n(res.backupJobs))}`);
+  if (n(res.warnings)) toast(`${__("{0} is deleted, with warnings", plan.name)}`, res.warnings.join("\n"), "error");
+  else toast(`${__("{0} is deleted", plan.name)}`, (res.closed ? __("Closed it, ") : "") + gone.join(", "));
   if (res.closed) {
     enterWorkspace(res.workspace);
     state.view = "workspaces";
@@ -2748,8 +2760,8 @@ async function deleteWorkspace(root) {
 
 function homeLine(home) {
   const h = state.home || { dir: home || "" };
-  return `New workspaces go to <span class="mono selectable">${esc(h.dir || home || "")}</span>
-    <button class="link" data-home="choose">change</button>${h.synced ? ` <span class="tag warnt" title="OneDrive, Dropbox…: the sync can lock or offload files a container has mounted">cloud-synced</span>` : ""}`;
+  return `${__("New workspaces go to")} <span class="mono selectable">${esc(h.dir || home || "")}</span>
+    <button class="link" data-home="choose">${__("change")}</button>${h.synced ? ` <span class="tag warnt" title="OneDrive, Dropbox…: the sync can lock or offload files a container has mounted">${__("cloud-synced")}</span>` : ""}`;
 }
 
 async function loadHome() {
@@ -2762,7 +2774,7 @@ function newImport() {
 
 async function pickImportSource(kind) {
   let path;
-  try { path = await api().ChooseImportSource(kind); } catch (e) { return toast("Could not open the dialog", String(e), "error"); }
+  try { path = await api().ChooseImportSource(kind); } catch (e) { return toast(__("Could not open the dialog"), String(e), "error"); }
   if (!path) return;
   if (kind === "folder" && await isWorkspaceFolder(path)) return openWorkspace(path);
   // rihtim.yaml itself picked: its workspace.
@@ -2892,56 +2904,56 @@ function renderImport(main) {
   let body;
   if (!src) {
     body = `<div class="choices">
-        <button class="choice" data-imp-pick="folder"><b>${IC.folder} A folder</b><span>A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.</span></button>
-        <button class="choice" data-imp-pick="file"><b>${IC.file} A compose file or a bundle</b><span>One docker-compose.yml, or a .zip exported by Rıhtım on another machine.</span></button>
-        ${base ? `<button class="choice" data-action="new-variant"><b>${IC.anchor} From ${esc(base)}</b><span>The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.</span></button>` : ""}
+        <button class="choice" data-imp-pick="folder"><b>${IC.folder} ${__("A folder")}</b><span>${__("A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.")}</span></button>
+        <button class="choice" data-imp-pick="file"><b>${IC.file} ${__("A compose file or a bundle")}</b><span>${__("One docker-compose.yml, or a .zip exported by Rıhtım on another machine.")}</span></button>
+        ${base ? `<button class="choice" data-action="new-variant"><b>${IC.anchor} ${__("From {0}", esc(base))}</b><span>${__("The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.")}</span></button>` : ""}
       </div>${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}`;
   } else if (src.zip) {
-    body = `<div class="field"><span>Bundle</span><span class="mono selectable">${esc(src.path)}</span></div>
-      <div class="field"><span>Unpack into</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>Choose…</button></div></div>
+    body = `<div class="field"><span>${__("Bundle")}</span><span class="mono selectable">${esc(src.path)}</span></div>
+      <div class="field"><span>${__("Unpack into")}</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>${__("Choose…")}</button></div></div>
       <div class="field"><span></span><span class="small dim">${homeLine(src.home)}</span></div>
-      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="the bundle's own (give another to run it next to the original)"></div>
+      <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="${__("the bundle's own (give another to run it next to the original)")}"></div>
       ${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}
-      <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? "Unpacking…" : "Unpack and open"}</button><button class="btn" data-imp-reset>Back</button></div>`;
+      <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Unpacking…") : __("Unpack and open")}</button><button class="btn" data-imp-reset>${__("Back")}</button></div>`;
   } else {
     const d = src.detection;
-    body = `<div class="field"><span>Project</span><span class="mono selectable">${esc(d.projectDir)}</span></div>
-      ${imp.migrate && imp.mode === "inplace" ? `<div class="note info">An older workspace: its rihtim.yaml defines the services itself, translated from the compose files once.
-        Imported again in place, rihtim.yaml only names the compose files, and docker compose reads the project as it is. Kept: the project name, the services off,
-        the checkouts builds come from. What only the old rihtim.yaml said (env, volumes, routes it added) is not: it stays in <b>rihtim.yaml.bak</b>.</div>` : ""}
-      ${d.workspace && !imp.migrate && imp.mode === "inplace" ? `<div class="note warn">This folder is already a workspace (rihtim.yaml). <button class="link" data-imp-open="${esc(d.projectDir)}">Open it</button>, or import again to replace its rihtim.yaml:
-        <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-overwrite" ${o.overwrite ? "checked" : ""}> replace</label></div>` : ""}
-      ${d.workspace && imp.mode === "copy" ? `<div class="note info">This folder is already a workspace (rihtim.yaml): <button class="link" data-imp-open="${esc(d.projectDir)}">open it</button>, or copy the project into a new one below (its rihtim.yaml is not carried over).</div>` : ""}
-      <h2>Compose files <span class="hint">What docker compose reads, as its -f: the project stays as it is, Rıhtım only adds its override on top.</span></h2>
-      <table class="grid"><tr><th>File</th><th>Services</th><th style="width:70px">-f</th></tr>
+    body = `<div class="field"><span>${__("Project")}</span><span class="mono selectable">${esc(d.projectDir)}</span></div>
+      ${imp.migrate && imp.mode === "inplace" ? `<div class="note info">${__("An older workspace: its rihtim.yaml defines the services itself, translated from the compose files once.")}
+        ${__("Imported again in place, rihtim.yaml only names the compose files, and docker compose reads the project as it is. Kept: the project name, the services off,")}
+        ${__("the checkouts builds come from. What only the old rihtim.yaml said (env, volumes, routes it added) is not: it stays in <b>rihtim.yaml.bak</b>.")}</div>` : ""}
+      ${d.workspace && !imp.migrate && imp.mode === "inplace" ? `<div class="note warn">${__("This folder is already a workspace (rihtim.yaml).")} <button class="link" data-imp-open="${esc(d.projectDir)}">${__("Open it")}</button>${__(", or import again to replace its rihtim.yaml:")}
+        <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-overwrite" ${o.overwrite ? "checked" : ""}> ${__("replace")}</label></div>` : ""}
+      ${d.workspace && imp.mode === "copy" ? `<div class="note info">${__("This folder is already a workspace (rihtim.yaml):")} <button class="link" data-imp-open="${esc(d.projectDir)}">${__("open it")}</button>${__(", or copy the project into a new one below (its rihtim.yaml is not carried over).")}</div>` : ""}
+      <h2>${__("Compose files <span class=\"hint\">What docker compose reads, as its -f: the project stays as it is, Rıhtım only adds its override on top.</span>")}</h2>
+      <table class="grid"><tr><th>${__("File")}</th><th>${__("Services")}</th><th style="width:70px">-f</th></tr>
         ${d.candidates.map((c) => {
           const through = c.included && !c.main && d.candidates.some((m) => m.main && o.files.includes(m.path));
-          return `<tr class="${through ? "off" : ""}"><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">main</span>` : ""}${through ? `<span class="tag" title="The main file includes it, or a service of it extends one of its">read through the main file</span>` : ""}</td>
+          return `<tr class="${through ? "off" : ""}"><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">${__("main")}</span>` : ""}${through ? `<span class="tag" title="The main file includes it, or a service of it extends one of its">${__("read through the main file")}</span>` : ""}</td>
           <td class="dim">${esc((c.services || []).join(", "))}</td>
           <td>${through ? "" : `<input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}>`}</td></tr>`;
         }).join("")}
       </table>
-      <h2>Workspace</h2>
-      <div class="field"><span>Project name</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
-      <div class="field"><span></span><span class="small dim">The compose project: its containers are named after it (${esc(o.name || d.name)}-postgres-1…). Give another to run the same project twice.</span></div>
-      <div class="field" style="align-items:start"><span>Where</span><div>
-        <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <span><b>A new workspace</b>: the project is copied into it, the original is not touched</span></label>
-        ${imp.mode === "copy" ? `<div class="row" style="margin-left:22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>Choose…</button></div>
+      <h2>${__("Workspace")}</h2>
+      <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
+      <div class="field"><span></span><span class="small dim">${__("The compose project: its containers are named after it ({0}-postgres-1…). Give another to run the same project twice.", esc(o.name || d.name))}</span></div>
+      <div class="field" style="align-items:start"><span>${__("Where")}</span><div>
+        <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <span>${__("<b>A new workspace</b>: the project is copied into it, the original is not touched")}</span></label>
+        ${imp.mode === "copy" ? `<div class="row" style="margin-left:22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>${__("Choose…")}</button></div>
           <div class="small dim" style="margin:4px 0 8px 22px">${homeLine(src.home)}</div>` : ""}
-        <label class="radio"><input type="radio" name="imp-mode" value="inplace" ${imp.mode === "inplace" ? "checked" : ""}> <span><b>This folder itself</b>: rihtim.yaml next to the compose file; every edit in Rıhtım changes the project's own files</span></label>
+        <label class="radio"><input type="radio" name="imp-mode" value="inplace" ${imp.mode === "inplace" ? "checked" : ""}> <span>${__("<b>This folder itself</b>: rihtim.yaml next to the compose file; every edit in Rıhtım changes the project's own files")}</span></label>
       </div></div>
       <div id="imp-preview"></div>
       <div class="row" style="margin-top:16px">
-        <button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? "Creating…" : "Create the workspace"}</button>
-        <button class="btn" data-imp-reset>Back</button>
+        <button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Creating…") : __("Create the workspace")}</button>
+        <button class="btn" data-imp-reset>${__("Back")}</button>
       </div>`;
   }
   // Painted again (a file ticked, Create pressed, its error): the page stays where it was scrolled.
   const prev = main.querySelector("#imp-scroll");
   const top = prev && imp.scrolledFor === src ? prev.scrollTop : 0;
   imp.scrolledFor = src;
-  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>New workspace</h1>
-      <span class="full-name">${src ? "A docker compose project becomes a Rıhtım workspace" : "What is it made from?"}</span></div></div>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("New workspace")}</h1>
+      <span class="full-name">${src ? __("A docker compose project becomes a Rıhtım workspace") : __("What is it made from?")}</span></div></div>
     <div class="scroll" id="imp-scroll">${body}</div>`;
   paintImportPreview();
   $("#imp-scroll").scrollTop = top;
@@ -2956,30 +2968,30 @@ function paintImportPreview() {
   const p = imp.plan;
   el.setAttribute("aria-busy", String(imp.planning));
   if (imp.error) {
-    el.innerHTML = `<h2>Preview</h2><div class="note error">${esc(imp.error)}</div>
-      <div class="small dim">Pick the compose files the project runs with (docker compose -f …) above: docker compose has to read them as they are.</div>`;
+    el.innerHTML = `<h2>${__("Preview")}</h2><div class="note error">${esc(imp.error)}</div>
+      <div class="small dim">${__("Pick the compose files the project runs with (docker compose -f …) above: docker compose has to read them as they are.")}</div>`;
     return;
   }
-  if (!p) { el.innerHTML = `<h2>Preview</h2><div class="note">${imp.planning ? "Reading the project…" : ""}</div>`; return; }
-  el.innerHTML = `<h2>Preview ${imp.planning ? `<span class="hint">updating…</span>` : ""}</h2>
-    <div class="note info"><b>Gateway:</b> ${esc(p.gateway)}<br><b>Workspace:</b> <span class="selectable">${esc(p.target)}</span>
-      ${p.inPlace ? `<br><span class="dim">In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.</span>`
-        : `<br><b>Copied:</b> ${p.copyFiles} files, ${KB(p.copySize)}: ${esc((p.copies || []).join(", "))}${(p.skipped || []).length ? `<span class="dim"> · left out: ${esc(p.skipped.join(", "))}</span>` : ""}
-           <br><span class="dim">The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.</span>`}</div>
-    <table class="grid imp-svcs"><tr><th style="width:44px" title="In the stack: Start all starts it. Off: turned on later in the app">On</th><th>Service</th><th>Group</th><th>From</th><th>Gateway</th><th>Env files</th><th>Notes</th></tr>
+  if (!p) { el.innerHTML = `<h2>${__("Preview")}</h2><div class="note">${imp.planning ? __("Reading the project…") : ""}</div>`; return; }
+  el.innerHTML = `<h2>${__("Preview")} ${imp.planning ? `<span class="hint">${__("updating…")}</span>` : ""}</h2>
+    <div class="note info"><b>${__("Gateway:")}</b> ${esc(p.gateway)}<br><b>${__("Workspace:")}</b> <span class="selectable">${esc(p.target)}</span>
+      ${p.inPlace ? `<br><span class="dim">${__("In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.")}</span>`
+        : `<br>${__("<b>Copied:</b> {0} files, {1}: {2}", p.copyFiles, KB(p.copySize), esc((p.copies || []).join(", ")))}${(p.skipped || []).length ? `<span class="dim"> ${__("· left out: {0}", esc(p.skipped.join(", ")))}</span>` : ""}
+           <br><span class="dim">${__("The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.")}</span>`}</div>
+    <table class="grid imp-svcs"><tr><th style="width:44px" title="${__("In the stack: Start all starts it. Off: turned on later in the app")}">${__("On")}</th><th>${__("Service")}</th><th>${__("Group")}</th><th>${__("From")}</th><th>${__("Gateway")}</th><th>${__("Env files")}</th><th>${__("Notes")}</th></tr>
       ${(p.services || []).map((s) => `<tr class="${s.enabled ? "" : "off"}">
         <td class="pick"><input type="checkbox" data-imp-svc="${esc(s.name)}" ${(imp.opts.off || []).includes(s.name) ? "" : "checked"}></td>
         <td class="pick"><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="A profile: in the stack while it is on">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
         <td class="dim">${esc(s.group)}</td>
         <td class="mono">${esc(s.build ? "build: " + s.build : s.image)}</td>
-        <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">IDE port ${s.localPort}</div>` : ""}` : ""}</td>
+        <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">${__("IDE port {0}", s.localPort)}</div>` : ""}` : ""}</td>
         <td class="mono dim">${esc((s.envFiles || []).join("\n"))}</td>
         <td class="dim small">${esc((s.notes || []).join("; "))}</td></tr>`).join("")}
     </table>
     ${(p.warnings || []).length ? `<div class="note warn" style="margin-top:12px">${p.warnings.map(esc).join("<br>")}</div>` : ""}
     ${(p.volumes || []).length ? `<div class="note info" style="margin-top:12px">
-      Existing Docker volumes will be kept: <span class="mono">${esc(p.volumes.join(", "))}</span>.</div>` : ""}
-    <details class="yaml"><summary>rihtim.yaml to be written (the compose files are not changed)</summary><pre class="block code-block">${highlight(p.yaml || "", "yaml")}</pre></details>`;
+      ${__("Existing Docker volumes will be kept: <span class=\"mono\">{0}</span>.", esc(p.volumes.join(", ")))}</div>` : ""}
+    <details class="yaml"><summary>${__("rihtim.yaml to be written (the compose files are not changed)")}</summary><pre class="block code-block">${highlight(p.yaml || "", "yaml")}</pre></details>`;
 }
 
 async function applyImport() {
@@ -2989,26 +3001,35 @@ async function applyImport() {
   const o = { ...imp.opts };
   o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
   imp.applying = true;
-  $("#imp-scroll").inert = true;
   imp.error = "";
   const btn = $("[data-imp-apply]");
   if (btn) {
     // Only the button changes: painting the page again would lose where it was scrolled.
     btn.disabled = true;
-    btn.textContent = imp.source && imp.source.zip ? "Unpacking…" : "Creating…";
-  } else render();
+    btn.textContent = imp.source && imp.source.zip ? __("Unpacking…") : __("Creating…");
+  }
+  // The window is covered until it is made: each step, the copy's progress, the log, what failed.
+  const prog = openImportProgress({
+    name: o.name || (imp.plan && imp.plan.name) || "",
+    target: o.inPlace ? (imp.plan && imp.plan.target) || o.source : o.target,
+    mode: imp.source.zip ? "zip" : o.inPlace ? "inplace" : "copy",
+  });
   try {
-    enterWorkspace(await api().ApplyImport(o));
-    if (state.workspace.error) throw new Error(state.workspace.error);
-    toast("Workspace ready", `${state.workspace.project}: Start all to run it.`);
+    const ws = await api().ApplyImport(o);
+    if (ws.error) throw new Error(ws.error);
+    prog.finish();
+    enterWorkspace(ws);
+    toast(__("Workspace ready"), `${state.workspace.project}${__(": Start all to run it.")}`);
 
     await refreshWorkspace();
     api().Workspaces().then((list) => { state.workspaces = list || []; renderWorkspaceSwitcher(); }).catch(() => {});
     render();
   } catch (e) {
+    prog.fail(e);
     imp.applying = false;
     imp.error = String(e);
-    render();
+    if (imp === state.imp) render();
+    await prog.closed;
     // The error is shown above the files; it is brought into view, not the top of the page.
     const note = $("#imp-scroll .note.error");
     if (note) note.scrollIntoView({ block: "nearest" });
@@ -3019,7 +3040,7 @@ async function applyImport() {
 // one publishes, the user is told and chooses: stop them and switch, switch and leave them, or stay.
 async function openWorkspace(root) {
   let chk = null;
-  try { chk = await api().CheckSwitch(root); } catch (e) { return toast("Not a workspace", String(e), "error"); }
+  try { chk = await api().CheckSwitch(root); } catch (e) { return toast(__("Not a workspace"), String(e), "error"); }
   if (chk.same) { state.view = "welcome"; return render(); }
   let choice = { stopCurrent: false, stop: [] };
   if (chk.currentRunning > 0 || (chk.clashes || []).length) {
@@ -3030,9 +3051,9 @@ async function openWorkspace(root) {
     if (!await canLeave(true)) return;
     enterWorkspace(await api().SwitchWorkspace(chk.target, choice.stopCurrent, choice.stop));
   } catch (e) {
-    return toast("Could not open it", String(e), "error");
+    return toast(__("Could not open it"), String(e), "error");
   }
-  if (choice.stopCurrent || choice.stop.length) toast(`Stopping ${choice.stopCurrent ? chk.currentProject : "the containers"}`, "Their containers are kept: they start again as they were", "");
+  if (choice.stopCurrent || choice.stop.length) toast(`${__("Stopping {0}", choice.stopCurrent ? chk.currentProject : __("the containers"))}`, __("Their containers are kept: they start again as they were"), "");
 
   await refreshWorkspace();
   render();
@@ -3041,7 +3062,7 @@ async function openWorkspace(root) {
 // The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
 // Who holds a port: a container (with its project), or a program on this computer.
 function heldBy(c) {
-  if (!c.containerId) return `a program on this computer${c.reason ? ` <span class="dim small">· ${esc(c.reason)}</span>` : ""}`;
+  if (!c.containerId) return `${__("a program on this computer")}${c.reason ? ` <span class="dim small">· ${esc(c.reason)}</span>` : ""}`;
   return `<span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}`;
 }
 
@@ -3057,23 +3078,23 @@ function askSwitch(chk) {
     const target = esc(chk.targetProject || chk.target);
     const current = esc(chk.currentProject);
     el.innerHTML = `<div class="modal sw-modal">
-      <h2>Switch to ${target}?</h2>
+      <h2>${__("Switch to {0}?", target)}</h2>
       ${running ? `<div class="sw-block">
-        <div class="sw-title"><span class="dot docker"></span><b>${current}</b> is running <span class="dim">· ${chk.currentRunning} of ${chk.currentTotal} containers up</span></div>
-        <p>Switching does not stop it: it keeps running in Docker, with its ports, memory and CPU, while Rıhtım shows ${target}. Stop it if you will not use it now; its containers are kept and start again as they were.</p>
+        <div class="sw-title"><span class="dot docker"></span><b>${current}</b> ${__("is running <span class=\"dim\">· {0} of {1} containers up</span>", chk.currentRunning, chk.currentTotal)}</div>
+        <p>${__("Switching does not stop it: it keeps running in Docker, with its ports, memory and CPU, while Rıhtım shows {0}. Stop it if you will not use it now; its containers are kept and start again as they were.", target)}</p>
       </div>` : ""}
       ${clashes.length ? `<div class="sw-block warn">
-        <div class="sw-title"><span class="hi-icon">!</span><b>Port clash</b> <span class="dim">· ${clashes.length} port${clashes.length > 1 ? "s" : ""}</span></div>
-        <p>${target} publishes ports that are held${clashes.some((c) => !c.containerId) ? " (a program on this computer: stop it, or give the service another port)" : ""}. Its services that need them, and those that depend on them, will not start until they are free.</p>
-        <table class="grid sw-ports"><tr><th>Port</th><th>${target} needs it for</th><th>Held by</th></tr>
+        <div class="sw-title"><span class="hi-icon">!</span><b>${__("Port clash")}</b> <span class="dim">${__("· {0} port", clashes.length)}${clashes.length > 1 ? "s" : ""}</span></div>
+        <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
+        <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", target)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>
-        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> Also stop the ${others.length === 1 ? `container` : `${others.length} containers`} of other projects holding them</label>` : ""}
+        ${others.length ? `<label class="check"><input type="checkbox" id="sw-others" checked> ${__("Also stop the {0} of other projects holding them", others.length === 1 ? `${__("container")}` : `${__("{0} containers", others.length)}`)}</label>` : ""}
       </div>` : ""}
-      ${chk.error ? `<p class="dim small">Could not read everything: ${esc(chk.error)}</p>` : ""}
-      <div class="row sw-actions"><button class="btn" data-sw="cancel">Cancel</button><span class="spacer" style="flex:1"></span>
-        <button class="btn" data-sw="leave">Switch, leave ${running ? "it" : "them"} running</button>
-        <button class="btn primary" data-sw="stop">${running ? `Stop ${current} and switch` : "Stop them and switch"}</button></div>
+      ${chk.error ? `<p class="dim small">${__("Could not read everything: {0}", esc(chk.error))}</p>` : ""}
+      <div class="row sw-actions"><button class="btn" data-sw="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
+        <button class="btn" data-sw="leave">${running ? __("Switch, leave it running") : __("Switch, leave them running")}</button>
+        <button class="btn primary" data-sw="stop">${running ? `${__("Stop {0} and switch", current)}` : __("Stop them and switch")}</button></div>
     </div>`;
     document.body.appendChild(el);
     const done = (v) => { el.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
@@ -3136,7 +3157,7 @@ function onTaskStart(t) {
 const LIVE_OUTPUT = 32 * 1024;
 function taskTail(id) {
   const value = state.taskOutput[id] || "";
-  return value.length > LIVE_OUTPUT ? "… Earlier output omitted. Save output in Activity for more.\n" + value.slice(-LIVE_OUTPUT) : value;
+  return value.length > LIVE_OUTPUT ? __("… Earlier output omitted. Save output in Activity for more.\n") + value.slice(-LIVE_OUTPUT) : value;
 }
 
 function onTaskOutput({ id, text }) {
@@ -3158,7 +3179,7 @@ function onTaskDone(t) {
     if (state.selectedTask === job.id) state.selectedTask = null;
     return false;
   });
-  if (t.error && t.error !== "cancelled") toast(`${t.title} failed`, t.error.split("\n")[0], "error");
+  if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), t.error.split("\n")[0], "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   rerenderForTasks();
 }
@@ -3265,10 +3286,10 @@ document.addEventListener("click", async (ev) => {
   if (d.actTab) { state.activityTab = d.actTab; return renderActivity($("#main")); }
   if (d.auditCat !== undefined) { state.auditFilter.action = d.auditCat; return renderActivity($("#main")); }
   if (d.auditClear !== undefined) {
-    if (await askConfirm("Clear audit log?", "Remove all recorded action history from disk?")) {
+    if (await askConfirm(__("Clear audit log?"), __("Remove all recorded action history from disk?"))) {
       await api().ClearAuditLog();
       state.audit = [];
-      toast("Audit log cleared");
+      toast(__("Audit log cleared"));
       return renderActivity($("#main"));
     }
     return;
@@ -3281,7 +3302,7 @@ document.addEventListener("click", async (ev) => {
   if (d.config) return configAction(d.config);
   if (d.file) {
     const f = state.files;
-    if (f.draft !== null && f.draft !== f.content && !(await askConfirm("Leave it unsaved?", "Your changes to this file are lost."))) return;
+    if (f.draft !== null && f.draft !== f.content && !(await askConfirm(__("Leave it unsaved?"), __("Your changes to this file are lost.")))) return;
     await loadFile(d.file);
     const top = $("#file-tree") ? $("#file-tree").scrollTop : 0;
     paintFiles();
@@ -3311,12 +3332,12 @@ document.addEventListener("click", async (ev) => {
   if (d.replace) {
     try {
       if (await api().ReplaceFile(d.replace)) {
-        toast("Replaced", d.replace);
+        toast(__("Replaced"), d.replace);
         state.files.data = null;
         state.files.path = d.replace;
         return renderTab();
       }
-    } catch (e) { toast("Could not replace it", String(e), "error"); }
+    } catch (e) { toast(__("Could not replace it"), String(e), "error"); }
     return;
   }
   if (d.yaml) return yamlAction(d.yaml);
@@ -3346,7 +3367,7 @@ document.addEventListener("click", async (ev) => {
       p.on = on;
       const otherOn = state.profiles.filter((x) => x.on && x.name !== d.profile);
       if (on) {
-        toast(`Profile "${d.profile}" enabled`, `Added to stack: ${p.services.join(", ") || "none"} — click Start all or Start to run.`);
+        toast(`${__("Profile \"{0}\" enabled", d.profile)}`, `${__("Added to stack: {0} — click Start all or Start to run.", p.services.join(", ") || "none")}`);
       } else {
         const removed = [], kept = [];
         for (const name of p.services || []) {
@@ -3354,16 +3375,16 @@ document.addEventListener("click", async (ev) => {
           else removed.push(name);
         }
         const parts = [];
-        if (removed.length) parts.push(`Stopping & removing: ${removed.join(", ")}`);
-        if (kept.length) parts.push(`Kept on by active profile (${otherOn.map((o) => o.name).join(", ")}): ${kept.join(", ")}`);
-        toast(`Profile "${d.profile}" turned off`, parts.join(" · ") || "No services affected");
+        if (removed.length) parts.push(`${__("Stopping & removing: {0}", removed.join(", "))}`);
+        if (kept.length) parts.push(`${__("Kept on by active profile ({0}): {1}", otherOn.map((o) => o.name).join(", "), kept.join(", "))}`);
+        toast(`${__("Profile \"{0}\" turned off", d.profile)}`, parts.join(" · ") || __("No services affected"));
       }
       renderSidebar();
     }
     return task("SetProfile", d.profile, on);
   }
   if (d.home) {
-    try { state.home = await api().ChooseWorkspacesHome(d.home === "reset"); } catch (e) { return toast("Could not change it", String(e), "error"); }
+    try { state.home = await api().ChooseWorkspacesHome(d.home === "reset"); } catch (e) { return toast(__("Could not change it"), String(e), "error"); }
     const imp = state.imp;
     if (imp && imp.source && imp.source.home !== state.home.dir) {
       // A target still under the old folder follows to the new one.
@@ -3378,7 +3399,7 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.wsRemove) {
-    if (await askConfirm("Remove it from the list?", d.wsRemove + "\n\nThe folder and its containers are left as they are.")) {
+    if (await askConfirm(__("Remove it from the list?"), d.wsRemove + __("\n\nThe folder and its containers are left as they are."))) {
       await call("RemoveWorkspace", d.wsRemove);
       return render();
     }
@@ -3391,7 +3412,7 @@ document.addEventListener("click", async (ev) => {
   if ("impReset" in d) { newImport(); return render(); }
   if ("impApply" in d) return applyImport();
   if ("impTarget" in d) {
-    const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? "Where to unpack the bundle" : "The workspace folder");
+    const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? __("Where to unpack the bundle") : __("The workspace folder"));
     if (dir) {
       state.imp.opts.target = dir;
       state.imp.autoTarget = false;
@@ -3413,8 +3434,8 @@ document.addEventListener("click", async (ev) => {
       paintCfgExport();
       try {
         const path = await api().ExportZip(false);
-        if (path) toast("Bundle written", path + " — import it on another machine.");
-      } catch (e) { toast("Export failed", String(e), "error"); }
+        if (path) toast(__("Bundle written"), path + __(" — import it on another machine."));
+      } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }
     case "export-compose": {
@@ -3422,13 +3443,13 @@ document.addEventListener("click", async (ev) => {
       paintCfgExport();
       try {
         const dir = await api().ExportCompose();
-        if (dir) toast("Compose project written", dir + " — docker compose -f rihtim-compose.yaml up -d");
-      } catch (e) { toast("Export failed", String(e), "error"); }
+        if (dir) toast(__("Compose project written"), dir + __(" — docker compose -f rihtim-compose.yaml up -d"));
+      } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }
     case "restart-stack": return openRestartModal({ stack: true });
     case "reset":
-      if (await askConfirm("Delete the stack's data?", "The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say).")) return task("Reset");
+      if (await askConfirm(__("Delete the stack's data?"), __("The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say)."))) return task(__("Reset"));
       return;
   }
 
@@ -3441,16 +3462,16 @@ document.addEventListener("click", async (ev) => {
     case "recreate": return task("Recreate", name);
     case "recreate-dialog": return openRestartModal({ name, label: s.label, recreate: true });
     case "replace-realm":
-      if (await askConfirm(`Replace the realms of ${s.label}?`,
-        `${s.label} stops, and each realm file of its import folder is imported again: a realm that exists is deleted and created afresh from its file. Whatever is not in the file (users added by hand, sessions, changes made in the admin console) is gone. The database and its other realms are kept.\n\nThen ${s.label} starts in a new container.`,
-        { ok: "Replace realms" })) return task("ReplaceRealm", name);
+      if (await askConfirm(`${__("Replace the realms of {0}?", s.label)}`,
+        `${__("{0} stops, and each realm file of its import folder is imported again: a realm that exists is deleted and created afresh from its file. Whatever is not in the file (users added by hand, sessions, changes made in the admin console) is gone. The database and its other realms are kept.\n\nThen {1} starts in a new container.", s.label, s.label)}`,
+        { ok: __("Replace realms") })) return task("ReplaceRealm", name);
       return;
     case "update": state.tab = s && s.built ? "build" : state.tab; render(); return task("Update", name, "");
     case "restart-dialog": return openRestartModal({ name, label: s.label });
     case "pin": return task("Pin", name, !s.pinned);
     case "enable": return task("Enable", name, true);
     case "disable":
-      if (await askConfirm(`Turn ${s.label} off?`, "Its container is removed; turn it on again any time.", { ok: "Turn off", danger: true })) return task("Enable", name, false);
+      if (await askConfirm(`${__("Turn {0} off?", s.label)}`, __("Its container is removed; turn it on again any time."), { ok: __("Turn off"), danger: true })) return task("Enable", name, false);
       return;
   }
 
@@ -3462,14 +3483,14 @@ document.addEventListener("click", async (ev) => {
     if (d.log === "older") return loadOlder();
     if (d.log === "copy") {
       await call("CopyText", logText(l, l.view));
-      return toast("Copied", `${l.view.filter((x) => !x.note).length.toLocaleString()} visible log lines`);
+      return toast(__("Copied"), `${__("{0} visible log lines", l.view.filter((x) => !x.note).length.toLocaleString())}`);
     }
     if (d.log === "save") return call("SaveText", `${l.saveAs || name}.log`, logText(l, l.lines));
   }
 
   if (d.copy) {
     await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
-    return toast("Copied", d.copy === "intellij" ? "Paste it into the run configuration's Environment variables." : "As KEY=value lines.");
+    return toast(__("Copied"), d.copy === "intellij" ? __("Paste it into the run configuration's Environment variables.") : __("As KEY=value lines."));
   }
   if ("saveEnv" in d) return call("SaveText", `${name}.env`, state.env.host.dotenv + "\n");
   if ("envReset" in d) {
@@ -3478,7 +3499,7 @@ document.addEventListener("click", async (ev) => {
   }
   if ("envAdd" in d) {
     const k = $("#env-new-key").value.trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return toast("Not a variable name", k || "(empty)", "error");
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return toast(__("Not a variable name"), k || "(empty)", "error");
     state.env.edits[k] = $("#env-new-value").value;
     state.env.docker.push({ key: k, value: "", base: "", inBase: false, overridden: false });
     return renderTab();
@@ -3495,13 +3516,13 @@ document.addEventListener("click", async (ev) => {
   if ("buildUpdate" in d) return task("Update", name, $("#ref-input").value.trim());
   if ("refSave" in d) {
     await call("SetRef", name, $("#ref-input").value.trim());
-    return toast("Saved", `${s.label} builds from ${$("#ref-input").value.trim() || "rihtim.yaml's ref"} on the next update.`);
+    return toast(__("Saved"), `${__("{0} builds from {1} on the next update.", s.label, $("#ref-input").value.trim() || __("rihtim.yaml's ref"))}`);
   }
   if ("refReset" in d) {
     // Whatever is in the box goes; it follows the ref from here on (refreshBuild).
     $("#ref-input").value = $("#build-cards").dataset.ref;
     await call("SetRef", name, "");
-    return toast("Back to rihtim.yaml's ref", "It applies on the next update.");
+    return toast(__("Back to rihtim.yaml's ref"), __("It applies on the next update."));
   }
 });
 
@@ -3584,6 +3605,7 @@ document.addEventListener("change", (ev) => {
     return replan();
   }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
+  if (t.id === "pf-lang" && t.value !== LANG) return i18nSetLang(t.value);
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
   if (t.id === "keep-tray") { api().SetKeepInTray(t.checked); state.workspace.keepInTray = t.checked; }
 });
@@ -3665,7 +3687,7 @@ function paintFilter(l) {
   const bad = filterError(l);
   box.classList.toggle("invalid", !!bad);
   box.title = bad;
-  box.placeholder = `${l.regex ? "Regex filter" : "Filter logs"} (Ctrl+F)`;
+  box.placeholder = `${__("{0} (Ctrl+F)", l.regex ? __("Regex filter") : __("Filter logs"))}`;
   const wrap = $(`#${l.box}-search-box`);
   if (wrap) { wrap.classList.toggle("invalid", !!bad); wrap.title = bad; }
   paintLogCount(l);
@@ -3723,7 +3745,7 @@ document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .ban
 function setBanner(text, kind) {
   const banner = $("#banner");
   banner.dataset.kind = text ? kind : "";
-  banner.innerHTML = text ? `<span class="banner-text">${esc(text)}</span><button class="banner-close" title="Close" aria-label="Close">×</button>` : "";
+  banner.innerHTML = text ? `<span class="banner-text">${esc(text)}</span><button class="banner-close" title="${__("Close")}" aria-label="${__("Close")}">×</button>` : "";
   banner.classList.toggle("hidden", !text);
 }
 

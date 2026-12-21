@@ -106,12 +106,12 @@ function lookTellWindow() {
 
 function lookMenuHTML() {
   const seg = (attr, opts, on) => `<div class="seg">${opts.map(([v, t, tip]) => `<button class="${on === v ? "on" : ""}" ${attr}="${v}"${tip ? ` title="${tip}"` : ""}>${t}</button>`).join("")}</div>`;
-  return `<div class="look-row"><span>Theme</span>${seg("data-look-theme", [["dark", "Dark"], ["light", "Light"], ["system", "System", "As the computer's: light by day, dark by night if it changes"]], look.theme)}</div>
-    <div class="look-row"><span>Text size</span><div class="seg">
-      <button data-look-size="-1" ${look.size <= 12 ? "disabled" : ""} title="Smaller (Ctrl −)">A−</button>
-      <button data-look-size="0" class="${look.size === LOOK_DEFAULT ? "on" : ""}" title="The default (Ctrl 0)">${look.size}px</button>
-      <button data-look-size="1" ${look.size >= 16 ? "disabled" : ""} title="Larger (Ctrl +)">A+</button></div></div>
-    <div class="look-hint">Ctrl + / − / 0 change the text size anywhere; a terminal's has its own.</div>`;
+  return `<div class="look-row"><span>${__("Theme")}</span>${seg("data-look-theme", [["dark", __("Dark")], ["light", __("Light")], ["system", __("System"), __("As the computer's: light by day, dark by night if it changes")]], look.theme)}</div>
+    <div class="look-row"><span>${__("Text size")}</span><div class="seg">
+      <button data-look-size="-1" ${look.size <= 12 ? "disabled" : ""} title="${__("Smaller (Ctrl −)")}">A−</button>
+      <button data-look-size="0" class="${look.size === LOOK_DEFAULT ? "on" : ""}" title="${__("The default (Ctrl 0)")}">${look.size}px</button>
+      <button data-look-size="1" ${look.size >= 16 ? "disabled" : ""} title="${__("Larger (Ctrl +)")}">A+</button></div></div>
+    <div class="look-hint">${__("Ctrl + / − / 0 change the text size anywhere; a terminal's has its own.")}</div>`;
 }
 
 function paintLookMenu() {

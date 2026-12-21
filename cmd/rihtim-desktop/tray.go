@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/tray"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -205,8 +206,8 @@ func (a *App) trayHint() {
 		return
 	}
 	saveSettings(settings)
-	a.notify("tray-hint", "Rıhtım is still running",
-		"It keeps watching the stack from the tray. Click its icon for the window; Quit Rıhtım is in its menu.")
+	a.notify("tray-hint", i18n.T("Rıhtım is still running"),
+		i18n.T("It keeps watching the stack from the tray. Click its icon for the window; Quit Rıhtım is in its menu."))
 }
 
 // showWindow brings the window back: shown, not minimised, in front.
@@ -248,7 +249,7 @@ func (a *App) trayStart() {
 	clashes, err := a.CheckStart()
 	if err == nil && len(clashes) == 0 {
 		if _, err := a.Up(); err != nil {
-			a.notify("tray-start", "Cannot start the stack", firstLine(err.Error()))
+			a.notify("tray-start", i18n.T("Cannot start the stack"), firstLine(err.Error()))
 		}
 		a.trayRefresh()
 		return
@@ -259,7 +260,7 @@ func (a *App) trayStart() {
 
 func (a *App) trayStop() {
 	if _, err := a.Down(); err != nil {
-		a.notify("tray-stop", "Cannot stop the stack", firstLine(err.Error()))
+		a.notify("tray-stop", i18n.T("Cannot stop the stack"), firstLine(err.Error()))
 	}
 	a.trayRefresh()
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -56,7 +57,7 @@ func (a *App) ReplaceFile(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	from, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "The file to put in its place"})
+	from, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("The file to put in its place")})
 	if err != nil || from == "" {
 		return false, err
 	}
@@ -186,7 +187,7 @@ func (a *App) ChooseWorkspacesHome(reset bool) (WorkspacesHome, error) {
 		return a.WorkspacesHome(), workspaces.SetHome("")
 	}
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:                "The folder new workspaces are made in",
+		Title:                i18n.T("The folder new workspaces are made in"),
 		DefaultDirectory:     workspaces.Home(),
 		CanCreateDirectories: true,
 	})

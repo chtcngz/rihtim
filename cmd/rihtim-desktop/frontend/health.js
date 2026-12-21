@@ -52,8 +52,8 @@ function healthWarnings() {
     const img = (h.docker || []).filter((x) => x.mount === d.mount).reduce((a, x) => a + x.size, 0);
     out.push({
       id: `drive:${d.mount}`, level: lvl, go: "computer",
-      title: `${d.mount} is ${Math.round(d.usage)}% full`,
-      body: `${bytes(d.free)} free of ${bytes(d.total)}${img ? ` · Docker's disk image ${bytes(img)}` : ""}${d.dockerData ? ` · Docker's data (${d.dockerRoot})` : ""}`,
+      title: `${__("{0} is {1}% full", d.mount, Math.round(d.usage))}`,
+      body: `${__("{0} free of {1}", bytes(d.free), bytes(d.total))}${img ? ` ${__("· Docker's disk image {0}", bytes(img))}` : ""}${d.dockerData ? ` ${__("· Docker's data ({0})", d.dockerRoot)}` : ""}`,
     });
   }
   const usage = h.dockerUsage || [];
@@ -64,8 +64,8 @@ function healthWarnings() {
   if (lvl) {
     out.push({
       id: "docker:free", level: lvl, go: "overview",
-      title: `Docker can free ${bytes(free)}`,
-      body: `of ${bytes(total)}: unused images, stopped containers, build cache`,
+      title: `${__("Docker can free {0}", bytes(free))}`,
+      body: `${__("of {0}: unused images, stopped containers, build cache", bytes(total))}`,
     });
   }
   return out;
@@ -87,13 +87,13 @@ function paintHealth() {
   if (el) {
     el.classList.toggle("hidden", !list.length);
     el.innerHTML = list.map((w) => `<div class="health-item ${w.level}">
-        <button class="hi-main" data-health="${w.go}" title="Open ${w.go === "computer" ? "This computer" : "Docker's overview"}">
+        <button class="hi-main" data-health="${w.go}" title="${__("Open {0}", w.go === "computer" ? __("This computer") : __("Docker's overview"))}">
           <span class="hi-icon">${w.level === "bad" ? "!" : "◔"}</span>
           <span class="hi-text"><b>${esc(w.title)}</b><span>${esc(w.body)}</span></span>
         </button>
         <span class="hi-actions">
-          <button class="hi-btn" data-health-dismiss="${esc(w.id)}" data-level="${w.level}" title="Hide until it gets worse">×</button>
-          <button class="hi-btn" data-health-settings title="Warning thresholds">⚙</button>
+          <button class="hi-btn" data-health-dismiss="${esc(w.id)}" data-level="${w.level}" title="${__("Hide until it gets worse")}">×</button>
+          <button class="hi-btn" data-health-settings title="${__("Warning thresholds")}">⚙</button>
         </span>
       </div>`).join("");
   }
@@ -110,20 +110,20 @@ function paintHealthDot(all) {
   dot.className = `health-dot ${worst}`;
   dot.textContent = worst === "ok" ? "✓" : "!";
   dot.title = worst === "ok"
-    ? "All good: the drives have room and Docker holds little it could free"
-    : all.map((w) => `${w.level === "bad" ? "Error" : "Warning"}: ${w.title}`).join("\n");
+    ? __("All good: the drives have room and Docker holds little it could free")
+    : all.map((w) => `${w.level === "bad" ? __("Error") : __("Warning")}: ${w.title}`).join("\n");
 }
 
 // --- thresholds --------------------------------------------------------------------------------------
 
 const HL_FIELDS = [
-  ["Drives", "The system drive and the ones Docker keeps its data on.", [
-    ["warn", "Warn when free space is under", [["driveWarnPct", "%"], ["driveWarnGB", "GB"]]],
-    ["bad", "Error when free space is under", [["driveBadPct", "%"], ["driveBadGB", "GB"]]],
+  [__("Drives"), __("The system drive and the ones Docker keeps its data on."), [
+    ["warn", __("Warn when free space is under"), [["driveWarnPct", "%"], ["driveWarnGB", "GB"]]],
+    ["bad", __("Error when free space is under"), [["driveBadPct", "%"], ["driveBadGB", "GB"]]],
   ]],
-  ["Docker", "What unused images, stopped containers, volumes and build cache take.", [
-    ["warn", "Warn when it can free more than", [["dockerWarnGB", "GB"]]],
-    ["bad", "Error when it can free more than", [["dockerBadGB", "GB"]]],
+  [__("Docker"), __("What unused images, stopped containers, volumes and build cache take."), [
+    ["warn", __("Warn when it can free more than"), [["dockerWarnGB", "GB"]]],
+    ["bad", __("Error when it can free more than"), [["dockerBadGB", "GB"]]],
   ]],
 ];
 
@@ -145,14 +145,14 @@ function paintHealthSettings() {
   }
   const v = HL.editing;
   host.innerHTML = `<div class="modal hl-modal">
-    <h2>Disk warnings</h2>
+    <h2>${__("Disk warnings")}</h2>
     ${HL_FIELDS.map(([title, hint, rows]) => `<div class="hl-group"><div class="hl-head"><b>${title}</b><span class="dim small">${hint}</span></div>
-      ${rows.map(([lvl, label, inputs]) => `<div class="hl-row"><span class="hl-level ${lvl}">${lvl === "bad" ? "Error" : "Warning"}</span><span>${label}</span>
-        ${inputs.map(([k, unit], i) => `${i ? `<span class="dim">or</span>` : ""}<label class="hl-input"><input type="number" min="0" step="1" data-hl-field="${k}" value="${v[k]}"><span class="dim">${unit}</span></label>`).join("")}
+      ${rows.map(([lvl, label, inputs]) => `<div class="hl-row"><span class="hl-level ${lvl}">${lvl === "bad" ? __("Error") : __("Warning")}</span><span>${label}</span>
+        ${inputs.map(([k, unit], i) => `${i ? `<span class="dim">${__("or")}</span>` : ""}<label class="hl-input"><input type="number" min="0" step="1" data-hl-field="${k}" value="${v[k]}"><span class="dim">${unit}</span></label>`).join("")}
       </div>`).join("")}</div>`).join("")}
-    <p class="dim small" style="margin:4px 0 14px">0 turns a check off. A hidden warning shows again when it gets worse.</p>
-    <div class="row"><button class="btn" data-hl-reset>Defaults</button><span class="spacer" style="flex:1"></span>
-      <button class="btn" data-hl-cancel>Cancel</button><button class="btn primary" data-hl-save>Save</button></div>
+    <p class="dim small" style="margin:4px 0 14px">${__("0 turns a check off. A hidden warning shows again when it gets worse.")}</p>
+    <div class="row"><button class="btn" data-hl-reset>${__("Defaults")}</button><span class="spacer" style="flex:1"></span>
+      <button class="btn" data-hl-cancel>${__("Cancel")}</button><button class="btn primary" data-hl-save>${__("Save")}</button></div>
   </div>`;
 }
 
@@ -167,7 +167,7 @@ function saveHealthSettings() {
   paintHealth();
   if (typeof paintDocker === "function") paintDocker();
   if (typeof paintPrefs === "function" && state.view === "settings") paintPrefs();
-  toast("Warning thresholds saved");
+  toast(__("Warning thresholds saved"));
 }
 
 // --- input ---------------------------------------------------------------------------------------------

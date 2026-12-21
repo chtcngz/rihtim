@@ -50,12 +50,12 @@ function extCheckPort(id, value) {
 function extPortCheckHTML(id) {
   const c = EXT.portCheck[id];
   const value = EXT.port[id];
-  if (value !== undefined && !validExtensionPort(value)) return `<span class="small bad-text">Enter a whole number from 1 to 65535.</span>`;
+  if (value !== undefined && !validExtensionPort(value)) return `<span class="small bad-text">${__("Enter a whole number from 1 to 65535.")}</span>`;
   if (!c || c.port !== Number(value)) return "";
-  if (c.free) return `<span class="small" style="color:var(--green)">● ${c.port} is free</span>`;
+  if (c.free) return `<span class="small" style="color:var(--green)">${__("● {0} is free", c.port)}</span>`;
   const why = (c.why || "taken").replace(/: choose another one$/, "");
   return `<span class="small" style="color:var(--red)">● ${esc(why.replace(/^./, (ch) => ch.toUpperCase()))}</span>
-    ${c.suggest ? `<button class="btn" data-ext="port-suggest" data-id="${esc(id)}" data-port="${c.suggest}" title="A free port near it">Use ${c.suggest}</button>` : ""}`;
+    ${c.suggest ? `<button class="btn" data-ext="port-suggest" data-id="${esc(id)}" data-port="${c.suggest}" title="${__("A free port near it")}">${__("Use {0}", c.suggest)}</button>` : ""}`;
 }
 
 function validExtensionPort(value) {
@@ -79,14 +79,14 @@ const EXT_STATE = {
   running: ["on", "running"],
   created: ["", "starting"],
   stopped: ["", "stopped"],
-  failed: ["bad", "did not start"],
+  failed: ["bad", __("did not start")],
   waiting: ["warnt", "waiting"],
-  absent: ["", "not installed"],
+  absent: ["", __("not installed")],
 };
 const EXT_KIND = {
-  auto: ["host", "found in the workspace", "Found in the open workspace's compose project; follows the workspace"],
-  workspace: ["warnt", "given for this workspace", "Given by hand for the open workspace; the other workspaces are not affected"],
-  manual: ["", "added by hand", "Always connected, whichever workspace is open"],
+  auto: ["host", __("found in the workspace"), __("Found in the open workspace's compose project; follows the workspace")],
+  workspace: ["warnt", __("given for this workspace"), __("Given by hand for the open workspace; the other workspaces are not affected")],
+  manual: ["", __("added by hand"), __("Always connected, whichever workspace is open")],
 };
 const PROTOCOLS = ["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"];
 const MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"];
@@ -94,8 +94,8 @@ const MECHANISMS = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"];
 // What an extension connects to, in its words.
 function extNeed(x) {
   const redis = (x.needs || []).includes("redis");
-  if (redis) return { key: "redis", name: "Redis", one: "server", ones: "servers", addr: "Address", ph: "redis:6379", manualPh: "redis.example:6379", local: "localhost:6379" };
-  if ((x.needs || []).includes("kafka")) return { key: "kafka", name: "Kafka", one: "broker", ones: "brokers", addr: "Bootstrap servers", ph: "kafka:29092", manualPh: "broker.example:9092", local: "localhost:9092" };
+  if (redis) return { key: "redis", name: "Redis", one: __("server"), ones: __("servers"), addr: __("Address"), ph: "redis:6379", manualPh: "redis.example:6379", local: "localhost:6379" };
+  if ((x.needs || []).includes("kafka")) return { key: "kafka", name: "Kafka", one: __("broker"), ones: __("brokers"), addr: __("Bootstrap servers"), ph: "kafka:29092", manualPh: "broker.example:9092", local: "localhost:9092" };
   return null;
 }
 
@@ -105,7 +105,7 @@ async function loadExtensions() {
   try { list = (await api().Extensions()) || []; }
   catch (e) {
     if (version !== extLoadVersion) return;
-    toast("Could not read the extensions", String(e), "error");
+    toast(__("Could not read the extensions"), String(e), "error");
     list = EXT.list || [];
   }
   if (version !== extLoadVersion) return;
@@ -157,11 +157,11 @@ function extHealthTag(x, c) {
   if (!extProbes(x)) return "";
   const nd = extNeed(x);
   const h = (EXT.health[x.id] || {})[c.name];
-  if (!h) return `<span class="tag" title="Asking ${esc(x.name)} whether it reaches this ${nd.name}">checking…</span>`;
-  const okTitle = nd.key === "redis" ? "RedisInsight reaches this Redis; keys on the whole server, every database counted" : "AKHQ lists this Kafka's topics (internal topics left out)";
-  if (h.ok) return `<span class="tag on" title="${esc(okTitle)}">● connected · ${extHealthCount(x, extHealthN(x, h))}</span>`;
-  if (h.starting) return `<span class="tag" title="${esc(h.error || "")}">${esc(x.name)} is starting…</span>`;
-  return `<span class="tag bad" title="${esc(h.error || "")}">✕ cannot reach ${nd.name}</span>`;
+  if (!h) return `<span class="tag" title="Asking ${esc(x.name)} whether it reaches this ${nd.name}">${__("checking…")}</span>`;
+  const okTitle = nd.key === "redis" ? __("RedisInsight reaches this Redis; keys on the whole server, every database counted") : __("AKHQ lists this Kafka's topics (internal topics left out)");
+  if (h.ok) return `<span class="tag on" title="${esc(okTitle)}">${__("● connected · {0}", extHealthCount(x, extHealthN(x, h)))}</span>`;
+  if (h.starting) return `<span class="tag" title="${esc(h.error || "")}">${__("{0} is starting…", esc(x.name))}</span>`;
+  return `<span class="tag bad" title="${esc(h.error || "")}">${__("✕ cannot reach {0}", nd.name)}</span>`;
 }
 
 // extHealthSummary is one line for the card's top: every connection reached, or the first that is not.
@@ -174,9 +174,9 @@ function extHealthSummary(x) {
   const bad = hs.filter((h) => !h.ok);
   if (!bad.length) {
     const n = hs.reduce((a, h) => a + extHealthN(x, h), 0);
-    return `<span class="tag on" title="${esc(x.name)} reaches every connection">connected · ${extHealthCount(x, n)}</span>`;
+    return `<span class="tag on" title="${esc(x.name)} reaches every connection">${__("connected · {0}", extHealthCount(x, n))}</span>`;
   }
-  return `<span class="tag bad" title="${esc(bad.map((h) => h.name + ": " + (h.error || "")).join("\n"))}">${bad.length === hs.length ? "not connected" : `${bad.length} of ${hs.length} not connected`}</span>`;
+  return `<span class="tag bad" title="${esc(bad.map((h) => h.name + ": " + (h.error || "")).join("\n"))}">${bad.length === hs.length ? __("not connected") : `${__("{0} of {1} not connected", bad.length, hs.length)}`}</span>`;
 }
 
 // Problems the extension gave for the connections it cannot reach, under the card.
@@ -184,12 +184,12 @@ function extHealthProblems(x) {
   const by = EXT.health[x.id];
   if (!extProbes(x) || !by) return "";
   const bad = (x.connections || []).map((c) => by[c.name]).filter((h) => h && !h.ok && !h.starting);
-  return bad.map((h) => `<div class="note warn small">⚠ ${esc(x.name)} cannot reach <span class="mono">${esc(h.name)}</span>: ${esc(h.error || "no answer")}</div>`).join("");
+  return bad.map((h) => `<div class="note warn small">${__("⚠ {0} cannot reach <span class=\"mono\">{1}</span>: {2}", esc(x.name), esc(h.name), esc(h.error || __("no answer")))}</div>`).join("");
 }
 
 async function renderExtensions(main) {
   if (!EXT.list) {
-    main.innerHTML = `<div class="head"><div class="title-row"><h1>Extensions</h1></div></div><div class="scroll">${loadingNote()}</div>`;
+    main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Extensions")}</h1></div></div><div class="scroll">${loadingNote()}</div>`;
     await loadExtensions();
     if (state.view !== "extensions") return;
   }
@@ -204,10 +204,10 @@ function paintExtensions(main = $("#main")) {
   const index = [...main.querySelectorAll(fields)].indexOf(active);
   const keep = main.querySelector(".scroll");
   const top = keep ? keep.scrollTop : 0;
-  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>Extensions</h1>
-      <span class="full-name">Shared services every workspace can use. They keep running when you switch workspaces.</span>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("Extensions")}</h1>
+      <span class="full-name">${__("Shared services every workspace can use. They keep running when you switch workspaces.")}</span>
       <span class="spacer"></span>
-      <button class="btn icon" data-ext="refresh" title="Read their state again">${IC.restart}</button></div></div>
+      <button class="btn icon" data-ext="refresh" title="${__("Read their state again")}">${IC.restart}</button></div></div>
     <div class="scroll">
       <div class="ext-grid">${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
@@ -234,20 +234,20 @@ function extensionBusy(id) {
 function extCard(x) {
   let [cls, label] = EXT_STATE[x.state] || ["", x.state];
   const nd = extNeed(x);
-  if (x.state === "waiting" && nd) label = "waiting for " + nd.name;
+  if (x.state === "waiting" && nd) label = __("waiting for {0}", nd.name);
   const busy = extensionBusy(x.id);
   const conns = x.connections || [];
   const acts = !x.installed
-    ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.download}Install</button>`
-    : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">Open ${IC.external}</button>` : ""}
-       <button class="btn ${EXT.open[x.id] ? "on" : ""}" data-ext="settings" data-id="${esc(x.id)}">Settings</button>
+    ? `<button class="btn primary" data-ext="install" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.download}${__("Install")}</button>`
+    : `${x.state === "running" ? `<button class="btn primary" data-ext="open" data-url="${esc(x.url)}" title="${esc(x.url)}">${__("Open")} ${IC.external}</button>` : ""}
+       <button class="btn ${EXT.open[x.id] ? "on" : ""}" data-ext="settings" data-id="${esc(x.id)}">${__("Settings")}</button>
        ${x.state === "stopped" || x.state === "failed"
-          ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.play}Start</button>`
-          : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="Stop it and keep it stopped, whatever the workspace">${IC.stop}Stop</button>`}
-       <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.trash}Uninstall</button>`;
+          ? `<button class="btn" data-ext="start" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.play}${__("Start")}</button>`
+          : `<button class="btn" data-ext="stop" data-id="${esc(x.id)}" ${busy || x.state === "waiting" ? "disabled" : ""} title="${__("Stop it and keep it stopped, whatever the workspace")}">${IC.stop}${__("Stop")}</button>`}
+       <button class="btn danger" data-ext="uninstall" data-id="${esc(x.id)}" ${busy ? "disabled" : ""}>${IC.trash}${__("Uninstall")}</button>`;
   return `<div class="ext-card ${x.installed ? "installed" : ""}">
     <div class="ext-top"><span class="ext-name">${esc(x.name)}</span><span class="tag">${esc(x.version)}</span>
-      <span class="spacer"></span>${busy ? `<span class="tag">working…</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
+      <span class="spacer"></span>${busy ? `<span class="tag">${__("working…")}</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
     <div class="dim">${esc(x.description)}</div>
     ${x.installed ? extConnections(x, conns) : extNeeds(x)}
     ${x.problem ? `<div class="note ${x.state === "failed" ? "error" : "warn"} small">⚠ ${esc(x.problem)}</div>` : ""}
@@ -262,23 +262,23 @@ function extNeeds(x) {
   const nd = extNeed(x);
   if (!nd) return "";
   const found = x.found || [];
-  if (!x.workspace) return `<div class="small dim">Connects to the open workspace's ${nd.name}.</div>`;
+  if (!x.workspace) return `<div class="small dim">${__("Connects to the open workspace's {0}.", nd.name)}</div>`;
   return found.length
-    ? `<div class="small">Will connect to <b>${esc(x.workspace)}</b>'s ${nd.name}: ${found.map((f) => `<span class="mono">${esc(f.bootstrap)}</span>`).join(", ")} <span class="dim">(on ${esc(found[0].network)})</span></div>`
-    : `<div class="small dim">No ${nd.name} was found in <b>${esc(x.workspace)}</b>: after installing, give its address or add a ${nd.one} by hand.</div>`;
+    ? `<div class="small">${__("Will connect to <b>{0}</b>'s {1}: {2} <span class=\"dim\">(on {3})</span>", esc(x.workspace), nd.name, found.map((f) => `<span class="mono">${esc(f.bootstrap)}</span>`).join(", "), esc(found[0].network))}</div>`
+    : `<div class="small dim">${__("No {0} was found in <b>{1}</b>: after installing, give its address or add a {2} by hand.", nd.name, esc(x.workspace), nd.one)}</div>`;
 }
 
 function extConnections(x, conns) {
   if (!conns.length) return "";
-  return `<div class="ext-conns"><div class="small dim">Connected to</div>${conns.map((c) => {
+  return `<div class="ext-conns"><div class="small dim">${__("Connected to")}</div>${conns.map((c) => {
     const [kcls, klabel, ktitle] = EXT_KIND[c.kind] || ["", c.kind, ""];
     const net = !c.network ? "" : c.networkMissing
-      ? `<span class="tag warnt" title="The network ${esc(c.network)} is made when the workspace starts; ${esc(x.name)} joins it then">waits for the workspace to start</span>`
-      : c.attached ? `<span class="dim small" title="${esc(x.name)} is on this network">on ${esc(c.network)}</span>` : `<span class="tag warnt">joins ${esc(c.network)}</span>`;
+      ? `<span class="tag warnt" title="The network ${esc(c.network)} is made when the workspace starts; ${esc(x.name)} joins it then">${__("waits for the workspace to start")}</span>`
+      : c.attached ? `<span class="dim small" title="${esc(x.name)} is on this network">${__("on {0}", esc(c.network))}</span>` : `<span class="tag warnt">${__("joins {0}", esc(c.network))}</span>`;
     return `<div class="ext-conn"><span class="mono">${esc(c.name)}</span><span class="mono dim selectable">${esc(c.bootstrap)}</span>
-      ${c.service ? `<span class="dim small">service ${esc(c.service)}</span>` : ""}
+      ${c.service ? `<span class="dim small">${__("service {0}", esc(c.service))}</span>` : ""}
       <span class="tag ${kcls}" title="${esc(ktitle)}">${esc(klabel)}</span>${net}${extHealthTag(x, c)}
-      ${c.found ? `<span class="dim small">found: <span class="mono">${esc(c.found)}</span></span>` : ""}</div>`;
+      ${c.found ? `<span class="dim small">${__("found:")} <span class="mono">${esc(c.found)}</span></span>` : ""}</div>`;
   }).join("")}</div>`;
 }
 
@@ -323,18 +323,18 @@ function extWorkspaceForm(x, inline) {
   const d = EXT.ws[x.id] || extWsBase(x);
   const nets = Array.from(new Set([...(x.networks || []), d.network].filter(Boolean)));
   const how = nd.key === "redis"
-    ? `A container reaches Redis by its service's name (<span class="mono">redis:6379</span>), not by <span class="mono">localhost</span>.`
-    : `A container reaches the broker by its container listener (<span class="mono">kafka:29092</span>), not by <span class="mono">localhost</span>.`;
+    ? `${__("A container reaches Redis by its service's name (<span class=\"mono\">redis:6379</span>), not by <span class=\"mono\">localhost</span>.")}`
+    : `${__("A container reaches the broker by its container listener (<span class=\"mono\">kafka:29092</span>), not by <span class=\"mono\">localhost</span>.")}`;
   return `<div class="ext-form ${inline ? "inline" : ""}">
     ${inline ? `<div class="small"><b>${esc(x.workspace)}</b>'s ${nd.name}</div>` : ""}
     <label class="field"><span>${nd.addr}</span><input type="text" class="mono" data-extws="bootstrap" data-id="${esc(x.id)}" value="${esc(d.bootstrap)}" placeholder="${nd.ph}" spellcheck="false"></label>
-    <label class="field"><span>Docker network</span><select data-extws="network" data-id="${esc(x.id)}">
-      <option value="">none (reached by its address)</option>${nets.map((n) => `<option ${n === d.network ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+    <label class="field"><span>${__("Docker network")}</span><select data-extws="network" data-id="${esc(x.id)}">
+      <option value="">${__("none (reached by its address)")}</option>${nets.map((n) => `<option ${n === d.network ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
     ${extAuth(x, d, `data-extws`)}
-    <div class="row"><button class="btn primary" data-ext="ws-save" data-id="${esc(x.id)}" ${extWsCanSave(x, d) ? "" : "disabled"} title="Nothing to save until the address or its settings change">Save for this workspace</button>
-      ${inline ? `<button class="btn" data-ext="ws-manual" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"} title="Keep it for every workspace instead">Add as a ${nd.one} for every workspace</button>` : ""}
-      ${x.workspaceKafka ? `<button class="btn" data-ext="ws-clear" data-id="${esc(x.id)}" title="Forget the address given here; the ${nd.name} found in the workspace is used">Use the one found</button>` : ""}</div>
-    <div class="small dim">Kept for the workspace <b>${esc(x.workspace)}</b> alone. ${how}</div>
+    <div class="row"><button class="btn primary" data-ext="ws-save" data-id="${esc(x.id)}" ${extWsCanSave(x, d) ? "" : "disabled"} title="${__("Nothing to save until the address or its settings change")}">${__("Save for this workspace")}</button>
+      ${inline ? `<button class="btn" data-ext="ws-manual" data-id="${esc(x.id)}" ${d.bootstrap.trim() ? "" : "disabled"} title="${__("Keep it for every workspace instead")}">${__("Add as a {0} for every workspace", nd.one)}</button>` : ""}
+      ${x.workspaceKafka ? `<button class="btn" data-ext="ws-clear" data-id="${esc(x.id)}" title="${__("Forget the address given here; the {0} found in the workspace is used", nd.name)}">${__("Use the one found")}</button>` : ""}</div>
+    <div class="small dim">${__("Kept for the workspace <b>{0}</b> alone. {1}", esc(x.workspace), how)}</div>
   </div>`;
 }
 
@@ -343,20 +343,20 @@ function extAuth(x, d, attr, i) {
   if (extNeed(x).key !== "redis") return extSecurity(d, attr, x.id, i);
   const idx = i === undefined ? "" : ` data-i="${i}"`;
   const id = esc(x.id);
-  return `<label class="field"><span>User</span><input type="text" ${attr}="username" data-id="${id}"${idx} value="${esc(d.username || "")}" placeholder="default" spellcheck="false"></label>
-    <label class="field"><span>Password</span><input type="password" ${attr}="password" data-id="${id}"${idx} value="${esc(d.password || "")}" placeholder="none"></label>
-    <label class="field"><span>Database</span><input type="number" min="0" max="15" ${attr}="db" data-id="${id}"${idx} value="${esc(String(d.db || 0))}" style="width:80px"></label>
-    <label class="field"><span>TLS</span><label class="row small"><input type="checkbox" ${attr}="tls" data-id="${id}"${idx} ${d.tls ? "checked" : ""}> connect over TLS</label></label>`;
+  return `<label class="field"><span>${__("User")}</span><input type="text" ${attr}="username" data-id="${id}"${idx} value="${esc(d.username || "")}" placeholder="${__("default")}" spellcheck="false"></label>
+    <label class="field"><span>${__("Password")}</span><input type="password" ${attr}="password" data-id="${id}"${idx} value="${esc(d.password || "")}" placeholder="${__("none")}"></label>
+    <label class="field"><span>${__("Database")}</span><input type="number" min="0" max="15" ${attr}="db" data-id="${id}"${idx} value="${esc(String(d.db || 0))}" style="width:80px"></label>
+    <label class="field"><span>${__("TLS")}</span><label class="row small"><input type="checkbox" ${attr}="tls" data-id="${id}"${idx} ${d.tls ? "checked" : ""}> ${__("connect over TLS")}</label></label>`;
 }
 
 function extSecurity(d, attr, id, i) {
   const idx = i === undefined ? "" : ` data-i="${i}"`;
   const sasl = (d.protocol || "").startsWith("SASL");
-  return `<label class="field"><span>Security</span><select ${attr}="protocol" data-id="${esc(id)}"${idx}>${PROTOCOLS.map((p) => `<option ${p === (d.protocol || "PLAINTEXT") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
-    ${sasl ? `<label class="field"><span>SASL mechanism</span><select ${attr}="mechanism" data-id="${esc(id)}"${idx}>${MECHANISMS.map((p) => `<option ${p === (d.mechanism || "PLAIN") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
-      <label class="field"><span>User</span><input type="text" ${attr}="username" data-id="${esc(id)}"${idx} value="${esc(d.username || "")}" spellcheck="false"></label>
-      <label class="field"><span>Password</span><input type="password" ${attr}="password" data-id="${esc(id)}"${idx} value="${esc(d.password || "")}"></label>` : ""}
-    <label class="field"><span>Schema registry</span><input type="text" class="mono" ${attr}="schemaRegistry" data-id="${esc(id)}"${idx} value="${esc(d.schemaRegistry || "")}" placeholder="optional: http://schema-registry:8081" spellcheck="false"></label>`;
+  return `<label class="field"><span>${__("Security")}</span><select ${attr}="protocol" data-id="${esc(id)}"${idx}>${PROTOCOLS.map((p) => `<option ${p === (d.protocol || "PLAINTEXT") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
+    ${sasl ? `<label class="field"><span>${__("SASL mechanism")}</span><select ${attr}="mechanism" data-id="${esc(id)}"${idx}>${MECHANISMS.map((p) => `<option ${p === (d.mechanism || "PLAIN") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
+      <label class="field"><span>${__("User")}</span><input type="text" ${attr}="username" data-id="${esc(id)}"${idx} value="${esc(d.username || "")}" spellcheck="false"></label>
+      <label class="field"><span>${__("Password")}</span><input type="password" ${attr}="password" data-id="${esc(id)}"${idx} value="${esc(d.password || "")}"></label>` : ""}
+    <label class="field"><span>${__("Schema registry")}</span><input type="text" class="mono" ${attr}="schemaRegistry" data-id="${esc(id)}"${idx} value="${esc(d.schemaRegistry || "")}" placeholder="optional: http://schema-registry:8081" spellcheck="false"></label>`;
 }
 
 function extManualDraft(x) {
@@ -368,30 +368,30 @@ function extSettings(x) {
   const manual = EXT.manual[x.id] || x.manual || [];
   const port = EXT.port[x.id] !== undefined ? EXT.port[x.id] : String(x.port);
   return `<div class="ext-settings">
-    <h2>Workspace connection <span class="hint">${x.workspace ? `follows the open workspace, now ${esc(x.workspace)}` : "no workspace is open"}</span></h2>
+    <h2>${__("Workspace connection")} <span class="hint">${x.workspace ? `${__("follows the open workspace, now {0}", esc(x.workspace))}` : __("no workspace is open")}</span></h2>
     ${!x.workspace ? "" : (x.found || []).length
-      ? `<div class="small">Found in <b>${esc(x.workspace)}</b>: ${(x.found).map((f) => `<span class="mono">${esc(f.bootstrap)}</span> <span class="dim">(${esc(f.services.join(", "))} on ${esc(f.network)})</span>`).join("; ")}</div>`
-      : `<div class="small dim">No ${nd.name} was found in <b>${esc(x.workspace)}</b>'s compose project.</div>`}
+      ? `<div class="small">${__("Found in <b>{0}</b>:", esc(x.workspace))} ${(x.found).map((f) => `<span class="mono">${esc(f.bootstrap)}</span> <span class="dim">${__("({0} on {1})", esc(f.services.join(", ")), esc(f.network))}</span>`).join("; ")}</div>`
+      : `<div class="small dim">${__("No {0} was found in <b>{1}</b>'s compose project.", nd.name, esc(x.workspace))}</div>`}
     ${x.workspace ? extWorkspaceForm(x, false) : ""}
 
-    <h2>${nd.ones[0].toUpperCase() + nd.ones.slice(1)} added by hand <span class="hint">always connected; opening another workspace does not change them</span></h2>
+    <h2>${__("{0} added by hand <span class=\"hint\">always connected; opening another workspace does not change them</span>", nd.ones[0].toUpperCase() + nd.ones.slice(1))}</h2>
     ${manual.map((c, i) => `<div class="ext-form manual">
-      <label class="field"><span>Name</span><input type="text" class="mono" data-extm="name" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.name || "")}" spellcheck="false"></label>
+      <label class="field"><span>${__("Name")}</span><input type="text" class="mono" data-extm="name" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.name || "")}" spellcheck="false"></label>
       <label class="field"><span>${nd.addr}</span><input type="text" class="mono" data-extm="bootstrap" data-id="${esc(x.id)}" data-i="${i}" value="${esc(c.bootstrap || "")}" placeholder="${nd.manualPh}" spellcheck="false"></label>
       ${extAuth(x, c, "data-extm", i)}
-      <div class="row"><span class="spacer" style="flex:1"></span><button class="btn danger" data-ext="m-remove" data-id="${esc(x.id)}" data-i="${i}">Remove</button></div>
+      <div class="row"><span class="spacer" style="flex:1"></span><button class="btn danger" data-ext="m-remove" data-id="${esc(x.id)}" data-i="${i}">${__("Remove")}</button></div>
     </div>`).join("")}
-    <div class="row"><button class="btn" data-ext="m-add" data-id="${esc(x.id)}">＋ Add a ${nd.one}</button>
-      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}" ${extManualCanSave(x) ? "" : "disabled"} title="Nothing to save until one is added, changed or removed">Save the ${nd.ones}</button>
-      <span class="small dim"><span class="mono">localhost</span> is this machine: ${esc(x.name)} reaches it as <span class="mono">host.docker.internal</span>.</span></div>
-    ${nd.key === "redis" ? `<div class="small dim">Databases added in RedisInsight's own window are kept too; the ones Rıhtım sets up are rewritten when the workspace changes.</div>` : ""}
+    <div class="row"><button class="btn" data-ext="m-add" data-id="${esc(x.id)}">${__("＋ Add a {0}", nd.one)}</button>
+      <button class="btn primary" data-ext="m-save" data-id="${esc(x.id)}" ${extManualCanSave(x) ? "" : "disabled"} title="${__("Nothing to save until one is added, changed or removed")}">${__("Save the {0}", nd.ones)}</button>
+      <span class="small dim">${__("<span class=\"mono\">localhost</span> is this machine: {0} reaches it as <span class=\"mono\">host.docker.internal</span>.", esc(x.name))}</span></div>
+    ${nd.key === "redis" ? `<div class="small dim">${__("Databases added in RedisInsight's own window are kept too; the ones Rıhtım sets up are rewritten when the workspace changes.")}</div>` : ""}
 
-    <h2>Advanced</h2>
-    <label class="field"><span>Port on this machine</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
-      <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${extCanMove(x, port) ? "" : "disabled"}>Change</button>
-      <span class="small dim">127.0.0.1 only</span><span data-extportcheck="${esc(x.id)}" class="row" style="gap:6px">${extPortCheckHTML(x.id)}</span></div></label>
+    <h2>${__("Advanced")}</h2>
+    <label class="field"><span>${__("Port on this machine")}</span><div class="row"><input type="number" min="1" max="65535" data-extport data-id="${esc(x.id)}" value="${esc(port)}" style="width:110px">
+      <button class="btn" data-ext="port" data-id="${esc(x.id)}" ${extCanMove(x, port) ? "" : "disabled"}>${__("Change")}</button>
+      <span class="small dim">${__("127.0.0.1 only")}</span><span data-extportcheck="${esc(x.id)}" class="row" style="gap:6px">${extPortCheckHTML(x.id)}</span></div></label>
     ${EXT.portErr[x.id] ? `<div class="note warn small" data-extporterr="${esc(x.id)}">⚠ ${esc(EXT.portErr[x.id])}</div>` : ""}
-    ${x.config ? `<div class="small dim" style="margin:6px 0">${esc(x.configFile || "")}, as Rıhtım writes it</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
+    ${x.config ? `<div class="small dim" style="margin:6px 0">${esc(x.configFile || "")}${__(", as Rıhtım writes it")}</div><pre class="ext-conf selectable">${esc(x.config)}</pre>` : ""}
   </div>`;
 }
 
@@ -427,7 +427,7 @@ async function extCall(fn, id, ...args) {
     if (fn === "SetExtensionManual") delete EXT.manual[id];
     if (fn === "SetExtensionWorkspaceKafka") delete EXT.ws[id];
   } catch (e) {
-    toast("Could not do it", String(e), "error");
+    toast(__("Could not do it"), String(e), "error");
   } finally {
     EXT.pending.delete(id);
   }
@@ -443,16 +443,16 @@ document.addEventListener("click", async (ev) => {
   switch (b.dataset.ext) {
     case "refresh": return extRefresh();
     case "install":
-      if (id === "redisinsight" && !(await askConfirm("Install RedisInsight?",
-        "Installing RedisInsight automatically accepts its terms and conditions. Continue only if you agree to those terms.",
-        { ok: "Accept and install" }))) return;
+      if (id === "redisinsight" && !(await askConfirm(__("Install RedisInsight?"),
+        __("Installing RedisInsight automatically accepts its terms and conditions. Continue only if you agree to those terms."),
+        { ok: __("Accept and install") }))) return;
       return extCall("InstallExtension", id);
     case "open": return api().OpenURL(b.dataset.url);
     case "settings": EXT.open[id] = !EXT.open[id]; return paintExtensions();
     case "start": return extCall("SetExtensionRunning", id, true);
     case "stop": return extCall("SetExtensionRunning", id, false);
     case "uninstall":
-      if (!(await askConfirm("Uninstall " + (x ? x.name : id) + "?", "Its container and its settings (the connections added by hand, the addresses given for workspaces) are removed."))) return;
+      if (!(await askConfirm(__("Uninstall {0}?", x ? x.name : id), __("Its container and its settings (the connections added by hand, the addresses given for workspaces) are removed.")))) return;
       delete EXT.manual[id]; delete EXT.ws[id]; EXT.open[id] = false;
       return extCall("UninstallExtension", id);
     case "ws-save": {

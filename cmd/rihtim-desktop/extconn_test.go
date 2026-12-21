@@ -18,6 +18,7 @@ const vm = require("vm"), fs = require("fs");
 const noop = () => {};
 const ctx = { document: { addEventListener: noop }, window: { addEventListener: noop }, state: {} };
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("frontend/i18n.js", "utf8"), ctx);
 vm.runInContext(fs.readFileSync("frontend/plugins.js", "utf8"), ctx);
 const redis = { needs: ["redis"] }, kafka = { needs: ["kafka"] };
 const out = {

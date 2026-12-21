@@ -24,7 +24,7 @@ function askConfirm(title, message, opts = {}) {
   if (confirmOpen) confirmOpen.done(false);
   const first = String(title).split(/\s+/)[0].toLowerCase();
   const known = Object.prototype.hasOwnProperty.call(CONFIRM_VERBS, first);
-  const ok = opts.ok || (known ? first[0].toUpperCase() + first.slice(1) : "Yes");
+  const ok = opts.ok || (known ? first[0].toUpperCase() + first.slice(1) : __("Yes"));
   const danger = opts.danger !== undefined ? opts.danger : known && CONFIRM_VERBS[first];
   const body = String(message || "").split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
 
@@ -34,7 +34,7 @@ function askConfirm(title, message, opts = {}) {
     back.innerHTML = `<div class="modal cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-title">
       <h2 id="cf-title">${esc(title)}</h2>
       <div class="confirm-message selectable">${body}</div>
-      <div class="row cf-actions"><button class="btn" data-cf="no">Cancel</button>
+      <div class="row cf-actions"><button class="btn" data-cf="no">${__("Cancel")}</button>
         <span class="spacer" style="flex:1"></span>
         <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>
     </div>`;

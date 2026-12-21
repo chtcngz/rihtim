@@ -67,8 +67,19 @@ jobs:
       # Docker is on the runner: the generated compose file is checked by docker compose itself.
       - run: go test ./internal/...
 
+  # The local shells of the desktop app's terminal run in a Windows pseudo console (ConPTY): its
+  # tests run on Windows too.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/hostterm
+
   binaries:
-    needs: [test, version]
+    needs: [test, test-windows, version]
     strategy:
       fail-fast: false
       matrix:

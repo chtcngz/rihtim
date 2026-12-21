@@ -23,7 +23,9 @@ import (
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/guardrails"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -52,6 +54,7 @@ type App struct {
 	tray       trayParts
 	domains    domainServer
 	plugins    *plugins.Manager
+	explorers  *explorer.Manager
 	// Shared with the window's first reads (startup.go).
 	dockerOK dockerCheck
 	statuses statusReads
@@ -76,6 +79,7 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.settings = loadSettings()
+	i18n.SetLang(startLanguage(a.settings.Language))
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
@@ -126,7 +130,12 @@ func (a *App) startup(ctx context.Context) {
 		sec := docker.AuditContainerSecurity(inspects)
 		return sec, &rot
 	})
+	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
+		// The tools ran on the engine left: their sessions end with it.
+		if a.explorers != nil {
+			go a.explorers.CloseAll()
+		}
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()
 		a.watcher.poke()
@@ -170,6 +179,10 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	closeAllHostTerminals()
 	closeAllTerminals()
+	// The tools' containers are stopped (and so removed) before the engine's client is closed.
+	if a.explorers != nil {
+		a.explorers.Shutdown()
+	}
 	if icon := a.notificationIcon(); icon != nil {
 		icon.quit()
 	}
@@ -351,7 +364,7 @@ func (a *App) Workspace() WorkspaceInfo {
 // ChooseWorkspace asks for the folder with rihtim.yaml.
 func (a *App) ChooseWorkspace() (WorkspaceInfo, error) {
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "A workspace: the folder with rihtim.yaml",
+		Title:            i18n.T("A workspace: the folder with rihtim.yaml"),
 		DefaultDirectory: a.settings.Workspace,
 	})
 	if err != nil || dir == "" {
@@ -389,6 +402,36 @@ func (a *App) SetAppearance(theme string) {
 	default:
 		runtime.WindowSetDarkTheme(a.ctx)
 	}
+}
+
+// SetLanguage is the language picked in the window (App Settings › General, or the system's on the
+// first run): the tray's menu, the notifications and the dialogs follow it.
+func (a *App) SetLanguage(lang string) {
+	lang = i18n.Normalize(lang)
+	a.mu.Lock()
+	changed := a.settings.Language != lang
+	a.settings.Language = lang
+	settings := a.settings
+	a.mu.Unlock()
+	if changed {
+		saveSettings(settings)
+	}
+	if i18n.SetLang(lang) {
+		a.trayRefresh()
+	}
+}
+
+// startLanguage is the language before the window tells it: the one kept, else the system's.
+func startLanguage(kept string) string {
+	if kept != "" {
+		return kept
+	}
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return i18n.English
 }
 
 func (a *App) SetNotifications(on bool) {
@@ -472,6 +515,7 @@ func binaryBytes(n int64) string {
 type task struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
+	Label   string    `json:"label"` // the title in the interface's language
 	Service string    `json:"service"`
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended"`
@@ -490,7 +534,9 @@ func (a *App) Tasks() []task {
 	defer a.mu.Unlock()
 	out := make([]task, 0, len(a.tasks))
 	for _, t := range a.tasks {
-		out = append(out, *t)
+		c := *t
+		c.Label = i18n.Task(c.Title)
+		out = append(out, c)
 	}
 	sortTasks(out)
 	return out
@@ -535,7 +581,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 	a.nextID++
 	id := fmt.Sprintf("t%d", a.nextID)
 	ctx, cancel := context.WithCancel(a.ctx)
-	t := &task{ID: id, Title: title, Service: service, Started: time.Now(), Running: true, Notify: notify, cancel: cancel}
+	t := &task{ID: id, Title: title, Label: i18n.Task(title), Service: service, Started: time.Now(), Running: true, Notify: notify, cancel: cancel}
 	t.out = newEventWriter(a.ctx, "task:output", id, 4<<20)
 	a.tasks[id] = t
 	a.mu.Unlock()
@@ -579,7 +625,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			if done.Error != "" {
 				body = firstLine(done.Error)
 			}
-			a.notify(done.ID, done.Title+map[bool]string{true: " failed", false: " finished"}[done.Error != ""], body)
+			a.notify(done.ID, i18n.F(map[bool]string{true: "%s failed", false: "%s finished"}[done.Error != ""], i18n.Task(done.Title)), body)
 		}
 		a.watcher.poke()
 		if !isExtensionTask(done.Service) {
@@ -805,7 +851,7 @@ func (a *App) ChooseBackupFolder(current string) (string, error) {
 	}
 	_ = os.MkdirAll(current, 0o755)
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:                "Folder for the backups",
+		Title:                i18n.T("Folder for the backups"),
 		DefaultDirectory:     current,
 		CanCreateDirectories: true,
 	})
@@ -1369,6 +1415,8 @@ type Settings struct {
 	DomainsPort int  `json:"domainsPort,omitempty"`
 	// The window's theme (appearance.js): dark (""), light or system; the page keeps its own copy.
 	Theme string `json:"theme,omitempty"`
+	// The interface's language (i18n.js): en or tr; "" until the window tells it.
+	Language string `json:"language,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
@@ -1581,12 +1629,12 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 // that is a workspace already is opened) or a compose file or bundle (kind "file").
 func (a *App) ChooseImportSource(kind string) (string, error) {
 	if kind == "folder" {
-		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "A docker compose project, or a workspace to open"})
+		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("A docker compose project, or a workspace to open")})
 	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "A compose file, or a Rıhtım bundle (.zip)",
+		Title: i18n.T("A compose file, or a Rıhtım bundle (.zip)"),
 		Filters: []runtime.FileFilter{
-			{DisplayName: "Compose files and bundles (*.yml, *.yaml, *.zip)", Pattern: "*.yml;*.yaml;*.zip"},
+			{DisplayName: i18n.T("Compose files and bundles (*.yml, *.yaml, *.zip)"), Pattern: "*.yml;*.yaml;*.zip"},
 		},
 	})
 }
@@ -1631,36 +1679,147 @@ func (a *App) PlanImport(opts importer.Options) (*importer.Plan, error) {
 	return importer.Make(opts)
 }
 
-// ApplyImport makes the workspace and opens it. A bundle is unpacked into opts.Target.
-func (a *App) ApplyImport(opts importer.Options) (WorkspaceInfo, error) {
+// ImportStep is one event of a workspace being created, for the screen that follows it
+// ("import:progress"). Step is read, unpack, list, copy, write, open or load; State is run, done or
+// error; At is the time since it began, in milliseconds.
+type ImportStep struct {
+	importer.Progress
+	State string `json:"state"`
+	At    int64  `json:"at"`
+	// How long the step took, in milliseconds (State done or error).
+	Took int64 `json:"took,omitempty"`
+}
+
+// importRun is the creation under way: CancelImport stops it.
+var importRun struct {
+	sync.Mutex
+	cancel context.CancelFunc
+}
+
+// CancelImport stops the workspace being created; what it wrote so far is removed.
+func (a *App) CancelImport() {
+	importRun.Lock()
+	defer importRun.Unlock()
+	if importRun.cancel != nil {
+		importRun.cancel()
+	}
+}
+
+// ApplyImport makes the workspace and opens it. A bundle is unpacked into opts.Target. Each step,
+// with how long it took, goes to the window as import:progress.
+func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	importRun.Lock()
+	importRun.cancel = cancel
+	importRun.Unlock()
+	defer func() {
+		importRun.Lock()
+		importRun.cancel = nil
+		importRun.Unlock()
+		cancel()
+	}()
+
+	started := time.Now()
+	emit := func(e ImportStep) {
+		e.At = time.Since(started).Milliseconds()
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "import:progress", e)
+		}
+	}
+	var current string
+	var stepStart time.Time
+	begin := func(step, text string) {
+		current, stepStart = step, time.Now()
+		emit(ImportStep{Progress: importer.Progress{Step: step, Text: text}, State: "run"})
+	}
+	end := func(text string) {
+		emit(ImportStep{Progress: importer.Progress{Step: current, Text: text}, State: "done", Took: time.Since(stepStart).Milliseconds()})
+	}
+	defer func() {
+		status, detail := "ok", opts.Source
+		if err != nil {
+			status, detail = "error", err.Error()
+			if errors.Is(err, context.Canceled) {
+				err = errors.New("cancelled: what was written is removed")
+			}
+			emit(ImportStep{Progress: importer.Progress{Step: current, Text: err.Error()}, State: "error", Took: time.Since(stepStart).Milliseconds()})
+		}
+		a.recordAudit("create", "workspace:"+opts.Source, status, time.Since(started), detail)
+	}()
+
 	if bundle.IsZip(opts.Source) {
 		if opts.Target == "" {
 			return a.Workspace(), errors.New("a bundle needs a folder to be unpacked into")
 		}
+		begin("unpack", "Unpacking "+opts.Source+" into "+opts.Target)
 		if _, err := bundle.Extract(opts.Source, opts.Target, true); err != nil {
 			return a.Workspace(), err
 		}
+		end("")
 		if config.FileIn(opts.Target) != "" {
 			if opts.Name != "" {
 				if err := importer.Rename(opts.Target, opts.Name); err != nil {
 					return a.Workspace(), err
 				}
 			}
-			return a.OpenWorkspace(opts.Target)
+			return a.openImported(opts.Target, begin, end)
 		}
 		// A zip of a compose project: imported where it was unpacked (a copy already).
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
 	opts.KeepVolumes = true
+	opts.NoPreview = true
+	begin("read", "Reading the project with docker compose config")
 	plan, err := importer.Make(opts)
 	if err != nil {
 		return a.Workspace(), err
 	}
-	root, err := importer.Apply(plan)
+	end(fmt.Sprintf("%d services, compose files: %s", len(plan.Services), strings.Join(plan.Files, ", ")))
+	if err := ctx.Err(); err != nil {
+		return a.Workspace(), err
+	}
+	if plan.InPlace {
+		begin("write", "Writing rihtim.yaml into "+plan.Target)
+	} else {
+		begin("list", "Listing the files to copy into "+plan.Target)
+	}
+	root, err := importer.ApplyWith(ctx, plan, func(pr importer.Progress) {
+		if pr.Step != current {
+			// The importer moved on: list → copy → write.
+			end("")
+			begin(pr.Step, "")
+		}
+		emit(ImportStep{Progress: pr, State: "run"})
+	})
 	if err != nil {
 		return a.Workspace(), err
 	}
-	return a.OpenWorkspace(root)
+	end("")
+	return a.openImported(root, begin, end)
+}
+
+// openImported opens the workspace just made, and reads it once (docker compose config in its own
+// folder) so that the window finds it read.
+func (a *App) openImported(root string, begin func(step, text string), end func(text string)) (WorkspaceInfo, error) {
+	begin("open", "Opening "+root)
+	found, err := stack.Find(root)
+	if err != nil {
+		return a.Workspace(), err
+	}
+	if err := a.open(found); err != nil {
+		return a.Workspace(), err
+	}
+	if a.watcher != nil {
+		a.watcher.poke()
+	}
+	end("")
+	begin("load", "Loading the workspace (docker compose config in its folder) and asking Docker")
+	info := a.Workspace()
+	if info.Error != "" {
+		return info, errors.New(info.Error)
+	}
+	end(info.Project)
+	return info, nil
 }
 
 // ExportZip saves the workspace as a bundle where the developer says; returns its path.
@@ -1674,7 +1833,7 @@ func (a *App) ExportZip(withEnv bool) (string, error) {
 		return "", err
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Export the workspace as a bundle",
+		Title:           i18n.T("Export the workspace as a bundle"),
 		DefaultFilename: c.Project + ".zip",
 		Filters:         []runtime.FileFilter{{DisplayName: "Zip (*.zip)", Pattern: "*.zip"}},
 	})
@@ -1699,7 +1858,7 @@ func (a *App) ExportCompose() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Where to write the compose project (a new folder is made in it)", CanCreateDirectories: true})
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("Where to write the compose project (a new folder is made in it)"), CanCreateDirectories: true})
 	if err != nil || dir == "" {
 		return "", err
 	}

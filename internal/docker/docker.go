@@ -175,6 +175,8 @@ type Container struct {
 	SizeRw       int64             `json:"sizeRw,omitempty"`
 	SizeRootFs   int64             `json:"sizeRootFs,omitempty"`
 	LogSize      int64             `json:"logSize,omitempty"`
+	// The service explorer that opens it (postgres, redis, kafka; "": none): internal/explorer.
+	ExplorerType string `json:"explorerType,omitempty"`
 }
 
 // Port is one published port: HostPort on the host reaches Private in the container.
@@ -205,6 +207,9 @@ func Containers(ctx context.Context) ([]Container, error) {
 	list := make([]Container, 0, len(rows))
 	for _, r := range rows {
 		labels := parseLabels(r.Labels)
+		if isInternal(labels) {
+			continue
+		}
 		list = append(list, Container{
 			ID: r.ID, Name: strings.Split(r.Names, ",")[0], Image: r.Image, Command: strings.Trim(r.Command, `"`),
 			State: r.State, Status: r.Status, Created: r.CreatedAt, Ports: parsePorts(r.Ports),
@@ -212,6 +217,7 @@ func Containers(ctx context.Context) ([]Container, error) {
 			Project: labels["com.docker.compose.project"], Service: labels["com.docker.compose.service"], Labels: labels,
 			Health: parseHealthFromStatus(r.Status),
 		})
+		list[len(list)-1].ExplorerType = detectExplorer(list[len(list)-1])
 	}
 	sortContainers(list)
 	return list, nil

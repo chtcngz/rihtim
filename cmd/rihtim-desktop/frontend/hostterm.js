@@ -186,8 +186,13 @@ const HT_THEMES = [
 const HT_FONT_FAMILY = '"JetBrains Mono", "Cascadia Code", "Fira Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace';
 
 const htPrefs = (() => {
-  const d = { mode: "embedded", shell: "auto", style: "warp", font: 13 };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.hostTerm") || "{}")); } catch (e) { return d; }
+  const d = { shell: "auto", style: "warp", font: 13 };
+  let p = d;
+  try { p = Object.assign(d, JSON.parse(localStorage.getItem("rihtim.hostTerm") || "{}")); } catch (e) { /* defaults */ }
+  // Ctrl+T always opens the terminal inside Rıhtım; the old "external" open mode is dropped. The
+  // system's own terminal window is still one click away (↗ in the terminal's header, or Search Everywhere).
+  delete p.mode;
+  return p;
 })();
 
 function saveHtPrefs() {
@@ -320,12 +325,11 @@ function htSyncSidebar() {
   const running = HT.sessions.filter((s) => s.status === "open" || s.status === "connecting").length;
   const active = typeof state === "object" && state.view === "terminal";
   btn.classList.toggle("selected", active);
-  const modeNote = htPrefs.mode === "external" ? "Open external system terminal in workspace" : "Workspace terminal";
-  btn.title = `${modeNote}${sk ? ` (${sk})` : ""}${running ? ` · ${running} active` : ""}`;
+  btn.title = `${__("Workspace terminal")}${sk ? ` (${sk})` : ""}${running ? ` ${__("· {0} active", running)}` : ""}`;
   if (kbd) kbd.textContent = sk || "Ctrl+T";
   if (dot) {
     dot.classList.toggle("hidden", running === 0);
-    dot.title = `${running} active terminal session${running === 1 ? "" : "s"}`;
+    dot.title = `${__("{0} active terminal session", running)}${running === 1 ? "" : "s"}`;
   }
 }
 
@@ -352,7 +356,7 @@ function htCreateSession(dir, shell) {
     dir: chosenDir,
     shell: chosenShell,
     shellId: matched ? matched.id : chosenShell,
-    shellName: matched ? matched.name : (chosenShell === "auto" ? "Terminal" : chosenShell),
+    shellName: matched ? matched.name : (chosenShell === "auto" ? __("Terminal") : chosenShell),
     status: "connecting",
     code: null,
   };
@@ -468,7 +472,7 @@ async function htConnect(s) {
     if (HT.open && HT.active === s.key) s.term.focus();
   } catch (e) {
     s.status = "ended";
-    s.term.write(`\r\n\x1b[38;2;255;107;122m✗ ${String(e).replace(/\n/g, "\r\n")}\x1b[0m\r\n\x1b[2mPress Enter to try again.\x1b[0m\r\n`);
+    s.term.write(`${__("\r\n\u001b[38;2;255;107;122m✗ {0}\u001b[0m\r\n\u001b[2mPress Enter to try again.\u001b[0m\r\n", String(e).replace(/\n/g, "\r\n"))}`);
   }
   htPaintHeader();
   htSyncSidebar();
@@ -515,7 +519,7 @@ async function htOpenExternal(dir, shell) {
   try {
     await api().OpenExternalTerminal(dir || htWorkspaceDir(), shell || htPrefs.shell || "auto");
   } catch (e) {
-    if (typeof toast === "function") toast("Could not open external terminal", String(e), "error");
+    if (typeof toast === "function") toast(__("Could not open external terminal"), String(e), "error");
   }
 }
 
@@ -551,11 +555,7 @@ function openHostTerminalPage() {
   if (s) requestAnimationFrame(() => { htFitActive(); s.term.focus(); });
 }
 
-function toggleHostTerminal(forceEmbedded) {
-  if (!forceEmbedded && htPrefs.mode === "external") {
-    htOpenExternal(htWorkspaceDir(), htPrefs.shell);
-    return;
-  }
+function toggleHostTerminal() {
   if (typeof state === "object" && state.view === "terminal") {
     const fallback = state.services && state.services.length ? "service" : "welcome";
     state.view = HT.prevView && HT.prevView !== "terminal" ? HT.prevView : fallback;
@@ -579,14 +579,14 @@ function htEmptyHTML() {
   const curWs = htWorkspaceDir();
   const shells = HT.shells;
   return `<div class="ht-empty">
-    <div class="term-empty-icon">&gt;_</div>
-    <h2>Workspace Terminal</h2>
-    <p class="dim">${curWs ? `Open a local shell in <span class="mono selectable">${esc(curWs)}</span>` : "Open a local shell on this computer."} · Press <kbd class="km-key">${esc(typeof kmShort === "function" ? kmShort("view.terminal") || "Ctrl+T" : "Ctrl+T")}</kbd> anytime to toggle back.</p>
+    <div class="term-empty-icon">${__("&gt;_")}</div>
+    <h2>${__("Workspace Terminal")}</h2>
+    <p class="dim">${curWs ? `${__("Open a local shell in")} <span class="mono selectable">${esc(curWs)}</span>` : __("Open a local shell on this computer.")} ${__("· Press <kbd class=\"km-key\">{0}</kbd> anytime to toggle back.", esc(typeof kmShort === "function" ? kmShort("view.terminal") || "Ctrl+T" : "Ctrl+T"))}</p>
     <div class="ht-empty-picks">
       ${shells.length
         ? shells.map((sh) => `<button class="btn ${htPrefs.shell === sh.id || (htPrefs.shell === "auto" && sh === shells[0]) ? "primary" : ""}" data-ht-shell="${esc(sh.id)}">${esc(sh.name)}</button>`).join("")
-        : `<button class="btn primary" data-ht-new>New terminal</button>`}
-      <button class="btn" data-ht-ext>External terminal ↗</button>
+        : `<button class="btn primary" data-ht-new>${__("New terminal")}</button>`}
+      <button class="btn" data-ht-ext>${__("External terminal ↗")}</button>
     </div>
   </div>`;
 }
@@ -629,7 +629,7 @@ function htPaintHeader() {
     <span class="dot ${dotCls(x)}"></span>
     <span class="n">${esc(x.shellName)}</span>
     ${showDirInTab ? `<span class="ht-sub">${esc(htDirName(x.dir))}</span>` : ""}
-    <button class="ht-x" data-ht-close="${x.key}" title="Close tab (terminates shell)">×</button>
+    <button class="ht-x" data-ht-close="${x.key}" title="${__("Close tab (terminates shell)")}">×</button>
   </div>`).join("");
 
   const needWsBtn = curWs && s && s.dir && !htSameDir(s.dir, curWs);
@@ -648,32 +648,32 @@ function htPaintHeader() {
 
   header.innerHTML = `<div class="ht-tabs">${tabsHTML}</div>
     <div class="ht-new-group" id="ht-new-group">
-      <button class="ht-btn split-l" data-ht-new title="New terminal tab in active workspace (Ctrl+Shift+T)">＋</button>
-      <button class="ht-btn split-r ${HT.menuOpen ? "active" : ""}" data-ht-menu title="Choose shell for new tab">▾</button>
+      <button class="ht-btn split-l" data-ht-new title="${__("New terminal tab in active workspace (Ctrl+Shift+T)")}">＋</button>
+      <button class="ht-btn split-r ${HT.menuOpen ? "active" : ""}" data-ht-menu title="${__("Choose shell for new tab")}">▾</button>
       ${HT.menuOpen ? `<div class="ht-shell-menu">
-        <div class="ht-menu-head">New tab in ${esc(htDirName(curWs))}</div>
-        ${shellItems || `<div class="ht-menu-item"><span class="dim">Detecting shells…</span></div>`}
+        <div class="ht-menu-head">${__("New tab in {0}", esc(htDirName(curWs)))}</div>
+        ${shellItems || `<div class="ht-menu-item"><span class="dim">${__("Detecting shells…")}</span></div>`}
         <div class="ht-menu-sep"></div>
-        <button class="ht-menu-item" data-ht-ext><span>Open in external terminal</span><span class="dim">↗</span></button>
+        <button class="ht-menu-item" data-ht-ext><span>${__("Open in external terminal")}</span><span class="dim">↗</span></button>
       </div>` : ""}
     </div>
-    ${needWsBtn ? `<button class="ht-btn ws-new" data-ht-new-ws title="Open a new tab in ${esc(curWs)}">＋ ${esc(htDirName(curWs))}</button>` : ""}
+    ${needWsBtn ? `<button class="ht-btn ws-new" data-ht-new-ws title="${__("Open a new tab in {0}", esc(curWs))}">＋ ${esc(htDirName(curWs))}</button>` : ""}
     <span class="ht-spacer"></span>
     <div class="ht-controls">
-      ${activeDir ? `<button class="ht-cwd" data-reveal="${esc(activeDir)}" title="Reveal workspace folder: ${esc(activeDir)}">${typeof IC === "object" && IC.folder ? IC.folder : ""}<span>${esc(htDirName(activeDir))}</span></button>` : ""}
+      ${activeDir ? `<button class="ht-cwd" data-reveal="${esc(activeDir)}" title="${__("Reveal workspace folder: {0}", esc(activeDir))}">${typeof IC === "object" && IC.folder ? IC.folder : ""}<span>${esc(htDirName(activeDir))}</span></button>` : ""}
       <div class="ht-theme-wrap" id="ht-theme-wrap">
-        <button class="ht-style-pill ${HT.themeMenuOpen ? "open" : ""}" data-ht-theme-menu title="Terminal color theme &amp; cursor style">${htThemeSwatchHTML(curTheme.id)}<span>${esc(curTheme.badge)}</span><span class="ht-chev">▾</span></button>
+        <button class="ht-style-pill ${HT.themeMenuOpen ? "open" : ""}" data-ht-theme-menu title="${__("Terminal color theme &amp; cursor style")}">${htThemeSwatchHTML(curTheme.id)}<span>${esc(curTheme.badge)}</span><span class="ht-chev">▾</span></button>
         ${HT.themeMenuOpen ? `<div class="ht-shell-menu right">
-          <div class="ht-menu-head">Terminal theme</div>
+          <div class="ht-menu-head">${__("Terminal theme")}</div>
           ${themeItems}
         </div>` : ""}
       </div>
       <span class="ht-sep"></span>
-      <button class="ht-btn icon" data-ht-font="-1" title="Smaller font (Ctrl −)">A−</button>
+      <button class="ht-btn icon" data-ht-font="-1" title="${__("Smaller font (Ctrl −)")}">A−</button>
       <span class="ht-font-val mono dim" title="Terminal font size">${htPrefs.font}</span>
-      <button class="ht-btn icon" data-ht-font="1" title="Larger font (Ctrl +)">A+</button>
-      <button class="ht-btn icon" data-ht-clear title="Clear terminal output">⌫</button>
-      <button class="ht-btn icon" data-ht-ext title="Open this folder in external system terminal">↗</button>
+      <button class="ht-btn icon" data-ht-font="1" title="${__("Larger font (Ctrl +)")}">A+</button>
+      <button class="ht-btn icon" data-ht-clear title="${__("Clear terminal output")}">⌫</button>
+      <button class="ht-btn icon" data-ht-ext title="${__("Open this folder in external system terminal")}">↗</button>
     </div>`;
 }
 
@@ -690,10 +690,7 @@ document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-theme-menu],[data-ht-pick-theme],[data-ht-font],[data-ht-clear]");
   if (!el) return;
   const d = el.dataset;
-  if (d.hosttermToggle !== undefined) {
-    if (htPrefs.mode === "external") return htOpenExternal(htWorkspaceDir(), htPrefs.shell);
-    return openHostTerminalPage();
-  }
+  if (d.hosttermToggle !== undefined) return openHostTerminalPage();
   if (d.htClose) { ev.stopPropagation(); return htCloseTab(Number(d.htClose)); }
   if (d.htTab) { HT.active = Number(d.htTab); return htRenderPage(); }
   if (d.htNew !== undefined || d.htNewWs !== undefined) return htNewTab(htWorkspaceDir(), htPrefs.shell);
@@ -784,8 +781,8 @@ window.addEventListener("DOMContentLoaded", () => {
       s.id = null;
       s.status = "ended";
       s.code = code;
-      const why = error ? `error: ${error}` : code >= 0 ? `exited with code ${code}` : "session ended";
-      s.term.write(`\r\n\x1b[2m── ${why} · Press Enter to start again ──\x1b[0m\r\n`);
+      const why = error ? `${__("error: {0}", error)}` : code >= 0 ? `${__("exited with code {0}", code)}` : __("session ended");
+      s.term.write(`${__("\r\n\u001b[2m── {0} · Press Enter to start again ──\u001b[0m\r\n", why)}`);
       htPaintHeader();
       htSyncSidebar();
     });

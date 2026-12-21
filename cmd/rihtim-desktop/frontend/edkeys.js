@@ -543,7 +543,7 @@ function edGotoOpen(ta) {
   if (!bar) {
     bar = document.createElement("div");
     bar.className = "code-goto";
-    bar.innerHTML = `<label>Go to line[:column]</label><input class="code-goto-q" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">`;
+    bar.innerHTML = `<label>${__("Go to line[:column]")}</label><input class="code-goto-q" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">`;
     ed.querySelector(".code-area").appendChild(bar);
   }
   const q = bar.querySelector("input");

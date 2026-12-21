@@ -4,8 +4,7 @@
 package tray
 
 import (
-	"fmt"
-
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -99,37 +98,37 @@ func Make(in Input) View {
 	}
 	switch {
 	case in.DockerError != "":
-		v.Docker = docker + " is not answering"
+		v.Docker = i18n.F("%s is not answering", docker)
 	case in.Containers == 0:
-		v.Docker = docker + ": no container runs"
+		v.Docker = i18n.F("%s: no container runs", docker)
 	case in.Containers == 1:
-		v.Docker = docker + ": 1 container runs"
+		v.Docker = i18n.F("%s: 1 container runs", docker)
 	default:
-		v.Docker = fmt.Sprintf("%s: %d containers run", docker, in.Containers)
+		v.Docker = i18n.F("%s: %d containers run", docker, in.Containers)
 	}
 
 	switch {
 	case in.Workspace == "":
-		v.Stack = "No workspace is open"
+		v.Stack = i18n.T("No workspace is open")
 	case in.Busy != "":
-		v.Stack = in.Workspace + ": " + in.Busy + "…"
+		v.Stack = in.Workspace + ": " + i18n.Task(in.Busy) + "…"
 	case in.DockerError != "":
 		// What was read last is not how things are now.
-		v.Stack = in.Workspace + ": waiting for Docker"
+		v.Stack = i18n.F("%s: waiting for Docker", in.Workspace)
 	case !in.Read:
 		v.Stack = in.Workspace
 	case sum.On == 0:
-		v.Stack = in.Workspace + ": no service is on"
+		v.Stack = i18n.F("%s: no service is on", in.Workspace)
 	default:
-		v.Stack = fmt.Sprintf("%s: %d of %d up", in.Workspace, sum.Up, sum.On)
+		v.Stack = i18n.F("%s: %d of %d up", in.Workspace, sum.Up, sum.On)
 		if sum.Paused > 0 {
-			v.Stack += fmt.Sprintf(", %d paused", sum.Paused)
+			v.Stack += i18n.F(", %d paused", sum.Paused)
 		}
 		switch {
 		case sum.Failed == 1:
-			v.Stack += ", 1 stopped on its own"
+			v.Stack += i18n.T(", 1 stopped on its own")
 		case sum.Failed > 1:
-			v.Stack += fmt.Sprintf(", %d stopped on their own", sum.Failed)
+			v.Stack += i18n.F(", %d stopped on their own", sum.Failed)
 		}
 	}
 
