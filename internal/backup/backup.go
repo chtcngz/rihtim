@@ -676,6 +676,13 @@ func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) e
 	return nil
 }
 
+// EnsureImage, where it is set, pulls an image the engine does not have through the registries
+// Rıhtım pulls from (internal/pull, set by the app). Without it, docker pull does.
+var EnsureImage func(ctx context.Context, image, reason string) error
+
+// ArchiveImage is the helper image backups and restores run (to prepare it ahead of time).
+func ArchiveImage() string { return archiveImage }
+
 // ensureArchiveImage makes sure the helper image is present, pulling it once if needed, and
 // explains what to do when it can't be pulled (most often: the machine is offline).
 func ensureArchiveImage(ctx context.Context) error {
@@ -684,6 +691,12 @@ func ensureArchiveImage(ctx context.Context) error {
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if EnsureImage != nil {
+		if err := EnsureImage(ctx, archiveImage, "backups"); err != nil {
+			return fmt.Errorf("backups need the %s image to read the volume, and it is not on this machine and could not be pulled (%v). Connect to the internet or a registry, or load it from a file, then try again", archiveImage, err)
+		}
+		return nil
 	}
 	var stderr bytes.Buffer
 	cmd := run.Command(ctx, "docker", "pull", archiveImage)

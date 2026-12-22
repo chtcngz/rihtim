@@ -1692,3 +1692,7 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .xp-imgs { max-width: 820px; padding: 18px 24px; display: flex; flex-direction: column; gap: 12px; }
 .xp-img { display: flex; flex-direction: column; gap: 8px; }
 .xp-img .row { gap: 8px; align-items: center; }
+
+/* An image that could not be pulled (pulls.js): what each registry said, and the ways out. */
+.pull-error ul { margin: 6px 0 8px 18px; padding: 0; }
+.pull-error .row { gap: 6px; flex-wrap: wrap; }

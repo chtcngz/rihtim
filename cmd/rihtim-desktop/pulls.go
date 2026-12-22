@@ -3,10 +3,15 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/chtcngz/rihtim/internal/backup"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/pull"
 )
 
@@ -19,7 +24,71 @@ func (a *App) startPulls(ctx context.Context) {
 	if err != nil {
 		runtime.LogErrorf(ctx, "registry settings: %v (the defaults are used)", err)
 	}
+	svc.OnStatus = func(st pull.Status) { runtime.EventsEmit(ctx, "pull:progress", st) }
 	a.pulls = svc
+	a.wirePulls()
+}
+
+// wirePulls has the extensions' and the helpers' images pulled through the service: the backups'
+// and the log sizes' alpine, and each extension's image before its container is made.
+func (a *App) wirePulls() {
+	backup.EnsureImage = func(ctx context.Context, image, reason string) error {
+		return a.ensureImage(ctx, image, reason, nil)
+	}
+	docker.SetImageEnsurer(func(ctx context.Context, c *docker.Client, image, reason string) error {
+		return a.pulls.Ensure(ctx, c, image, reason, nil)
+	})
+	if a.plugins != nil {
+		a.plugins.Ensure = a.ensureImage
+	}
+}
+
+// ensureImage pulls the image on the active engine where it does not have it; out (the task's
+// log) is told where from, and how it ended.
+func (a *App) ensureImage(ctx context.Context, image, reason string, out io.Writer) error {
+	if a.pulls == nil || a.contexts == nil {
+		return errors.New("registry settings are unavailable")
+	}
+	cl := a.contexts.ActiveClient()
+	if cl == nil {
+		return errors.New("Docker is not reachable")
+	}
+	return a.pulls.Ensure(ctx, cl, image, reason, pullLog(out))
+}
+
+// pullLog writes a pull's start and end, from each place it tries, as lines of a task's log (the
+// progress itself goes to the screens as pull:progress).
+func pullLog(out io.Writer) func(pull.Status) {
+	if out == nil {
+		return nil
+	}
+	return func(st pull.Status) {
+		if st.Phase == pull.PhasePulling && (st.Layers > 0 || st.Total > 0) {
+			return
+		}
+		fmt.Fprintln(out, st.Text)
+	}
+}
+
+// LoadImageArchive asks for an archive (docker save's .tar or .tar.gz) and loads it as the image,
+// for an engine that cannot pull it (offline). "" where the developer chose none.
+func (a *App) LoadImageArchive(image string) (string, error) {
+	cl := a.contexts.ActiveClient()
+	if cl == nil {
+		return "", errors.New("Docker is not reachable")
+	}
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   i18n.F("The image archive of %s", image),
+		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	ctx, cancel := a.withTimeout(30 * time.Minute)
+	defer cancel()
+	ref, err := pull.LoadFile(ctx, cl, image, path)
+	a.recordAudit("load", image, auditStatus(err), 0, path)
+	return ref, err
 }
 
 // PullSettingsView is what the Registries card shows.

@@ -155,6 +155,9 @@ type Installed struct {
 	// What went wrong the last time, shown on its card until the next change (a port that could
 	// not be had…).
 	Problem string `json:"problem,omitempty"`
+	// PullFailed: the image could not be pulled the last time (the card offers to load it from a
+	// file, or the registry settings).
+	PullFailed bool `json:"pullFailed,omitempty"`
 }
 
 type stateFile struct {
@@ -198,7 +201,11 @@ func (ws *Workspace) found(need string) []Cluster {
 // folder for each extension (compose.yml, .env, generated/).
 type Manager struct {
 	Dir string
-	mu  sync.Mutex
+	// Ensure, where it is set, gets an extension's image before its container is made: through the
+	// registries Rıhtım pulls from (internal/pull), with the progress the app shows. Without it,
+	// docker compose pulls it.
+	Ensure func(ctx context.Context, image, reason string, out io.Writer) error
+	mu     sync.Mutex
 }
 
 // DefaultDir is %APPDATA%\rihtim\common (~/.config/rihtim/common).
@@ -390,6 +397,10 @@ type Status struct {
 	URL     string `json:"url"`
 	Port    int    `json:"port"`
 	Problem string `json:"problem,omitempty"`
+	// Image is the image its container runs (tchiotludo/akhq:0.29.2); PullFailed: it could not be
+	// pulled the last time.
+	Image      string `json:"image,omitempty"`
+	PullFailed bool   `json:"pullFailed,omitempty"`
 	// The open workspace's project ("" when none is open).
 	Workspace   string `json:"workspace"`
 	Connections []Conn `json:"connections"`
@@ -422,6 +433,8 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 			continue
 		}
 		s.Installed = true
+		s.Image = m.image(p)
+		s.PullFailed = inst.PullFailed
 		s.Port = inst.Port
 		s.URL = fmt.Sprintf("http://localhost:%d", inst.Port)
 		s.Manual = append(s.Manual, inst.Manual...)
@@ -552,6 +565,7 @@ func (m *Manager) Install(ctx context.Context, id string, ws *Workspace, out io.
 	inst.Version = p.Version
 	inst.Stopped = false
 	inst.Problem = ""
+	inst.PullFailed = false
 	if err := m.writeFiles(p, inst); err != nil {
 		m.mu.Unlock()
 		return err
@@ -594,6 +608,77 @@ func (m *Manager) compose(ctx context.Context, id string, out io.Writer, args ..
 		return run.Error("docker", full, err, "")
 	}
 	return nil
+}
+
+// image is the image the extension's compose.yml runs, with its .env's version ("": unknown).
+func (m *Manager) image(p Plugin) string {
+	compose, err := os.ReadFile(filepath.Join(m.pluginDir(p.ID), "compose.yml"))
+	if err != nil {
+		return ""
+	}
+	envText, _ := os.ReadFile(filepath.Join(m.pluginDir(p.ID), ".env"))
+	return composeImage(string(compose), p.Service, parseEnv(string(envText)))
+}
+
+// ensure gets the extension's image (Ensure) and keeps on its card whether that failed.
+func (m *Manager) ensure(ctx context.Context, p Plugin, out io.Writer) error {
+	image := m.image(p)
+	if m.Ensure == nil || image == "" {
+		return nil
+	}
+	err := m.Ensure(ctx, image, "extension "+p.Name, out)
+	st := m.load()
+	if inst := st.Plugins[p.ID]; inst != nil && (err != nil || inst.PullFailed) {
+		inst.PullFailed, inst.Problem = err != nil, ""
+		if err != nil {
+			inst.Problem = fmt.Sprintf("Could not pull %s: %v", image, err)
+		}
+		_ = m.save(st)
+	}
+	return err
+}
+
+// composeImage is the image: of the service in a compose file, ${NAME}, ${NAME:-default} and $NAME
+// filled from env.
+func composeImage(compose, service string, env map[string]string) string {
+	in := false
+	for _, line := range strings.Split(compose, "\n") {
+		trimmed := strings.TrimSpace(line)
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent == 2 && strings.HasSuffix(trimmed, ":") {
+			in = strings.TrimSuffix(trimmed, ":") == service
+			continue
+		}
+		if in && strings.HasPrefix(trimmed, "image:") {
+			v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "image:")), `"'`)
+			return os.Expand(v, func(name string) string {
+				key, def, hasDef := strings.Cut(name, ":-")
+				if val := env[key]; val != "" {
+					return val
+				}
+				if hasDef {
+					return def
+				}
+				return ""
+			})
+		}
+	}
+	return ""
+}
+
+// parseEnv reads KEY=VALUE lines (.env), comments and blank lines left out.
+func parseEnv(text string) map[string]string {
+	out := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok {
+			out[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return out
 }
 
 // Uninstall removes the extension's container and its folder; its settings go too.
@@ -1043,6 +1128,9 @@ func (m *Manager) apply(ctx context.Context, pl *plan, ws *Workspace, out io.Wri
 		}
 	}
 	if pl.up {
+		if err := m.ensure(ctx, pl.p, out); err != nil {
+			return err
+		}
 		if err := m.compose(ctx, id, out, "up", "-d", pl.p.Service); err != nil {
 			return err
 		}

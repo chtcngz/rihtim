@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/chtcngz/rihtim/internal/backup"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
 )
 
@@ -15,17 +19,24 @@ func TestPullSettingsBindings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("APPDATA", dir)
-	docker := t.TempDir()
-	if err := os.WriteFile(filepath.Join(docker, "config.json"), []byte(`{"auths":{"nexus.corp:8082":{}}}`), 0o600); err != nil {
+	dockerDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dockerDir, "config.json"), []byte(`{"auths":{"nexus.corp:8082":{}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("DOCKER_CONFIG", docker)
+	t.Setenv("DOCKER_CONFIG", dockerDir)
 
-	a := &App{}
+	a := &App{plugins: plugins.New(t.TempDir())}
 	if _, err := a.PullSettings(); err == nil {
 		t.Fatal("no service, no error")
 	}
+	t.Cleanup(func() { backup.EnsureImage = nil; docker.SetImageEnsurer(nil) })
 	a.startPulls(context.Background())
+	if backup.EnsureImage == nil || a.plugins.Ensure == nil {
+		t.Fatal("the helpers and the extensions are not pulled through the service")
+	}
+	if err := a.ensureImage(context.Background(), "alpine:3.22", "backups", nil); err == nil {
+		t.Fatal("no engine, no error")
+	}
 	v, err := a.PullSettings()
 	if err != nil {
 		t.Fatal(err)
@@ -49,5 +60,20 @@ func TestPullSettingsBindings(t *testing.T) {
 	}
 	if _, err := a.PullPlan(""); err == nil {
 		t.Fatal("no image, no error")
+	}
+}
+
+// A task's log gets a pull's start and end, not each step of its progress.
+func TestPullLog(t *testing.T) {
+	if pullLog(nil) != nil {
+		t.Fatal("a log for no writer")
+	}
+	var out bytes.Buffer
+	log := pullLog(&out)
+	log(pull.Status{Phase: pull.PhasePulling, Text: "Pulling nexus/alpine:3.22…"})
+	log(pull.Status{Phase: pull.PhasePulling, PullProgress: docker.PullProgress{Layers: 1, Total: 10}, Text: "Pulling · 1/1"})
+	log(pull.Status{Phase: pull.PhaseDone, Text: "Pulled nexus/alpine:3.22"})
+	if out.String() != "Pulling nexus/alpine:3.22…\nPulled nexus/alpine:3.22\n" {
+		t.Fatalf("%q", out.String())
 	}
 }

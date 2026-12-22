@@ -160,7 +160,38 @@ func (s *Service) Pull(ctx context.Context, eng Engine, image, reason string, re
 	if plan.Strict && !plan.Candidates[len(plan.Candidates)-1].Own {
 		errs = append(errs, RegistryLabel(plan.Source)+": not tried (strict mode)")
 	}
-	return errors.New(strings.Join(errs, "; "))
+	return &Error{Image: plan.Image, Tried: errs}
+}
+
+// Error is a pull none of whose candidates gave the image: each says why, in order.
+type Error struct {
+	Image string
+	Tried []string // "nexus.corp:8082: manifest unknown", "Docker Hub: not tried (strict mode)"
+}
+
+func (e *Error) Error() string { return strings.Join(e.Tried, "; ") }
+
+// IsPullError tells whether err is (or wraps) a pull that found the image nowhere, and which image.
+func IsPullError(err error) (string, bool) {
+	var pe *Error
+	if errors.As(err, &pe) {
+		return pe.Image, true
+	}
+	return "", false
+}
+
+// EnsureEngine is an Engine that tells whether it has an image.
+type EnsureEngine interface {
+	Engine
+	ImageExists(ctx context.Context, ref string) bool
+}
+
+// Ensure pulls the image (Pull) where the engine does not have it yet.
+func (s *Service) Ensure(ctx context.Context, eng EnsureEngine, image, reason string, report func(Status)) error {
+	if eng.ImageExists(ctx, image) {
+		return nil
+	}
+	return s.Pull(ctx, eng, image, reason, report)
 }
 
 // Digest is the image's digest in the first of its candidates that answers, and which it was.
