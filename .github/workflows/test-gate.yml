@@ -53,6 +53,14 @@ jobs:
       - name: Vet
         run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 
+      # The live Traefik Studio tests skip themselves when an image is missing, and a gate that skips
+      # them looks as green as one that ran them: without the images this step fails.
+      - name: Images of the live tests
+        run: |
+          for image in traefik:v3.6 node:22-bookworm-slim docker:27-cli docker:29.1.4-dind jaegertracing/all-in-one:1.76.0; do
+            docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image"
+          done
+
       - name: Go tests (head, with coverage)
         run: |
           go test -count=1 ./tools/...
