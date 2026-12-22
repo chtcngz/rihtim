@@ -43,3 +43,14 @@ func TestAuditLoggerPersistenceAndFiltering(t *testing.T) {
 	}
 	_ = time.Now()
 }
+
+func TestContainerCategory(t *testing.T) {
+	for action, want := range map[string]bool{
+		"run": true, "push": true, "tag": true, "image_save": true, "image_load": true,
+		"network_create": true, "network_connect": true, "login": false, "builder": false, "prune": false,
+	} {
+		if got := matchesActionCategory(action, "container"); got != want {
+			t.Errorf("%s in the container category: %v, want %v", action, got, want)
+		}
+	}
+}

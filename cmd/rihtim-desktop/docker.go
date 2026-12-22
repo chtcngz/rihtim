@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // The Docker screens: the whole engine, whatever the workspace (or none).
@@ -109,7 +108,7 @@ func (a *App) DockerFollowLogs(lid, id, project string, tail int) {
 	a.mu.Unlock()
 	go func() {
 		err := docker.FollowLogs(ctx, id, project, tail, func(b docker.LogBatch) {
-			runtime.EventsEmit(a.ctx, "dklogs:batch", map[string]any{"id": lid, "lines": b.Lines, "sources": b.Sources})
+			emit(a.ctx, "dklogs:batch", map[string]any{"id": lid, "lines": b.Lines, "sources": b.Sources})
 		})
 		a.mu.Lock()
 		// Not another one under the same name.
@@ -118,7 +117,7 @@ func (a *App) DockerFollowLogs(lid, id, project string, tail int) {
 		}
 		a.mu.Unlock()
 		if err != nil && ctx.Err() == nil {
-			runtime.EventsEmit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": err.Error()})
+			emit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": err.Error()})
 		}
 		cancel()
 	}()

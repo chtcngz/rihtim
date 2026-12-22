@@ -318,6 +318,8 @@ type Image struct {
 	Shared     int64  `json:"shared"`
 	Containers int    `json:"containers"`
 	Dangling   bool   `json:"dangling"`
+	// Tags are all its names where it has several; Repository and Tag are the first.
+	Tags []string `json:"tags,omitempty"`
 }
 
 type Volume struct {

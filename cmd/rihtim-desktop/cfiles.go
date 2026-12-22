@@ -103,7 +103,7 @@ func (a *App) DockerDownload(id, p string) (string, error) {
 	if dir {
 		name += ".tar"
 	}
-	to, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: i18n.F("Save %s", p), DefaultFilename: name})
+	to, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: i18n.F("Save %s", p), DefaultFilename: name})
 	if err != nil || to == "" {
 		return "", err
 	}

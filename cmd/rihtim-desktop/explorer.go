@@ -37,8 +37,8 @@ func (a *App) startExplorers(ctx context.Context) {
 		runtime.LogErrorf(ctx, "service explorers unavailable: %v", err)
 		return
 	}
-	m.OnStatus = func(s explorer.SessionInfo) { runtime.EventsEmit(ctx, "explorer:status", s) }
-	m.OnPull = func(p explorer.PullStatus) { runtime.EventsEmit(ctx, "explorer:pull", p) }
+	m.OnStatus = func(s explorer.SessionInfo) { emit(ctx, "explorer:status", s) }
+	m.OnPull = func(p explorer.PullStatus) { emit(ctx, "explorer:pull", p) }
 	if a.pulls != nil {
 		m.Pulls = a.pulls
 	}
@@ -141,7 +141,7 @@ func (a *App) LoadExplorerImageFile(image string) (string, error) {
 	if a.explorers == nil {
 		return "", errors.New("service explorers are unavailable")
 	}
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.F("The image archive of %s", image),
 		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
 	})
