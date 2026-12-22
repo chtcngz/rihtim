@@ -145,9 +145,25 @@ func parseLogSizes(out string) map[string]int64 {
 }
 
 // ensureImage pulls image:tag when the engine does not have it.
+// imageEnsurer, where it is set (SetImageEnsurer), pulls the helpers' images through the
+// registries Rıhtım pulls from.
+var imageEnsurer func(ctx context.Context, c *Client, image, reason string) error
+
+// SetImageEnsurer has Rıhtım's own helper images (the log sizes' alpine) pulled by f (internal/pull)
+// rather than straight from Docker Hub.
+func SetImageEnsurer(f func(ctx context.Context, c *Client, image, reason string) error) {
+	imageEnsurer = f
+}
+
+// LogHelperImage is the helper image log sizes run (to prepare it ahead of time).
+func LogHelperImage() string { return logHelperImage + ":" + logHelperTag }
+
 func (c *Client) ensureImage(ctx context.Context, image, tag string) error {
 	if err := c.DoJSON(ctx, "GET", "/images/"+image+":"+tag+"/json", nil, nil); err == nil {
 		return nil
+	}
+	if e := imageEnsurer; e != nil {
+		return e(ctx, c, image+":"+tag, "log sizes")
 	}
 	resp, err := c.DoRaw(ctx, "POST", "/images/create?fromImage="+url.QueryEscape(image)+"&tag="+url.QueryEscape(tag), nil)
 	if err != nil {

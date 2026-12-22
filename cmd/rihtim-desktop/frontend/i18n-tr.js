@@ -1988,6 +1988,11 @@ const I18N_TR = {
   "Try an image": "Bir imajla dene",
   "its own registry": "kendi registry'si",
   "Kept on this computer in <span class=\"mono\">{0}</span>. The logins stay with docker login: Rıhtım keeps none.": "Bu bilgisayarda <span class=\"mono\">{0}</span> dosyasında tutulur. Girişler docker login'de kalır, Rıhtım hiçbirini saklamaz.",
+  "{0} of {1}": "{0}/{1}",
+  "Could not pull {0}": "{0} çekilemedi",
+  "Registry settings": "Registry ayarları",
+  "Run it on a computer that can pull it, then load the file here": "Çekebilen bir bilgisayarda çalıştır, sonra dosyayı burada yükle",
+  "Copy docker save command": "docker save komutunu kopyala",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };
