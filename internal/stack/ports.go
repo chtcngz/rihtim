@@ -89,10 +89,10 @@ func PortClashes(ctx context.Context, project string, ports map[int]string) ([]P
 func portClashes(containers []docker.Container, project string, ports map[int]string) []PortClash {
 	var out []PortClash
 	seen := map[string]bool{}
-	// Ports a running container publishes: Docker holds them here, a program does not.
+	// Ports a running (or paused) container publishes: Docker holds them here, a program does not.
 	published := map[int]bool{}
 	for _, ct := range containers {
-		if ct.State != "running" && ct.State != "restarting" {
+		if !ct.HoldsPorts() {
 			continue
 		}
 		for _, p := range ct.Ports {

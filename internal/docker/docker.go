@@ -179,6 +179,11 @@ type Container struct {
 	ExplorerType string `json:"explorerType,omitempty"`
 }
 
+// HoldsPorts tells whether the container keeps its published ports: a paused one does too.
+func (c Container) HoldsPorts() bool {
+	return c.State == "running" || c.State == "restarting" || c.State == "paused"
+}
+
 // Port is one published port: HostPort on the host reaches Private in the container.
 type Port struct {
 	Host     string `json:"host"`

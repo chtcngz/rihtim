@@ -312,6 +312,9 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 	}
 	if len(here) > 0 {
+		if err := s.unpause(ctx, c, out, here); err != nil {
+			return err
+		}
 		if err := s.compose(ctx, c, st, out, args...); err != nil {
 			return err
 		}
