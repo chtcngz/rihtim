@@ -92,6 +92,9 @@ try {
       const reply=await api().StudioSend(ctx,{Method:"GET",Path:tools("[data-path]").value});
       if (reply.Status!==200 || reply.Body!=="OK")throw Error("request builder failed");
       tools("[data-close]").click();
+      // The route added above was not applied: the window asks before it is lost.
+      await wait(()=>tools("[data-cf=yes]"));
+      tools("[data-cf=yes]").click();
       await wait(()=>!document.getElementById("studio-tools"));
       find("[data-close]").click();
       const count=calls;

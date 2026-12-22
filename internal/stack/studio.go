@@ -49,8 +49,10 @@ func writeStudioStore(c *config.Config, store generate.StudioStore) error {
 type StudioSettings struct {
 	Store                      generate.StudioStore
 	Targets, Entries, Warnings []string
-	Dynamic                    string
-	Dashboard                  bool
+	// What is saved but not in effect: route names, "JSON access log", "tracing".
+	LeftOut   []string
+	Dynamic   string
+	Dashboard bool
 }
 
 func (s *Stack) StudioSettings() (StudioSettings, error) {
@@ -69,6 +71,17 @@ func (s *Stack) StudioSettings() (StudioSettings, error) {
 	plan, err := generate.PlanTraefik(c)
 	if err != nil {
 		return out, err
+	}
+	if out.Store.Current.Access && !plan.Policy.Access {
+		out.LeftOut = append(out.LeftOut, "JSON access log")
+	}
+	if out.Store.Current.Trace && !plan.Policy.Trace {
+		out.LeftOut = append(out.LeftOut, "tracing")
+	}
+	for i, r := range out.Store.Current.Rules {
+		if !r.Disabled && (i >= len(plan.Policy.Rules) || plan.Policy.Rules[i].Disabled) {
+			out.LeftOut = append(out.LeftOut, r.Name)
+		}
 	}
 	out.Dynamic = plan.Studio.Dynamic
 	out.Dashboard = c.Gateway.DashboardPort > 0
@@ -228,7 +241,10 @@ func (s *Stack) SaveStudio(ctx context.Context, revision int64, policy generate.
 	if containerOf(ctx, c.Project, c.GatewayName()) == "" {
 		return errors.New("start the gateway before applying Studio")
 	}
-	next := generate.StudioStore{Revision: max(time.Now().UnixMilli(), old.Revision+1), Current: policy, History: append([]generate.StudioPolicy{old.Current}, old.History...)}
+	revision = max(time.Now().UnixMilli(), old.Revision+1)
+	// Kept with the policy, so that the history can say when it was applied.
+	policy.RevisionID = revision
+	next := generate.StudioStore{Revision: revision, Current: policy, History: append([]generate.StudioPolicy{old.Current}, old.History...)}
 	if len(next.History) > 10 {
 		next.History = next.History[:10]
 	}

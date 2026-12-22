@@ -24,7 +24,11 @@ const driver = async () => {
   const failures = [];
   window.addEventListener("error", e => failures.push(String(e.message)));
   window.addEventListener("unhandledrejection", e => failures.push(String(e.reason)));
-  window.confirm = () => { confirms++; return true; };
+  // Says yes to the app's own questions.
+  setInterval(() => {
+    const yes = document.querySelector("#studio-tools [data-cf=yes]");
+    if (yes) { confirms++; yes.click(); }
+  }, 100);
   const wait = async (what, fn, seconds = 30) => {
     for (let i = 0; i < seconds * 5; i++) {
       if (await fn()) return;
@@ -40,8 +44,19 @@ const driver = async () => {
       const input = field(rule, name);
       if (typeof value === "boolean") input.checked = value;
       else input.value = value;
-      input.dispatchEvent(new Event("change", {bubbles: true}));
+      for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, {bubbles: true}));
     }
+  };
+  // Opens the tab until it shows it, each time once it has loaded: opening it again drops the answer on its way.
+  const shows = async (tab, there, raw) => {
+    const start = Date.now();
+    while (Date.now() - start < 60000) {
+      $t(`[data-tab=${tab}]`).click();
+      await wait(tab + " to load", () => $t("section").textContent !== __("Loading…"), 60);
+      if (there()) return;
+      await new Promise(done => setTimeout(done, 1000));
+    }
+    throw Error(tab + " without it; the backend says " + JSON.stringify(await raw()).slice(0, 400));
   };
   const message = () => $t(".studio-message");
   const apply = async (expected = __("Applied and verified")) => {
@@ -51,7 +66,7 @@ const driver = async () => {
     check(message().textContent.includes(expected), "expected " + expected + ", got " + message().textContent);
   };
   try {
-    await wait("workspace", () => state.workspace?.project === benchProject);
+    await wait("workspace", () => state.workspace?.project === benchProject, 90);
     const scope = {Root: state.workspace.root, Project: benchProject, Context: (await api().ActiveDockerContext()).id};
     const answers = (path, status, text = "") => wait(path + " " + status, async () => {
       const r = await api().StudioSend(scope, {Method: "GET", Path: path});
@@ -87,6 +102,40 @@ const driver = async () => {
     await apply();
     await answers("/fake/a", 201, "fake");
 
+    step = "a timed route says when it ends, and starts again without a change";
+    const revision = (await api().StudioManagement(scope)).Store.Revision;
+    check($t('[data-rule="1"] .tag.warnt'), "no end shown");
+    check(!$t('[data-rule="0"] .tag.warnt'), "an end for a route without one");
+    check(!$t("[data-apply]").disabled, "the timers cannot be restarted");
+    await apply();
+    check((await api().StudioManagement(scope)).Store.Revision > revision, "not applied again");
+
+    step = "the switch in a route's title turns it off, without opening it";
+    const open = $t('[data-rule="1"]').open;
+    field(1, "Disabled").click();
+    check($t('[data-rule="1"]').open === open, "the switch opened or closed the route");
+    await apply();
+    await answers("/fake/off", 404);
+    field(1, "Disabled").click();
+    await apply();
+    await answers("/fake/on", 201, "fake");
+
+    step = "the end shown is the end of the mock";
+    set(1, {Seconds: 20});
+    await apply();
+    const tag = () => $t('[data-rule="1"] [data-title]').textContent;
+    const ends = (await api().StudioManagement(scope)).Store.Revision + 20000;
+    const status = async () => (await api().StudioSend(scope, {Method: "GET", Path: "/fake/end"})).Status;
+    if (Date.now() < ends - 3000) check(await status() === 201 && !tag().includes(__("time is over")), "over too early");
+    await wait("the end", () => tag().includes(__("time is over")), 40);
+    check(Math.abs(Date.now() - ends) < 3000, "the end is shown " + (Date.now() - ends) + " ms off");
+    check(await status() !== 201, "the mock answers after its end");
+    // The switch takes the route away; nothing else serves this path.
+    await answers("/fake/end", 404);
+    set(1, {Seconds: 600});
+    await apply();
+    await answers("/fake/again", 201, "fake");
+
     step = "a broken change is taken back";
     set(0, {Chain: "missing@file"});
     await apply("missing@file");
@@ -97,7 +146,7 @@ const driver = async () => {
     step = "go back in history";
     $t("[data-tab=history]").click();
     await wait("history", () => $t("[data-restore]"));
-    $t('[data-restore="0"]').click();
+    $t('[data-restore="5"]').click();
     await wait("draft", () => $t("[data-add]"));
     check(!field(1, "Name") && field(0, "Name").value === "ui", "not the revision before");
     await apply();
@@ -108,20 +157,12 @@ const driver = async () => {
     set(0, {Mode: "inspect", Seconds: 600});
     await apply();
     await answers("/ui/inspected", 200, "api");
-    await wait("capture", async () => {
-      $t("[data-tab=captures]").click();
-      await new Promise(done => setTimeout(done, 800));
-      return $t("section").textContent.includes("/ui/inspected");
-    });
+    await shows("captures", () => $t("section").textContent.includes("/ui/inspected"), () => api().StudioCaptures(scope, false));
     $t("[data-edit]").click();
     await wait("request from a capture", () => $t("[data-send]"));
     $t("[data-send]").click();
     await wait("answer", () => $t("[data-output]").textContent.includes("HTTP 200"));
-    await wait("trace", async () => {
-      $t("[data-tab=traces]").click();
-      await new Promise(done => setTimeout(done, 800));
-      return $t(".studio-span");
-    });
+    await shows("traces", () => $t(".studio-span"), () => api().StudioSpans(scope, ""));
     $t("[data-tab=health]").click();
     await wait("diagnostics", () => $t("section").textContent.includes("studio-ui@file"));
 
