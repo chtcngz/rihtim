@@ -100,39 +100,61 @@ func registryHost(server string) string {
 	return s
 }
 
-// LoggedInRegistries are the registries other than Docker Hub that `docker login` signed in to,
-// as host[:port], sorted.
-func LoggedInRegistries() []string {
+// Login is a registry `docker login` signed in to, and where config.json keeps it.
+type Login struct {
+	Registry string `json:"registry"` // host[:port]
+	// Via: "auths" (config.json itself), "credHelpers:<helper>" or "credsStore:<helper>".
+	Via string `json:"via"`
+}
+
+// Logins are the registries other than Docker Hub that `docker login` signed in to, sorted.
+func Logins() []Login {
 	c := readCLIConfig()
-	set := map[string]bool{}
-	add := func(server string) {
+	via := map[string]string{}
+	add := func(server, how string) {
 		if h := registryHost(server); h != "" && !IsDockerHub(h) {
-			set[h] = true
+			if _, ok := via[h]; !ok {
+				via[h] = how
+			}
 		}
 	}
-	for s := range c.Auths {
-		add(s)
-	}
-	for s := range c.CredHelpers {
-		add(s)
+	for s, h := range c.CredHelpers {
+		add(s, "credHelpers:"+h)
 	}
 	if c.CredsStore != "" {
 		if out, err := credHelper(c.CredsStore, "list", ""); err == nil {
 			var list map[string]string
 			if json.Unmarshal(out, &list) == nil {
 				for s := range list {
-					add(s)
+					add(s, "credsStore:"+c.CredsStore)
 				}
 			}
 		}
 	}
-	out := make([]string, 0, len(set))
-	for h := range set {
-		out = append(out, h)
+	for s := range c.Auths {
+		add(s, "auths")
 	}
-	sort.Strings(out)
+	out := make([]Login, 0, len(via))
+	for h, how := range via {
+		out = append(out, Login{Registry: h, Via: how})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Registry < out[j].Registry })
 	return out
 }
+
+// LoggedInRegistries are the registries other than Docker Hub that `docker login` signed in to,
+// as host[:port], sorted.
+func LoggedInRegistries() []string {
+	var out []string
+	for _, l := range Logins() {
+		out = append(out, l.Registry)
+	}
+	return out
+}
+
+// RefRegistry is the registry a reference names: "nexus:8082/a/b:t" is nexus:8082, "a/b" Docker Hub
+// ("docker.io").
+func RefRegistry(ref string) string { return refRegistry(ref) }
 
 // LoginFor is the login `docker login` keeps for a registry (host[:port]); ok false where none.
 func LoginFor(server string) (RegistryLogin, bool) {

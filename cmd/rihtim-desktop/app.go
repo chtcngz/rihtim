@@ -28,6 +28,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/plugins"
+	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -55,6 +56,7 @@ type App struct {
 	domains    domainServer
 	plugins    *plugins.Manager
 	explorers  *explorer.Manager
+	pulls      *pull.Service
 	// Shared with the window's first reads (startup.go).
 	dockerOK dockerCheck
 	statuses statusReads
@@ -130,6 +132,7 @@ func (a *App) startup(ctx context.Context) {
 		sec := docker.AuditContainerSecurity(inspects)
 		return sec, &rot
 	})
+	a.startPulls(ctx)
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
 		// The tools ran on the engine left: their sessions end with it.
