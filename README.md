@@ -13,6 +13,8 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 ## Features
 
+- **NATS Studio** — Open **Extensions → NATS Studio** to inspect NATS and JetStream directly from the desktop app. Browse messages, consumers, KV history and objects, inspect the connected node, and opt into confirmed changes. See the [NATS Studio guide](docs/guide.md#nats-studio).
+
 - **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
 - **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
 - **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
