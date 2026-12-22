@@ -596,6 +596,8 @@ function serviceHeader(s) {
       if (running && typeof explorerButton === "function") {
         const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));
         if (dc) a.push(explorerButton(dc, "btn"));
+        if (dc?.explorerType === "redis" && dc.state === "running")
+          a.push(`<button class="btn" data-redis-view="${esc(dc.id)}" data-redis-service="${esc(s.name)}">${__("Browse Redis")}</button>`);
       }
       else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
@@ -1867,6 +1869,7 @@ function resetService() {
 }
 
 function enterWorkspace(workspace) {
+  if (typeof closeRedisView === "function") closeRedisView();
   workspaceEpoch++;
   if (typeof gtClose === "function") gtClose();
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();

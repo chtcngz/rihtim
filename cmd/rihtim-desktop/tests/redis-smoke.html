@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../frontend/style.css">
+<link rel="stylesheet" href="../frontend/redis.css">
+<script src="../frontend/i18n-tr.js"></script>
+<script src="../frontend/i18n.js"></script>
+<script src="../frontend/redis.js"></script>
+<body>
+<output id="result">pending</output>
+<script>
+const state = {workspace:{root:"fixture"}};
+const esc = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;");
+let delayed, closed, offline, writes = 0;
+const api = () => ({
+  OpenRedisView: async () => ({token:"mock",engine:"Local",container:"0123456789abcdef",project:"fixture",service:"redis"}),
+  CloseRedisView: async token => { closed = token; },
+  RedisChange: async (token,ticket,c) => {
+    if(token!=="mock" || ticket!=="detail" || c.key!=="" || c.value!=="<b>1" || c.action!=="update") throw Error("bad request");
+    writes++;
+    await tick();
+    return false;
+  },
+  RedisRead: async (token,q) => {
+    if (offline) throw Error("offline");
+    if (q.key != null && q.db === 0) return new Promise(resolve => delayed = resolve);
+    if (q.key != null) return {kind:"string",size:4,ttl:"-1",items:[btoa("<b>1")],next:"0",ticket:"detail"};
+    if (q.cursor === "0") return {items:[],size:1,next:"18446744073709551615"};
+    if (q.cursor !== "18446744073709551615") throw Error("cursor rounded");
+    return {items:["",""],size:1,next:"0"};
+  }
+});
+const tick = () => new Promise(r=>setTimeout(r,10));
+const find = s=>document.querySelector(s);
+async function smoke(){
+  await openRedisView("0123456789abcdef","redis");
+  await tick();
+  for (const db of [0,1]){
+    if (db) {
+      find(".rv input[type=number]").value = "1";
+      find(".rv form").requestSubmit();
+      await tick();
+    }
+    if(find("[data-more]").hidden) throw Error("empty page ended scan");
+    find("[data-more]").click();
+    await tick();
+    if(document.querySelectorAll(".rv-keys button").length!==1) throw Error("duplicate");
+    find(".rv-keys button").click();
+    await tick();
+  }
+  delayed({kind:"string",size:3,ttl:"0",items:[btoa("old")],next:"0"});
+  await tick();
+  if(find(".rv-value pre").textContent !== "<b>1") throw Error("late response or markup");
+  find('[data-change="update"]').click();
+  find(".rv-edit form").requestSubmit();
+  find(".rv-edit form").requestSubmit();
+  await tick();
+  if(writes!==1 || !find(".rv-edit")) throw Error("double submit or canceled edit lost");
+  find(".rv-edit button").click();
+  const note = find(".rv-result");
+  redisNotice(note, "Write outcome unknown.", "warn");
+  for (const again of [() => find("[data-refresh]").click(), () => find(".rv form").requestSubmit()]) {
+    offline = true;
+    again();
+    await tick();
+    if(!note.textContent) throw Error("warning lost by a failed read");
+    offline = false;
+  }
+  find(".rv form").requestSubmit();
+  await tick();
+  if(note.textContent) throw Error("warning kept after a good read");
+  find("[data-close]").click();
+  if(closed!=="mock" || find(".rv")) throw Error("close");
+  find("#result").textContent = "PASS";
+}
+smoke().catch(e=>find("#result").textContent=String(e));
+</script>

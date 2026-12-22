@@ -820,6 +820,7 @@ function paintDetailModal(host) {
         ${on ? `<button class="btn" data-dk-act="stop" data-id="${esc(c.id)}">${IC.stop}${__("Stop")}</button>` : `<button class="btn primary" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${esc(c.id)}">${IC.play}${c.state === "paused" ? __("Resume") : __("Start")}</button>`}
         <button class="btn" data-dk-act="restart" data-id="${esc(c.id)}" ${on ? "" : "disabled"}>${IC.restart}${__("Restart")}</button>
         ${explorerButton(c, "btn")}
+        ${c.explorerType === "redis" && c.state === "running" && typeof CTX !== "undefined" && CTX.active?.id ? `<button class="btn" data-redis-view="${esc(c.id)}" data-redis-engine="${esc(CTX.active.id)}">${__("Browse Redis")}</button>` : ""}
         <button class="btn" data-dk-files="${esc(c.id)}" data-name="${esc(name)}">${IC.folder}${__("Files")}</button>
         <button class="btn" data-dk-inspect="container" data-id="${esc(c.id)}" data-name="${esc(c.name)}" title="${__("docker inspect's full JSON")}">${IC.json}${__("JSON")}</button>`}
       <button class="btn" data-dk-close>${__("Close")}</button></div>

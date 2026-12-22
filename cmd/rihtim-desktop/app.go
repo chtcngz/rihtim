@@ -40,6 +40,7 @@ type App struct {
 
 	mu       sync.Mutex
 	stack    *stack.Stack
+	redis    *redisView
 	settings Settings
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
@@ -177,6 +178,9 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.mu.Lock()
+	a.resetRedisLocked()
+	a.mu.Unlock()
 	closeAllHostTerminals()
 	closeAllTerminals()
 	// The tools' containers are stopped (and so removed) before the engine's client is closed.
@@ -254,6 +258,7 @@ func (a *App) open(root string) error {
 	}
 	a.mu.Lock()
 	s.KeepVolumesOnStart = true
+	a.resetRedisLocked()
 	a.stack = s
 	a.settings.Workspace = s.Root
 	settings := a.settings
@@ -1504,6 +1509,7 @@ func (a *App) closeWorkspace() {
 			t.cancel()
 		}
 	}
+	a.resetRedisLocked()
 	a.stack = nil
 	a.settings.Workspace = ""
 	settings := a.settings
