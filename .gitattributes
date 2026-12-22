@@ -2,6 +2,9 @@
 # core.autocrlf must not give them CRLF.
 *.sh text eol=lf
 *.go text eol=lf
+# Tests read the frontend's sources and look for \n in them.
+*.js text eol=lf
+*.cjs text eol=lf
 *.yaml text eol=lf
 .env.example text eol=lf
 # Windows' own.

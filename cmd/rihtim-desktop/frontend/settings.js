@@ -11,7 +11,7 @@ const ds = {
   task: "",
 };
 
-const DS_TASKS = ["Change Docker's settings", "Start Docker", "Stop Docker", "Restart Docker"];
+const DS_TASKS = ["Change Docker's settings", "Start Docker", "Stop Docker", "Restart Docker", "Move Docker's disk image", "Change Docker's shared folders"];
 const DS_WSL = [
   ["processors", __("Processors"), (d) => `${__("all {0}", d.threads)}`, ""],
   ["memory", __("Memory"), (d) => `${__("half of {0} GB", Math.round(d.memoryMB / 1024))}`, __("such as 8GB · ")],
@@ -33,7 +33,12 @@ async function dsLoad() {
   }
   if (typeof grLoad === "function") await grLoad();
   if (typeof rgLoad === "function") await rgLoad();
-  if (state.view === "docker" && dk.tab === "settings") paintSettings();
+  const paint = () => { if (state.view === "docker" && dk.tab === "settings") paintSettings(); };
+  // Docker's backend may take its time to tell of the disk image: the rest does not wait for it.
+  const storage = dsLoadStorage();
+  paint();
+  await storage;
+  paint();
 }
 
 function dsPrune() {
@@ -92,6 +97,45 @@ function dsWSLHTML(d) {
       return `<div class="ds-field"><label class="ds-row"><span>${label}</span><input type="text" class="ds-num" data-ds-wsl="${k}" value="${esc(v)}" placeholder="${__("default")}" spellcheck="false"><span class="dim small">${how}${__("empty: {0}", esc(byDefault(d)))}</span></label>${edited ? ` <span class="tag on">${__("changed")}</span>` : ""}</div>`;
     }).join("")}
     <div class="small dim ds-help" style="margin-left:0">${__("Kept in <span class=\"mono\">{0}</span>. Saving shuts down WSL{1} so the limits take effect.", esc(d.paths.wsl), others.length ? ` ${__("(including <b>{0}</b>)", esc(others.join(", ")))}` : "")}</div></div>`;
+}
+
+// Docker Desktop's disk image and the folders it shares, which its own backend tells and changes.
+async function dsLoadStorage() {
+  ds.storage = null; ds.storageError = "";
+  if (!ds.data || ds.data.kind !== "desktop" || !ds.data.running || dsIsRemote()) return;
+  try { ds.storage = await api().DockerStorage(); } catch (e) { ds.storageError = String(e); }
+}
+
+function dsStorageHTML(d) {
+  if (d.kind !== "desktop") return "";
+  const s = ds.storage, busy = ds.task ? "disabled" : "";
+  const body = ds.storageError ? `<div class="note error">${esc(ds.storageError)}</div>`
+    : !d.running ? `<div class="dim small">${__("Start Docker to see them.")}</div>`
+      : !s ? loadingNote()
+        : `${s.folder ? `<div class="ds-field"><div class="ds-row"><span>${__("Disk image")}</span><span class="mono small selectable">${esc(s.folder)}</span><span class="dim small">${bytes(s.size)}</span>
+            <button class="btn small-btn" data-ds-move ${busy}>${__("Move…")}</button></div></div>` : ""}
+          ${s.sharesAll ? `<div class="ds-field"><div class="ds-row"><span>${__("Shared folders")}</span><span class="dim small">${__("With WSL 2 containers can mount every folder of this computer: there is no list to keep.")}</span></div></div>`
+            : `<div class="ds-field"><span>${__("Shared folders")}</span> <span class="dim small">${__("containers can mount these, and what is in them")}</span>
+              ${s.shares.map((p) => `<div class="ds-row ds-share"><span class="mono small selectable">${esc(p)}</span><button class="icon-btn danger-hover" data-ds-unshare="${esc(p)}" title="${__("Stop sharing it")}" ${busy}>${IC.trash}</button></div>`).join("") || `<div class="dim small">${__("none")}</div>`}
+              <button class="btn small-btn" data-ds-share ${busy}>${IC.plus}${__("Share a folder…")}</button></div>`}`;
+  return `<div class="card"><h2>${__("Disk image and shared folders")} <span class="hint">Docker Desktop</span></h2>${body}</div>`;
+}
+
+async function dsMoveDisk() {
+  const dir = await api().ChooseFolder(__("The folder Docker's disk image goes to"));
+  if (!dir) return;
+  let target;
+  try { target = await api().CheckDockerDisk(dir); } catch (e) { return toast(__("Not moved"), String(e), "error"); }
+  const n = dsRunning();
+  if (!(await askConfirm(__("Move Docker's disk image?"), `${__("Docker stops, moves {0} to {1} and starts again: every image, container and volume is in it. A big one takes minutes; do not turn the computer off meanwhile.", bytes(ds.storage.size), target)}
+
+${n ? __("{0} running containers stop, and are started again afterwards. Back up what you cannot lose first.", n) : __("Back up what you cannot lose first.")}`, { ok: __("Move"), danger: true }))) return;
+  return dsRun("Move Docker's disk image", () => api().MoveDockerDisk(dir, true));
+}
+
+async function dsSetShares(list) {
+  if (!(await askConfirm(__("Change the shared folders?"), __("Docker may restart for it; the containers that run are started again."), { ok: __("Change"), danger: false }))) return;
+  return dsRun("Change Docker's shared folders", () => api().SetDockerShares(list, true));
 }
 
 // Local domains: the proxy giving each running container a name under .localhost (domains.go).
@@ -162,6 +206,7 @@ function settingsHTML() {
       <div class="ds-daemon">${codeEditor({ id: "ds-daemon", text: daemon, lang: "json", readonly: !d.daemonWritable })}</div>
       <div class="small dim ds-help"><span class="mono">${esc(d.paths.daemon)}</span>${d.daemonWritable ? __(" · validated JSON; previous file is backed up before applying") : __(" · administrator permission required; edit with sudo and restart Docker")}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">${__("backups")}</button>` : ""}</div></div>` : ""}
     ${d.wsl ? dsWSLHTML(d) : ""}
+    ${dsStorageHTML(d)}
     ${domainsHTML()}
     ${rg}
     ${gr}`;
@@ -221,8 +266,14 @@ document.addEventListener("input", (ev) => {
 });
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-ds-engine],[data-ds-discard],[data-ds-apply],[data-ds-add-logrot],[data-dom-apply]");
+  const el = ev.target.closest("[data-ds-engine],[data-ds-discard],[data-ds-apply],[data-ds-add-logrot],[data-dom-apply],[data-ds-move],[data-ds-share],[data-ds-unshare]");
   if (!el || el.disabled) return;
+  if (el.dataset.dsMove !== undefined) return dsMoveDisk();
+  if (el.dataset.dsUnshare) return dsSetShares(ds.storage.shares.filter((p) => p !== el.dataset.dsUnshare));
+  if (el.dataset.dsShare !== undefined) {
+    const dir = await api().ChooseFolder(__("A folder containers can mount"));
+    return dir ? dsSetShares([...ds.storage.shares, dir]) : undefined;
+  }
   if (el.dataset.domApply !== undefined) return domApply();
   if (el.dataset.dsAddLogrot !== undefined) return applyLogRotationDefaults();
   if (el.dataset.dsDiscard !== undefined) { dsReset(); ds.failed = ""; return paintSettings(); }

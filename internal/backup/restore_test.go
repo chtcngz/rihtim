@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -151,5 +152,23 @@ func TestNextRun(t *testing.T) {
 		if got := NextRun(c.job, now); !got.Equal(c.want) {
 			t.Errorf("%s: NextRun = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// Restoring a volume that was removed makes it again: there is no data of its own to back up first.
+func TestRestoreVolumeThatIsGone(t *testing.T) {
+	m, calls := restoreManager(t)
+	m.archive = func(context.Context, string, io.Writer) error { return fmt.Errorf("archive: %w", errNoVolume) }
+	dir := t.TempDir()
+	src := filepath.Join(dir, "pgdata-20261201-030000.tar.gz")
+	if err := os.WriteFile(src, tarGz(t, map[string]string{"PG_VERSION": "16"}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.RestoreVolume(context.Background(), "pgdata", src, RestoreOptions{SafetyBackupDir: filepath.Join(dir, "safety")})
+	if err != nil || res.SafetyBackup != nil {
+		t.Fatalf("err = %v, safety backup = %+v", err, res.SafetyBackup)
+	}
+	if got := strings.Join(*calls, " | "); !strings.Contains(got, "extract pgdata") {
+		t.Fatalf("calls = %q", got)
 	}
 }

@@ -15,7 +15,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 - **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
 - **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
-- **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, and manage Docker settings — all in one app.
+- **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
 - **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
 - **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
 - **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
@@ -121,6 +121,7 @@ services:
 | `rihtim up [service...]` / `down` / `reset [-y]` | Start / stop (keeps data) / stop and wipe volumes |
 | `rihtim status [--json]` | Show running state and routing targets |
 | `rihtim start\|stop\|restart <service>` | Control an individual service |
+| `rihtim watch [service...]` | Carry source changes into the containers (`develop.watch`) |
 | `rihtim update [service...] [--ref <ref>]` / `build` | Rebuild repo services or pull updated images |
 | `rihtim ref <service> [<ref> \| --reset]` / `branches <service>` | Switch or list Git branches for repo-built services |
 | `rihtim enable\|disable <service>` | Include or exclude a service from the stack |

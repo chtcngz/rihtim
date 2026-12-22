@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"github.com/chtcngz/rihtim/internal/hostterm"
 )
 
@@ -67,7 +65,7 @@ func (a *App) HostTerminalOpen(o hostterm.Options) (HostTerminalInfo, error) {
 		for {
 			n, err := s.Read(buf)
 			if n > 0 {
-				runtime.EventsEmit(a.ctx, "hostterm:data", map[string]string{
+				emit(a.ctx, "hostterm:data", map[string]string{
 					"id":   id,
 					"data": base64.StdEncoding.EncodeToString(buf[:n]),
 				})
@@ -88,7 +86,7 @@ func (a *App) HostTerminalOpen(o hostterm.Options) (HostTerminalInfo, error) {
 		if open && code < 0 && readErr != nil && !errors.Is(readErr, io.EOF) {
 			msg = readErr.Error()
 		}
-		runtime.EventsEmit(a.ctx, "hostterm:exit", map[string]any{
+		emit(a.ctx, "hostterm:exit", map[string]any{
 			"id":    id,
 			"code":  code,
 			"error": msg,

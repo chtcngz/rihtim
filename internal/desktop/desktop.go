@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,8 @@ type Manager struct {
 
 	os      string
 	control control
+	// How Docker Desktop's backend is reached (storage.go); nil: its pipe or socket.
+	dialBackend func(context.Context) (net.Conn, error)
 }
 
 // Distro is a WSL distribution, and whether Docker is usable in it.

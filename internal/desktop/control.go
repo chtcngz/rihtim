@@ -199,11 +199,22 @@ func (cli) Containers(ctx context.Context) ([]string, error) {
 func (cli) StartContainers(ctx context.Context, ids []string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
+	return startAll(ids, out, func(id string) error {
+		_, err := run.Output(ctx, "", "docker", "start", id)
+		return err
+	})
+}
+
+func startAll(ids []string, out io.Writer, start func(id string) error) error {
 	// In the order they were made: what others depend on first (docker ps lists the newest first).
 	// One that runs already (a restart policy) is left as it is.
 	var failed []error
 	for i := len(ids) - 1; i >= 0; i-- {
-		if _, err := run.Output(ctx, "", "docker", "start", ids[i]); err != nil {
+		if err := start(ids[i]); err != nil {
+			// Run with --rm: it went as Docker stopped.
+			if strings.Contains(err.Error(), "No such container") {
+				continue
+			}
 			fmt.Fprintln(out, err)
 			failed = append(failed, err)
 		}

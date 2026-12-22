@@ -137,7 +137,10 @@ async function connect(s) {
   await new Promise((r) => requestAnimationFrame(r));
   fitActive();
   try {
-    s.id = await api().TerminalOpen(s.container, { shell: s.shell, user: s.user, plain: !termPrefs.colors, cols: s.term.cols, rows: s.term.rows });
+    // A debug session's shell is in a helper beside the container (dkinside.js).
+    const tool = s.debug ? await debugTool(s) : "";
+    if (s.debug && !tool) return; // closed meanwhile
+    s.id = await api()[s.debug ? "DebugTerminalOpen" : "TerminalOpen"](tool || s.container, { shell: s.shell, user: s.user, plain: !termPrefs.colors, cols: s.term.cols, rows: s.term.rows });
     s.status = "open";
     if (T.active === s.key) s.term.focus();
   } catch (e) {
@@ -152,6 +155,7 @@ function closeTerminal(key) {
   if (i < 0) return;
   const s = T.sessions[i];
   if (s.id) api().TerminalClose(s.id);
+  if (s.debug) closeDebugTool(s);
   s.term.dispose();
   s.el.remove();
   T.sessions.splice(i, 1);
@@ -174,7 +178,7 @@ function termKeys(s, ev) {
   const mod = ev.ctrlKey || ev.metaKey;
   if (mod && ev.shiftKey && ev.code === "KeyC") { const t = s.term.getSelection(); if (t) window.runtime.ClipboardSetText(t); return false; }
   if (mod && ev.shiftKey && ev.code === "KeyV") { paste(s); return false; }
-  if (mod && ev.shiftKey && ev.code === "KeyT") { openTerminal(s.container, s.name); return false; }
+  if (mod && ev.shiftKey && ev.code === "KeyT") { s.debug ? openDebug(s.debug, s.name.split(" · ")[0]) : openTerminal(s.container, s.name); return false; }
   if (mod && ev.code === "Tab") { cycleTerm(ev.shiftKey ? -1 : 1); return false; }
   if (mod && (ev.key === "=" || ev.key === "+")) { setFont(termPrefs.font + 1); return false; }
   if (mod && ev.key === "-") { setFont(termPrefs.font - 1); return false; }
@@ -373,6 +377,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!s) return;
     s.id = null;
     s.status = "ended";
+    if (s.debug) closeDebugTool(s);
     const why = error ? `${__("connection lost: {0}", error)}` : code >= 0 ? `${__("exited with {0}", code)}` : __("ended");
     s.term.write(`${__("\r\n\u001b[2m── {0} · Enter to start it again ──\u001b[0m\r\n", why)}`);
     paintTermChrome();

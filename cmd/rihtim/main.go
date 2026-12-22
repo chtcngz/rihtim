@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 
 	"github.com/chtcngz/rihtim/internal/config"
@@ -58,6 +59,8 @@ Workspaces
 
 The stack
   up [service...]          start the stack (or the services); builds images it lacks
+  watch [service...]       start the services with develop.watch in their compose entry and follow
+                           their source files (docker compose watch) until Ctrl+C
   down                     stop the stack, keeping its data
   reset [-y]               stop the stack and delete its data (after a schema change: fresh install)
   status [--json]          what runs where, and which commit each image was built from
@@ -157,7 +160,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := untilStopped()
 	defer stop()
 	out := os.Stdout
 
@@ -197,6 +200,8 @@ func run(args []string) error {
 			return err
 		}
 		return s.Up(ctx, out, args...)
+	case "watch":
+		return s.Watch(ctx, out, args...)
 	case "down":
 		return s.Down(ctx, out)
 	case "reset":
@@ -532,4 +537,10 @@ func confirm(question string) bool {
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	answer = strings.TrimSpace(strings.ToLower(answer))
 	return answer == "y" || answer == "yes"
+}
+
+// untilStopped is a context that ends with Ctrl+C, and when rihtim is told to end or its terminal is
+// closed: what it has started then is ended with it.
+func untilStopped() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }

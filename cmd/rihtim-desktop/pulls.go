@@ -24,7 +24,7 @@ func (a *App) startPulls(ctx context.Context) {
 	if err != nil {
 		runtime.LogErrorf(ctx, "registry settings: %v (the defaults are used)", err)
 	}
-	svc.OnStatus = func(st pull.Status) { runtime.EventsEmit(ctx, "pull:progress", st) }
+	svc.OnStatus = func(st pull.Status) { emit(ctx, "pull:progress", st) }
 	a.pulls = svc
 	a.wirePulls()
 }
@@ -77,7 +77,7 @@ func (a *App) LoadImageArchive(image string) (string, error) {
 	if cl == nil {
 		return "", errors.New("Docker is not reachable")
 	}
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.F("The image archive of %s", image),
 		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
 	})
@@ -93,7 +93,7 @@ func (a *App) LoadImageArchive(image string) (string, error) {
 
 // PullSettingsView is what the Registries card shows.
 type PullSettingsView struct {
-	Settings pull.Settings `json:"settings"`
+	Settings pull.Settings  `json:"settings"`
 	Logins   []docker.Login `json:"logins"` // docker login's, other than Docker Hub
 	Path     string         `json:"path"`   // the settings file
 }
