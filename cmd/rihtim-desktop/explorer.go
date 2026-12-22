@@ -10,6 +10,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/pull"
 )
 
 // The service explorers (internal/explorer): a PostgreSQL's, a Redis' or a Kafka's own UI, in a
@@ -38,6 +39,9 @@ func (a *App) startExplorers(ctx context.Context) {
 	}
 	m.OnStatus = func(s explorer.SessionInfo) { runtime.EventsEmit(ctx, "explorer:status", s) }
 	m.OnPull = func(p explorer.PullStatus) { runtime.EventsEmit(ctx, "explorer:pull", p) }
+	if a.pulls != nil {
+		m.Pulls = a.pulls
+	}
 	a.explorers = m
 	docker.SetExplorerDetector(m.Detect)
 	go func() {
@@ -113,23 +117,12 @@ func (a *App) PullExplorerImage(image string) error {
 	return err
 }
 
-// ExplorerPullSources are where the tools' images are pulled from: the registry chosen, those docker
-// login signed in to, else Docker Hub.
-func (a *App) ExplorerPullSources() (explorer.PullSources, error) {
+// ExplorerPullPlan is where a pull of the tools' image goes now (the Tools screen says it).
+func (a *App) ExplorerPullPlan() (pull.Plan, error) {
 	if a.explorers == nil {
-		return explorer.PullSources{}, errors.New("service explorers are unavailable")
+		return pull.Plan{}, errors.New("service explorers are unavailable")
 	}
-	return a.explorers.Sources(), nil
-}
-
-// SetExplorerRegistry chooses the registry (and path) the tools' images are pulled through; ""
-// for the ones docker login signed in to.
-func (a *App) SetExplorerRegistry(registry string) (explorer.PullSources, error) {
-	if a.explorers == nil {
-		return explorer.PullSources{}, errors.New("service explorers are unavailable")
-	}
-	a.explorers.SetRegistry(registry)
-	return a.explorers.Sources(), nil
+	return a.explorers.Pulls.Plan(explorer.DataccImage()), nil
 }
 
 // CheckExplorerImageUpdates asks the registry whether newer images of the tools are there.

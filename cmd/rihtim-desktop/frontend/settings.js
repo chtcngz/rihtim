@@ -32,6 +32,7 @@ async function dsLoad() {
     ds.error = String(e);
   }
   if (typeof grLoad === "function") await grLoad();
+  if (typeof rgLoad === "function") await rgLoad();
   if (state.view === "docker" && dk.tab === "settings") paintSettings();
 }
 
@@ -140,8 +141,9 @@ function settingsHTML() {
   const d = ds.data;
   const remote = dsIsRemote();
   const gr = typeof guardrailsHTML === "function" ? guardrailsHTML() : "";
+  const rg = typeof registriesHTML === "function" ? registriesHTML() : "";
   if (remote) {
-    return `<div class="note info">${__("Connected to remote environment <b>{0}</b> (<span class=\"mono\">{1}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.", esc(CTX.active.name), esc(CTX.active.host))}</div>${domainsHTML()}${gr}`;
+    return `<div class="note info">${__("Connected to remote environment <b>{0}</b> (<span class=\"mono\">{1}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.", esc(CTX.active.name), esc(CTX.active.host))}</div>${domainsHTML()}${rg}${gr}`;
   }
   if (!d) return ds.error ? `<div class="note error">${esc(ds.error)}</div>` : `${loadingNote(__("Reading engine configuration…"))}`;
 
@@ -161,6 +163,7 @@ function settingsHTML() {
       <div class="small dim ds-help"><span class="mono">${esc(d.paths.daemon)}</span>${d.daemonWritable ? __(" · validated JSON; previous file is backed up before applying") : __(" · administrator permission required; edit with sudo and restart Docker")}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">${__("backups")}</button>` : ""}</div></div>` : ""}
     ${d.wsl ? dsWSLHTML(d) : ""}
     ${domainsHTML()}
+    ${rg}
     ${gr}`;
 }
 

@@ -61,6 +61,28 @@ func TestLoggedInRegistries(t *testing.T) {
 	}
 }
 
+// Logins say where each login is kept: a helper of its own before the store, the store before
+// config.json's auths.
+func TestLoginsSayWhereTheyAreKept(t *testing.T) {
+	withConfig(t, `{
+		"auths": {"nexus.corp:8082": {"auth": "`+base64.StdEncoding.EncodeToString([]byte("dev:pw"))+`"}, "harbor.corp": {}},
+		"credsStore": "desktop",
+		"credHelpers": {"ghcr.io": "gh"}
+	}`, map[string]map[string][2]string{
+		"desktop": {"https://harbor.corp/": {"robot", "tok"}, "docker.io": {"me", "hub"}},
+	})
+	var got []string
+	for _, l := range Logins() {
+		got = append(got, l.Registry+"="+l.Via)
+	}
+	if s := strings.Join(got, " "); s != "ghcr.io=credHelpers:gh harbor.corp=credsStore:desktop nexus.corp:8082=auths" {
+		t.Fatalf("logins: %s", s)
+	}
+	if RefRegistry("nexus.corp:8082/a/b:1") != "nexus.corp:8082" || RefRegistry("postgres:16") != "docker.io" {
+		t.Fatal("RefRegistry")
+	}
+}
+
 func TestLoginFor(t *testing.T) {
 	withConfig(t, `{
 		"auths": {"nexus.corp:8082": {"auth": "`+base64.StdEncoding.EncodeToString([]byte("dev:p:w"))+`"}, "harbor.corp": {}, "tok.corp": {"identitytoken": "idt"}},

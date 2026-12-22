@@ -193,3 +193,7 @@ func (dataccBase) CompanionEnv(kind string, t Target, network string) ([]string,
 	}
 	return nil, false
 }
+
+// DataccImage is the image of the PostgreSQL and Redis UI (datacc): where a pull of it goes is where
+// the tools' pulls go.
+func DataccImage() string { return dataccImage }

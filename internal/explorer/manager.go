@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/pull"
 )
 
 // Engine is what the Manager needs of the Docker engine (a *docker.Client).
@@ -106,10 +107,9 @@ type Manager struct {
 	OnStatus func(SessionInfo)
 	// OnPull is told how a pull of a tool's image goes: where from, how far (the Tools screen).
 	OnPull func(PullStatus)
-	// LoggedIn are the registries `docker login` signed in to, other than Docker Hub
-	// (docker.LoggedInRegistries): the tools' images are pulled through them, never from Docker Hub
-	// itself, where there is one.
-	LoggedIn func() []string
+	// Pulls pulls the tools' images: through the registries docker login signed in to, or the
+	// developer's rules (Settings → Registries), the same way as every other pull.
+	Pulls *pull.Service
 
 	providers []ExplorerProvider
 	token     []byte // 32 random bytes, made at start: the proxy's secret
@@ -120,7 +120,6 @@ type Manager struct {
 	proxy    *proxyServer
 	loading  map[string]*sync.Mutex // image -> its load, one at a time
 	resolved map[string]string      // image -> the tag loaded in its place (an archive of another tag)
-	registry string                 // the registry (and path) the tools are pulled through, chosen
 }
 
 // NewManager makes a Manager with the providers given (Providers() where none) and a fresh
@@ -133,8 +132,10 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 	if _, err := rand.Read(token); err != nil {
 		return nil, fmt.Errorf("session token: %w", err)
 	}
+	pulls, _ := pull.New("") // in memory: the app gives its own, with the settings file
 	return &Manager{
 		Engine:    engine,
+		Pulls:     pulls,
 		Dirs:      DefaultDirs(),
 		providers: providers,
 		token:     token,
@@ -142,7 +143,6 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 		sessions:  map[string]*session{},
 		loading:   map[string]*sync.Mutex{},
 		resolved:  map[string]string{},
-		LoggedIn:  docker.LoggedInRegistries,
 	}, nil
 }
 
@@ -878,15 +878,9 @@ func (m *Manager) CheckUpdates(ctx context.Context) ([]ToolUpdate, error) {
 			out = append(out, ToolUpdate{Image: image, Error: err.Error()})
 			continue
 		}
-		u := ToolUpdate{Image: image}
-		for _, reg := range m.Sources().From {
-			remote, err := eng.RegistryDigest(ctx, sourceRef(reg, image))
-			u = compareDigests(image, local, remote, err)
-			u.Registry = reg
-			if err == nil {
-				break
-			}
-		}
+		reg, remote, err := m.Pulls.Digest(ctx, eng, image)
+		u := compareDigests(image, local, remote, err)
+		u.Registry = reg
 		out = append(out, u)
 	}
 	return out, nil
@@ -926,139 +920,26 @@ func firstLine(s string) string {
 	return s
 }
 
-// --- where the tools' images are pulled from ---------------------------------------------------------
+// --- pulling the tools' images -----------------------------------------------------------------------
 
-// PullSources are where the tools' images are pulled from: the registry chosen, else those
-// `docker login` signed in to, tried in order, else Docker Hub.
-type PullSources struct {
-	Chosen   string   `json:"chosen,omitempty"`   // chosen on the Tools screen (host[:port][/path])
-	LoggedIn []string `json:"loggedIn,omitempty"` // signed in to with docker login
-	From     []string `json:"from"`               // what a pull tries, in order ("docker.io": Docker Hub)
-}
+// PullStatus is how a pull of a tool's image goes (pull.Status).
+type PullStatus = pull.Status
 
-// PullStatus is how a pull of a tool's image goes.
-type PullStatus struct {
-	Image    string `json:"image"`  // the tool's image (getccapps/datacc:latest)
-	Source   string `json:"source"` // what is pulled (nexus:8082/getccapps/datacc:latest)
-	Registry string `json:"registry"`
-	LoggedIn bool   `json:"loggedIn"` // with a docker login of that registry
-	Phase    string `json:"phase"`    // pulling, done, error
-	docker.PullProgress
-	Text  string `json:"text"`
-	Error string `json:"error,omitempty"`
-}
-
-// SetRegistry chooses the registry the tools' images are pulled through ("": the ones docker
-// login signed in to, else Docker Hub). It may carry a path: nexus.corp/dockerhub.
-func (m *Manager) SetRegistry(registry string) {
-	r := strings.TrimSpace(registry)
-	r = strings.TrimPrefix(strings.TrimPrefix(r, "https://"), "http://")
-	m.mu.Lock()
-	m.registry = strings.TrimRight(r, "/")
-	m.mu.Unlock()
-}
-
-// Sources are where a pull of a tool's image goes, in order.
-func (m *Manager) Sources() PullSources {
-	m.mu.Lock()
-	chosen := m.registry
-	m.mu.Unlock()
-	var logged []string
-	if m.LoggedIn != nil {
-		logged = m.LoggedIn()
-	}
-	ps := PullSources{Chosen: chosen, LoggedIn: logged}
-	switch {
-	case chosen != "":
-		ps.From = []string{chosen}
-	case len(logged) > 0:
-		ps.From = logged
-	default:
-		ps.From = []string{"docker.io"}
-	}
-	return ps
-}
-
-// sourceRef is the image as a registry serves it: nexus:8082 + getccapps/datacc:latest.
-func sourceRef(registry, image string) string {
-	if registry == "" || docker.IsDockerHub(registry) {
-		return image
-	}
-	return registry + "/" + image
-}
-
-// pull pulls a tool's image through its sources, the first that has it, and names it as the image
-// (so it is what is run). It never falls back to Docker Hub where a registry is chosen or logged in to.
+// pull pulls a tool's image through the pull service (the first of its registries that has it)
+// and names it as the image, so it is what is run.
 func (m *Manager) pull(ctx context.Context, eng Engine, image string, report func(PullStatus)) error {
-	src := m.Sources()
-	logged := map[string]bool{}
-	for _, r := range src.LoggedIn {
-		logged[r] = true
-	}
-	tell := func(st PullStatus) {
-		st.Text = pullText(st)
+	err := m.Pulls.Pull(ctx, eng, image, "tool", func(st PullStatus) {
 		if report != nil {
 			report(st)
 		}
 		if m.OnPull != nil {
 			m.OnPull(st)
 		}
+	})
+	if err == nil {
+		m.mu.Lock()
+		delete(m.resolved, image)
+		m.mu.Unlock()
 	}
-	var errs []string
-	for _, reg := range src.From {
-		ref := sourceRef(reg, image)
-		host, _, _ := strings.Cut(reg, "/")
-		base := PullStatus{Image: image, Source: ref, Registry: reg, LoggedIn: logged[host]}
-		st := base
-		st.Phase = "pulling"
-		tell(st)
-		err := eng.ImagePull(ctx, ref, func(p docker.PullProgress) {
-			st := base
-			st.Phase, st.PullProgress = "pulling", p
-			tell(st)
-		})
-		if err == nil && ref != image {
-			if terr := eng.ImageTag(ctx, ref, image); terr != nil {
-				err = fmt.Errorf("tag %s as %s: %w", ref, image, terr)
-			}
-		}
-		if err == nil {
-			m.mu.Lock()
-			delete(m.resolved, image)
-			m.mu.Unlock()
-			st := base
-			st.Phase = "done"
-			tell(st)
-			return nil
-		}
-		errs = append(errs, err.Error())
-		st = base
-		st.Phase, st.Error = "error", err.Error()
-		tell(st)
-	}
-	return errors.New(strings.Join(errs, "; "))
+	return err
 }
-
-// pullText says a pull's status in a line.
-func pullText(st PullStatus) string {
-	from := st.Registry
-	if docker.IsDockerHub(from) {
-		from = "Docker Hub"
-	}
-	switch st.Phase {
-	case "done":
-		return "Pulled " + st.Source
-	case "error":
-		return "Could not pull from " + from + ": " + st.Error
-	}
-	t := "Pulling " + st.Source
-	if st.Layers > 0 {
-		t += fmt.Sprintf(" · %d/%d layers", st.Done, st.Layers)
-	}
-	if st.Total > 0 {
-		t += fmt.Sprintf(" · %s / %s", mb(st.Current), mb(st.Total))
-	}
-	return t + "…"
-}
-
-func mb(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
