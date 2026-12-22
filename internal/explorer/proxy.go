@@ -28,7 +28,9 @@ import (
 //     cookie, sent where the window allows it; a token given (cookie, header, query) must be right.
 //
 // The answers lose X-Frame-Options and Content-Security-Policy, so the tool shows in the iframe,
-// and their cookies, which the proxy keeps for the session (the window would not keep them).
+// and their cookies, which the proxy keeps for the session (the window would not keep them). A
+// tool that serves at its root gets its requests with the base path taken off, and one that takes
+// a token of its own (TokenAuther) gets it in its header from the proxy alone.
 
 const (
 	proxyPrefix = "/api/explorer-proxy/"
@@ -172,12 +174,23 @@ func newReverseProxy(s *session) http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
+			if s.strip {
+				// The tool serves at its root (relative paths): the base path is the proxy's.
+				pr.Out.URL.Path = stripBase(pr.In.URL.Path, s.basePath)
+				pr.Out.URL.RawPath = ""
+				if pr.In.URL.RawPath != "" {
+					pr.Out.URL.RawPath = stripBase(pr.In.URL.RawPath, s.basePath)
+				}
+			}
 			// The tool sees the proxy's own address, as the browser does: its redirects and its
 			// checks of Origin against Host hold.
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			pr.Out.Header.Set("X-Forwarded-Prefix", s.basePath)
 			pr.Out.Header.Del(tokenHeader)
+			if s.auth[0] != "" {
+				pr.Out.Header.Set(s.auth[0], s.auth[1])
+			}
 			q := pr.Out.URL.Query()
 			if q.Has(tokenParam) {
 				q.Del(tokenParam)
@@ -187,10 +200,6 @@ func newReverseProxy(s *session) http.Handler {
 			pr.Out.Header.Del("Cookie")
 			for _, c := range s.jar.Cookies(pr.Out.URL) {
 				pr.Out.AddCookie(c)
-				if c.Name == s.csrf[0] && s.csrf[1] != "" && pr.Out.Header.Get(s.csrf[1]) == "" &&
-					pr.In.Method != http.MethodGet && pr.In.Method != http.MethodHead && pr.In.Method != http.MethodOptions {
-					pr.Out.Header.Set(s.csrf[1], c.Value)
-				}
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -209,4 +218,13 @@ func newReverseProxy(s *session) http.Handler {
 			http.Error(w, "the explorer's tool does not answer: "+err.Error(), http.StatusBadGateway)
 		},
 	}
+}
+
+// stripBase is a path under the base path as the tool serves it, at its root.
+func stripBase(path, base string) string {
+	rest := strings.TrimPrefix(path, base)
+	if !strings.HasPrefix(rest, "/") {
+		rest = "/" + rest
+	}
+	return rest
 }

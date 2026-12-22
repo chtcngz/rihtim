@@ -4,7 +4,7 @@
 // It runs a PostgreSQL, a Redis and a Kafka on a network of their own, none of their ports
 // published, opens each one's explorer through the proxy and checks the tool reaches it; then
 // closes them and removes everything it made. The tools' images come from the archives in
-// RIHTIM_TOOLS_DIR (whodb.tar.gz, redpanda-console.tar.gz) where it is set: the offline path.
+// RIHTIM_TOOLS_DIR (datacc.tar.gz, redpanda-console.tar.gz) where it is set: the offline path.
 package explorer_test
 
 import (
@@ -47,7 +47,8 @@ func TestE2EExplorers(t *testing.T) {
 		exec.Command("docker", "network", "rm", net).Run()
 	})
 	sh(t, "run", "-d", "--name", "xp-pg", "--network", net, "-e", "POSTGRES_USER=shop", "-e", "POSTGRES_PASSWORD=s3cret", "postgres:16-alpine")
-	// The password is in a file Rıhtım can't read: the panel opens at WhoDB's login page, prefilled.
+	// The password is in a file Rıhtım can't read: datacc opens with the connection set but not
+	// connected, and its Connect dialog asks for the password.
 	sh(t, "run", "-d", "--name", "xp-pg-file", "--network", net, "-e", "POSTGRES_USER=rep", "-e", "POSTGRES_PASSWORD_FILE=/tmp/pw",
 		"--entrypoint", "sh", "postgres:16-alpine", "-c", "echo hidden > /tmp/pw && exec docker-entrypoint.sh postgres")
 	sh(t, "run", "-d", "--name", "xp-redis", "--network", net, "redis:7-alpine", "redis-server", "--requirepass", "hunter2")
@@ -144,13 +145,13 @@ func TestE2EExplorers(t *testing.T) {
 
 	{
 		s := open("xp-pg-file")
-		u, _ := url.Parse(s.URL)
-		q := u.Query()
-		if !strings.HasSuffix(u.Path, "/login") || q.Get("username") != "rep" || q.Get("host") != "xp-pg-file" || q.Get("type") != "Postgres" {
-			t.Fatalf("xp-pg-file opens at %s, not the prefilled login page", s.URL)
-		}
 		if code, body := get(s.URL); code != 200 || !strings.Contains(strings.ToLower(body), "<html") {
-			t.Fatalf("login page: %d %.200s", code, body)
+			t.Fatalf("page: %d %.200s", code, body)
+		}
+		u, _ := url.Parse(s.URL)
+		code, body := get("http://" + u.Host + u.Path + "api/session")
+		if code != 200 || !strings.Contains(body, `"user":"rep"`) || !strings.Contains(body, `"host":"xp-pg-file"`) {
+			t.Fatalf("xp-pg-file session: %d %.300s", code, body)
 		}
 		m.Close(s.ID)
 	}
@@ -164,12 +165,19 @@ func TestE2EExplorers(t *testing.T) {
 		}
 		u, _ := url.Parse(s.URL)
 		base := "http://" + u.Host + u.Path
-		if !strings.HasPrefix(name, "xp-kafka") {
-			// Signed in already: the panel opens at its tables, and the tool says the session is its.
-			if !strings.HasSuffix(u.Path, "/storage-unit") {
-				t.Fatalf("%s opens at %s, not signed in", name, u.Path)
+		switch name {
+		case "xp-pg":
+			// datacc, connected from the container's settings, reads its schema (through the proxy,
+			// which takes the base path off and adds the tool's token).
+			code, body = get(base + "api/schema")
+			if code != 200 || !strings.Contains(body, `"database":"shop"`) {
+				t.Fatalf("xp-pg schema: %d %.300s", code, body)
 			}
-			base = strings.TrimSuffix(base, "storage-unit")
+		case "xp-redis":
+			code, body = get(base + "api/redis/keys?pattern=*&cursor=0&count=10")
+			if code != 200 {
+				t.Fatalf("xp-redis keys: %d %.300s", code, body)
+			}
 		}
 		if strings.HasPrefix(name, "xp-kafka") {
 			// Redpanda Console reaches the broker over the network: its brokers are listed.
@@ -227,5 +235,37 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The tool's image is pulled (its newest version under its tag), and then said to be up to date.
+func TestE2EDataccUpdate(t *testing.T) {
+	cl := docker.DefaultManager().ActiveClient()
+	if cl == nil {
+		t.Skip("no Docker engine")
+	}
+	m, err := explorer.NewManager(func() (explorer.Engine, error) { return cl, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown()
+	m.LoggedIn = func() []string { return nil } // Docker Hub, whatever this computer logged in to
+	var last explorer.PullStatus
+	m.OnPull = func(p explorer.PullStatus) { last = p }
+	ctx := context.Background()
+	if err := m.PullImage(ctx, "getccapps/datacc:latest"); err != nil {
+		t.Skipf("Docker Hub not reachable: %v", err)
+	}
+	if last.Phase != "done" || last.Source != "getccapps/datacc:latest" {
+		t.Fatalf("last pull status %+v", last)
+	}
+	us, err := m.CheckUpdates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range us {
+		if u.Image == "getccapps/datacc:latest" && (u.Newer || u.Error != "" || u.Remote == "") {
+			t.Fatalf("just pulled, yet %+v", u)
+		}
 	}
 }

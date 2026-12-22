@@ -1949,6 +1949,23 @@ const I18N_TR = {
   "The broker refused the login: {0}": "Broker girişi reddetti: {0}",
   "Service UI Images": "Servis Arayüzü İmajları",
   "It ran and exited with 0: run it once more": "Çalıştı ve 0 ile çıktı: bir kez daha çalıştır",
+  "(logged in)": "(giriş yapılmış)",
+  "Could not pull from {0}: {1}": "{0} kaynağından çekilemedi: {1}",
+  "Pulled from {0}": "{0} kaynağından çekildi",
+  "Pulling from {0}": "{0} kaynağından çekiliyor",
+  "{0}/{1} layers": "{0}/{1} katman",
+  "Could not check {0}": "{0} denetlenemedi",
+  "Update available": "Güncelleme var",
+  "Loaded from a file: its version cannot be compared with {0}'s": "Dosyadan yüklendi: sürümü {0} ile karşılaştırılamıyor",
+  "Version unknown": "Sürüm bilinmiyor",
+  "Up to date": "Güncel",
+  "Could not set the registry": "Registry ayarlanamadı",
+  "Image downloaded": "İmaj indirildi",
+  "Logged in with docker login: {0}": "docker login ile giriş yapılmış: {0}",
+  "No registry logged in with docker login: images come from Docker Hub.": "docker login ile giriş yapılmış bir registry yok: imajlar Docker Hub'dan gelir.",
+  "Where images are pulled from": "İmajların çekildiği yer",
+  "Pulls go to: {0}": "Çekme sırası: {0}",
+  "Registry (and path) to pull through, e.g. nexus.example.com:8082 · empty: the ones logged in": "Çekilecek registry (ve yol), ör. nexus.example.com:8082 · boş: giriş yapılmış olanlar",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };
