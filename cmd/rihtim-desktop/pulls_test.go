@@ -11,6 +11,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
+	"github.com/chtcngz/rihtim/internal/stack"
 )
 
 // The Registries card reads and saves this computer's registries.json; strict mode starts off.
@@ -29,13 +30,23 @@ func TestPullSettingsBindings(t *testing.T) {
 	if _, err := a.PullSettings(); err == nil {
 		t.Fatal("no service, no error")
 	}
-	t.Cleanup(func() { backup.EnsureImage = nil; docker.SetImageEnsurer(nil) })
+	t.Cleanup(func() {
+		backup.EnsureImage = nil
+		stack.EnsureImage = nil
+		docker.SetImageEnsurer(nil)
+		docker.SetDigestAsker(nil)
+	})
 	a.startPulls(context.Background())
-	if backup.EnsureImage == nil || a.plugins.Ensure == nil {
+	if backup.EnsureImage == nil || a.plugins.Ensure == nil || stack.EnsureImage == nil {
 		t.Fatal("the helpers and the extensions are not pulled through the service")
 	}
 	if err := a.ensureImage(context.Background(), "alpine:3.22", "backups", nil); err == nil {
 		t.Fatal("no engine, no error")
+	}
+	for _, always := range []bool{false, true} {
+		if err := stack.EnsureImage(context.Background(), "postgres:16", "workspace shop", always, nil); err == nil {
+			t.Fatalf("always %v: no engine, no error", always)
+		}
 	}
 	v, err := a.PullSettings()
 	if err != nil {

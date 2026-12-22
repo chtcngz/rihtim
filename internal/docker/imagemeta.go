@@ -84,6 +84,9 @@ type ImageUpdate struct {
 	Built   bool   `json:"built,omitempty"` // built here: no registry to compare with
 	Checked string `json:"checked"`
 	Error   string `json:"error,omitempty"`
+	// Registry is where the digest was asked, where the app routes it (Nexus for a Docker Hub
+	// image; "docker.io": Docker Hub).
+	Registry string `json:"registry,omitempty"`
 }
 
 // remoteDigest asks the registry for the tag's digest (the manifest list's, as a pull records it).
@@ -94,6 +97,16 @@ var remoteDigest = func(ctx context.Context, ref string) (string, error) {
 		return "", err
 	}
 	return parseImagetoolsDigest(out)
+}
+
+// digestAsker, where it is set (SetDigestAsker), asks the registries Rıhtım pulls from, through the
+// engine, rather than buildx.
+var digestAsker func(ctx context.Context, ref string) (registry, digest string, err error)
+
+// SetDigestAsker has update checks ask f (internal/pull's Digest): the registry a pull would go to,
+// with its login, and no buildx needed.
+func SetDigestAsker(f func(ctx context.Context, ref string) (registry, digest string, err error)) {
+	digestAsker = f
 }
 
 func parseImagetoolsDigest(out string) (string, error) {
@@ -126,7 +139,13 @@ func CheckImageUpdate(ctx context.Context, ref string, meta ImageMeta) ImageUpda
 			u.Local = digest
 		}
 	}
-	remote, err := remoteDigest(ctx, ref)
+	var remote string
+	var err error
+	if ask := digestAsker; ask != nil {
+		u.Registry, remote, err = ask(ctx, ref)
+	} else {
+		remote, err = remoteDigest(ctx, ref)
+	}
 	if err != nil {
 		u.Error = firstLineOf(err.Error())
 		return u

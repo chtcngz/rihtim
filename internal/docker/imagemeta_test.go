@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -64,5 +65,26 @@ func TestCheckImageUpdate(t *testing.T) {
 	u = CheckImageUpdate(ctx, "myapp:dev", ImageMeta{})
 	if !u.Built || u.Newer {
 		t.Fatalf("built here: %+v", u)
+	}
+}
+
+// Where the app sets an asker (internal/pull), the update check asks the registry a pull would go
+// to, and says which: an image pulled through Nexus is up to date by its Nexus digest.
+func TestCheckImageUpdateThroughTheAsker(t *testing.T) {
+	SetDigestAsker(func(_ context.Context, ref string) (string, string, error) {
+		if ref == "postgres:16" {
+			return "nexus.corp:8082", "sha256:n", nil
+		}
+		return "docker.io", "", errors.New("unauthorized")
+	})
+	t.Cleanup(func() { SetDigestAsker(nil) })
+	ctx := context.Background()
+	u := CheckImageUpdate(ctx, "postgres:16", ImageMeta{RepoDigests: []string{"nexus.corp:8082/postgres@sha256:n"}})
+	if u.Newer || u.Registry != "nexus.corp:8082" || u.Remote != "sha256:n" || u.Error != "" {
+		t.Fatalf("%+v", u)
+	}
+	u = CheckImageUpdate(ctx, "redis:7", ImageMeta{RepoDigests: []string{"redis@sha256:r"}})
+	if u.Error != "unauthorized" || u.Registry != "docker.io" {
+		t.Fatalf("%+v", u)
 	}
 }

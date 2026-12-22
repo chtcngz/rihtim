@@ -1993,6 +1993,18 @@ const I18N_TR = {
   "Registry settings": "Registry ayarları",
   "Run it on a computer that can pull it, then load the file here": "Çekebilen bir bilgisayarda çalıştır, sonra dosyayı burada yükle",
   "Copy docker save command": "docker save komutunu kopyala",
+  "Pulling an image": "İmaj çekiliyor",
+  "Pulling {0} images": "{0} imaj çekiliyor",
+  "Where each image comes from, and how far": "Her imajın nereden geldiği ve ne kadarının indiği",
+  "pulled": "çekildi",
+  "failed": "başarısız",
+  "None running": "Süren yok",
+  "Pulls": "Çekmeler",
+  "No image pulled in the last minutes.": "Son dakikalarda çekilen imaj yok.",
+  "Workspace {0}": "Çalışma alanı {0}",
+  "Extension {0}": "Eklenti {0}",
+  "Pulled again: {0}": "Yeniden çekme: {0}",
+  "Log sizes": "Log boyutları",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

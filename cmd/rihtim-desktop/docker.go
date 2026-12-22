@@ -172,6 +172,9 @@ func (a *App) DockerRemoveNetwork(id string) error {
 // DockerPull pulls an image again as a task: the Activity view shows its progress.
 func (a *App) DockerPull(ref string) (string, error) {
 	return a.startTask("Pull "+ref, "", true, func(ctx context.Context, out *eventWriter) error {
+		if a.pulls != nil {
+			return a.pullImage(ctx, ref, "pull "+ref, out)
+		}
 		return docker.Pull(ctx, out, ref)
 	})
 }
