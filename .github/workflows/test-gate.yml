@@ -51,11 +51,12 @@ jobs:
         run: go build -o "$RUNNER_TEMP/testgate" ./tools/testgate
 
       - name: Vet
-        run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+        run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./cmd/rihtim-relay ./pkg/... ./tools/...
 
       - name: Go tests (head, with coverage)
         run: |
-          go test -count=1 ./tools/...
+          go test -count=1 ./tools/... ./pkg/... ./cmd/rihtim-relay
+          CGO_ENABLED=0 GOOS=linux GOARCH="$(go env GOARCH)" go build -trimpath -ldflags="-s -w" -o "internal/lab/relaybin/linux-$(go env GOARCH)" ./cmd/rihtim-relay
           go test -count=1 -covermode=set -coverprofile="$RUNNER_TEMP/head.out" ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop
 
       - name: Frontend tests

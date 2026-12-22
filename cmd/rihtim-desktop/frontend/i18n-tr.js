@@ -3,6 +3,9 @@
 "use strict";
 
 const I18N_TR = {
+  "Workspace Tools": "Çalışma Alanı Araçları",
+  "Search": "Ara",
+  "Delete": "Sil",
   "\n\nIts containers and volumes are kept: {0} runs the same compose project.": "\n\nKonteynerleri ve birimleri korunur: {0} aynı compose projesini çalıştırıyor.",
   "\n\nThe folder and its containers are left as they are.": "\n\nKlasör ve konteynerleri olduğu gibi bırakılır.",
   "\n\nThen deleted:\n": "\n\nSonra silinecekler:\n",

@@ -57,6 +57,11 @@ func (a *App) DeleteDockerContext(id string) error {
 
 // SwitchDockerContext switches the active Docker environment.
 func (a *App) SwitchDockerContext(id string) (docker.DockerContext, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return docker.DockerContext{}, err
+	}
+	defer done()
 	c, err := a.contexts.Switch(id)
 	if err != nil {
 		a.recordAudit("context_switch", id, "error", 0, err.Error())
@@ -116,6 +121,11 @@ func (a *App) TestCrashWebhook(cfg guardrails.CrashAlertConfig) error {
 
 // RunAutoPruneNow evaluates or forces an auto-prune pass immediately.
 func (a *App) RunAutoPruneNow(force bool) (guardrails.AutoPruneResult, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return guardrails.AutoPruneResult{}, err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
 	defer cancel()
 	return a.guardrails.RunAutoPrune(ctx, force)
@@ -158,6 +168,11 @@ func (a *App) DeleteBackupJob(id string) error {
 
 // RunBackupJobNow executes a saved backup job immediately.
 func (a *App) RunBackupJobNow(id string) ([]backup.BackupArtifact, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 	defer cancel()
 	return a.backups.RunJob(ctx, id)
@@ -180,6 +195,11 @@ func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.B
 		}
 		dir = chosen
 	}
+	done, err := a.beginChange()
+	if err != nil {
+		return backup.BackupArtifact{}, err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Minute)
 	defer cancel()
 	return a.backups.BackupVolumeNow(ctx, volume, dir, stopContainers)
@@ -204,6 +224,11 @@ func (a *App) ChooseBackupArchive(volume string) (string, error) {
 // volume are stopped for it and started again after. With safetyBackup, the data the volume holds now
 // is first saved to the "before-restore" folder of the default backup folder.
 func (a *App) RestoreVolume(volume, source string, safetyBackup bool) (backup.RestoreResult, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return backup.RestoreResult{}, err
+	}
+	defer done()
 	opts := backup.RestoreOptions{}
 	if safetyBackup {
 		opts.SafetyBackupDir = backup.SafetyBackupDir()

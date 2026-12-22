@@ -99,6 +99,14 @@ Docker Desktop is not required on Linux — standard Docker Engine (including ro
 
 ---
 
+## Workspace tools
+
+Open **Tools → Workspace Tools** with a workspace selected. Explore an OpenAPI service on a configured loopback port, compare masked environment values, or select a dependency graph node to see its consumers and providers. Dashed lines indicate inferred dependencies. CPU and memory come from the existing Docker collector.
+
+Chaos Testing creates a temporary TCP listener for test clients. An IDE client can use the generated environment file for the duration of the test. Docker mode starts an unprivileged native relay in the client container's network namespace. Send test requests from that client to the displayed loopback address. Existing connections keep their original routes.
+
+Workspace Snapshot captures configuration and optionally offline Compose volumes. Stop the project containers without removing them before capturing data. Isolated recovery creates a separate project and new volumes. In-place recovery requires the exact project name and creates a verified safety capture first. Check bind mounts and external services before starting a recovered project. The separate online backup action exports one running PostgreSQL database or Redis instance. Archives may contain secrets and are stored unencrypted. See the [scope, tests and recovery limits in Turkish](workspace-tools.md).
+
 ## Extensions
 
 The **Extensions** page installs shared tools in an independent `rihtim-common` project (bound to `127.0.0.1` only, stored under `%APPDATA%\rihtim\common\`):

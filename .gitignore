@@ -5,6 +5,7 @@
 .dev/
 # Binaries built here (go build -o bin/...).
 bin/
+/internal/lab/relaybin/linux-*
 *.syso
 # go build run inside a command folder leaves its binary there.
 /cmd/rihtim/rihtim

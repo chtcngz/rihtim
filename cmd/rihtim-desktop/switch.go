@@ -81,6 +81,9 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 // containers are kept: they start again as they were) and the containers listed (those holding the
 // next one's ports).
 func (a *App) SwitchWorkspace(root string, stopCurrent bool, stopContainers []string) (WorkspaceInfo, error) {
+	if a.restoreBusy() {
+		return WorkspaceInfo{}, fmt.Errorf("restore in progress")
+	}
 	found, err := stack.Find(root)
 	if err != nil {
 		return a.Workspace(), err

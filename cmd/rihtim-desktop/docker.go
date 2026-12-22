@@ -48,6 +48,11 @@ func (a *App) DockerNetworks() ([]docker.Network, error) {
 }
 
 func (a *App) DockerContainerAction(action, id string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	if a.guardrails != nil && (action == "stop" || action == "restart" || action == "kill" || action == "remove") {
 		a.guardrails.MarkUserAction(id)
 	}
@@ -60,7 +65,7 @@ func (a *App) DockerContainerAction(action, id string) error {
 			a.collector.TriggerNow()
 		}
 	}()
-	err := docker.ContainerAction(ctx, action, id)
+	err = docker.ContainerAction(ctx, action, id)
 	status, detail := "ok", ""
 	if err != nil {
 		status, detail = "error", err.Error()
@@ -72,6 +77,11 @@ func (a *App) DockerContainerAction(action, id string) error {
 // DockerRemoveProject removes a compose project as docker compose down does: its containers (stopped
 // first) with their anonymous volumes, then its networks. Named volumes and images are kept.
 func (a *App) DockerRemoveProject(project string) (docker.ProjectRemoved, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return docker.ProjectRemoved{}, err
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(5 * time.Minute)
 	defer cancel()
@@ -144,10 +154,15 @@ func (a *App) DockerRemoveImage(ref string, force bool) error {
 }
 
 func (a *App) DockerRemoveVolume(name string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
-	err := docker.RemoveVolume(ctx, name)
+	err = docker.RemoveVolume(ctx, name)
 	status, detail := "ok", ""
 	if err != nil {
 		status, detail = "error", err.Error()
@@ -178,6 +193,11 @@ func (a *App) DockerPull(ref string) (string, error) {
 
 // DockerPrune removes what nothing uses (docker.Prune's kinds) and returns docker's report.
 func (a *App) DockerPrune(what string) (string, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()

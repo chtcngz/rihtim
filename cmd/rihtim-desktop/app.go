@@ -27,6 +27,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/lab"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
@@ -36,7 +37,11 @@ import (
 // App is what the frontend calls (window.go.main.App). Long operations return at once with a task
 // id; their output and end arrive as events (task:output, task:done).
 type App struct {
-	ctx context.Context
+	labProxy     lab.Proxy
+	labCapture   sync.Mutex
+	labRestoring bool // protected by mu
+	labChanges   int  // changes under way outside the tasks (beginChange), protected by mu
+	ctx          context.Context
 
 	mu       sync.Mutex
 	stack    *stack.Stack
@@ -130,6 +135,7 @@ func (a *App) startup(ctx context.Context) {
 		sec := docker.AuditContainerSecurity(inspects)
 		return sec, &rot
 	})
+	a.gateSchedules()
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
 		// The tools ran on the engine left: their sessions end with it.
@@ -177,6 +183,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.labProxy.Stop()
 	closeAllHostTerminals()
 	closeAllTerminals()
 	// The tools' containers are stopped (and so removed) before the engine's client is closed.
@@ -248,12 +255,16 @@ func cwd() string {
 }
 
 func (a *App) open(root string) error {
+	if a.restoreBusy() {
+		return errors.New("restore in progress")
+	}
 	s, err := stack.Open(root)
 	if err != nil {
 		return err
 	}
 	a.mu.Lock()
 	s.KeepVolumesOnStart = true
+	a.labProxy.Stop()
 	a.stack = s
 	a.settings.Workspace = s.Root
 	settings := a.settings
@@ -572,6 +583,10 @@ func (a *App) start(title, service string, notify bool, op func(ctx context.Cont
 // startTask runs an operation that needs no workspace (the Docker screens') as a task.
 func (a *App) startTask(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) (string, error) {
 	a.mu.Lock()
+	if a.labRestoring {
+		a.mu.Unlock()
+		return "", errors.New("restore in progress")
+	}
 	for _, t := range a.tasks {
 		if t.Running && service != "" && (t.Service == service || t.Service == "*") {
 			a.mu.Unlock()
@@ -976,6 +991,11 @@ func (a *App) Branches(name string) ([]string, error) {
 }
 
 func (a *App) SetRef(name, ref string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.current()
 	if err != nil {
 		return err
@@ -1043,7 +1063,17 @@ func (a *App) HostEnv(name string) (HostEnv, error) {
 	if err != nil {
 		return HostEnv{}, err
 	}
-	file, err := s.WriteHostEnvFile(name)
+	file := a.labEnvPath(s.Root, svc.Name)
+	if file != "" {
+		raw, e := os.Open(file)
+		if e != nil {
+			return HostEnv{}, e
+		}
+		defer raw.Close()
+		env, err = config.ParseDotenvPairs(raw)
+	} else {
+		file, err = s.WriteHostEnvFile(name)
+	}
 	if err != nil {
 		return HostEnv{}, err
 	}
@@ -1128,6 +1158,11 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 
 // SaveEnvFile saves one of the services' env files; it applies on the next start or restart.
 func (a *App) SaveEnvFile(path, content string, root string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -1163,6 +1198,11 @@ func (a *App) CheckConfig(rihtim, env string) error {
 // SaveConfig saves rihtim.yaml and .env once they are valid together. The stack takes them on the
 // next operation; running containers are not touched.
 func (a *App) SaveConfig(rihtim, env string, root string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -1498,6 +1538,7 @@ func runningOf(ctx context.Context, d workspaces.Deletion) []string {
 // closeWorkspace closes the open workspace: its running tasks are stopped, and no workspace is
 // open after it.
 func (a *App) closeWorkspace() {
+	a.labProxy.Stop()
 	a.mu.Lock()
 	for _, t := range a.tasks {
 		if t.Running && t.cancel != nil {
@@ -1531,6 +1572,11 @@ type WorkspaceDeleted struct {
 // volumes and built images, its backup jobs, its folder (or, in a project's own folder, only
 // Rıhtım's files) and its place in the list. The open one is closed first.
 func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return WorkspaceDeleted{}, err
+	}
+	defer done()
 	started := time.Now()
 	var res WorkspaceDeleted
 	d, err := workspaces.PlanDelete(root)
@@ -1930,6 +1976,11 @@ func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 // SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
 // for a change of rihtim.yaml made anywhere else.
 func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err

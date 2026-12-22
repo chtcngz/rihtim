@@ -1,0 +1,1 @@
+Build the native test relay before packaging the desktop app. From the repository root run GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o internal/lab/relaybin/linux-amd64 ./cmd/rihtim-relay. Repeat for arm64.

@@ -91,6 +91,9 @@ type Manager struct {
 	// extract empties volumeName and unpacks the tar.gz read from r into it.
 	extract func(ctx context.Context, volumeName string, r io.Reader) error
 
+	// gate, when set, is asked before a scheduled run (SetGate).
+	gate func() (done func(), err error)
+
 	stopOnce sync.Once
 	stopCh   chan struct{}
 }
@@ -316,15 +319,47 @@ func (m *Manager) Start(ctx context.Context) {
 		case <-m.stopCh:
 			return
 		case now := <-ticker.C:
-			for _, job := range m.List() {
-				if job.Enabled && isDue(job, now) {
-					runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-					_, _ = m.RunJob(runCtx, job.ID)
-					cancel()
-				}
-			}
+			m.runDue(ctx, now)
 		}
 	}
+}
+
+// SetGate installs what scheduled runs ask first: refused, a job stays due and is tried again at the
+// next tick; let through, it calls done at its end. Runs asked for by hand are not gated here.
+func (m *Manager) SetGate(gate func() (done func(), err error)) {
+	m.mu.Lock()
+	m.gate = gate
+	m.mu.Unlock()
+}
+
+// Gate asks what SetGate installed; without one everything goes through.
+func (m *Manager) Gate() (done func(), err error) {
+	m.mu.RLock()
+	gate := m.gate
+	m.mu.RUnlock()
+	if gate == nil {
+		return func() {}, nil
+	}
+	return gate()
+}
+
+func (m *Manager) runDue(ctx context.Context, now time.Time) {
+	for _, job := range m.List() {
+		if job.Enabled && isDue(job, now) {
+			m.runScheduled(ctx, job.ID)
+		}
+	}
+}
+
+func (m *Manager) runScheduled(ctx context.Context, id string) {
+	done, err := m.Gate()
+	if err != nil {
+		return
+	}
+	defer done()
+	runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	_, _ = m.RunJob(runCtx, id)
 }
 
 // Stop stops the background scheduler.

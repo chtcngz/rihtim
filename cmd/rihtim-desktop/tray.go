@@ -181,6 +181,9 @@ func (a *App) quitRequested() bool {
 // beforeClose: with the icon there and "Keep running when the window closes" on, closing the window
 // hides it; Quit Rıhtım (the tray's menu) quits, and so does a signal to stop.
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	if a.restoreBusy() {
+		return true
+	}
 	if icon := a.notificationIcon(); a.quitRequested() || icon == nil || !icon.ready() || !a.keepInTray() {
 		return false
 	}

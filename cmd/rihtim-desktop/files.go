@@ -33,6 +33,11 @@ func (a *App) ReadFile(path string) (string, error) {
 // SaveFile saves a service's text file in place: a running container sees it at once; what reads
 // it only at startup takes it on a restart.
 func (a *App) SaveFile(path, content, root string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -61,6 +66,11 @@ func (a *App) ReplaceFile(path string) (bool, error) {
 	if err != nil || from == "" {
 		return false, err
 	}
+	done, err := a.beginChange()
+	if err != nil {
+		return false, err
+	}
+	defer done()
 	if err := s.ReplaceFile(path, from); err != nil {
 		return false, err
 	}
@@ -100,6 +110,11 @@ func (a *App) CheckServiceYAMLText(name, id, text string) error {
 
 // SaveServiceYAML puts the entry back into its file; the rest of the file stays as it is.
 func (a *App) SaveServiceYAML(name, id, text, root string) error {
+	done, err := a.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -154,6 +169,11 @@ func (a *App) RecreateGateway() (string, error) {
 
 // CreateFile makes an empty file for a service: in a mounted folder, mounted anew, or an env file.
 func (a *App) CreateFile(name string, nf stack.NewFile) (string, error) {
+	done, err := a.beginChange()
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	s, err := a.current()
 	if err != nil {
 		return "", err
