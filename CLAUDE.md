@@ -19,7 +19,7 @@ Genel kurulum ve derleme için [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### CI kapısı
 
-`.github/workflows/test-gate.yml` her PR'da self-hosted runner'larda (WSL Ubuntu) çalışır ve şu
+`.github/workflows/test-gate.yml` her PR'da GitHub'ın runner'larında (`ubuntu-latest`) çalışır ve şu
 durumlarda PR'ı kırmızı yapar:
 
 - `go vet` ya da herhangi bir Go testi (`internal`, `cmd/rihtim`, `cmd/rihtim-desktop`, `tools`) ya da
