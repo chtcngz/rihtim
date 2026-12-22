@@ -41,11 +41,17 @@ function studioPeak(rows) {
 }
 
 function studioMap(rows) {
-  return studioRoutes(rows).map(({path, requests}) => {
+  const head = [__("Router"), "", __("Service"), "", __("Address"), "P95", "5xx", __("Requests")];
+  return '<div class="studio-route-head small dim">' + head.map(h => "<span>" + h + "</span>").join("") + "</div>" + studioRoutes(rows).map(({path, requests}) => {
     const stats = studioStats(requests);
-    const nodes = path.map(v => "<span>" + esc(v) + "</span>").join("<i>→</i>");
-    return '<div class="studio-route">' + nodes + "<b>×" + requests.length +
-      "</b><small>P95 " + studioTime(stats.p95) + " · 5xx " + stats.server + "</small></div>";
+    const nodes = path.every(v => v === "—") ? "<span>" + __("No route matched") + "</span><i></i><span></span><i></i><span></span>"
+      : path.map(v => "<span>" + esc(v) + "</span>").join("<i>→</i>");
+    const share = n => (100 * n / rows.length).toFixed(2) + "%";
+    const failed = requests.filter(r => studioFamily(r) === 5).length;
+    // The bar: this path's share of the traffic, its 5xx in red.
+    return '<div class="studio-route">' + nodes + "<b>" + studioShort(stats.p95) + '</b><b class="' + (failed ? "bad-text" : "") + '">' + stats.server +
+      "</b><b>" + requests.length + '</b><div class="studio-share"><i style="width:' + share(requests.length - failed) +
+      '"></i><i class="bad" style="width:' + share(failed) + '"></i></div></div>';
   }).join("");
 }
 

@@ -2,10 +2,15 @@ package stack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
 )
 
@@ -57,5 +62,44 @@ func TestAwaitStudio(t *testing.T) {
 	cancel()
 	if err := awaitStudio(done, time.Minute, time.Minute, check); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
+	}
+}
+
+// What is saved but left out of the gateway is told apart: the window must not call it in effect.
+func TestStudioSettingsNameWhatIsNotInEffect(t *testing.T) {
+	root := t.TempDir()
+	yaml := "project: p\ngateway: {port: 80, static: {accessLog: {filePath: /x}}}\nservices:\n  api: {image: x, port: 8000}\n"
+	if err := os.WriteFile(filepath.Join(root, config.FileName), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := func(name, target string, off bool) generate.StudioRule {
+		return generate.StudioRule{Name: name, Path: "/" + name, Mode: "docker", Target: target, Priority: 1, Disabled: off}
+	}
+	b, _ := json.Marshal(generate.StudioStore{Revision: 1, Current: generate.StudioPolicy{Access: true,
+		Rules: []generate.StudioRule{rule("gone", "removed", false), rule("works", "api", false), rule("off", "removed", true)}}})
+	path := generate.StudioPath(c)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.StudioSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"JSON access log", "gone"}; !slices.Equal(got.LeftOut, want) {
+		t.Errorf("left out: %q, want %q", got.LeftOut, want)
+	}
+	if r := got.Store.Current.Rules[0]; r.Disabled || r.Target != "removed" {
+		t.Errorf("the saved route is changed: %+v", r)
 	}
 }

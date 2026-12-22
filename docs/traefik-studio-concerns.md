@@ -71,13 +71,13 @@ gateway:
       format: json
 ```
 
-Traefik sekmesinden uygula. Bu işlem gateway'i yeniden oluşturur. Ardından Eklentiler → Traefik Studio → Aç yolunu izle. Bir isteği seçmek yenilemeyi durdurur. Filtre, hem listeyi hem istatistikleri değiştirir. En yeni log satırı üsttedir. Gösterilen saat isteğin UTC başlangıcıdır.
+Traefik sekmesinden uygula. Bu işlem gateway'i yeniden oluşturur. Ardından Eklentiler → Traefik Studio → Aç yolunu izle. Bir isteği seçmek okumayı durdurur, ayrıntı kapanınca okuma sürer. Filtre, hem listeyi hem istatistikleri değiştirir. En yeni log satırı üsttedir. Gösterilen saat isteğin başlangıcıdır ve bilgisayarın saat dilimindedir. UTC değeri ayrıntılarda yazar. Bugünden önceki isteklerin üstünde günü yazar.
 
 ## İkinci geliştirme turu
 
 - İlk açılışta son 200 satır alınır. Sonraki sorgular Docker'ın verdiği son log zamanından devam eder. Aynı sınır kaydı iki kez okunabilir. Konteyner, zaman ve izin verilen alanlardan üretilen kimliğin tekrar sayısı karşılaştırılır. Aynı iki isteğin ikisi de korunur.
 - Gerçek Traefik testinde ilk 100 istekten sonra yapılan 250 ek çağrı bir sonraki sorguda görüldü. İki sorgu arasında 5.000 satır aşılırsa geçmiş eksik olabilir. Log rotasyonu ve filtreler de kayba yol açabilir.
-- Ekranda en çok 5.000 istek tutulur. İstatistikler filtrelenmiş geçmişi kapsar. Gözlenen en yüksek RPS, aynı UTC saniyesinde başlayan en yüksek kayıt sayısıdır. Eksik kayıtlardan hız tahmini yapılmaz.
+- Ekranda en çok 5.000 istek tutulur. İstatistikler filtrelenmiş geçmişi kapsar. En yoğun saniye, aynı UTC saniyesinde başlayan en yüksek kayıt sayısıdır. Eksik kayıtlardan hız tahmini yapılmaz.
 - Harita gözlenen router, servis ve adres üçlülerini gruplayarak gösterir. Eksik hedefler tahmin edilmez. Harita gateway dışındaki çağrıları kapsamaz.
 - Cihazda saklama seçilirse WebView yerel deposunda Docker bağlantısı, çalışma alanı ve proje adına bağlı kayıt tutulur. Yollar şifrelenmez. Seçimi kaldırmak depodaki kopyayı siler. Geçmişi temizlemek Docker loglarını silmez.
 - GET ve HEAD için kullanıcı onayıyla yerel HTTP gateway'inde aynı yol tekrar çağrılır. Özgün Host, sorgu parametreleri, başlıklar ve gövde taşınmaz. Yönlendirme izlenmez. Host tabanlı rotalar farklı sonuç verebilir. `TestStudioRepeat` yönlendirmeyi ve desteklenmeyen isteklerin reddini doğrular.
@@ -122,6 +122,22 @@ Traefik sekmesinden uygula. Bu işlem gateway'i yeniden oluşturur. Ardından Ek
 ### Uzun yük testi
 
 `node scripts/perf/studio.mjs --soak` çıkış kodu 0 ile bitti. 48.000 ek istek altı turda gönderildi. Tur P95 değerleri 14,1–18,8 ms, çalışma kümesi 516–574 MiB aralığında kaldı ve turlar boyunca sürekli artmadı. Log dönüşü sonrasında listede son turdan 5.000 farklı istek vardı. Kapanıştan sonra okuma durdu. Bu koşu boş `middlewares` düzeltmesinden önce yapıldı. Düzeltme log okuma yoluna dokunmaz.
+
+Sürüm düzeltmelerinden sonra, arayüz turundan önce tekrarlandı ve yine 0 ile bitti. Altı turun P95 değerleri 5,9–60,9 ms, çalışma kümesi 503–576 MiB. Arayüz turundan sonra yalnızca kısa yük testi koştu ve geçti.
+
+### Arayüz turu
+
+22 Aralık 2026. Pencereler yeniden düzenlendi. Bu turda bulunan ve testi yazılan doğruluk hataları:
+
+- Az sayıda hata `0.0%`, hepsi hatalı olmayan küme `100.0%` görünüyordu. Artık `<0.1%` ve `>99.9%`.
+- `rihtim.yaml` içinden çıkarılmış servis formda boşalıyor ve sonraki Uygula'da kayboluyordu. Dışarıda kalan rota yürürlükteymiş gibi görünüyordu. `StudioSettings.LeftOut` bunları adlandırır.
+- Temizleme sorusu açıkken gelen istekler de siliniyordu. "4xx" filtresi yolu da arıyordu.
+- Ayrıntı açıkken filtre yazılınca okuma duruyordu. Elle duraklatılan okuma araçlardan dönünce başlıyordu.
+- Değişiklik yokken Uygula kapalı olduğu için süresi dolan rota yeniden başlatılamıyordu.
+
+`tests/studio.test.cjs` içindeki rastgele kullanım testi 60 tohumda 2.400 adım atar. Listeyi, istek sayısını, 5xx oranını ve P95'i log'dan ayrıca hesaplanan değerlerle karşılaştırır. Koda bilerek konan altı hatanın altısı da bu testi kırdı.
+
+`scripts/perf/studio-ui.mjs` süreli rotanın ekrandaki bitişini gerçek yanıtla da karşılaştırır. Betik, aynı anda üç kopya koşarken 6 denemenin 3'ünde kaldı. Sekmeyi yüklenmeden yeniden açıyordu ve 410 yanıtını bekliyordu, oysa rota kısa süre sonra kalkar. Düzeltmeden sonra aynı koşulda 6'da 6 geçti. Tek başına koşarken bir kez alınan ilk hatanın mesajı kaydedilmedi.
 
 ### Açık kalanlar
 

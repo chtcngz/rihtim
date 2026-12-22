@@ -215,4 +215,12 @@ services:
 		}
 		t.Fatal(err)
 	}
+	// The history says when each of its settings was applied.
+	after, err := s.StudioSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := after.Store.History[0].RevisionID; got == 0 || got != settings.Store.Revision {
+		t.Fatalf("history entry of revision %d says %d", settings.Store.Revision, got)
+	}
 }

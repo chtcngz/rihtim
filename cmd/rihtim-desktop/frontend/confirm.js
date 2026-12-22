@@ -85,7 +85,11 @@ function askConfirm(title, message, opts = {}) {
     }
 
     confirmOpen = state;
-    document.body.appendChild(back);
+    // An open <dialog> is above the whole page: the question goes into it, or it would be under it.
+    const host = [...document.querySelectorAll("dialog[open]")].pop();
+    (host || document.body).appendChild(back);
+    // Gone with its dialog, the question is a no: it must not keep the keyboard.
+    if (host) host.addEventListener("close", () => done(false), { once: true });
     window.addEventListener("keydown", onKey, true);
     back.querySelector(danger ? '[data-cf="no"]' : '[data-cf="yes"]').focus();
   });
