@@ -111,6 +111,19 @@ function pullProgressHTML(reason) {
 }
 
 // docker save's command for the image, to run on a computer that can pull it.
+// The Configuration screen's Export menu items for the offline bundle: every image the workspace
+// runs into one archive, and back on a computer that cannot pull them.
+function bundleMenuHTML() {
+  return `<button class="pop-item" data-action="export-images">
+      <span class="pt">${IC.download}${__("Export images…")}</span>
+      <span class="ps">${__("Every image the workspace runs in one .tar.gz, for a computer that cannot pull them")}</span>
+    </button>
+    <button class="pop-item" data-action="import-images">
+      <span class="pt">${IC.upload}${__("Import images…")}</span>
+      <span class="ps">${__("Load such an archive here: its images are named as the workspace asks for them")}</span>
+    </button>`;
+}
+
 function pullSaveCommand(image) {
   const file = String(image).replace(/^.*\//, "").replace(/[:@]/g, "-") + ".tar.gz";
   return `docker pull ${image} && docker save ${image} | gzip > ${file}`;

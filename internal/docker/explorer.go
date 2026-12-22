@@ -133,6 +133,22 @@ func (c *Client) ImageExists(ctx context.Context, ref string) bool {
 	return c.DoJSON(ctx, http.MethodGet, "/images/"+ref+"/json", nil, nil) == nil
 }
 
+// ImageSave writes docker save's tar of the images to w as the engine streams it (one archive, the
+// layers they share once).
+func (c *Client) ImageSave(ctx context.Context, refs []string, w io.Writer) error {
+	q := url.Values{}
+	for _, r := range refs {
+		q.Add("names", r)
+	}
+	resp, err := c.DoRaw(ctx, http.MethodGet, "/images/get?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
 // ImageLoad loads an image archive (docker save's tar, gzip-compressed or not) into the engine as
 // it is read: the archive is streamed to the engine, never held in memory. It returns the images
 // the engine says it loaded.

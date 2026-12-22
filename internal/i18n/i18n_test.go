@@ -45,6 +45,8 @@ func TestTaskTitles(t *testing.T) {
 		"Reset db (backed up, data deleted)": "Sıfırla: db (yedeklendi, veriler silindi)",
 		"AKHQ: move to port 8090":            "AKHQ: 8090 portuna taşı",
 		"Apply web's environment":            "Ortamı uygula: web",
+		"Export the images of shop":          "İmajları dışa aktar: shop",
+		"Import images into shop":            "İmajları içe al: shop",
 		"Something new":                      "Something new",
 	} {
 		if got := Task(in); got != want {

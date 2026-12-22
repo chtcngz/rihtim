@@ -2005,6 +2005,10 @@ const I18N_TR = {
   "Extension {0}": "Eklenti {0}",
   "Pulled again: {0}": "Yeniden çekme: {0}",
   "Log sizes": "Log boyutları",
+  "Export images…": "İmajları dışa aktar…",
+  "Every image the workspace runs in one .tar.gz, for a computer that cannot pull them": "Çalışma alanının çalıştırdığı tüm imajlar tek bir .tar.gz içinde, imaj çekemeyen bir bilgisayar için",
+  "Import images…": "İmajları içe al…",
+  "Load such an archive here: its images are named as the workspace asks for them": "Böyle bir arşivi buraya yükle: imajları çalışma alanının beklediği adlarla etiketlenir",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

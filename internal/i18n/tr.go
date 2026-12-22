@@ -7,6 +7,8 @@ var tr = map[string]string{
 	// Service UI images (explorer.go).
 	"The image archive of %s":                 "%s imajının arşivi",
 	"Image archives (*.tar.gz, *.tgz, *.tar)": "İmaj arşivleri (*.tar.gz, *.tgz, *.tar)",
+	"Export the workspace's images":           "Çalışma alanının imajlarını dışa aktar",
+	"The images archive to import":            "İçe alınacak imaj arşivi",
 	// The tray (internal/tray and the app's menu).
 	"%s is not answering":       "%s yanıt vermiyor",
 	"%s: no container runs":     "%s: çalışan konteyner yok",
@@ -94,6 +96,8 @@ var tr = map[string]string{
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most
 // particular first.
 var taskPatterns = []taskPattern{
+	{regexp.MustCompile(`^Export the images of (.+)$`), "İmajları dışa aktar: $1"},
+	{regexp.MustCompile(`^Import images into (.+)$`), "İmajları içe al: $1"},
 	{regexp.MustCompile(`^Turn on the profile (.+)$`), "Profili aç: $1"},
 	{regexp.MustCompile(`^Turn off the profile (.+)$`), "Profili kapat: $1"},
 	{regexp.MustCompile(`^Turn on (.+)$`), "Aç: $1"},

@@ -1804,6 +1804,7 @@ async function renderConfig(main) {
               <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
               <span class="ps">${__("Plain docker compose project that runs without Rıhtım")}</span>
             </button>
+            ${bundleMenuHTML()}
           </div>
         </div>
         <button class="btn danger" data-action="reset" title="${__("Stop the stack and delete its volumes: the database is installed afresh on the next start")}">${IC.trash}${__("Delete data…")}</button></div>
@@ -3447,6 +3448,11 @@ document.addEventListener("click", async (ev) => {
       } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }
+    case "export-images":
+    case "import-images":
+      state.cfgExportOpen = false;
+      paintCfgExport();
+      return stackTask(d.action === "export-images" ? "ExportWorkspaceImages" : "ImportWorkspaceImages");
     case "restart-stack": return openRestartModal({ stack: true });
     case "reset":
       if (await askConfirm(__("Delete the stack's data?"), __("The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say)."))) return task(__("Reset"));
