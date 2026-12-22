@@ -62,14 +62,18 @@ func (postgresProvider) BuildContainerConfig(t Target, network string) (*Contain
 	if err != nil {
 		return nil, err
 	}
+	return &ContainerConfig{Image: dataccImage, Env: postgresEnv(t, host)}, nil
+}
+
+func postgresEnv(t Target, host string) []string {
 	c := postgresConn(t, host)
-	return &ContainerConfig{Image: dataccImage, Env: []string{
+	return []string{
 		"PG_HOST=" + c.Host,
 		"PG_PORT=" + c.Port,
 		"PG_USER=" + c.User,
 		"PG_PASSWORD=" + c.Password,
 		"PG_DATABASE=" + c.Database,
-	}}, nil
+	}
 }
 
 // postgresConn is the connection, from the official image's settings, then bitnami's. Where the
@@ -163,9 +167,29 @@ func (redisProvider) BuildContainerConfig(t Target, network string) (*ContainerC
 	if err != nil {
 		return nil, err
 	}
+	return &ContainerConfig{Image: dataccImage, Env: redisEnv(t, host)}, nil
+}
+
+func redisEnv(t Target, host string) []string {
 	env := []string{"REDIS_HOST=" + host, "REDIS_PORT=" + redisPort(t)}
 	if pw := redisPassword(t); pw != "" {
 		env = append(env, "REDIS_PASSWORD="+pw)
 	}
-	return &ContainerConfig{Image: dataccImage, Env: env}, nil
+	return env
+}
+
+// CompanionEnv connects datacc to the workspace's other engine too: a PostgreSQL's datacc to its
+// Redis, a Redis' to its PostgreSQL, so that its engine switch has both at hand.
+func (dataccBase) CompanionEnv(kind string, t Target, network string) ([]string, bool) {
+	host, err := hostOn(t, network)
+	if err != nil {
+		return nil, false
+	}
+	switch kind {
+	case "postgres":
+		return postgresEnv(t, host), true
+	case "redis":
+		return redisEnv(t, host), true
+	}
+	return nil, false
 }
