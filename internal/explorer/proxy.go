@@ -171,7 +171,12 @@ func (m *Manager) tokenOK(r *http.Request) bool {
 // newReverseProxy forwards a session's requests (WebSockets and streams too) to its tool.
 func newReverseProxy(s *session) http.Handler {
 	upstream := s.upstream
+	var transport http.RoundTripper
+	if s.info.Image == agentImage {
+		transport = agentTransport{http.DefaultTransport}
+	}
 	return &httputil.ReverseProxy{
+		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
 			if s.strip {
@@ -209,7 +214,9 @@ func newReverseProxy(s *session) http.Handler {
 			h := resp.Header
 			h.Del("Set-Cookie")
 			h.Del("X-Frame-Options")
-			h.Del("Content-Security-Policy")
+			if s.info.Image != agentImage {
+				h.Del("Content-Security-Policy")
+			}
 			h.Del("Content-Security-Policy-Report-Only")
 			return nil
 		},
@@ -217,6 +224,24 @@ func newReverseProxy(s *session) http.Handler {
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			http.Error(w, "the explorer's tool does not answer: "+err.Error(), http.StatusBadGateway)
 		},
+	}
+}
+
+// A Docker port can briefly drop an idle upstream socket. Retry only
+// idempotent reads. Never replay a write after an ambiguous response.
+type agentTransport struct{ base http.RoundTripper }
+
+func (a agentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	for i := 0; ; i++ {
+		res, err := a.base.RoundTrip(req.Clone(req.Context()))
+		if err == nil || req.Method != http.MethodGet || i >= 2 || req.Context().Err() != nil {
+			return res, err
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(time.Duration(i+1) * 180 * time.Millisecond):
+		}
 	}
 }
 

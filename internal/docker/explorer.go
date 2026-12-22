@@ -186,13 +186,14 @@ func (c *Client) ImageLoad(ctx context.Context, archive io.Reader) ([]string, er
 // HelperSpec is a helper container to run: its image and settings, the network it joins and the
 // one port of it published on the engine's loopback, on a port the engine picks.
 type HelperSpec struct {
-	Name    string
-	Image   string
-	Env     []string
-	Cmd     []string
-	Labels  map[string]string
-	Network string
-	Port    string // the container's port published on 127.0.0.1 ("8080")
+	Memory, NanoCPUs int64
+	Name             string
+	Image            string
+	Env              []string
+	Cmd              []string
+	Labels           map[string]string
+	Network          string
+	Port             string // the container's port published on 127.0.0.1 ("8080")
 }
 
 // RunHelper creates and starts a helper container. It is removed by the engine once it stops
@@ -218,6 +219,13 @@ func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error)
 			"EndpointsConfig": map[string]any{spec.Network: map[string]any{}},
 		},
 	}
+	host := body["HostConfig"].(map[string]any)
+	if spec.Memory > 0 {
+		host["Memory"] = spec.Memory
+	}
+	if spec.NanoCPUs > 0 {
+		host["NanoCpus"] = spec.NanoCPUs
+	}
 	if len(spec.Cmd) > 0 {
 		body["Cmd"] = spec.Cmd
 	}
@@ -228,7 +236,12 @@ func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error)
 	var created struct {
 		ID string `json:"Id"`
 	}
-	if err := c.DoJSON(ctx, http.MethodPost, path, body, &created); err != nil {
+	// The engine finishes a create whose caller has gone, and only its answer
+	// names the container. Wait for it, so that a tool closed meanwhile is
+	// removed: the start below fails on the ended ctx.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := c.DoJSON(cctx, http.MethodPost, path, body, &created); err != nil {
 		return "", err
 	}
 	if err := c.DoJSON(ctx, http.MethodPost, "/containers/"+created.ID+"/start", nil, nil); err != nil {

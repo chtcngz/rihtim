@@ -51,11 +51,11 @@ jobs:
         run: go build -o "$RUNNER_TEMP/testgate" ./tools/testgate
 
       - name: Vet
-        run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+        run: go vet ./cmd/kafka-agent ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 
       - name: Go tests (head, with coverage)
         run: |
-          go test -count=1 ./tools/...
+          go test -count=1 ./cmd/kafka-agent ./tools/...
           go test -count=1 -covermode=set -coverprofile="$RUNNER_TEMP/head.out" ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop
 
       - name: Frontend tests

@@ -52,22 +52,39 @@ func (a *App) startExplorers(ctx context.Context) {
 // OpenExplorer opens the explorer of a running container. It answers at once; the session's
 // progress, then its address, come as explorer:status events.
 func (a *App) OpenExplorer(containerID string) (explorer.SessionInfo, error) {
-	return a.openExplorer(containerID, nil)
+	return a.openExplorer(containerID, nil, false)
 }
 
 // OpenExplorerWithLogin opens it again with a login the developer typed, where the panel asked
 // for one (phase login).
 func (a *App) OpenExplorerWithLogin(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
-	return a.openExplorer(containerID, &login)
+	return a.openExplorer(containerID, &login, false)
 }
 
-func (a *App) openExplorer(containerID string, login *explorer.Login) (explorer.SessionInfo, error) {
+func (a *App) closeKafkaAgents() {
+	if a.explorers != nil {
+		a.explorers.CloseKafkaAgents()
+	}
+}
+
+func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
+	if login == (explorer.Login{}) || login == (explorer.Login{Mechanism: login.Mechanism}) {
+		return a.openExplorer(containerID, nil, true)
+	}
+	return a.openExplorer(containerID, &login, true)
+}
+
+func (a *App) openExplorer(containerID string, login *explorer.Login, native bool) (explorer.SessionInfo, error) {
 	if a.explorers == nil {
 		return explorer.SessionInfo{}, errors.New("service explorers are unavailable")
 	}
 	ctx, cancel := a.withTimeout(20 * time.Second)
 	defer cancel()
-	s, err := a.explorers.Open(ctx, containerID, login)
+	open := a.explorers.Open
+	if native {
+		open = a.explorers.OpenKafka
+	}
+	s, err := open(ctx, containerID, login)
 	status := "ok"
 	if err != nil {
 		status = "error"
