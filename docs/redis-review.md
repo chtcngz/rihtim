@@ -153,6 +153,23 @@ O ana kadar 561 döngü tamamlandı. Her döngü pencereyi açtı, dört anahtar
 
 **İkinci deneme de geçersiz.** 83. döngüde, 2. dakika dolaylarında kırıldı. Docker günlüğüne göre o sırada Docker'ın disk klasörü ayarı değiştirildi ve motor 18:15:37'de yeniden başlatıldı. Tek yük örneği alındığı için bu denemeden sonuç çıkarılmadı. Test, Docker'ın kesintisiz açık kaldığı 25 dakikada tekrarlanmalı.
 
+**Üçüncü deneme kullanıcı isteğiyle iptal edildi.** 13,6. dakikaya kadar 812 döngü hatasız tamamlandı. Kapanış ve boşta bekleme ölçümleri alınmadı, bu yüzden geçmiş sayılmaz. İlk iki yük örneği yine ısınma sayıldı.
+
+| Ölçüm | 3,6. dk | 13,6. dk | Eğilim |
+| --- | --- | --- | --- |
+| Go heap (GC sonrası) | 1,5 MiB | 1,6 MiB | +0,6 MiB/saat |
+| Go özel bellek | 60,6 MiB | 61,9 MiB | +7,9 MiB/saat |
+| WebView2 özel bellek | 256,1 MiB | 272,3 MiB | +101 MiB/saat |
+| JS heap | 5,0 MiB | 5,3 MiB | +1,6 MiB/saat |
+| Goroutine | 10 | 10 | sabit |
+| Handle | 440 | 450 | 440–454 arasında |
+| Redis bağlantısı | 2 | 2 | sabit, ikisi de testin kendisi |
+| Container'da kalan abonelik | 0 | 0 | sabit |
+
+- Yük altında CPU ortalaması tek çekirdeğin %10,0'u oldu.
+- **WebView2 belleği bu denemede de arttı** ve on dakikada durulmadı (256,1–272,3 MiB). JS heap neredeyse sabit kaldığı için artış büyük ölçüde onun dışında. Sızıntı mı önbellek mi olduğu ayırt edilemedi.
+- Test dakikada yaklaşık 60 açma ve kapama yapar. Normal kullanımdaki artış hızı ölçülmedi.
+
 ### İlk sürümün karşılaştırma ölçümleri
 
 RedisInsight 3.12.0 ağsız container içinde arayüz açılmadan çalıştırıldı. Yaklaşık beş dakikada alınan 15 docker stats örneğinde bellek medyanı 118,6 MiB, tepe değeri 127,1 MiB, CPU medyanı %0,00 ve tepe değeri %0,69 oldu.

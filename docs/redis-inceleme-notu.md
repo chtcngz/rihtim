@@ -16,7 +16,7 @@
 
 ## Açık konular
 
-- 20 dakikalık bellek ve CPU testi tamamlanmadı. İki deneme de Docker dışarıdan durduğu için yarım kaldı. WebView2 belleğindeki artışın sızıntı olup olmadığı bilinmiyor.
+- 20 dakikalık bellek ve CPU testi tamamlanmadı. İki deneme Docker dışarıdan durduğu için yarım kaldı, üçüncüsü 13,6. dakikada iptal edildi. WebView2 belleği üçüncüde de arttı, sızıntı olup olmadığı bilinmiyor.
 - Çok büyük tekil koleksiyon elemanlarında Lua boyut kontrolünden önce sunucu belleği artabilir.
 - RedisInsight ile aynı yük altında maliyet karşılaştırması yapılmadı.
 - macOS ve Linux masaüstü ekranı, gerçek uzak sunucu gecikmesi ve paket kaybı denenmedi.
