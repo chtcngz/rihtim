@@ -1,4 +1,5 @@
-# Tests and builds on every push. Every push to main (a merge included) is a release once its tests
+# Tests and builds on every pull request commit and every push to main; a branch without a pull
+# request is built by hand (Actions → build → Run workflow). Every push to main (a merge included) is a release once its tests
 # and builds pass: the next version after the last vX.Y.Z tag, the minor one when a commit since
 # then is a feat (feat: or feat(scope):), the patch one otherwise; "[skip release]" in the title (first
 # line) of the pushed commit skips it. A v* tag pushed by hand is released as it is (a major version, say:
@@ -8,7 +9,9 @@ name: build
 
 on:
   push:
-    branches: ["**"]
+    # Not every branch: a pull request's commit would be built twice, by the push and by the pull
+    # request, and GitHub's macOS runners are scarce.
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -132,8 +135,8 @@ jobs:
           cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
           sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"
-      # Kept for a release, or a run started by hand (Actions → build → Run workflow); a push to
-      # another branch only proves the build, artifact storage being limited.
+      # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
+      # request only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
         if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
         with:
