@@ -12,6 +12,7 @@
 test-gate check fails, unless the PR has the no-tests-needed label and says why here. -->
 
 - [ ] Tests added or updated for this change (which ones: ...)
+- [ ] `gofmt -l .` prints nothing
 - [ ] `go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...`
 - [ ] `go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...`
 - [ ] `node --test 'cmd/rihtim-desktop/tests/*.test.cjs'`
