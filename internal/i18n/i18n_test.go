@@ -77,7 +77,7 @@ func TestFrontendDictionary(t *testing.T) {
 	}
 	dict := map[string]string{}
 	entry := regexp.MustCompile(`(?m)^  ("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),$`)
-	for _, m := range entry.FindAllStringSubmatch(string(data), -1) {
+	for _, m := range entry.FindAllStringSubmatch(strings.ReplaceAll(string(data), "\r\n", "\n"), -1) {
 		var k, v string
 		if json.Unmarshal([]byte(m[1]), &k) != nil || json.Unmarshal([]byte(m[2]), &v) != nil {
 			t.Fatalf("not JSON: %s", m[0])

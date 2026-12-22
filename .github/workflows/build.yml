@@ -72,7 +72,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./internal/... ./cmd/rihtim
       # Docker is on the runner: the generated compose file is checked by docker compose itself.
-      - run: go test ./internal/...
+      - run: go test ./internal/... ./cmd/kafka-agent
 
   # The local shells of the desktop app's terminal run in a Windows pseudo console (ConPTY): its
   # tests run on Windows too.
@@ -119,6 +119,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
+          go run ./tools/kafkaimage dist/tools
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
@@ -155,6 +156,7 @@ jobs:
           app="dist/Rihtim.app/Contents"
           mkdir -p "$app/MacOS" "$app/Resources"
           mv dist/rihtim-desktop "$app/MacOS/rihtim-desktop"
+          mv dist/tools "$app/Resources/tools"
           cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
           sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"

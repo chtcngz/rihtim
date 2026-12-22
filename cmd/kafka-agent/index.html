@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rıhtım Kafka</title><link rel="stylesheet" href="ui.css">
+<header>
+<div class="seg" id="views" role="group" aria-label="View"><button id="messages" class="on">Messages</button><button id="groups">Consumer groups</button><button id="monitor">Cluster</button></div>
+<span id="cluster"></span>
+<span id="mode">Read only</span>
+<button hidden id="manage">Manage…</button>
+<button id="refresh" title="Refresh cluster (r)">Refresh</button>
+</header>
+<main>
+<aside>
+<div class="find"><input type="search" id="filter" placeholder="Filter topics" aria-label="Filter topics" title="/"><button id="stars" class="icon" title="Favorites only" aria-pressed="false">★</button></div>
+<nav id="topics" aria-label="Topics"></nav>
+</aside>
+<section>
+<p id="status" role="status"></p>
+<div id="messagesView" class="view">
+<div class="title"><h2 id="name">Select a topic</h2><button id="favorite" class="icon" title="Favorite" hidden>☆</button></div>
+<div id="empty"><p>Pick a topic on the left to read its messages.</p>
+<dl><dt><kbd>/</kbd></dt><dd>Filter topics</dd><dt><kbd>n</kbd></dt><dd>Next page</dd><dt><kbd>f</kbd></dt><dd>Start or pause live view</dd><dt><kbd>r</kbd></dt><dd>Refresh cluster</dd></dl></div>
+<div id="controls" hidden>
+<div class="bar">
+<label>Partition <select id="partition"></select></label>
+<div class="join"><button id="first" title="Earliest">Earliest</button><input id="offset" placeholder="Offset" inputmode="numeric" aria-label="Offset"><button id="go">Go</button><button id="last" title="Last 50 offsets">Last 50</button></div>
+<button id="next" title="n" disabled>Next page</button>
+<button id="live" title="f" disabled>Follow</button>
+<label id="schemaLabel" hidden><input type="checkbox" id="schema"> Schema Registry</label>
+<button id="findToggle" aria-expanded="false" aria-controls="find">Search & export</button>
+</div>
+<div id="find" hidden>
+<div class="row"><span>Search</span><div class="bar"><select id="match" aria-label="Filter type"><option value="text">Text</option><option value="regex">Regex</option><option value="path">JSONPath</option></select><input id="query" placeholder="Text, regex or $.order.id" aria-label="Filter"><button id="apply">Filter this page</button><button id="all">Scan all partitions</button><button id="cancelScan" disabled>Stop scan</button></div></div>
+<div class="row"><span>Saved filter</span><div class="bar"><select id="saved" aria-label="Saved filters"></select><button id="saveFilter">Save filter</button></div></div>
+<div class="row"><span>Start time</span><div class="bar"><input id="date" type="datetime-local" step="1" aria-label="Start time"><button id="seek">Go to time</button></div></div>
+<div class="row"><span>Export</span><div class="bar"><button id="json">Export JSON</button><button id="csv">Export CSV</button></div></div>
+</div>
+<div id="scale" hidden><span id="scaleStart" title="First offset"></span><div id="track"><i id="window"></i><output id="aim" hidden></output><input id="seekbar" type="range" min="0" max="1000" aria-label="Position in the partition"></div><span id="scaleEnd" title="End offset"></span></div>
+</div>
+<div id="table" hidden>
+<div class="head"><span></span><span class="part">Partition</span><span>Offset</span><span>Time</span><span>Key</span><span class="last"><span>Value</span><button id="compare" hidden>Compare selected</button><input id="search" type="search" placeholder="Search displayed records" aria-label="Search displayed records" hidden></span></div>
+<div id="records"></div>
+</div>
+</div>
+<div id="groupsView" class="view" hidden>
+<div class="title"><h2>Consumer groups</h2></div>
+<div class="bar"><select id="groupList" aria-label="Consumer group" hidden></select><button id="lag" hidden>Refresh lag</button></div>
+<div id="history"></div>
+<div id="lagData"></div>
+</div>
+<div id="clusterView" class="view" hidden>
+<div class="title"><h2>Cluster</h2><button id="sample">Refresh metrics</button></div>
+<div id="health"></div>
+<div id="rate"></div>
+<p id="storage"></p>
+</div>
+<p id="meta"></p>
+</section></main>
+<dialog id="modal"><button id="dismiss">Close</button><div id="dialogBody"></div></dialog>
+<script src="extras.js"></script><script src="ui.js"></script><script src="scale.js"></script><script src="actions.js"></script><script src="admin.js"></script></html>

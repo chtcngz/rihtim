@@ -176,6 +176,8 @@ func toolName(p ExplorerProvider) string {
 	switch {
 	case strings.Contains(image, "datacc"):
 		return "datacc"
+	case image == agentImage:
+		return "Rihtim Kafka"
 	case strings.Contains(image, "console"):
 		return "Redpanda Console"
 	}
@@ -186,9 +188,31 @@ func toolName(p ExplorerProvider) string {
 // progress, then its URL (or what went wrong), come through OnStatus.
 // login, where given, is one the developer typed (after a PhaseLogin).
 func (m *Manager) Open(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
+	return m.open(ctx, containerID, login, false)
+}
+
+func (m *Manager) OpenKafka(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
+	return m.open(ctx, containerID, login, true)
+}
+
+func (m *Manager) open(ctx context.Context, containerID string, login *Login, native bool) (SessionInfo, error) {
 	eng, err := m.Engine()
 	if err != nil {
 		return SessionInfo{}, err
+	}
+	if native && containerID == "" {
+		if login == nil || login.Bootstrap == "" {
+			return SessionInfo{}, errors.New("bootstrap address required")
+		}
+		target := Target{Name: login.Bootstrap, ID: "external-" + randomHex(12)}
+		network := strings.TrimSpace(login.Network)
+		if network == "" {
+			network = "bridge"
+		}
+		if strings.ContainsAny(network, "/:") || network == "host" || network == "none" {
+			return SessionInfo{}, errors.New("select a Docker bridge network")
+		}
+		return m.startSession(eng, agentProvider{login: login}, target, network)
 	}
 	target, err := eng.ContainerDetailsAPI(ctx, containerID)
 	if err != nil {
@@ -201,6 +225,12 @@ func (m *Manager) Open(ctx context.Context, containerID string, login *Login) (S
 	if p == nil {
 		return SessionInfo{}, fmt.Errorf("%s runs no service Rıhtım has an explorer for", target.Name)
 	}
+	if native {
+		if p.Type() != "kafka" {
+			return SessionInfo{}, errors.New("select a Kafka container")
+		}
+		p = agentProvider{}
+	}
 	if lt, ok := p.(LoginTaker); ok && login != nil {
 		p = lt.WithLogin(*login)
 	}
@@ -208,6 +238,9 @@ func (m *Manager) Open(ctx context.Context, containerID string, login *Login) (S
 	if err != nil {
 		return SessionInfo{}, err
 	}
+	return m.startSession(eng, p, target, network)
+}
+func (m *Manager) startSession(eng Engine, p ExplorerProvider, target Target, network string) (SessionInfo, error) {
 	if _, err := m.ensureProxy(); err != nil {
 		return SessionInfo{}, err
 	}
@@ -287,7 +320,7 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		s.auth = [2]string{header, token}
 	}
 	m.setPhase(s, PhaseStarting, "Starting "+toolName(p)+"…")
-	helper, err := eng.RunHelper(ctx, docker.HelperSpec{
+	spec := docker.HelperSpec{
 		Name:    "rihtim-explorer-" + p.Type() + "-" + s.info.ID,
 		Image:   image,
 		Env:     env,
@@ -297,8 +330,14 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		Labels: map[string]string{
 			"com.rihtim.explorer.type":   p.Type(),
 			"com.rihtim.explorer.target": target.ID,
+			ownerLabel:                   thisOwner(),
 		},
-	})
+	}
+	if imageOf(p) == agentImage {
+		spec.Memory = 256 << 20
+		spec.NanoCPUs = 1_000_000_000
+	}
+	helper, err := eng.RunHelper(ctx, spec)
 	if err != nil {
 		fail(fmt.Errorf("start %s: %w", toolName(p), err))
 		return
@@ -339,6 +378,15 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	if err := waitReady(ctx, eng, helper, toolBase+"/", 2*time.Minute); err != nil {
 		fail(explain(fmt.Errorf("%s did not answer: %w", toolName(p), err)))
 		return
+	}
+	if imageOf(p) == agentImage {
+		if err := verifyAgent(ctx, toolBase, s.auth); err != nil {
+			if ap, ok := p.(agentProvider); ok && ap.login != nil && (ap.login.Bootstrap != "" || ap.login.TLSPort != "" || ap.login.Registry != "") {
+				err = fmt.Errorf("check the connection settings: %v", err)
+			}
+			fail(err)
+			return
+		}
 	}
 	if v, ok := p.(Verifier); ok {
 		m.setPhase(s, PhaseWaiting, "Connecting to "+target.Name+"…")
@@ -431,6 +479,23 @@ func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvide
 	m.mu.Unlock()
 	lock.Lock()
 	defer lock.Unlock()
+	if image == agentImage {
+		path := m.archive(archive)
+		ref, err := bundledAgent(path)
+		if err != nil {
+			return "", err
+		}
+		if !eng.ImageExists(ctx, ref) {
+			m.setPhase(s, PhaseImage, "Loading Kafka agent…")
+			if _, err := loadArchive(ctx, eng, path); err != nil {
+				return "", err
+			}
+			if !eng.ImageExists(ctx, ref) {
+				return "", errors.New("unexpected Kafka agent archive version")
+			}
+		}
+		return ref, nil
+	}
 	if eng.ImageExists(ctx, image) {
 		return image, nil
 	}
@@ -623,7 +688,7 @@ func (m *Manager) Shutdown() {
 }
 
 // CleanupOrphans removes the internal containers (InternalLabel) a run that crashed left behind,
-// keeping this run's own.
+// keeping this run's own and those of another Rıhtım still running.
 func (m *Manager) CleanupOrphans(ctx context.Context) (int, error) {
 	eng, err := m.Engine()
 	if err != nil {
@@ -633,8 +698,11 @@ func (m *Manager) CleanupOrphans(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	ours, err := othersTools(ctx, eng)
+	if err != nil {
+		return 0, err
+	}
 	m.mu.Lock()
-	ours := map[string]bool{}
 	for _, s := range m.sessions {
 		if s.helper != "" {
 			ours[s.helper] = true

@@ -38,7 +38,18 @@ func (kafkaProvider) BasePathEnv(basePath string) []string {
 	return []string{"SERVER_BASEPATH=" + basePath}
 }
 
+func controllerOnly(t Target) bool {
+	if t.Labels["strimzi.io/broker-role"] == "false" {
+		return true
+	}
+	roles := strings.ToLower(kafkaSetting(t, "PROCESS_ROLES"))
+	return strings.TrimSpace(roles) == "controller"
+}
+
 func (kafkaProvider) Detect(t Target) bool {
+	if controllerOnly(t) {
+		return false
+	}
 	if kafkaImages[imageBase(t.Image)] {
 		return true
 	}
@@ -143,11 +154,13 @@ func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 	score := func(l listener) int {
 		s := 0
 		switch {
+		case l.name == "CLIENT":
+			s += 5
 		case l.name == inter && inter != "":
 			s += 4
 		case strings.Contains(l.name, "INTERNAL"), strings.Contains(l.name, "DOCKER"), strings.Contains(l.name, "BROKER"):
 			s += 3
-		case l.name == "PLAINTEXT" || l.name == "CLIENT":
+		case l.name == "PLAINTEXT":
 			s++
 		}
 		return s
