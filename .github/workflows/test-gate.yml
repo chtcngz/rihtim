@@ -1,5 +1,6 @@
 # The test gate of pull requests (CLAUDE.md, "Testler"): every PR runs the Go tests (internal, cmd,
 # tools) and the desktop frontend's node tests, and goes red when
+#   - a Go file is not formatted with gofmt,
 #   - a test fails,
 #   - Go code changed with no Go test changed, or frontend code with no frontend test changed
 #     (the "no-tests-needed" label skips this one, for a refactor or a comment fix), or
@@ -46,6 +47,14 @@ jobs:
       # Built from the head, before the base is checked out to measure its coverage.
       - name: Build the gate
         run: go build -o "$RUNNER_TEMP/testgate" ./tools/testgate
+
+      - name: Format (gofmt)
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "::error::Not formatted, run gofmt -w on: ${files//$'\n'/ }"
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...

@@ -104,7 +104,7 @@ Every feature and every fix comes with a unit or integration test. For a bug, fi
 Run all of these before you open a pull request:
 
 ```bash
-gofmt -l internal cmd tools    # lists unformatted files: yours must not be there
+gofmt -l .    # lists unformatted files: must print nothing
 go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
@@ -133,7 +133,7 @@ CI must be green before a merge:
 
 | Check | Fails when |
 | --- | --- |
-| `test-gate` | `go vet` or a test fails; Go or frontend code changed without a test of its kind; total Go coverage drops by more than 0.1 points |
+| `test-gate` | A Go file isn't formatted with `gofmt`; `go vet` or a test fails; Go or frontend code changed without a test of its kind; total Go coverage drops by more than 0.1 points |
 | `build` | A test fails, or the app doesn't build on Windows, macOS or Linux |
 
 If a change really needs no test (comments, a rename, a refactor), say why in the description and ask a maintainer for the `no-tests-needed` label.

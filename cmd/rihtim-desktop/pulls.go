@@ -122,7 +122,7 @@ func (a *App) LoadImageArchive(image string) (string, error) {
 
 // PullSettingsView is what the Registries card shows.
 type PullSettingsView struct {
-	Settings pull.Settings `json:"settings"`
+	Settings pull.Settings  `json:"settings"`
 	Logins   []docker.Login `json:"logins"` // docker login's, other than Docker Hub
 	Path     string         `json:"path"`   // the settings file
 }
