@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,8 @@ type Engine interface {
 	HelperLogs(ctx context.Context, id string) (io.ReadCloser, error)
 	ImageSize(ctx context.Context, ref string) (int64, bool)
 	RemoveImageAPI(ctx context.Context, ref string, force bool) error
+	// ContainersFilteredAPI lists the containers the engine's filters keep (label, network…).
+	ContainersFilteredAPI(ctx context.Context, withSize bool, filters map[string][]string) ([]docker.Container, error)
 	// ImageRepoDigests are the digests the image was pulled by (none: loaded from a file without
 	// them, or built here).
 	ImageRepoDigests(ctx context.Context, ref string) ([]string, error)
@@ -72,6 +75,8 @@ type SessionInfo struct {
 	Error    string `json:"error,omitempty"`
 	// PhaseLogin: the mechanisms the service offers (Kafka SASL), where known.
 	Mechanisms []string `json:"mechanisms,omitempty"`
+	// Companions are the workspace's other services the tool opens too (Companioner), by name.
+	Companions []string `json:"companions,omitempty"`
 }
 
 // session is an open explorer: the tool's container and its place behind the proxy.
@@ -265,6 +270,13 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		return
 	}
 	env := append([]string{}, cfg.Env...)
+	if c, ok := p.(Companioner); ok {
+		more, names := m.companions(ctx, eng, p, c, target, network)
+		env = append(env, more...)
+		m.mu.Lock()
+		s.info.Companions = names
+		m.mu.Unlock()
+	}
 	if bp, ok := p.(BasePather); ok {
 		env = append(env, bp.BasePathEnv(s.basePath)...)
 	}
@@ -346,6 +358,56 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	s.info.URL = fmt.Sprintf("http://127.0.0.1:%d%s/?%s=%s", m.proxy.port, s.basePath, tokenParam, m.tokenHex)
 	m.mu.Unlock()
 	m.emit(s)
+}
+
+// companions are the connections of the target's workspace's other services the tool opens too:
+// the running containers of its compose project (else of its network, but the default bridge),
+// on the tool's network, one of each kind the provider takes but its own, the first by name.
+// Nothing found, or the engine not answering, is no error: the tool opens the target alone.
+func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider, c Companioner, target Target, network string) ([]string, []string) {
+	var filters map[string][]string
+	if proj := target.Labels["com.docker.compose.project"]; proj != "" {
+		filters = map[string][]string{"label": {"com.docker.compose.project=" + proj}}
+	} else if network != "bridge" {
+		filters = map[string][]string{"network": {network}}
+	} else {
+		return nil, nil
+	}
+	list, err := eng.ContainersFilteredAPI(ctx, false, filters)
+	if err != nil {
+		return nil, nil
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	var env, names []string
+	taken := map[string]bool{p.Type(): true}
+	for _, ct := range list {
+		if ct.ID == target.ID || ct.State != "running" {
+			continue
+		}
+		kind := DetectType(m.providers, TargetOfListed(ct))
+		if kind == "" || taken[kind] {
+			continue
+		}
+		details, err := eng.ContainerDetailsAPI(ctx, ct.ID)
+		if err != nil || !details.Running {
+			continue
+		}
+		if _, on := details.Networks[network]; !on {
+			continue
+		}
+		// The listed container told its image and ports; its environment may say otherwise.
+		if DetectType(m.providers, details) != kind {
+			continue
+		}
+		more, ok := c.CompanionEnv(kind, details, network)
+		if !ok {
+			continue
+		}
+		taken[kind] = true
+		env = append(env, more...)
+		names = append(names, details.Name)
+	}
+	return env, names
 }
 
 // toolPath is where the tool serves its UI: under the base path, or at its root (strip).

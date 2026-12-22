@@ -173,6 +173,15 @@ func TestE2EExplorers(t *testing.T) {
 			if code != 200 || !strings.Contains(body, `"database":"shop"`) {
 				t.Fatalf("xp-pg schema: %d %.300s", code, body)
 			}
+			// The workspace's Redis (on the same network) is connected in the same datacc: its
+			// engine switch needs no second panel.
+			if len(s.Companions) != 1 || s.Companions[0] != "xp-redis" {
+				t.Fatalf("xp-pg companions %v", s.Companions)
+			}
+			code, body = get(base + "api/redis/keys?pattern=*&cursor=0&count=10")
+			if code != 200 {
+				t.Fatalf("xp-pg's Redis keys: %d %.300s", code, body)
+			}
 		case "xp-redis":
 			code, body = get(base + "api/redis/keys?pattern=*&cursor=0&count=10")
 			if code != 200 {

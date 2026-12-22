@@ -61,6 +61,14 @@ type TokenAuther interface {
 	AuthToken(token string) (env []string, header string)
 }
 
+// Companioner is a provider whose tool can open more than one service at a time (datacc: a
+// PostgreSQL and a Redis): the Manager hands it the other running services of the target's
+// workspace (its compose project, else its network) it detects, one of each kind, and the tool is
+// given their connections too. ok is false for a kind it does not open.
+type Companioner interface {
+	CompanionEnv(kind string, companion Target, networkName string) (env []string, ok bool)
+}
+
 // Login is a login the developer typed, where the service's own settings hold none (or a wrong
 // one).
 type Login struct {
