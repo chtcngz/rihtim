@@ -13,6 +13,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -27,6 +28,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/natsstudio"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
@@ -36,7 +38,9 @@ import (
 // App is what the frontend calls (window.go.main.App). Long operations return at once with a task
 // id; their output and end arrive as events (task:output, task:done).
 type App struct {
-	ctx context.Context
+	natsReading atomic.Bool
+	natsStudio  natsstudio.Manager
+	ctx         context.Context
 
 	mu       sync.Mutex
 	stack    *stack.Stack
@@ -132,6 +136,7 @@ func (a *App) startup(ctx context.Context) {
 	})
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
+		a.natsStudio.Close("")
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
 			go a.explorers.CloseAll()
@@ -177,6 +182,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.natsStudio.Close("")
 	closeAllHostTerminals()
 	closeAllTerminals()
 	// The tools' containers are stopped (and so removed) before the engine's client is closed.
@@ -253,6 +259,7 @@ func (a *App) open(root string) error {
 		return err
 	}
 	a.mu.Lock()
+	a.natsStudio.Close("")
 	s.KeepVolumesOnStart = true
 	a.stack = s
 	a.settings.Workspace = s.Root
@@ -1498,6 +1505,7 @@ func runningOf(ctx context.Context, d workspaces.Deletion) []string {
 // closeWorkspace closes the open workspace: its running tasks are stopped, and no workspace is
 // open after it.
 func (a *App) closeWorkspace() {
+	a.natsStudio.Close("")
 	a.mu.Lock()
 	for _, t := range a.tasks {
 		if t.Running && t.cancel != nil {
