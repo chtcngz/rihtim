@@ -5,7 +5,7 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 
 // The log parser of app.js (its formats and parseLines), run on its own.
-const app = readFileSync(require.resolve("../frontend/app.js"), "utf8");
+const app = readFileSync(require.resolve("../frontend/app.js"), "utf8").replace(/\r\n/g, "\n");
 const from = app.indexOf("const LOG_TIME");
 const to = app.indexOf("\n}\n", app.indexOf("function parseLines(")) + 3;
 const context = vm.createContext({});

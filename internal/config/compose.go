@@ -86,8 +86,11 @@ func (c *Config) ComposeArgs(more ...string) []string {
 // ComposeEnv is the environment of a docker compose command on the project: the process's (with
 // the Docker context's), DEVELOPER set, and COMPOSE_PROFILES emptied: which services run is
 // rihtim's word (the override's profiles), not a variable's.
-func ComposeEnv() []string {
-	env := run.DockerEnv()
+func ComposeEnv() []string { return ComposeEnvOf(context.Background()) }
+
+// ComposeEnvOf is ComposeEnv on the Docker engine pinned in ctx (run.PinDocker).
+func ComposeEnvOf(ctx context.Context) []string {
+	env := run.DockerEnvOf(ctx)
 	out := make([]string, 0, len(env)+2)
 	hasDeveloper := false
 	for _, kv := range env {

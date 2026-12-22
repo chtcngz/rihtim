@@ -22,6 +22,8 @@ const extProbeTimers = {};
 let extLoadVersion = 0;
 
 function resetExtensionWorkspace() {
+  $("#studio-tools")?.close();
+  $("#traffic-studio")?.close();
   extLoadVersion++;
   EXT.list = null;
   EXT.ws = {};
@@ -205,12 +207,19 @@ function paintExtensions(main = $("#main")) {
   const keep = main.querySelector(".scroll");
   const top = keep ? keep.scrollTop : 0;
   main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("Extensions")}</h1>
-      <span class="full-name">${__("Shared services every workspace can use. They keep running when you switch workspaces.")}</span>
+      <span class="full-name">${__("Built-in tools and shared services")}</span>
       <span class="spacer"></span>
       <button class="btn icon" data-ext="refresh" title="${__("Read their state again")}">${IC.restart}</button></div></div>
     <div class="scroll">
-      <div class="ext-grid">${(EXT.list || []).map(extCard).join("")}</div>
+      <div class="ext-grid">
+        <div class="ext-card installed">
+          <div class="ext-top"><span class="ext-name">Traefik Studio</span><span class="tag">${__("Built in")}</span></div>
+          <div class="dim">${__("Inspect gateway traffic in the current Traefik workspace.")}</div>
+          <div class="row ext-acts"><button class="btn primary" id="open-studio" ${state.workspace?.gatewayKind === "traefik" ? "" : "disabled"}>${__("Open")}</button></div>
+        </div>
+        ${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
+  main.querySelector("#open-studio").onclick = openTrafficStudio;
   const sc = main.querySelector(".scroll");
   if (sc) sc.scrollTop = top;
   if (index >= 0) {

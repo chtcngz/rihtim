@@ -36,6 +36,8 @@ const (
 
 // TraefikPlan is what the gateway's static configuration came to.
 type TraefikPlan struct {
+	Policy StudioPolicy
+	Studio StudioPlan
 	Static map[string]any
 	// The entry point on the container's port 80, which the routes of rihtim.yaml are on.
 	EntryPoint string
@@ -49,6 +51,16 @@ type TraefikPlan struct {
 
 // PlanTraefik merges the project's static configuration with what rihtim needs.
 func PlanTraefik(c *config.Config) (TraefikPlan, error) {
+	plan, err := BaseTraefik(c)
+	if err != nil {
+		return plan, err
+	}
+	prepareStudio(c, &plan)
+	return plan, nil
+}
+
+// BaseTraefik lets Studio repair a stale policy after a service or entry point changes.
+func BaseTraefik(c *config.Config) (TraefikPlan, error) {
 	plan := TraefikPlan{Static: map[string]any{}}
 	if f := c.Gateway.StaticFile; f != "" {
 		data, err := os.ReadFile(c.Abs(f))

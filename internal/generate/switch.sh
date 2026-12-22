@@ -129,7 +129,9 @@ BT='`'
 # container; a service that is off has only the former.
 upstream_of() {
   up="$1" port="$2"
-  if [ "$port" != 0 ] && listening "$port"; then
+  if [ "$up" != "-" ] && parallel_service "$name"; then
+    echo "$up"
+  elif [ "$port" != 0 ] && listening "$port"; then
     echo "http://$HOST:$port"
   elif [ "$up" != "-" ]; then
     echo "$up"
@@ -248,7 +250,32 @@ for entry in ${SWITCH_SERVICES:-}; do
   echo "$started" > "$WORK/${entry%%=*}.seen"
 done
 
+parallel_service() {
+  [ -f /state/studio.yml ] && grep -Fxq "# parallel $1" /state/studio.yml
+}
+
+sync_studio() {
+  [ "${GATEWAY_KIND:-}" = traefik ] && [ -d "$ROUTES_DIR" ] || return 0
+  dest="$ROUTES_DIR/rihtim-studio.yml"
+  if [ -f /state/studio.yml ]; then
+    # A timed router occupies a single generated line. When the last one
+    # expires, omit the empty routers key so other providers keep working.
+    awk -v now="$(date +%s)" '
+      /^    routers:$/ { pending=1; next }
+      /^        studio-[a-z0-9-]+: .* # until [0-9]+$/ && $NF+0 <= now { next }
+      pending { if (/^        /) print "    routers:"; pending=0 }
+      { print }
+    ' /state/studio.yml > "$WORK/studio.yml" || return 1
+    cmp -s "$WORK/studio.yml" "$dest" || {
+      cp "$WORK/studio.yml" "$dest.new" && mv "$dest.new" "$dest"
+    }
+  elif [ -f "$dest" ]; then
+    rm -f "$dest"
+  fi
+}
+
 while true; do
+  sync_studio
   sync_user_dynamic
   write_routes
   now="$(date +%s)"
@@ -266,7 +293,7 @@ while true; do
     esac
     seen="$(cat "$WORK/$service.seen")"
 
-    if listening "$port"; then
+    if ! parallel_service "$service" && listening "$port"; then
       echo "$now" > "$WORK/$service.seen"
       [ "$up" = yes ] && act "$service" "$id" stop "a process on the host listens on port $port"
     elif pinned "$service"; then

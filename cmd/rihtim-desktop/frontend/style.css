@@ -3,6 +3,56 @@
 @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-style: normal; font-display: block; src: local("JetBrains Mono"), local("JetBrainsMono-Regular"), url("vendor/fonts/JetBrainsMono-Regular.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; font-style: normal; font-display: block; src: local("JetBrains Mono Bold"), local("JetBrainsMono-Bold"), url("vendor/fonts/JetBrainsMono-Bold.woff2") format("woff2"); }
 
+#studio-tools [hidden] { display: none; }
+#studio-tools {
+  margin: auto; width: min(1150px, 94vw); height: 89vh; padding: 22px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+}
+#studio-tools[open] { display: flex; flex-direction: column; gap: 12px; }
+#studio-tools::backdrop { background: #0009; }
+#studio-tools .studio-content { overflow: auto; flex: 1; padding: 0 10px 10px 0; }
+#studio-tools .studio-message { overflow: auto; max-height: 100px; white-space: pre-wrap; }
+#studio-tools .studio-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 10px; }
+#studio-tools .row { flex-wrap: wrap; gap: 10px; }
+#studio-tools details { padding: 12px; background: var(--panel-2); border-radius: 9px; margin: 10px 0; }
+#studio-tools summary { cursor: pointer; color: var(--accent); overflow-wrap: anywhere; }
+#studio-tools details[open] summary { margin-bottom: 12px; }
+#studio-tools label { color: var(--muted); font-size: 12px; }
+#studio-tools label:not(.studio-check) :is(input:not([type=checkbox]),select,textarea) {
+  display: block; width: 100%; margin: 4px 0 8px; border: 1px solid var(--border); padding: 8px;
+  background: var(--bg); color: var(--text); border-radius: 6px;
+}
+#studio-tools pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#studio-tools textarea { font-family: "JetBrains Mono", monospace; resize: vertical; }
+#studio-tools .studio-span { padding: 8px 0; overflow-wrap: anywhere; }
+#studio-tools .studio-track { background: var(--bg); position: relative; height: 7px; margin-top: 5px; }
+#studio-tools .studio-track i { position: absolute; background: var(--accent); height: 100%; min-width: 2px; }
+#traffic-studio {
+  margin: auto; width: min(1080px, 92vw); height: 82vh; padding: 22px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px;
+}
+#traffic-studio[open] { display: flex; flex-direction: column; gap: 12px; }
+#traffic-studio::backdrop { background: #0008; }
+#traffic-studio .studio-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+#traffic-studio .studio-stats div { background: var(--raised); padding: 10px; border-radius: 8px; }
+#traffic-studio strong { display: block; font-size: 17px; }
+#traffic-studio [hidden] { display: none; }
+#traffic-studio .studio-list { flex: 1; overflow: auto; min-height: 80px; }
+#traffic-studio .studio-route { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto; gap: 10px; align-items: center; padding: 9px; }
+#traffic-studio .studio-route span { background: var(--raised); padding: 10px; border-radius: 6px; overflow-wrap: anywhere; }
+#traffic-studio .studio-route i { color: var(--accent); }
+#traffic-studio .studio-route small { grid-column: 1 / -1; color: var(--muted); }
+#traffic-studio .studio-list button {
+  display: grid; grid-template-columns: 105px 70px 1fr 40px 100px 22%; gap: 8px;
+  width: 100%; min-width: 630px; padding: 9px; text-align: left; color: inherit;
+  background: transparent; border: 0; border-bottom: 1px solid var(--border); cursor: pointer;
+}
+#traffic-studio .studio-list button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#traffic-studio .studio-list button:is(:hover, :focus) { background: var(--raised); }
+#traffic-studio .studio-detail:not([hidden]) {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px; background: var(--bg);
+  overflow-wrap: anywhere; overflow: auto; max-height: 38%; border-radius: 8px;
+}
 :root {
   color-scheme: dark;
   --bg: #0f1115;

@@ -149,6 +149,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			return "", nil, err
 		}
 		warnings = append(warnings, plan.Warnings...)
+		plan.studioServices(c, services)
 		if c.Gateway.Service != "" {
 			services[gateway] = traefikOverride(c, plan, gatewayHash)
 		} else {
@@ -189,7 +190,10 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			}
 		}
 		sort.Strings(networks[1:])
-		for _, name := range []string{gateway, c.SwitchName()} {
+		for _, name := range []string{gateway, c.SwitchName(), StudioAgent, StudioTrace} {
+			if (name == StudioAgent || name == StudioTrace) && c.Service(name) != nil {
+				continue
+			}
 			if svc, ok := services[name].(map[string]any); ok {
 				svc["networks"] = networks
 			}
