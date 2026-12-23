@@ -4,114 +4,161 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/chtcngz/rihtim/internal/config"
-	"github.com/chtcngz/rihtim/internal/run"
-	"github.com/chtcngz/rihtim/internal/state"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
-func TestSchemaResolution(t *testing.T) {
-	b, e := expandPaths(`{"paths":{"/demo":{"post":{"requestBody":{"$ref":"#/components/requestBodies/data"}}}},"components":{"requestBodies":{"data":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/a~1b"}}}}},"schemas":{"a/b":{"allOf":[{"type":"object","properties":{"child":{"$ref":"#/components/schemas/a~1b"}}}],"example":{"$ref":"literal"}}}}}`)
-	if e != nil || !strings.Contains(string(b), "x-rihtim-recursive") || !strings.Contains(string(b), "literal") {
-		t.Fatal(e, string(b))
+func TestReadMembers(t *testing.T) {
+	c := &config.Config{Services: config.Services{{Name: "api"}, {Name: "db"}}}
+	one := func(id, service, status, mode, oneoff string) string {
+		return fmt.Sprintf(`{"Id":%q,"Image":"sha256:1","State":{"Status":%q,"StartedAt":"2026-12-23T10:00:00.5Z"},"HostConfig":{"NetworkMode":%q},
+			"Config":{"Env":["A=1"],"Labels":{"com.docker.compose.service":%q,"com.docker.compose.oneoff":%q}},
+			"NetworkSettings":{"Networks":{"n":{"IPAddress":"172.18.0.2","NetworkID":"net"}}}}`, id, status, mode, service, oneoff)
 	}
-	for _, ref := range []string{"https://remote/schema", "#/missing"} {
-		if _, e = expandPaths(fmt.Sprintf(`{"paths":{"test":{"$ref":%q}}}`, ref)); e == nil {
-			t.Fatal("accepted", ref)
-		}
+	// A service in a crash loop, a one-off run and one that is no service do not get in the way.
+	ms, err := readMembers("["+strings.Join([]string{one("2", "api", "running", "n", "False"), one("1", "db", "running", "host", ""),
+		one("3", "db", "restarting", "n", ""), one("4", "db", "running", "n", "True"), one("5", "gone", "running", "n", "")}, ",")+"]", c)
+	if err != nil || len(ms) != 2 {
+		t.Fatal(ms, err)
+	}
+	if db := ms[0]; db.Name != "db" || !db.Shared || len(db.IP) != 0 {
+		t.Fatal(db)
+	}
+	if api := ms[1]; api.Name != "api" || api.Shared || api.IP["net"] != "172.18.0.2" || api.Env[0] != "A=1" || api.Started.IsZero() {
+		t.Fatal(api)
+	}
+	if _, err := only(append(ms, ms[1]), "api"); err == nil {
+		t.Fatal("two containers taken for one")
+	}
+	if _, err := only(ms, "web"); err == nil {
+		t.Fatal("no container taken for one")
 	}
 }
-func TestDockerObservations(t *testing.T) {
+
+func TestConnections(t *testing.T) {
+	api := member{ID: "1", Name: "api", IP: map[string]string{"net": "172.18.0.2"}}
+	ms := []member{api, {ID: "2", Name: "db", IP: map[string]string{"net": "172.18.0.3"}}, {ID: "3", Name: "far", IP: map[string]string{"other": "172.18.0.4"}}}
+	// local, remote, state: 5432 is 1538, 8080 is 1F90.
+	table := `  sl  local_address rem_address   st
+   0: 00000000:1F90 00000000:0000 0A
+   1: 020012AC:C001 030012AC:1538 01
+   2: 020012AC:C002 030012AC:1538 01
+   3: 020012AC:1F90 030012AC:D001 01
+   4: 020012AC:C003 040012AC:1538 01
+   5: 020012AC:C004 030012AC:1538 06
+   6: 0100007F:C005 030012AC:1539 01
+   7: 0000000000000000FFFF0000020012AC:C006 0000000000000000FFFF0000030012AC:1F90 01
+   8: broken`
+	// Two to one port are one; an incoming one, another network's, a closed one and loopback are none.
+	want := []Observation{{"api", "db", 5432}, {"api", "db", 8080}}
+	if got := connections(table, api, ms); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestE2EContainers(t *testing.T) {
+	if docker.DefaultManager().ActiveClient() == nil {
+		t.Skip("no Docker engine")
+	}
+	image := ""
+	for _, i := range []string{"alpine:3.22", "alpine:3.20", "alpine:latest"} {
+		if exec.Command("docker", "image", "inspect", i).Run() == nil {
+			image = i
+			break
+		}
+	}
+	if image == "" {
+		if out, err := exec.Command("docker", "pull", "alpine:3.22").CombinedOutput(); err != nil {
+			t.Skipf("no Alpine image: %s", out)
+		}
+		image = "alpine:3.22"
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	d := engine{run.DockerEnv()}
-	if _, e := d.query(ctx, "image", "inspect", "alpine:3.20"); e != nil {
-		t.Skip("no cached Alpine")
-	}
-	if _, e := d.query(ctx, "compose", "version"); e != nil {
-		t.Skip("no compose")
-	}
 	root := t.TempDir()
-	proj := fmt.Sprintf("rihtim-lab-%d", time.Now().UnixNano())
-	c := &config.Config{Root: root, Project: proj, Compose: &config.ComposeProject{}, Services: config.Services{
-		{Name: "server", Port: 8888}, {Name: "client", Env: config.Pairs{{Key: "MODE", Value: "before"}}},
+	project := fmt.Sprintf("rihtim-lab-%d", time.Now().UnixNano())
+	c := &config.Config{Root: root, Project: project, Services: config.Services{
+		{Name: "server", Port: 8888}, {Name: "broken"},
+		{Name: "client", Env: config.Pairs{{Key: "MODE", Value: "before"}, {Key: "SAME", Value: "x"}, {Key: "ADDED", Value: "since"}}},
 	}}
-	file := `services:
+	file := filepath.Join(root, "compose.yaml")
+	text := strings.ReplaceAll(`services:
   server:
-    image: alpine:3.20
+    image: IMAGE
+    init: true
     command: ["nc","-lk","-p","8888","-e","/bin/cat"]
   client:
-    image: alpine:3.20
-    environment:
-      MODE: before
-    command: ["sleep","120"]
-networks:
-  default:
-    internal: true
-`
-	if e := os.WriteFile(filepath.Join(root, "compose.yaml"), []byte(file), 0600); e != nil {
-		t.Fatal(e)
+    image: IMAGE
+    init: true
+    environment: { MODE: started, SAME: x }
+    command: ["sh","-c","sleep 600 | nc server 8888"]
+    depends_on: [server]
+  broken:
+    image: IMAGE
+    restart: always
+    command: ["false"]
+`, "IMAGE", image)
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		if _, e := d.query(clean, append(c.ComposeArgs(), "down", "--timeout", "1")...); e != nil {
-			t.Error(e)
+	compose := func(args ...string) *exec.Cmd {
+		return exec.Command("docker", append([]string{"compose", "-p", project, "-f", file}, args...)...)
+	}
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("no Docker Compose")
+	}
+	t.Cleanup(func() { _ = compose("down", "-v", "--timeout", "1").Run() })
+	if out, err := compose("up", "-d").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	rows, err := CompareContainer(ctx, c, state.State{}, "client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// PATH is the image's own: nobody configured it.
+	want := []Variable{{"ADDED", masked, absent, oneSided, ""}, {"MODE", masked, masked, different, ""}, {"SAME", masked, masked, equal, ""}}
+	got := slices.DeleteFunc(rows, func(v Variable) bool { return v.Key == "HOSTNAME" })
+	if !slices.Equal(got, want) {
+		t.Fatal(rows)
+	}
+
+	// broken goes on restarting, which must not stop the others from being read.
+	var links []Observation
+	for range 20 {
+		if links, err = Observe(ctx, c, "client"); err == nil && len(links) > 0 {
+			break
 		}
-	})
-	if _, e := d.query(ctx, append(c.ComposeArgs(), "up", "-d", "--pull", "never")...); e != nil {
-		t.Fatal(e)
+		time.Sleep(250 * time.Millisecond)
 	}
-	ms, e := d.members(ctx, c)
-	if e != nil {
-		t.Fatal(e)
+	if err != nil || !slices.Equal(links, []Observation{{"client", "server", 8888}}) {
+		t.Fatal(links, err)
 	}
-	client, e := unique(ms, "client")
-	if e != nil {
-		t.Fatal(e)
+	if back, err := Observe(ctx, c, "server"); err != nil || len(back) != 0 {
+		t.Fatal("an incoming connection counted as the server's", back, err)
 	}
-	report := fmt.Sprintf(`{"Service":"client","At":%q,"Values":{"MODE":"after","PRIVATE":"secret-value"}}`, time.Now().UTC().Format(time.RFC3339Nano))
-	if _, e = d.query(ctx, "exec", client.ID, "sh", "-ec", `mkdir -p /run/rihtim; printf %s "$1" >/run/rihtim/environment.json`, "sh", report); e != nil {
-		t.Fatal(e)
+
+	if _, err := CompareReport(ctx, c, state.State{}, "client"); err == nil || !strings.Contains(err.Error(), reportFile) {
+		t.Fatal(err)
 	}
-	rows, e := Report(ctx, c, state.State{}, "client")
-	data, _ := json.Marshal(rows)
-	if e != nil || len(rows) != 2 || rows[0].Comparison != "different" || strings.Contains(string(data), "secret-value") {
-		t.Fatal(rows, e)
+	m, err := running(ctx, c, "client")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, e = d.query(ctx, "exec", "-d", client.ID, "sh", "-c", "sleep 25 | nc server 8888"); e != nil {
-		t.Fatal(e)
+	report, _ := json.Marshal(report{Service: "client", At: time.Now().UTC(), Values: map[string]string{"MODE": "before"}})
+	if out, err := exec.Command("docker", "exec", m.ID, "sh", "-ec", `mkdir -p /run/rihtim; printf %s "$1" >`+reportFile, "sh", string(report)).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
-	time.Sleep(350 * time.Millisecond)
-	links, e := Observe(ctx, c, "client")
-	if e != nil || len(links) != 1 || links[0].Target != "server" || links[0].Port != 8888 {
-		raw, _ := d.query(ctx, "exec", client.ID, "cat", "/proc/net/tcp", "/proc/net/tcp6")
-		t.Log(ms, raw)
-		t.Fatal(links, e)
+	if rows, err := CompareReport(ctx, c, state.State{}, "client"); err != nil || len(rows) != 1 || rows[0].Comparison != equal {
+		t.Fatal(rows, err)
 	}
-	t.Run("relay", func(t *testing.T) {
-		arch, _ := d.query(ctx, "image", "inspect", "--format", "{{.Architecture}}", "alpine:3.20")
-		if _, e := relayFiles.ReadFile("relaybin/linux-" + arch); e != nil {
-			t.Skip("build native relay before Docker test")
-		}
-		var p Proxy
-		defer p.Stop()
-		s, e := p.StartDocker(ctx, c, "server", 8888, Fault{Source: "client", Docker: true, Seconds: 20, DelayMS: 250, KiB: 64})
-		if e != nil {
-			t.Fatal(e)
-		}
-		start := time.Now()
-		got, e := d.query(ctx, "exec", client.ID, "sh", "-ec", "echo hello | nc -w 2 127.0.0.1 "+strings.TrimPrefix(s.Address, "127.0.0.1:"))
-		if e != nil || got != "hello" || time.Since(start) < 250*time.Millisecond {
-			t.Fatal(got, e)
-		}
-		p.Stop()
-		if _, e = d.query(ctx, "exec", client.ID, "nc", "-z", "-w", "2", "127.0.0.1", strings.TrimPrefix(s.Address, "127.0.0.1:")); e == nil {
-			t.Fatal("relay still active")
-		}
-	})
 }

@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 type Request struct {
@@ -20,167 +23,190 @@ type Request struct {
 	HTTPS                     bool
 	Headers                   map[string]string
 }
+
 type Response struct {
 	Status int
 	Body   string
 }
+
 type Parameter struct {
 	Schema   json.RawMessage
 	Name, In string
 	Required bool
 }
+
 type Endpoint struct {
 	BodySchema            string
-	Responses             map[string]string
+	Responses             map[string]string // the schema by status
 	Method, Path, Summary string
 	Parameters            []Parameter
 }
+
 type Spec struct {
-	Path       string
+	Path       string // where the document was found
 	Operations []Endpoint
+	Skipped    int // operations the document writes wrongly
 }
+
+const (
+	bodyLimit     = 1 << 20
+	responseLimit = 2 << 20
+	documentLimit = 16 << 20
+	callTime      = 30 * time.Second
+	discoverTime  = 5 * time.Second // for each place looked in
+)
 
 var methods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 
-func Call(ctx context.Context, port int, r Request) (Response, error) {
-	return call(ctx, port, r, nil)
+// documentPaths is where the usual libraries serve their OpenAPI document as JSON.
+var documentPaths = []string{
+	"/v3/api-docs",             // springdoc
+	"/openapi.json",            // FastAPI and others
+	"/swagger/v1/swagger.json", // Swashbuckle
+	"/openapi/v1.json",         // ASP.NET Core 9
+	"/swagger.json",
+	"/api-json",         // NestJS
+	"/swagger/doc.json", // swaggo
+	"/v2/api-docs",      // springfox
 }
-func call(ctx context.Context, port int, r Request, tlsConfig *tls.Config) (Response, error) {
-	if port < 1 || port > 65535 || !slices.Contains(methods, r.Method) || !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || strings.ContainsAny(r.Path, "\\#\r\n{}") || len(r.Path) > 8192 || len(r.Body) > 1<<20 || len(r.Token) > 8192 || strings.ContainsAny(r.Token, "\r\n") {
-		return Response{}, errors.New("invalid method, path, token or request size")
+
+// ownHeaders are set by the client itself: another Host would name another target.
+var ownHeaders = []string{"Host", "Connection", "Content-Length", "Transfer-Encoding", "Upgrade", "Te", "Trailer", "Keep-Alive", "Proxy-Connection", "Proxy-Authorization"}
+
+// Call sends one request to 127.0.0.1 at port. A redirect is given as it is, not followed.
+func Call(ctx context.Context, port int, r Request) (Response, error) {
+	return call(ctx, port, r, nil, responseLimit)
+}
+
+func call(ctx context.Context, port int, r Request, tlsConfig *tls.Config, limit int64) (Response, error) {
+	if port < 1 || port > 65535 || !slices.Contains(methods, r.Method) {
+		return Response{}, errors.New(i18n.T("Check the request's method and port"))
+	}
+	if !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || strings.ContainsAny(r.Path, "\\#\r\n{}") || len(r.Path) > 8192 {
+		return Response{}, errors.New(i18n.T("Check the request's path"))
 	}
 	if _, err := url.ParseRequestURI(r.Path); err != nil {
-		return Response{}, errors.New("invalid request path")
+		return Response{}, errors.New(i18n.T("Check the request's path"))
 	}
-	scheme := "http"
-	if r.HTTPS {
-		scheme = "https"
+	if len(r.Body) > bodyLimit {
+		return Response{}, errors.New(i18n.T("The request's body is larger than 1 MiB"))
 	}
-	target := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, r.Path)
-	req, err := http.NewRequestWithContext(ctx, r.Method, target, strings.NewReader(r.Body))
+	headers, err := headersOf(r)
 	if err != nil {
-		return Response{}, errors.New("invalid request")
+		return Response{}, err
 	}
-	if r.Body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if r.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+r.Token)
-	}
-	if len(r.Headers) > 32 {
-		return Response{}, errors.New("too many headers")
-	}
-	seenHeaders := map[string]bool{}
-	for name, value := range r.Headers {
-		k := http.CanonicalHeaderKey(name)
-		if seenHeaders[k] {
-			return Response{}, errors.New("duplicate header name")
+	ctx, cancel := context.WithTimeout(ctx, callTime)
+	defer cancel()
+	res, err := send(ctx, port, r, headers, tlsConfig)
+	// A development certificate is often for localhost alone. The handshake failed: nothing of the
+	// request was sent yet.
+	var cert *tls.CertificateVerificationError
+	if errors.As(err, &cert) {
+		named := &tls.Config{}
+		if tlsConfig != nil {
+			named = tlsConfig.Clone()
 		}
-		seenHeaders[k] = true
-		if (!strings.HasPrefix(k, "X-") && k != "Accept" && k != "Content-Type" && k != "If-Match" && k != "If-None-Match" && k != "Idempotency-Key") || len(k) > 128 || len(value) > 4096 || strings.ContainsAny(value, "\r\n") {
-			return Response{}, errors.New("unsupported request header")
+		named.ServerName = "localhost"
+		if again, err2 := send(ctx, port, r, headers, named); err2 == nil {
+			res, err = again, nil
 		}
-		req.Header.Set(k, value)
 	}
-	client := http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{TLSClientConfig: tlsConfig, DisableKeepAlives: true, MaxResponseHeaderBytes: 65536}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
 	if err != nil {
-		return Response{}, errors.New("local HTTP request failed or timed out")
+		return Response{}, explain(err, port)
 	}
 	defer res.Body.Close()
-	const limit = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(data) > limit || !utf8.Valid(data) {
-		return Response{}, errors.New("incomplete, binary or oversized response (2 MiB limit)")
+	switch {
+	case err != nil:
+		return Response{}, explain(err, port)
+	case int64(len(data)) > limit:
+		return Response{}, errors.New(i18n.F("HTTP %d: the response is larger than %d MiB", res.StatusCode, limit>>20))
+	case !utf8.Valid(data):
+		return Response{}, errors.New(i18n.F("HTTP %d: the response is not text", res.StatusCode))
 	}
 	return Response{res.StatusCode, string(data)}, nil
 }
 
-func Discover(ctx context.Context, port int) (Spec, error) {
-	return DiscoverWith(ctx, port, false)
+func headersOf(r Request) (http.Header, error) {
+	out := http.Header{}
+	if r.Body != "" {
+		out.Set("Content-Type", "application/json")
+	}
+	if len(r.Token) > 8192 || strings.ContainsAny(r.Token, "\r\n") {
+		return nil, errors.New(i18n.T("Check the token"))
+	}
+	if r.Token != "" {
+		out.Set("Authorization", "Bearer "+r.Token)
+	}
+	if len(r.Headers) > 32 {
+		return nil, errors.New(i18n.T("Too many headers: 32 at most"))
+	}
+	seen := map[string]bool{}
+	for name, value := range r.Headers {
+		k := http.CanonicalHeaderKey(name)
+		if k == "" || seen[k] || slices.Contains(ownHeaders, k) || len(k) > 128 || len(value) > 8192 || strings.ContainsAny(name+value, "\r\n") {
+			return nil, errors.New(i18n.F("The header %s cannot be sent", name))
+		}
+		seen[k] = true
+		out.Set(k, value)
+	}
+	return out, nil
 }
 
-func DiscoverWith(ctx context.Context, port int, https bool) (Spec, error) {
-	for _, path := range []string{"/v3/api-docs", "/openapi.json", "/swagger.json", "/v2/api-docs"} {
-		res, err := Call(ctx, port, Request{Method: "GET", Path: path, HTTPS: https})
-		if err != nil || res.Status != 200 {
-			continue
-		}
-		var doc struct {
-			OpenAPI, Swagger, BasePath string
-			Paths                      map[string]map[string]json.RawMessage
-		}
-		if json.Unmarshal([]byte(res.Body), &doc) != nil || doc.Paths == nil {
-			continue
-		}
-		base := ""
-		if doc.Swagger == "2.0" {
-			base = strings.TrimSuffix(doc.BasePath, "/")
-		} else if !strings.HasPrefix(doc.OpenAPI, "3.") {
-			continue
-		}
-		out := Spec{path, []Endpoint{}}
-		expanded, e := expandPaths(res.Body)
-		if e != nil {
-			return Spec{}, e
-		}
-		doc.Paths = nil
-		if json.Unmarshal(expanded, &doc.Paths) != nil {
-			return Spec{}, errors.New("invalid resolved paths")
-		}
-		for p, ops := range doc.Paths {
-			if !strings.HasPrefix(p, "/") {
-				continue
-			}
-			for _, method := range methods {
-				raw, ok := ops[strings.ToLower(method)]
-				if !ok {
-					continue
-				}
-				var op *struct {
-					Summary     string
-					Parameters  []Parameter
-					RequestBody bodySchema
-					Responses   map[string]struct {
-						Schema  json.RawMessage
-						Content map[string]mediaSchema
-					}
-				}
-				if json.Unmarshal(raw, &op) != nil || op == nil {
-					return Spec{}, errors.New("invalid OpenAPI operation")
-				}
-				var shared []Parameter
-				if raw, ok := ops["parameters"]; ok && json.Unmarshal(raw, &shared) != nil {
-					return Spec{}, errors.New("invalid OpenAPI parameters")
-				}
-				var params []Parameter
-				body := schemaText(nil, op.RequestBody)
-				responses := map[string]string{}
-				for code, resp := range op.Responses {
-					responses[code] = schemaText(resp.Schema, bodySchema{resp.Content})
-				}
-				seen := map[string]bool{}
-				for _, v := range append(op.Parameters, shared...) {
-					if v.In == "body" && body == "" {
-						body = string(v.Schema)
-					}
-					key := v.In + "\x00" + v.Name
-					if v.Name == "" || seen[key] || (v.In != "path" && v.In != "query" && v.In != "header") {
-						continue
-					}
-					seen[key] = true
-					params = append(params, v)
-				}
-				out.Operations = append(out.Operations, Endpoint{Method: method, Path: base + p, Summary: op.Summary, Parameters: params, BodySchema: body, Responses: responses})
-			}
-		}
-		slices.SortFunc(out.Operations, func(a, b Endpoint) int {
-			if a.Path == b.Path {
-				return strings.Compare(a.Method, b.Method)
-			}
-			return strings.Compare(a.Path, b.Path)
-		})
-		return out, nil
+func send(ctx context.Context, port int, r Request, headers http.Header, tlsConfig *tls.Config) (*http.Response, error) {
+	scheme := "http"
+	if r.HTTPS {
+		scheme = "https"
 	}
-	return Spec{}, errors.New("no supported OpenAPI JSON found on this local HTTP port")
+	req, err := http.NewRequestWithContext(ctx, r.Method, fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, r.Path), strings.NewReader(r.Body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header = headers.Clone()
+	// No proxy: the target is this machine.
+	client := http.Client{
+		Transport:     &http.Transport{TLSClientConfig: tlsConfig, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return client.Do(req)
+}
+
+// explain tells what went wrong without the URL, whose query may hold a secret.
+func explain(err error, port int) error {
+	var cert *tls.CertificateVerificationError
+	var op *net.OpError
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.As(err, &cert):
+		return errors.New(i18n.T("This computer does not trust the service's certificate for 127.0.0.1 or localhost"))
+	case errors.As(err, &op) && op.Op == "dial":
+		return errors.New(i18n.F("Nothing answers on 127.0.0.1:%d", port))
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return errors.New(i18n.T("No answer in time. The service may still have done what was asked"))
+	}
+	var u *url.Error
+	if errors.As(err, &u) {
+		err = u.Err
+	}
+	return errors.New(i18n.F("The request failed: %s", err.Error()))
+}
+
+// Discover looks for the service's OpenAPI document and lists its operations.
+func Discover(ctx context.Context, port int, https bool) (Spec, error) {
+	for i, path := range documentPaths {
+		one, cancel := context.WithTimeout(ctx, discoverTime)
+		res, err := call(one, port, Request{Method: "GET", Path: path, HTTPS: https}, nil, documentLimit)
+		cancel()
+		if err != nil && i == 0 {
+			return Spec{}, err // nothing there, or not HTTP: the other places are no better
+		}
+		if err != nil || res.Status != http.StatusOK {
+			continue
+		}
+		if spec, ok := readSpec(res.Body); ok {
+			spec.Path = path
+			return spec, nil
+		}
+	}
+	return Spec{}, errors.New(i18n.T("No OpenAPI document in JSON was found at the usual addresses. You can still write a path yourself"))
 }

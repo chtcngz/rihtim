@@ -5,123 +5,239 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-func diagnostics(c *config.Config, p config.Pair) string {
-	key := strings.ToUpper(p.Key)
-	val := strings.TrimSpace(p.Value)
+// The words of a comparison; the window translates them.
+const (
+	absent, empty, masked       = "absent", "empty", "••••"
+	equal, different, oneSided  = "equal", "different", "one side only"
+	warnUnresolved, warnPort    = "possible unresolved variable", "expected a TCP/UDP port"
+	warnURL, warnEmptyHost      = "invalid HTTP URL", "empty host"
+	warnLoopback, warnOtherHost = "loopback inside container", "host outside known services"
+)
+
+// reportFile is where a process may write its own environment, for the live comparison.
+const reportFile = "/run/rihtim/environment.json"
+
+func mask(value string, present bool) string {
+	if !present {
+		return absent
+	}
+	if value == "" {
+		return empty
+	}
+	return masked
+}
+
+// diagnostics is a hint on a container's variable; "" when nothing looks wrong.
+func diagnostics(hosts map[string]string, key, value string) string {
+	key, val := strings.ToUpper(key), strings.TrimSpace(value)
 	if strings.Contains(val, "${") {
-		return "possible unresolved variable"
+		return warnUnresolved
 	}
 	if key == "PORT" || strings.HasSuffix(key, "_PORT") {
-		n, e := strconv.Atoi(val)
-		if e != nil || n < 1 || n > 65535 {
-			return "expected a TCP/UDP port"
+		if n, err := strconv.Atoi(val); err != nil || n < 1 || n > 65535 {
+			return warnPort
 		}
 	}
 	if strings.HasSuffix(key, "_URL") && (strings.HasPrefix(val, "http://") || strings.HasPrefix(val, "https://")) {
-		u, e := url.Parse(val)
-		if e != nil || u.Hostname() == "" {
-			return "invalid HTTP URL"
+		u, err := url.Parse(val)
+		if err != nil || u.Hostname() == "" {
+			return warnURL
 		}
 		val = u.Hostname()
 	} else if !strings.HasSuffix(key, "_HOST") {
 		return ""
 	}
-	if val == "" {
-		return "empty host"
-	}
-	if val == "localhost" || val == "127.0.0.1" || val == "::1" {
-		return "loopback inside container"
-	}
-	if !strings.ContainsAny(val, ".:/") && c.HostNames()[val] == "" {
-		return "host outside known services"
+	switch {
+	case val == "":
+		return warnEmptyHost
+	case val == "localhost" || val == "127.0.0.1" || val == "::1":
+		return warnLoopback
+	case !strings.ContainsAny(val, ".:/") && hosts[val] == "":
+		return warnOtherHost
 	}
 	return ""
 }
 
-func comparePairs(c *config.Config, left, right config.Pairs) ([]Variable, error) {
-	values := [2]map[string]string{{}, {}}
-	keys := map[string]bool{}
-	for i, pairs := range []config.Pairs{left, right} {
-		for _, p := range pairs {
-			if _, ok := values[i][p.Key]; ok {
-				return nil, errors.New("duplicate environment key")
-			}
-			values[i][p.Key] = p.Value
-			keys[p.Key] = true
+// comparePairs compares by key, in key order. Of a key given twice the last counts, as in a
+// container.
+func comparePairs(hosts map[string]string, left, right config.Pairs) []Variable {
+	a, b := valuesOf(left), valuesOf(right)
+	rows := make([]Variable, 0, len(a))
+	for k, v := range a {
+		other, there := b[k]
+		how := different
+		if !there {
+			how = oneSided
+		} else if v == other {
+			how = equal
 		}
+		rows = append(rows, Variable{k, mask(v, true), mask(other, there), how, diagnostics(hosts, k, v)})
 	}
-	rows := []Variable{}
-	for k := range keys {
-		a, x := values[0][k]
-		b, y := values[1][k]
-		how := "different"
-		if !x || !y {
-			how = "one side only"
-		} else if a == b {
-			how = "equal"
+	for k, v := range b {
+		if _, there := a[k]; !there {
+			rows = append(rows, Variable{Key: k, Docker: absent, IDE: mask(v, true), Comparison: oneSided})
 		}
-		v := Variable{Key: k, Docker: mask(a, x), IDE: mask(b, y), Comparison: how}
-		if x {
-			v.Warning = diagnostics(c, config.Pair{Key: k, Value: a})
-		}
-		rows = append(rows, v)
 	}
 	slices.SortFunc(rows, func(a, b Variable) int { return strings.Compare(a.Key, b.Key) })
-	return rows, nil
+	return rows
 }
 
-func Compare(ctx context.Context, c *config.Config, st state.State, name, other string, runtime bool) ([]Variable, error) {
-	find := func(name string) (config.Pairs, error) {
-		for _, s := range c.Services {
-			if s.Name == name {
-				return s.Env.With(st.Env[name]), nil
-			}
+func valuesOf(pairs config.Pairs) map[string]string {
+	out := make(map[string]string, len(pairs))
+	for _, p := range pairs {
+		out[p.Key] = p.Value
+	}
+	return out
+}
+
+func declared(c *config.Config, st state.State, name string) (config.Pairs, error) {
+	for _, s := range c.Services {
+		if s.Name == name {
+			return s.Env.With(st.Env[name]), nil
 		}
-		return nil, errors.New("unknown service")
 	}
-	left, e := find(name)
-	if e != nil {
-		return nil, e
+	return nil, errors.New(i18n.F("%s is not a service of this workspace", name))
+}
+
+// CompareServices compares what two services are configured with.
+func CompareServices(c *config.Config, st state.State, name, other string) ([]Variable, error) {
+	left, err := declared(c, st, name)
+	if err != nil {
+		return nil, err
 	}
-	if !runtime {
-		right, e := find(other)
-		if e != nil {
-			return nil, e
-		}
-		return comparePairs(c, left, right)
+	right, err := declared(c, st, other)
+	if err != nil {
+		return nil, err
 	}
-	d := engine{run.DockerEnv()}
-	ids, e := d.query(ctx, "ps", "--no-trunc", "-q", "--filter", "label=com.docker.compose.project="+c.Project, "--filter", "label=com.docker.compose.service="+name)
-	if e != nil || len(strings.Fields(ids)) != 1 {
-		return nil, errors.New("expected exactly one running container for this service")
+	return comparePairs(c.HostNames(), left, right), nil
+}
+
+// CompareContainer compares a service's configuration with what its running container was started
+// with. What the image itself sets (PATH, JAVA_HOME…) and nobody configured is left out.
+func CompareContainer(ctx context.Context, c *config.Config, st state.State, name string) ([]Variable, error) {
+	left, err := declared(c, st, name)
+	if err != nil {
+		return nil, err
 	}
-	raw, e := d.query(ctx, "inspect", "--format", `{{json .Config.Env}} {{json (index .Config.Labels "com.docker.compose.project.working_dir")}} {{json .State.Status}} {{json (index .Config.Labels "com.docker.compose.oneoff")}}`, ids)
-	if e != nil {
-		return nil, e
+	m, err := running(ctx, c, name)
+	if err != nil {
+		return nil, err
 	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	var env []string
-	var root, status, oneoff string
-	if dec.Decode(&env) != nil || dec.Decode(&root) != nil || dec.Decode(&status) != nil || dec.Decode(&oneoff) != nil || status != "running" || strings.EqualFold(oneoff, "true") || filepath.Clean(root) != filepath.Clean(c.Root) {
-		return nil, errors.New("container workspace or state mismatch")
+	configured, image := valuesOf(left), map[string]string{}
+	if raw, err := run.Output(ctx, "", "docker", "image", "inspect", "--format", "{{json .Config.Env}}", m.Image); err == nil {
+		var env []string
+		_ = json.Unmarshal([]byte(raw), &env)
+		image = valuesOf(pairsOf(env))
 	}
 	var actual config.Pairs
-	for _, pair := range env {
-		k, v, ok := strings.Cut(pair, "=")
-		if !ok || k == "" {
-			return nil, errors.New("invalid container environment")
+	for _, p := range pairsOf(m.Env) {
+		_, wanted := configured[p.Key]
+		if base, ok := image[p.Key]; wanted || !ok || base != p.Value {
+			actual = append(actual, p)
 		}
-		actual = append(actual, config.Pair{Key: k, Value: v})
 	}
-	return comparePairs(c, left, actual)
+	return comparePairs(c.HostNames(), left, actual), nil
+}
+
+func pairsOf(env []string) config.Pairs {
+	out := make(config.Pairs, 0, len(env))
+	for _, e := range env {
+		if k, v, _ := strings.Cut(e, "="); k != "" {
+			out = append(out, config.Pair{Key: k, Value: v})
+		}
+	}
+	return out
+}
+
+// report is what a process writes to reportFile about itself, at least every 30 seconds: a change
+// made after it started is seen nowhere else.
+type report struct {
+	Service string
+	At      time.Time
+	Values  map[string]string
+	Missing []string
+}
+
+const reportLimit = 1 << 20
+
+// CompareReport compares a service's configuration with what its process reports, for the keys it
+// reports.
+func CompareReport(ctx context.Context, c *config.Config, st state.State, name string) ([]Variable, error) {
+	left, err := declared(c, st, name)
+	if err != nil {
+		return nil, err
+	}
+	m, err := running(ctx, c, name)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := run.Output(ctx, "", "docker", "exec", m.ID, "head", "-c", strconv.Itoa(reportLimit+1), reportFile)
+	if err != nil {
+		return nil, errors.New(i18n.F("The process writes no report to %s in its container", reportFile))
+	}
+	r, err := readReport(raw, name, m.Started, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	// The process that wrote it is still the one that runs.
+	if now, err := running(ctx, c, name); err != nil || now.ID != m.ID || !now.Started.Equal(m.Started) {
+		return nil, errors.New(i18n.F("%s was restarted meanwhile, try again", name))
+	}
+	return compareReport(c.HostNames(), left, r), nil
+}
+
+func readReport(raw, name string, started, now time.Time) (report, error) {
+	var r report
+	switch err := json.Unmarshal([]byte(raw), &r); {
+	case len(raw) > reportLimit:
+		return r, errors.New(i18n.T("The process's report is larger than 1 MiB"))
+	case err != nil || r.Values == nil:
+		return r, errors.New(i18n.T("The process's report is not in the expected form"))
+	case r.Service != name:
+		return r, errors.New(i18n.F("The process's report is for another service: %s", r.Service))
+	case r.At.Before(started) || now.Sub(r.At) > 30*time.Second:
+		return r, errors.New(i18n.T("The process's report is out of date"))
+	case r.At.Sub(now) > 2*time.Second:
+		return r, errors.New(i18n.T("The process's report is dated in the future"))
+	}
+	return r, nil
+}
+
+func compareReport(hosts map[string]string, left config.Pairs, r report) []Variable {
+	configured := valuesOf(left)
+	var ours, actual config.Pairs
+	take := func(key string) {
+		if v, ok := configured[key]; ok {
+			ours = append(ours, config.Pair{Key: key, Value: v})
+		}
+	}
+	for k, v := range r.Values {
+		actual = append(actual, config.Pair{Key: k, Value: v})
+		take(k)
+	}
+	var nowhere []Variable
+	for _, k := range r.Missing {
+		if _, ok := r.Values[k]; ok {
+			continue
+		}
+		if _, ok := configured[k]; ok {
+			take(k)
+		} else {
+			nowhere = append(nowhere, Variable{Key: k, Docker: absent, IDE: absent, Comparison: equal})
+		}
+	}
+	rows := append(comparePairs(hosts, ours, actual), nowhere...)
+	slices.SortFunc(rows, func(a, b Variable) int { return strings.Compare(a.Key, b.Key) })
+	return rows
 }

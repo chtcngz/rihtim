@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -14,48 +13,74 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
-	"github.com/chtcngz/rihtim/internal/state"
 )
 
+// member is a running container of a service.
 type member struct {
-	ID, Name, Started string
-	IP                map[string]string
+	ID, Name, Image string
+	Started         time.Time
+	Env             []string
+	Shared          bool              // its network is the host's or another container's
+	IP              map[string]string // by network id
 }
+
+// Observation is an open TCP connection from one service to another.
 type Observation struct {
 	Source, Target string
 	Port           int
 }
 
-func (d engine) members(ctx context.Context, c *config.Config) ([]member, error) {
-	ids, e := d.query(ctx, "ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project="+c.Project)
-	if e != nil || ids == "" {
-		return nil, errors.New("no running project containers")
+// members are the running containers of the workspace's services, in the order of their ids. A
+// container that is paused or restarts in a loop is not one of them.
+func members(ctx context.Context, c *config.Config) ([]member, error) {
+	ids, err := run.Output(ctx, "", "docker", "ps", "-q", "--no-trunc", "--filter", "status=running",
+		"--filter", "label=com.docker.compose.project="+c.Project)
+	if err != nil {
+		return nil, err
 	}
-	raw, e := d.query(ctx, append([]string{"inspect", "--format", `{{json .Id}} {{json .Config.Labels}} {{json .NetworkSettings.Networks}} {{json .State.StartedAt}} {{json .State.Status}} {{json .HostConfig.NetworkMode}}`}, strings.Fields(ids)...)...)
-	if e != nil {
-		return nil, e
+	if strings.TrimSpace(ids) == "" {
+		return nil, nil
+	}
+	raw, err := run.Output(ctx, "", "docker", append([]string{"inspect", "--type", "container"}, strings.Fields(ids)...)...)
+	if err != nil {
+		return nil, err
+	}
+	return readMembers(raw, c)
+}
+
+func readMembers(raw string, c *config.Config) ([]member, error) {
+	var list []struct {
+		ID, Image string
+		State     struct {
+			Status    string
+			StartedAt time.Time
+		}
+		Config struct {
+			Env    []string
+			Labels map[string]string
+		}
+		HostConfig      struct{ NetworkMode string }
+		NetworkSettings struct {
+			Networks map[string]struct{ IPAddress, NetworkID string }
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return nil, err
 	}
 	var out []member
-	dec := json.NewDecoder(strings.NewReader(raw))
-	for _, id := range strings.Fields(ids) {
-		var m member
-		var status, mode string
-		var labels map[string]string
-		var nets map[string]struct{ IPAddress, NetworkID string }
-		if dec.Decode(&m.ID) != nil || dec.Decode(&labels) != nil || dec.Decode(&nets) != nil || dec.Decode(&m.Started) != nil || dec.Decode(&status) != nil || dec.Decode(&mode) != nil || m.ID != id || status != "running" || filepath.Clean(labels["com.docker.compose.project.working_dir"]) != filepath.Clean(c.Root) {
-			return nil, errors.New("container or workspace changed")
-		}
-		if strings.EqualFold(labels["com.docker.compose.oneoff"], "true") || mode == "host" || strings.HasPrefix(mode, "container:") {
+	for _, x := range list {
+		name := x.Config.Labels["com.docker.compose.service"]
+		known := slices.ContainsFunc(c.Services, func(s *config.Service) bool { return s.Name == name })
+		if !known || x.State.Status != "running" || strings.EqualFold(x.Config.Labels["com.docker.compose.oneoff"], "true") {
 			continue
 		}
-		m.Name = labels["com.docker.compose.service"]
-		if svc := c.Service(m.Name); svc == nil || svc.Name != m.Name {
-			continue
-		}
-		m.IP = map[string]string{}
-		for _, n := range nets {
-			if n.IPAddress != "" && n.NetworkID != "" {
+		mode := x.HostConfig.NetworkMode
+		m := member{ID: x.ID, Name: name, Image: x.Image, Started: x.State.StartedAt, Env: x.Config.Env, IP: map[string]string{},
+			Shared: mode == "host" || strings.HasPrefix(mode, "container:")}
+		for _, n := range x.NetworkSettings.Networks {
+			if n.IPAddress != "" && n.NetworkID != "" && !m.Shared {
 				m.IP[n.NetworkID] = n.IPAddress
 			}
 		}
@@ -65,169 +90,118 @@ func (d engine) members(ctx context.Context, c *config.Config) ([]member, error)
 	return out, nil
 }
 
-func unique(ms []member, name string) (member, error) {
-	var found member
+// only is the one container of a service.
+func only(ms []member, name string) (member, error) {
+	var found []member
 	for _, m := range ms {
 		if m.Name == name {
-			if found.ID != "" {
-				return member{}, errors.New("multiple replicas")
-			}
-			found = m
+			found = append(found, m)
 		}
 	}
-	if found.ID == "" {
-		return member{}, errors.New("service is not running in an independent container")
+	switch len(found) {
+	case 0:
+		return member{}, errors.New(i18n.F("%s has no running container", name))
+	case 1:
+		return found[0], nil
 	}
-	return found, nil
+	return member{}, errors.New(i18n.F("%s runs in several containers, this works with one", name))
 }
 
+func running(ctx context.Context, c *config.Config, name string) (member, error) {
+	ms, err := members(ctx, c)
+	if err != nil {
+		return member{}, err
+	}
+	return only(ms, name)
+}
+
+// endpoint reads an address as /proc/net/tcp writes it: hex, each 4 bytes in the machine's order.
 func endpoint(raw string) (netip.AddrPort, bool) {
 	ip, port, ok := strings.Cut(raw, ":")
 	if !ok || len(ip) != 8 && len(ip) != 32 {
 		return netip.AddrPort{}, false
 	}
-	b, e := hex.DecodeString(ip)
-	if e != nil {
+	b, err := hex.DecodeString(ip)
+	if err != nil {
 		return netip.AddrPort{}, false
 	}
 	for i := 0; i < len(b); i += 4 {
 		slices.Reverse(b[i : i+4])
 	}
 	a, ok := netip.AddrFromSlice(b)
-	p, e := strconv.ParseUint(port, 16, 16)
-	return netip.AddrPortFrom(a.Unmap(), uint16(p)), ok && e == nil
+	p, err := strconv.ParseUint(port, 16, 16)
+	return netip.AddrPortFrom(a.Unmap(), uint16(p)), ok && err == nil
 }
 
-func connections(data string, m member, ms []member) []Observation {
+// connections are those m opened to another member, from its /proc/net/tcp. One at a port it
+// listens on was opened by the other side.
+func connections(table string, m member, ms []member) []Observation {
+	const listening, established = "0A", "01"
 	listeners := map[uint16]bool{}
-	lines := strings.Split(data, "\n")
+	lines := strings.Split(table, "\n")
 	for _, line := range lines {
-		f := strings.Fields(line)
-		if len(f) > 3 && f[3] == "0A" {
+		if f := strings.Fields(line); len(f) > 3 && f[3] == listening {
 			if local, ok := endpoint(f[1]); ok {
 				listeners[local.Port()] = true
 			}
 		}
 	}
-	seen := map[Observation]bool{}
-	var result []Observation
+	type address struct{ network, ip string }
+	peers := map[address]string{}
+	for _, p := range ms {
+		if p.ID == m.ID {
+			continue
+		}
+		for network, ip := range p.IP {
+			peers[address{network, ip}] = p.Name
+		}
+	}
+	out := []Observation{}
 	for _, line := range lines {
 		f := strings.Fields(line)
-		if len(f) < 4 || f[3] != "01" {
+		if len(f) < 4 || f[3] != established {
 			continue
 		}
 		local, ok := endpoint(f[1])
-		if !ok || listeners[local.Port()] {
-			continue
-		}
-		remote, ok := endpoint(f[2])
-		if !ok {
+		remote, ok2 := endpoint(f[2])
+		if !ok || !ok2 || listeners[local.Port()] {
 			continue
 		}
 		for network, ip := range m.IP {
-			if local.Addr().String() != ip {
-				continue
-			}
-			for _, peer := range ms {
-				if peer.ID == m.ID || peer.IP[network] != remote.Addr().String() {
-					continue
-				}
-				o := Observation{m.Name, peer.Name, int(remote.Port())}
-				if !seen[o] {
-					seen[o] = true
-					result = append(result, o)
-				}
+			target := peers[address{network, remote.Addr().String()}]
+			o := Observation{m.Name, target, int(remote.Port())}
+			if local.Addr().String() == ip && target != "" && target != m.Name && !slices.Contains(out, o) {
+				out = append(out, o)
 			}
 		}
 	}
-	return result
+	return out
 }
 
+// Observe samples once the TCP connections a service's container has open to the others.
 func Observe(ctx context.Context, c *config.Config, source string) ([]Observation, error) {
-	d := engine{run.DockerEnv()}
-	ms, e := d.members(ctx, c)
-	if e != nil {
-		return nil, e
+	ms, err := members(ctx, c)
+	if err != nil {
+		return nil, err
 	}
-	m, e := unique(ms, source)
-	if e != nil {
-		return nil, e
+	m, err := only(ms, source)
+	if err != nil {
+		return nil, err
 	}
-	raw, e := d.query(ctx, "exec", m.ID, "cat", "/proc/net/tcp")
-	if e != nil {
-		return nil, errors.New("container needs readable Linux TCP tables and cat")
+	if m.Shared {
+		return nil, errors.New(i18n.F("%s has no network of its own, its connections cannot be told apart", source))
 	}
-	if extra, err := d.query(ctx, "exec", m.ID, "cat", "/proc/net/tcp6"); err == nil {
-		raw += "\n" + extra
+	table, err := run.Output(ctx, "", "docker", "exec", m.ID, "cat", "/proc/net/tcp")
+	if err != nil {
+		return nil, errors.New(i18n.F("The connections of %s cannot be read: its image has no cat command, or it is not a Linux container", source))
 	}
-	after, e := d.members(ctx, c)
-	if e != nil || !reflect.DeepEqual(ms, after) {
-		return nil, errors.New("network changed during observation")
+	// IPv4 connections of a dual-stack socket are listed here. There is no such file without IPv6.
+	if more, err := run.Output(ctx, "", "docker", "exec", m.ID, "cat", "/proc/net/tcp6"); err == nil {
+		table += "\n" + more
 	}
-	return connections(raw, m, ms), nil
-}
-
-// A cooperating process publishes a fresh JSON snapshot on a container-local file.
-// /proc/PID/environ does not reliably reflect changes made after exec.
-func Report(ctx context.Context, c *config.Config, st state.State, name string) ([]Variable, error) {
-	d := engine{run.DockerEnv()}
-	ms, e := d.members(ctx, c)
-	if e != nil {
-		return nil, e
+	// An address may have gone to another container meanwhile.
+	if after, err := members(ctx, c); err != nil || !reflect.DeepEqual(ms, after) {
+		return nil, errors.New(i18n.T("Containers were started or stopped meanwhile, try again"))
 	}
-	m, e := unique(ms, name)
-	if e != nil {
-		return nil, e
-	}
-	raw, e := d.query(ctx, "exec", m.ID, "head", "-c", "1048577", "/run/rihtim/environment.json")
-	if e != nil || len(raw) > 1<<20 {
-		return nil, errors.New("no process report at /run/rihtim/environment.json")
-	}
-	var report struct {
-		Service string
-		At      time.Time
-		Values  map[string]string
-		Missing []string
-	}
-	start, e := time.Parse(time.RFC3339Nano, m.Started)
-	if e != nil || json.Unmarshal([]byte(raw), &report) != nil || report.Service != name || report.At.Before(start) || time.Since(report.At) > 30*time.Second || time.Until(report.At) > 2*time.Second || report.Values == nil {
-		return nil, errors.New("invalid, stale or mismatched process report")
-	}
-	after, e := d.members(ctx, c)
-	if e != nil {
-		return nil, e
-	}
-	current, e := unique(after, name)
-	if e != nil || current.ID != m.ID || current.Started != m.Started {
-		return nil, errors.New("process restarted")
-	}
-	var actual, declared config.Pairs
-	for k, v := range report.Values {
-		if k == "" || strings.ContainsAny(k, "=\r\n") {
-			return nil, errors.New("invalid reported key")
-		}
-		actual = append(actual, config.Pair{Key: k, Value: v})
-	}
-	missing := map[string]bool{}
-	for _, key := range report.Missing {
-		if _, ok := report.Values[key]; ok || missing[key] || key == "" || strings.ContainsAny(key, "=\r\n") {
-			return nil, errors.New("invalid missing report key")
-		}
-		missing[key] = true
-	}
-	for _, p := range c.Service(name).Env.With(st.Env[name]) {
-		if _, ok := report.Values[p.Key]; ok || missing[p.Key] {
-			declared = append(declared, p)
-			delete(missing, p.Key)
-		}
-	}
-	rows, e := comparePairs(c, declared, actual)
-	if e != nil {
-		return nil, e
-	}
-	for key := range missing {
-		rows = append(rows, Variable{Key: key, Docker: "absent", IDE: "absent", Comparison: "equal"})
-	}
-	slices.SortFunc(rows, func(a, b Variable) int { return strings.Compare(a.Key, b.Key) })
-	return rows, nil
+	return connections(table, m, ms), nil
 }

@@ -216,6 +216,20 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 
 **Tools → Certificate Generator → Create a root…** makes a CA of your own (RSA, 10 years by default) and uses it at once to sign certificates. Save it with **Save root to folder…**: until then it exists only in memory. Rıhtım does not add it to a trust store.
 
+## Workspace Tools
+
+**Tools → Workspace Tools** reads the open workspace. It adds no container and changes no setting.
+
+- **Dependency Map** shows what each service uses. A solid line is a `depends_on`; a dashed one is read from an environment variable that names the service (its `container_name` and network aliases count too). **Observe connections** samples once the TCP connections the selected container has open to the other services; short ones can be missed. It needs a Linux container with `cat`, a single replica and a network of its own.
+- **Environments** compares a service's configuration with its IDE environment, its running container, or another service. Values are never shown, only whether they are the same. Variables that come from the image itself (`PATH`…) are left out. The warnings are hints: a `*_HOST` that is `localhost`, a port that is no number.
+- **API Explorer** lists the endpoints of a service's OpenAPI 3 or Swagger 2 document (JSON, at the usual addresses of springdoc, Swashbuckle, ASP.NET Core, FastAPI, NestJS, swaggo) and sends requests to its port on `127.0.0.1`. The first request to a port asks, and one that changes data asks every time. Redirects are not followed; a request waits up to 30 seconds and a response is text of at most 2 MiB. HTTPS needs a certificate this computer trusts for `127.0.0.1` or `localhost`. The token, headers and history stay in memory.
+
+**Live process report.** Changes a process makes to its environment after it starts are seen only if it reports them: let it write `/run/rihtim/environment.json` in its container, at least every 30 seconds while you compare. Write to a temporary file and rename it, and leave secrets out.
+
+```json
+{"Service": "api", "At": "2026-12-23T12:00:00Z", "Values": {"MODE": "debug"}, "Missing": ["OLD_MODE"]}
+```
+
 ## System Tray & Appearance
 
 ### System Tray
