@@ -182,7 +182,7 @@ func (a *App) quitRequested() bool {
 // hides it; Quit Rıhtım (the tray's menu) quits, and so does a signal to stop.
 func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	if icon := a.notificationIcon(); a.quitRequested() || icon == nil || !icon.ready() || !a.keepInTray() {
-		return false
+		return a.keepOpen()
 	}
 	a.tray.hidden.Store(true)
 	a.natsStudio.Close("")
@@ -272,5 +272,5 @@ func (a *App) trayStop() {
 
 func (a *App) trayQuit() {
 	a.tray.quitting.Store(true)
-	runtime.Quit(a.ctx)
+	quitApp(a.ctx)
 }

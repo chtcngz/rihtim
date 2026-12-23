@@ -32,6 +32,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -51,6 +52,8 @@ type App struct {
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
 	nextID   int
+	snaps    snapshotWork // snapshots.go; protected by mu
+	changing int          // the changes under way outside the tasks (beginChange); protected by mu
 
 	contexts   *docker.ContextManager
 	collector  *docker.StatsCollector
@@ -138,6 +141,9 @@ func (a *App) startup(ctx context.Context) {
 		sec := docker.AuditContainerSecurity(inspects)
 		return sec, &rot
 	})
+	// A scheduled backup or prune waits for a restore, and a restore for it.
+	a.backups.SetGate(a.beginChange)
+	a.guardrails.SetGate(a.beginChange)
 	a.startPulls(ctx)
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
@@ -262,6 +268,9 @@ func cwd() string {
 }
 
 func (a *App) open(root string) error {
+	if err := a.held(); err != nil {
+		return err
+	}
 	s, err := stack.Open(root)
 	if err != nil {
 		return err
@@ -336,6 +345,8 @@ type WorkspaceInfo struct {
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:
 	// imported again in place, docker compose reads the project as it is.
 	Migratable bool `json:"migratable"`
+	// A restore of a snapshot was interrupted: its recovery comes before anything else (snapshots.go).
+	Interrupted bool `json:"interrupted"`
 }
 
 func (a *App) Workspace() WorkspaceInfo {
@@ -349,6 +360,7 @@ func (a *App) Workspace() WorkspaceInfo {
 		return info
 	}
 	info.Root = s.Root
+	info.Interrupted = interrupted(s.Root)
 	// Docker is asked while the configuration is read: neither waits for the other.
 	dockerErr := make(chan error, 1)
 	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
@@ -591,12 +603,21 @@ func (a *App) start(title, service string, notify bool, op func(ctx context.Cont
 // startTask runs an operation that needs no workspace (the Docker screens') as a task.
 func (a *App) startTask(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) (string, error) {
 	a.mu.Lock()
+	if a.snaps.holds != "" {
+		defer a.mu.Unlock()
+		return "", errors.New(i18n.T(a.snaps.holds))
+	}
 	for _, t := range a.tasks {
 		if t.Running && service != "" && (t.Service == service || t.Service == "*") {
 			a.mu.Unlock()
 			return "", fmt.Errorf("%s is busy: %s", service, t.Title)
 		}
 	}
+	return a.launch(title, service, notify, op), nil
+}
+
+// launch starts a task that may start; a.mu is held, and let go of.
+func (a *App) launch(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) string {
 	a.nextID++
 	id := fmt.Sprintf("t%d", a.nextID)
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -651,7 +672,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			go a.followExtensions()
 		}
 	}()
-	return id, nil
+	return id
 }
 
 func firstLine(s string) string {
@@ -708,6 +729,10 @@ func auditActionFromTask(title string) string {
 		return "builder"
 	case strings.HasPrefix(title, "Run "):
 		return "run"
+	case title == titleTake, title == titleCopy:
+		return "snapshot"
+	case title == titleRestore, title == titleRecover:
+		return "restore"
 	case strings.HasPrefix(title, "Push "):
 		return "push"
 	case strings.HasPrefix(title, "Save "):
@@ -1007,6 +1032,11 @@ func (a *App) Branches(name string) ([]string, error) {
 }
 
 func (a *App) SetRef(name, ref string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	s, err := a.current()
 	if err != nil {
 		return err
@@ -1159,6 +1189,11 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 
 // SaveEnvFile saves one of the services' env files; it applies on the next start or restart.
 func (a *App) SaveEnvFile(path, content string, root string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -1194,6 +1229,11 @@ func (a *App) CheckConfig(rihtim, env string) error {
 // SaveConfig saves rihtim.yaml and .env once they are valid together. The stack takes them on the
 // next operation; running containers are not touched.
 func (a *App) SaveConfig(rihtim, env string, root string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err
@@ -1488,7 +1528,12 @@ func (a *App) PlanDeleteWorkspace(root string) (WorkspaceDeletion, error) {
 	}
 	ctx, cancel := a.withTimeout(15 * time.Second)
 	defer cancel()
-	return WorkspaceDeletion{Deletion: d, Open: a.isOpen(d.Root), Running: runningOf(ctx, d)}, nil
+	plan := WorkspaceDeletion{Deletion: d, Open: a.isOpen(d.Root), Running: runningOf(ctx, d)}
+	if s, err := snapshot.For(d.Root); err == nil {
+		list, _ := s.List()
+		plan.Snapshots = len(list)
+	}
+	return plan, nil
 }
 
 // WorkspaceDeletion is what deleting a workspace takes away, and what it stops first.
@@ -1498,6 +1543,8 @@ type WorkspaceDeletion struct {
 	Open bool `json:"open"`
 	// Its running containers: stopped first.
 	Running []string `json:"running"`
+	// How many snapshots it has: deleted with it.
+	Snapshots int `json:"snapshots"`
 }
 
 // isOpen tells whether root is the open workspace.
@@ -1564,6 +1611,11 @@ type WorkspaceDeleted struct {
 // volumes and built images, its backup jobs, its folder (or, in a project's own folder, only
 // Rıhtım's files) and its place in the list. The open one is closed first.
 func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return WorkspaceDeleted{}, busy
+	}
+	defer done()
 	started := time.Now()
 	var res WorkspaceDeleted
 	d, err := workspaces.PlanDelete(root)
@@ -1647,6 +1699,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		step("Deleting Rıhtım's files…")
 	}
 	err = workspaces.DeleteFiles(d)
+	if err == nil {
+		if err := snapshot.DeleteAll(d.Root); err != nil {
+			res.Warnings = append(res.Warnings, "Snapshots: "+err.Error())
+		}
+	}
 	status, detail := "ok", fmt.Sprintf("%d stopped, %d containers, %d volumes, %d images", len(res.Stopped), len(res.Containers), len(res.Volumes), len(res.Images))
 	if err != nil {
 		status, detail = "error", err.Error()
@@ -1963,6 +2020,11 @@ func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 // SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
 // for a change of rihtim.yaml made anywhere else.
 func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	s, err := a.forSave(root)
 	if err != nil {
 		return err

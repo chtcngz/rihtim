@@ -733,7 +733,7 @@ function gtActions() {
     { label: __("Extensions"), hint: "screen", run: click('[data-view="extensions"]') },
     { label: __("Tools"), hint: __("screen: certificate generator"), run: () => { state.view = "tools"; render(); } },
     { label: __("Certificate Generator"), hint: __("Tools: a certificate and key signed by your root CA"), run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
-    { label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },
+    { label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer, snapshots"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },
     { label: __("Activity"), hint: __("screen: tasks and audit log"), run: click('[data-view="activity"]') },
     { label: __("Workspace Terminal"), hint: `${__("local shell in active workspace")}${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
     { label: __("Open External Terminal"), hint: __("launch system terminal window in active workspace"), run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },

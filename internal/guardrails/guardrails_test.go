@@ -3,6 +3,7 @@ package guardrails
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -150,5 +151,40 @@ func TestCrashEventWebhookAndSuppression(t *testing.T) {
 	mgr.alerts.Wait()
 	if len(payloads) != 1 || !strings.Contains(payloads[0], "postgres") || !strings.Contains(payloads[0], `"text"`) {
 		t.Fatalf("expected Slack webhook payload, got %v", payloads)
+	}
+}
+
+// Refused by the gate, the scheduled auto-prune reaches no engine and stays due.
+func TestScheduledAutoPruneAsksTheGate(t *testing.T) {
+	held, calls := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls++; held != 1 {
+			t.Errorf("gate held %d times during the run", held)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{})
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
+	c, err := ctxMgr.Upsert(docker.DockerContext{Name: "Mock", Host: "tcp://" + strings.TrimPrefix(srv.URL, "http://"), Type: docker.ContextTCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ctxMgr.Switch(c.ID)
+	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
+	cfg := mgr.Config()
+	cfg.AutoPrune.Enabled = true
+	if _, err = mgr.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	mgr.SetGate(func() (func(), error) { return nil, errors.New("restore in progress") })
+	mgr.autoPruneIfDue(t.Context())
+	if calls != 0 || !mgr.Config().AutoPrune.LastRun.IsZero() {
+		t.Fatalf("ran against the gate: %d calls", calls)
+	}
+	mgr.SetGate(func() (func(), error) { held++; return func() { held-- }, nil })
+	mgr.autoPruneIfDue(t.Context())
+	if calls == 0 || held != 0 || mgr.Config().AutoPrune.LastRun.IsZero() {
+		t.Fatalf("not run once let through: %d calls, held %d", calls, held)
 	}
 }

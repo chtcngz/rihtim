@@ -366,3 +366,32 @@ func TestStopContainersDuringBackup(t *testing.T) {
 		t.Fatalf("failed backup events = %q", got)
 	}
 }
+
+// Refused by the gate, a due job does not run, records nothing and stays due; let through, the gate
+// is held for the run.
+func TestScheduledJobsAskTheGate(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
+	held, runs := 0, 0
+	mgr.archive = func(ctx context.Context, v string, w io.Writer) error {
+		if runs++; held != 1 {
+			t.Errorf("gate held %d times during the run", held)
+		}
+		_, err := io.WriteString(w, "x")
+		return err
+	}
+	job, err := mgr.Save(BackupJob{Name: "j", Enabled: true, Schedule: "hourly", Volumes: []string{"a"}, Destination: BackupDestination{Type: "local", LocalDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.SetGate(func() (func(), error) { return nil, errors.New("restore in progress") })
+	mgr.runDue(t.Context(), time.Now())
+	if j := mgr.List()[0]; runs != 0 || j.ID != job.ID || !j.LastRun.IsZero() || j.LastStatus != "" {
+		t.Fatalf("ran against the gate: %d runs, %+v", runs, j)
+	}
+	mgr.SetGate(func() (func(), error) { held++; return func() { held-- }, nil })
+	mgr.runDue(t.Context(), time.Now())
+	if j := mgr.List()[0]; runs != 1 || held != 0 || j.LastStatus != "ok" {
+		t.Fatalf("not run once let through: %d runs, held %d, %+v", runs, held, j)
+	}
+}

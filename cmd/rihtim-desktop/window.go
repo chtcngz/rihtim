@@ -15,6 +15,12 @@ func emit(ctx context.Context, name string, data ...any) {
 	runtime.EventsEmit(ctx, name, data...)
 }
 
+// quitApp ends the app, and wakeWindow brings its window to the front. Replaced in tests.
+var (
+	quitApp    = runtime.Quit
+	wakeWindow = (*App).showWindow
+)
+
 // The file dialogs. Answered in tests.
 var (
 	openFileDialog = runtime.OpenFileDialog

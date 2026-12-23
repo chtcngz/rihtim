@@ -80,7 +80,7 @@ function tlBaseName(s) {
 }
 
 function renderTools(main) {
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Tools")}</h1><span class="full-name">${TL.tool === "lab" ? __("The open workspace: what its services use, their environments and APIs") : __("Helpers that work on this computer, without a workspace")}</span></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Tools")}</h1><span class="full-name">${TL.tool === "lab" ? __("The open workspace: what its services use, their environments and APIs, its snapshots") : __("Helpers that work on this computer, without a workspace")}</span></div></div>
     <div class="tabs">${TL_TOOLS.map(([k, l]) => `<button class="tab ${TL.tool === k ? "active" : ""}" data-tl-tool="${k}">${l}</button>`).join("")}</div>
     <div class="body" id="tl-body"></div>`;
   paintTools();
