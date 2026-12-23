@@ -662,7 +662,21 @@ func defaultStartContainers(ctx context.Context, ids []string) error {
 	return nil
 }
 
+// errNoVolume: the volume to archive is not there.
+var errNoVolume = errors.New("there is no such volume")
+
 func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) error {
+	// Docker makes a volume that is not there when it is mounted: its empty archive would pass for a
+	// good backup, and push the real ones out of what is kept.
+	var why bytes.Buffer
+	look := run.Command(ctx, "docker", "volume", "inspect", volumeName)
+	look.Stderr = &why
+	if err := look.Run(); err != nil {
+		if strings.Contains(strings.ToLower(why.String()), "no such volume") {
+			return fmt.Errorf("archive volume %s: %w", volumeName, errNoVolume)
+		}
+		return fmt.Errorf("archive volume %s: %w: %s", volumeName, err, strings.TrimSpace(why.String()))
+	}
 	if err := ensureArchiveImage(ctx); err != nil {
 		return err
 	}
@@ -676,6 +690,13 @@ func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) e
 	return nil
 }
 
+// EnsureImage, where it is set, pulls an image the engine does not have through the registries
+// Rıhtım pulls from (internal/pull, set by the app). Without it, docker pull does.
+var EnsureImage func(ctx context.Context, image, reason string) error
+
+// ArchiveImage is the helper image backups and restores run (to prepare it ahead of time).
+func ArchiveImage() string { return archiveImage }
+
 // ensureArchiveImage makes sure the helper image is present, pulling it once if needed, and
 // explains what to do when it can't be pulled (most often: the machine is offline).
 func ensureArchiveImage(ctx context.Context) error {
@@ -684,6 +705,12 @@ func ensureArchiveImage(ctx context.Context) error {
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if EnsureImage != nil {
+		if err := EnsureImage(ctx, archiveImage, "backups"); err != nil {
+			return fmt.Errorf("backups need the %s image to read the volume, and it is not on this machine and could not be pulled (%v). Connect to the internet or a registry, or load it from a file, then try again", archiveImage, err)
+		}
+		return nil
 	}
 	var stderr bytes.Buffer
 	cmd := run.Command(ctx, "docker", "pull", archiveImage)

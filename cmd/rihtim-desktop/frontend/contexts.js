@@ -32,7 +32,7 @@ function envBadgeClass(env) {
 function envBadgeLabel(env) {
   if (env === "production") return "PROD";
   if (env === "staging") return "STAGING";
-  return "LOCAL";
+  return __("LOCAL");
 }
 
 function contextSwitcherHTML() {
@@ -212,7 +212,10 @@ async function switchContext(id) {
     dk.containers = null;
     dk.stats = {};
     dk.df = null;
+    dk.engine++;
     dk.objects = null;
+    dk.objectsLoading = false;
+    dk.objectsError = "";
     dk.networks = null;
     dk.quickLinks = null;
     dk.health = null;
@@ -225,6 +228,8 @@ async function switchContext(id) {
     toast(__("Switched environment"), `${active.name} (${active.host || active.type})`);
     api().DockerSnapshot().then((snap) => { if (snap && typeof applyDockerSnapshot === "function") applyDockerSnapshot(snap); }).catch(() => {});
     if (typeof dkLoadQuickLinks === "function") dkLoadQuickLinks();
+    if (dk.tab === "images" || dk.tab === "volumes") dkLoadObjects();
+    if (dk.tab === "networks") dkLoadNetworks();
     if (dk.tab === "settings" && typeof dsLoad === "function") dsLoad();
     if (typeof loadHealth === "function") loadHealth();
   } catch (e) {

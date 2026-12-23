@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"github.com/chtcngz/rihtim/internal/docker"
 )
 
@@ -40,7 +38,7 @@ func (a *App) TerminalOpen(container string, o docker.ExecOptions) (string, erro
 		for {
 			n, err := s.Read(buf)
 			if n > 0 {
-				runtime.EventsEmit(a.ctx, "term:data", map[string]string{"id": id, "data": base64.StdEncoding.EncodeToString(buf[:n])})
+				emit(a.ctx, "term:data", map[string]string{"id": id, "data": base64.StdEncoding.EncodeToString(buf[:n])})
 			}
 			if err != nil {
 				readErr = err
@@ -57,7 +55,7 @@ func (a *App) TerminalOpen(container string, o docker.ExecOptions) (string, erro
 		if open && code < 0 && readErr != nil {
 			msg = readErr.Error()
 		}
-		runtime.EventsEmit(a.ctx, "term:exit", map[string]any{"id": id, "code": code, "error": msg})
+		emit(a.ctx, "term:exit", map[string]any{"id": id, "code": code, "error": msg})
 	}()
 	return id, nil
 }

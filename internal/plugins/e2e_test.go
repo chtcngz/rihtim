@@ -21,6 +21,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/plugins"
+	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
@@ -130,6 +131,15 @@ func TestE2E(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(empty, "rihtim.yaml"), []byte("project: e2e-none\ncompose:\n  files: [docker-compose.yml]\ngateway:\n  kind: none\n"), 0o644))
 
 	m := plugins.New(t.TempDir())
+	// Its image comes through the pull service, as in the app (no registry logged in: Docker Hub).
+	pulls, err := pull.New("")
+	must(t, err)
+	pulls.LoggedIn = func() []string { return nil }
+	var ensured []string
+	m.Ensure = func(ctx context.Context, image, reason string, out io.Writer) error {
+		ensured = append(ensured, image+" for "+reason)
+		return pulls.Ensure(ctx, docker.DefaultManager().ActiveClient(), image, reason, nil)
+	}
 	t.Cleanup(func() {
 		_ = m.Uninstall(ctx, "akhq", io.Discard)
 		for _, d := range []string{one, two} {
@@ -142,6 +152,9 @@ func TestE2E(t *testing.T) {
 	// Installed with the first workspace open: connected to its Kafka over its network.
 	ws1 := wsOf(t, one)
 	must(t, m.Install(ctx, "akhq", ws1, w))
+	if len(ensured) == 0 || !strings.HasPrefix(ensured[0], "tchiotludo/akhq:") || !strings.HasSuffix(ensured[0], " for extension AKHQ") {
+		t.Fatalf("the image was not ensured: %v", ensured)
+	}
 	if got := clusters(t, 8085); strings.Join(got, ",") != "ws-e2e-one" {
 		t.Fatalf("clusters: %v", got)
 	}

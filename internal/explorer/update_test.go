@@ -6,33 +6,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/chtcngz/rihtim/internal/pull"
 )
 
-func TestSourcesOrder(t *testing.T) {
-	m, _ := newTestManager(t)
-	if got := m.Sources().From; len(got) != 1 || got[0] != "docker.io" {
-		t.Fatalf("no login: %v", got)
-	}
-	m.LoggedIn = func() []string { return []string{"harbor.corp", "nexus.corp:8082"} }
-	if got := strings.Join(m.Sources().From, ","); got != "harbor.corp,nexus.corp:8082" {
-		t.Fatalf("logged in: %s", got)
-	}
-	m.SetRegistry(" https://nexus.corp:8082/dockerhub/ ")
-	s := m.Sources()
-	if s.Chosen != "nexus.corp:8082/dockerhub" || strings.Join(s.From, ",") != "nexus.corp:8082/dockerhub" || len(s.LoggedIn) != 2 {
-		t.Fatalf("chosen: %+v", s)
-	}
-	m.SetRegistry("")
-	if got := strings.Join(m.Sources().From, ","); got != "harbor.corp,nexus.corp:8082" {
-		t.Fatalf("cleared: %s", got)
-	}
-}
-
-// Logged in to a registry: the image is pulled through it, named as the tool's image, never from
-// Docker Hub; the progress says where from and how far.
+// Logged in to a registry: the image is pulled through it and named as the tool's image; the
+// progress says where from and how far.
 func TestPullThroughLoggedInRegistry(t *testing.T) {
 	m, eng := newTestManager(t)
-	m.LoggedIn = func() []string { return []string{"harbor.corp", "nexus.corp:8082"} }
+	m.Pulls.LoggedIn = func() []string { return []string{"harbor.corp", "nexus.corp:8082"} }
 	eng.pullErr = map[string]error{
 		"harbor.corp/getccapps/datacc:latest":     errors.New("manifest unknown"),
 		"nexus.corp:8082/getccapps/datacc:latest": nil,
@@ -64,12 +46,36 @@ func TestPullThroughLoggedInRegistry(t *testing.T) {
 		t.Fatalf("progress %+v", progress)
 	}
 
-	// None has it: the error says each, and Docker Hub is not tried.
+	// None has it: Docker Hub is tried last (strict mode is off by default).
+	eng.pulls = nil
+	eng.pullErr = map[string]error{dataccImage: nil}
+	if err := m.PullImage(context.Background(), dataccImage); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(eng.pulls, ",") != "harbor.corp/getccapps/datacc:latest,nexus.corp:8082/getccapps/datacc:latest,"+dataccImage {
+		t.Fatalf("pulled %v", eng.pulls)
+	}
+
+	// Strict mode: the error says each, and Docker Hub is not tried.
+	if _, err := m.Pulls.SetSettings(pull.Settings{Strict: true}); err != nil {
+		t.Fatal(err)
+	}
 	eng.pulls = nil
 	eng.pullErr = map[string]error{}
 	err := m.PullImage(context.Background(), dataccImage)
 	if err == nil || strings.Join(eng.pulls, ",") != "harbor.corp/getccapps/datacc:latest,nexus.corp:8082/getccapps/datacc:latest" {
 		t.Fatalf("err %v, pulled %v", err, eng.pulls)
+	}
+	if !strings.Contains(err.Error(), "Docker Hub: not tried (strict mode)") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// nexusOnly sends Docker Hub's images to nexus.corp:8082 alone (strict: Docker Hub is not tried).
+func nexusOnly(t *testing.T, m *Manager) {
+	t.Helper()
+	if _, err := m.Pulls.SetSettings(pull.Settings{Strict: true, Rules: []pull.Rule{{Source: "docker.io", Targets: []string{"nexus.corp:8082"}}}}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -88,7 +94,7 @@ func TestOpenPullsWithProgress(t *testing.T) {
 	m, eng := newTestManager(t)
 	eng.hasImg = false
 	m.Dirs = []string{t.TempDir()}
-	m.SetRegistry("nexus.corp:8082")
+	nexusOnly(t, m)
 	eng.pullErr = map[string]error{"nexus.corp:8082/getccapps/datacc:latest": nil}
 	var mu sync.Mutex
 	var texts []string
@@ -109,7 +115,7 @@ func TestOpenPullsWithProgress(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.Contains(strings.Join(texts, "\n"), "Pulling nexus.corp:8082/getccapps/datacc:latest · 2/2 layers") {
+	if !strings.Contains(strings.Join(texts, "\n"), "Pulling nexus.corp:8082/getccapps/datacc:latest · 1/2 layers") {
 		t.Fatalf("texts:\n%s", strings.Join(texts, "\n"))
 	}
 	if strings.Join(eng.pulls, ",") != "nexus.corp:8082/getccapps/datacc:latest" {
@@ -119,7 +125,7 @@ func TestOpenPullsWithProgress(t *testing.T) {
 
 func TestCheckUpdates(t *testing.T) {
 	m, eng := newTestManager(t)
-	m.SetRegistry("nexus.corp:8082")
+	nexusOnly(t, m)
 	eng.digests = []string{"nexus.corp:8082/getccapps/datacc@sha256:old"}
 	eng.remote = map[string]string{"nexus.corp:8082/getccapps/datacc:latest": "sha256:new"}
 	us, err := m.CheckUpdates(context.Background())
@@ -178,5 +184,15 @@ func TestLoadedOtherTagIsNamedAsTheImage(t *testing.T) {
 	}
 	if _, err := m.resolveLoadedOn(eng, dataccImage, "x.tar", []string{"redis:7"}); err == nil {
 		t.Fatal("another image's archive was taken")
+	}
+}
+
+// The Tools screen says where a pull goes by datacc's plan, through the manager's pull service.
+func TestToolImagePlan(t *testing.T) {
+	m, _ := newTestManager(t)
+	nexusOnly(t, m)
+	p := m.Pulls.Plan(DataccImage())
+	if p.Image != dataccImage || len(p.Candidates) != 1 || p.Candidates[0].Ref != "nexus.corp:8082/"+dataccImage || p.Rule != "docker.io" {
+		t.Fatalf("%+v", p)
 	}
 }

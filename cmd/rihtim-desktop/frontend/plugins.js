@@ -250,7 +250,9 @@ function extCard(x) {
       <span class="spacer"></span>${busy ? `<span class="tag">${__("working…")}</span>` : ""}${busy ? "" : extHealthSummary(x)}<span class="tag ${cls}">${x.state === "running" ? "● " : ""}${esc(label)}</span></div>
     <div class="dim">${esc(x.description)}</div>
     ${x.installed ? extConnections(x, conns) : extNeeds(x)}
-    ${x.problem ? `<div class="note ${x.state === "failed" ? "error" : "warn"} small">⚠ ${esc(x.problem)}</div>` : ""}
+    ${busy && typeof pullProgressHTML === "function" ? pullProgressHTML("extension " + x.name) : ""}
+    ${x.pullFailed && x.image && !busy && typeof pullErrorHTML === "function" ? pullErrorHTML(x.image, "extension " + x.name, `data-ext="start" data-id="${esc(x.id)}"`)
+      : x.problem ? `<div class="note ${x.state === "failed" ? "error" : "warn"} small">⚠ ${esc(x.problem)}</div>` : ""}
     ${busy ? "" : extHealthProblems(x)}
     ${x.installed && x.state === "waiting" && x.workspace && !EXT.open[x.id] ? extWorkspaceForm(x, true) : ""}
     <div class="row ext-acts">${acts}${x.installed && x.state === "running" ? `<span class="mono dim selectable">${esc(x.url)}</span>` : ""}</div>

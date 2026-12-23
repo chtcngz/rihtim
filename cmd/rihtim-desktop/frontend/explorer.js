@@ -190,7 +190,6 @@ document.addEventListener("click", (ev) => {
   if (d.xpRmi) return xpImageOp("remove", d.xpRmi);
   if (d.xpImgsRefresh !== undefined) return xpLoadImages();
   if (d.xpCheck !== undefined) return xpCheckUpdates();
-  if (d.xpRegSave !== undefined) { const i = document.getElementById("xp-registry"); return xpSetRegistry(i ? i.value.trim() : ""); }
   if (d.xpRetry) { const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry); if (s) closeExplorer(s.id); return openExplorer(d.xpRetry); }
   if (d.xpTab) { XP.active = d.xpTab; return paintExplorer(); }
   if (d.xpHide !== undefined) return showExplorer(false);
@@ -226,19 +225,24 @@ document.addEventListener("submit", async (ev) => {
 // --- the tools' images (Tools → Service UI Images) ---------------------------------------------------
 
 // busy: image -> "pull" | "load" | "remove"; pull: image -> its last explorer:pull status; updates:
-// image -> what the registry said (CheckExplorerImageUpdates); sources: where pulls go.
-const XI = { list: null, error: "", busy: {}, pull: {}, updates: {}, checking: false, sources: null };
-const XI_REGISTRY = "rihtim.explorer.registry";
-
-// The registry chosen on this screen is the backend's from the start (a pull may come before the
-// screen is opened).
-function xpRegistry() {
-  try { return localStorage.getItem(XI_REGISTRY) || ""; } catch (e) { return ""; }
-}
+// image -> what the registry said (CheckExplorerImageUpdates); plan: where a pull goes now
+// (ExplorerPullPlan, by Docker → Settings → Registries).
+const XI = { list: null, error: "", busy: {}, pull: {}, updates: {}, checking: false, plan: null };
 
 // Where a pull goes, said as the developer reads it: "docker.io" is Docker Hub.
 function xpRegistryName(r) {
   return !r || r === "docker.io" ? "Docker Hub" : r;
+}
+
+// Where a pull goes, in order, and why: a rule, the registries logged in to, or none (Docker Hub).
+function xpPlanText(plan) {
+  if (!plan) return null;
+  const order = (plan.candidates || []).map((c) => xpRegistryName(c.registry) + (c.loggedIn ? " " + __("(logged in)") : ""));
+  const why = plan.rule ? __("By the rule for {0}.", plan.rule === "*" ? __("any registry") : xpRegistryName(plan.rule))
+    : plan.logins ? __("The registries logged in with docker login, in order.")
+    : __("No registry logged in with docker login: images come from Docker Hub.");
+  const strict = plan.strict ? __("Strict mode: Docker Hub is not tried.") : "";
+  return { order, why, strict };
 }
 
 // A pull's progress as a percent (null: the registry said no sizes yet).
@@ -277,9 +281,9 @@ function xpUpdateBadge(u) {
 
 async function xpLoadImages() {
   try {
-    const [list, sources] = await Promise.all([api().ExplorerImages(), api().ExplorerPullSources().catch(() => null)]);
+    const [list, plan] = await Promise.all([api().ExplorerImages(), api().ExplorerPullPlan().catch(() => null)]);
     XI.list = list;
-    XI.sources = sources;
+    XI.plan = plan;
     XI.error = "";
   } catch (e) {
     XI.error = String(e);
@@ -301,17 +305,6 @@ async function xpCheckUpdates() {
     XI.checking = false;
     if (typeof paintTools === "function") paintTools();
   }
-}
-
-async function xpSetRegistry(value) {
-  try { localStorage.setItem(XI_REGISTRY, value); } catch (e) { /* private mode */ }
-  try {
-    XI.sources = await api().SetExplorerRegistry(value);
-  } catch (e) {
-    toast(__("Could not set the registry"), String(e), "error");
-  }
-  XI.updates = {};
-  if (typeof paintTools === "function") paintTools();
 }
 
 // op: pull, load (from a file the developer chooses), remove. then: a container whose UI is opened
@@ -345,17 +338,12 @@ async function xpImageOp(op, image, then) {
 }
 
 function xpSourcesHTML() {
-  const s = XI.sources;
-  if (!s) return "";
-  const from = (s.from || []).map((r) => `<span class="mono">${esc(xpRegistryName(r))}</span>`).join(", ");
-  const logged = (s.loggedIn || []).length
-    ? __("Logged in with docker login: {0}", (s.loggedIn || []).map((r) => `<span class="mono">${esc(r)}</span>`).join(", "))
-    : __("No registry logged in with docker login: images come from Docker Hub.");
-  return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${__("Where images are pulled from")}</h2></div>
-    <div class="small">${__("Pulls go to: {0}", from)}</div>
-    <div class="dim small">${logged}</div>
-    <div class="row"><input id="xp-registry" class="mono" style="flex:1" placeholder="${esc(__("Registry (and path) to pull through, e.g. nexus.example.com:8082 · empty: the ones logged in"))}" value="${esc(s.chosen || "")}">
-      <button class="btn" data-xp-reg-save>${__("Save")}</button></div></div>`;
+  const t = xpPlanText(XI.plan);
+  if (!t) return "";
+  return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${__("Where images are pulled from")}</h2><span class="spacer" style="flex:1"></span>
+      <button class="link small" data-dk-tab="settings">${__("Registry settings →")}</button></div>
+    <div class="small">${__("Pulls go to: {0}", t.order.map((r) => `<span class="mono">${esc(r)}</span>`).join(" → "))}</div>
+    <div class="dim small">${esc(t.why)}${t.strict ? " " + esc(t.strict) : ""}</div></div>`;
 }
 
 function xpImagesHTML() {
@@ -398,7 +386,6 @@ if (window.runtime) {
     XI.pull[p.image] = p;
     if (state.view === "tools" && typeof paintTools === "function") paintTools();
   });
-  if (xpRegistry()) api().SetExplorerRegistry(xpRegistry()).catch(() => {});
   // A page loaded again: the sessions still open are the backend's; their tools are closed, the
   // panel's state being gone with the page.
   api().ExplorerSessions().then((list) => { for (const s of list || []) api().CloseExplorer(s.id).catch(() => {}); }).catch(() => {});

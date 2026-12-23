@@ -258,7 +258,7 @@ func TestE2EDataccUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Shutdown()
-	m.LoggedIn = func() []string { return nil } // Docker Hub, whatever this computer logged in to
+	m.Pulls.LoggedIn = func() []string { return nil } // Docker Hub, whatever this computer logged in to
 	var last explorer.PullStatus
 	m.OnPull = func(p explorer.PullStatus) { last = p }
 	ctx := context.Background()

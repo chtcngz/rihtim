@@ -195,7 +195,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.LoggedIn = func() []string { return nil } // not this computer's docker login
+	m.Pulls.LoggedIn = func() []string { return nil } // not this computer's docker login
 	t.Cleanup(m.Shutdown)
 	return m, eng
 }
@@ -318,7 +318,7 @@ func TestBasePatherKeepsThePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
-	m.LoggedIn = func() []string { return nil }
+	m.Pulls.LoggedIn = func() []string { return nil }
 	ready := make(chan SessionInfo, 8)
 	m.OnStatus = func(s SessionInfo) {
 		if s.Phase == PhaseReady || s.Phase == PhaseError {
@@ -491,7 +491,7 @@ func TestNoArchiveOfflineSaysSo(t *testing.T) {
 	m, eng := newTestManager(t)
 	eng.hasImg = false
 	m.Dirs = []string{t.TempDir()}
-	m.LoggedIn = func() []string { return nil }
+	m.Pulls.LoggedIn = func() []string { return nil }
 	got := make(chan SessionInfo, 8)
 	m.OnStatus = func(s SessionInfo) {
 		if s.Phase == PhaseError {

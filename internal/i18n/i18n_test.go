@@ -46,6 +46,9 @@ func TestTaskTitles(t *testing.T) {
 		"AKHQ: move to port 8090":            "AKHQ: 8090 portuna taşı",
 		"Apply web's environment":            "Ortamı uygula: web",
 		"Something new":                      "Something new",
+		"Run nginx:1.27":                     "Çalıştır: nginx:1.27",
+		"Stop the builder multi":             "Derleyiciyi durdur: multi",
+		"Move Docker's disk image":           "Docker'ın disk imajını taşı",
 	} {
 		if got := Task(in); got != want {
 			t.Errorf("Task(%q) = %q, want %q", in, got, want)

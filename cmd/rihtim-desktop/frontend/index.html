@@ -20,6 +20,7 @@
       <div class="stack-actions tb-nodrag">
         <button class="btn primary" data-action="up" title="Start every service that is on; builds images it lacks"><svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>Start all</button>
         <button class="btn" data-action="update-all" title="Rebuild the built services from their refs' latest commits, and restart them"><svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 0 1-8.5 3.5M3 8a5 5 0 0 1 8.5-3.5M11.5 2v2.5H9M4.5 14v-2.5H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Update</button>
+        <button class="btn hidden" data-action="watch"></button>
         <button class="btn icon" data-action="restart-stack" title="Restart the stack; optionally deleting its data" aria-label="Restart stack"><svg class="ic" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="btn icon danger" data-action="down" title="Stop the stack, keeping its data" aria-label="Stop stack"><svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg></button>
       </div>
@@ -78,6 +79,10 @@
   <script src="docker.js"></script>
   <script src="dkoverview.js"></script>
   <script src="cfiles.js"></script>
+  <script src="dkmake.js"></script>
+  <script src="dkinside.js"></script>
+  <script src="dksearch.js"></script>
+  <script src="dkbuilds.js"></script>
   <script src="contexts.js"></script>
   <script src="terminal.js"></script>
   <script src="explorer.js"></script>
@@ -86,6 +91,7 @@
   <script src="guardrails.js"></script>
   <script src="bkrestore.js"></script>
   <script src="settings.js"></script>
+  <script src="registries.js"></script>
   <script src="variant.js"></script>
   <script src="confirm.js"></script>
   <script src="goto.js"></script>
@@ -93,6 +99,7 @@
   <script src="tools.js"></script>
   <script src="restart.js"></script>
   <script src="switch.js"></script>
+  <script src="pulls.js"></script>
   <script src="plugins.js"></script>
   <script src="jobbar.js"></script>
 </body>
