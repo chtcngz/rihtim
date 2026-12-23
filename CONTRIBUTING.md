@@ -18,6 +18,11 @@ go test ./internal/...
 # Build CLI
 go build -o bin/rihtim ./cmd/rihtim
 
+# Embed native Linux relays for Docker chaos tests before building the desktop app.
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "internal/lab/relaybin/linux-$arch" ./cmd/rihtim-relay
+done
+
 # Build desktop app (pick your platform)
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux

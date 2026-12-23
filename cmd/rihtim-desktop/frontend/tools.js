@@ -3,7 +3,7 @@
 // Go (internal/certgen), not by openssl, so it runs the same on every system.
 "use strict";
 
-const TL_TOOLS = [["cert", __("Certificate Generator")], ["images", __("Service UI Images")]];
+const TL_TOOLS = [["cert", __("Certificate Generator")], ["images", __("Service UI Images")], ["lab", __("Workspace Tools")]];
 const TL_DAYS = [30, 90, 365, 825, 3650];
 const TL_STORE = "rihtim.tools.cert";
 // The subject fields a root fills: the new certificate is usually the root's organization.
@@ -75,7 +75,7 @@ function tlBaseName(s) {
 }
 
 function renderTools(main) {
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Tools")}</h1><span class="full-name">${__("Helpers that work on this computer, without a workspace")}</span></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Tools")}</h1></div></div>
     <div class="tabs">${TL_TOOLS.map(([k, l]) => `<button class="tab ${TL.tool === k ? "active" : ""}" data-tl-tool="${k}">${l}</button>`).join("")}</div>
     <div class="body" id="tl-body"></div>`;
   paintTools();
@@ -84,6 +84,7 @@ function renderTools(main) {
 function paintTools() {
   const body = document.getElementById("tl-body");
   if (!body || state.view !== "tools") return;
+  if (TL.tool === "lab") return renderLab(body);
   const sc = body.querySelector(".scroll"), top = sc ? sc.scrollTop : 0;
   body.innerHTML = TL.tool === "images" && typeof xpImagesHTML === "function" ? xpImagesHTML() : tlCert();
   const s = body.querySelector(".scroll");

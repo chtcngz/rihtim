@@ -51,7 +51,7 @@ jobs:
         run: go build -o "$RUNNER_TEMP/testgate" ./tools/testgate
 
       - name: Vet
-        run: go vet ./cmd/kafka-agent ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+        run: go vet ./cmd/kafka-agent ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./cmd/rihtim-relay ./pkg/... ./tools/...
 
       # The live Traefik Studio tests skip themselves when an image is missing, and a gate that skips
       # them looks as green as one that ran them: without the images this step fails.
@@ -63,7 +63,8 @@ jobs:
 
       - name: Go tests (head, with coverage)
         run: |
-          go test -count=1 ./cmd/kafka-agent ./tools/...
+          go test -count=1 ./cmd/kafka-agent ./tools/... ./pkg/... ./cmd/rihtim-relay
+          CGO_ENABLED=0 GOOS=linux GOARCH="$(go env GOARCH)" go build -trimpath -ldflags="-s -w" -o "internal/lab/relaybin/linux-$(go env GOARCH)" ./cmd/rihtim-relay
           go test -count=1 -covermode=set -coverprofile="$RUNNER_TEMP/head.out" ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop
 
       - name: Frontend tests

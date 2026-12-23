@@ -845,8 +845,13 @@ func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return svc, IDEValues(c, st, svc), nil
+}
+
+// IDEValues uses the same loaded configuration for all comparisons in the inspector.
+func IDEValues(c *config.Config, st state.State, svc *config.Service) config.Pairs {
 	if !c.IsCompose() {
-		return svc, svc.HostEnv, nil
+		return svc.HostEnv
 	}
 	// The container's, a value naming another service of the stack with localhost and the port
 	// this machine reaches it on in its place, host_env over it.
@@ -855,7 +860,7 @@ func (s *Stack) HostEnv(name string) (*config.Service, config.Pairs, error) {
 	for _, p := range svc.HostEnv {
 		host[p.Key] = p.Value
 	}
-	return svc, docker.With(host), nil
+	return docker.With(host)
 }
 
 // WriteHostEnvFile writes the host environment as a .env file, which IntelliJ (EnvFile) and VS Code

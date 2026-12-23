@@ -120,6 +120,9 @@ jobs:
         run: |
           mkdir -p dist
           go run ./tools/kafkaimage dist/tools
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "internal/lab/relaybin/linux-$arch" ./cmd/rihtim-relay
+          done
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
       # On macOS the desktop app goes in an .app bundle: its name and icon in the Dock and Finder.

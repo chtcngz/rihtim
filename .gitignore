@@ -6,9 +6,11 @@
 /tools/kafka-agent.tar.gz
 # Binaries built here (go build -o bin/...).
 bin/
+/internal/lab/relaybin/linux-*
 *.syso
 # go build run inside a command folder leaves its binary there.
 /cmd/rihtim/rihtim
 /cmd/rihtim-desktop/rihtim-desktop
+/rihtim-desktop
 # IDE files.
 .idea/
