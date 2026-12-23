@@ -103,6 +103,14 @@ const IC = {
   external: `<svg class="ic-sm" viewBox="0 0 16 16"><path d="M6.5 3.5H3.5v9h9v-3M9.5 2.5h4v4M13.3 2.7L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   anchor: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5.6v7.6M5 8h6M3.2 10a4.8 4.8 0 0 0 9.6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
   clock: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.45"/><path d="M8 5v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  eye: `<svg class="ic" viewBox="0 0 16 16"><path d="M1.6 8S4 3.8 8 3.8 14.4 8 14.4 8 12 12.2 8 12.2 1.6 8 1.6 8z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.9" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  link: `<svg class="ic" viewBox="0 0 16 16"><path d="M6.6 9.4a2.7 2.7 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.9.9M9.4 6.6a2.7 2.7 0 0 0-3.9 0L3.4 8.7a2.75 2.75 0 0 0 3.9 3.9l.9-.9" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  unlink: `<svg class="ic" viewBox="0 0 16 16"><path d="M9 4.1l.6-.6a2.75 2.75 0 0 1 3.9 3.9l-1.4 1.4M7 11.9l-.6.6a2.75 2.75 0 0 1-3.9-3.9l1.4-1.4M3 3l10 10" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  diff: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.6v6M5 5.6h6M5 12.8h6" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  cpu: `<svg class="ic" viewBox="0 0 16 16"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 1.8v2.4M9.6 1.8v2.4M6.4 11.8v2.4M9.6 11.8v2.4M1.8 6.4h2.4M1.8 9.6h2.4M11.8 6.4h2.4M11.8 9.6h2.4" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  layers: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.4l6 3-6 3-6-3zM2 8.3l6 3 6-3M2 11l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  tag: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.4 2.6h5l6.2 6.2-4.8 4.8-6.4-6.4z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.3" cy="5.5" r=".9" fill="currentColor"/></svg>`,
+  search: `<svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 10.2l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   power: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.4v5.2M5 4.2a4.8 4.8 0 1 0 6 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 };
 
@@ -426,11 +434,36 @@ function renderSidebar() {
   up.title = allUp ? __("All enabled services are already running") : __("Start every service that is on; builds images it lacks");
   upd.disabled = blocked;
   upd.innerHTML = updatingStack ? `<span class="spinner"></span>${__("Updating…")}` : `${IC.update}${__("Update")}`;
+  paintWatch(blocked);
   const restart = $("[data-action=restart-stack]");
   if (restart) restart.disabled = blocked || !state.services.some((s) => s.enabled);
   down.disabled = blocked || !anyRunning;
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
   down.title = anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
+}
+
+// The running docker compose watch, if any.
+const watchTask = () => state.tasks.find((t) => t.running && t.service === "compose watch");
+
+// The Watch button: there while a service has develop.watch in its compose file, or one is watched.
+function paintWatch(blocked) {
+  const b = $("[data-action=watch]");
+  if (!b) return;
+  const names = state.watchable || [], on = watchTask();
+  b.classList.toggle("hidden", !names.length && !on);
+  b.disabled = !on && blocked;
+  b.innerHTML = on ? `${IC.stop}${__("Stop watching")}` : `${IC.eye}${__("Watch")}`;
+  b.title = on ? __("The source files are followed; Activity shows what is synced and rebuilt")
+    : __("docker compose watch: start {0} and carry the changes of their source files into the containers", names.join(", "));
+}
+
+async function loadWatchable() {
+  const epoch = workspaceEpoch;
+  let names = [];
+  try { names = (await api().Watchable()) || []; } catch (e) { /* no workspace, or one that does not load: said elsewhere */ }
+  if (epoch !== workspaceEpoch || names.join() === (state.watchable || []).join()) return;
+  state.watchable = names;
+  renderSidebar();
 }
 
 // What the sidebar's dot colors mean, under the services: folded to one line, opened on a click
@@ -3449,6 +3482,7 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     case "restart-stack": return openRestartModal({ stack: true });
+    case "watch": { const on = watchTask(); return on ? api().CancelTask(on.id) : stackTask("Watch"); }
     case "reset":
       if (await askConfirm(__("Delete the stack's data?"), __("The stack stops and its database and other volumes are deleted. The next start installs them afresh (after a schema change, say)."))) return task(__("Reset"));
       return;
@@ -3737,6 +3771,7 @@ async function refreshWorkspace() {
   const err = state.workspace.dockerError || "";
   // An old docker compose is not over when Docker answers; Docker not answering is.
   setBanner(err, /^docker compose/i.test(err) ? "compose" : "docker");
+  loadWatchable();
 }
 
 document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .banner-close")) setBanner(""); });

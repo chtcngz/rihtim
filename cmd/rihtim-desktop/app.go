@@ -125,7 +125,7 @@ func (a *App) startup(ctx context.Context) {
 		a.notify(id, title, body)
 	})
 	a.backups.SetProgressHook(func(p backup.RunProgress) {
-		runtime.EventsEmit(ctx, "backup:progress", p)
+		emit(ctx, "backup:progress", p)
 	})
 	a.collector.SetEnricher(func(eCtx context.Context, cl *docker.Client, inspects []docker.ContainerInspectSummary, info *docker.Info) ([]docker.SecurityFinding, *docker.LogRotationStatus) {
 		rot := a.guardrails.CheckLogRotation(eCtx, cl, inspects, info)
@@ -172,7 +172,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 			// Hidden in the tray, the window shows nothing: no 100+ KB of JSON for it each pass.
 			// Leaving idle collects at once, and that snapshot is sent.
 			if !a.collector.Idle() {
-				runtime.EventsEmit(ctx, "docker:snapshot", snap)
+				emit(ctx, "docker:snapshot", snap)
 			}
 			a.trayDocker(snap)
 		}
@@ -180,8 +180,10 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.stopWatch()
 	closeAllHostTerminals()
 	closeAllTerminals()
+	closeAllTools()
 	// The tools' containers are stopped (and so removed) before the engine's client is closed.
 	if a.explorers != nil {
 		a.explorers.Shutdown()
@@ -593,7 +595,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 	a.tasks[id] = t
 	a.mu.Unlock()
 
-	runtime.EventsEmit(a.ctx, "task:start", *t)
+	emit(a.ctx, "task:start", *t)
 	a.trayRefresh()
 	go func() {
 		err := op(ctx, t.out)
@@ -624,7 +626,7 @@ func (a *App) startTask(title, service string, notify bool, op func(ctx context.
 			}
 		}
 		a.mu.Unlock()
-		runtime.EventsEmit(a.ctx, "task:done", done)
+		emit(a.ctx, "task:done", done)
 		a.trayRefresh()
 		a.auditTask(done)
 		if done.Notify || done.Error != "" {
@@ -662,7 +664,7 @@ func (a *App) recordAudit(action, target, status string, duration time.Duration,
 		Detail:      detail,
 	})
 	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, "audit:entry", entry)
+		emit(a.ctx, "audit:entry", entry)
 	}
 }
 
@@ -690,6 +692,18 @@ func (a *App) auditTask(t task) {
 
 func auditActionFromTask(title string) string {
 	switch {
+	case title == watchTitle:
+		return "watch"
+	case strings.Contains(title, " the builder "):
+		return "builder"
+	case strings.HasPrefix(title, "Run "):
+		return "run"
+	case strings.HasPrefix(title, "Push "):
+		return "push"
+	case strings.HasPrefix(title, "Save "):
+		return "image_save"
+	case strings.HasPrefix(title, "Load "):
+		return "image_load"
 	case title == "Start the stack":
 		return "start_all"
 	case title == "Stop the stack":
@@ -722,7 +736,7 @@ func auditActionFromTask(title string) string {
 		return "enable"
 	case strings.HasPrefix(title, "Turn off "):
 		return "disable"
-	case title == "Change Docker's settings":
+	case title == "Change Docker's settings", title == "Move Docker's disk image", title == "Change Docker's shared folders":
 		return "settings_apply"
 	case title == "Start Docker" || title == "Stop Docker" || title == "Restart Docker":
 		return "engine"
@@ -1073,7 +1087,7 @@ func (a *App) CopyText(text string) error {
 
 // SaveText asks where to save text (logs, an environment) and saves it there.
 func (a *App) SaveText(suggestedName, text string) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: suggestedName})
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: suggestedName})
 	if err != nil || path == "" {
 		return "", err
 	}
@@ -1235,7 +1249,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 			if err != nil {
 				msg = err.Error()
 			}
-			runtime.EventsEmit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
+			emit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
 		}
 	}()
 	return id, nil
@@ -1278,7 +1292,7 @@ func (a *App) notify(id, title, body string) {
 	a.mu.Lock()
 	on := a.settings.Notifications
 	a.mu.Unlock()
-	runtime.EventsEmit(a.ctx, "notice", map[string]string{"title": title, "body": body})
+	emit(a.ctx, "notice", map[string]string{"title": title, "body": body})
 	if !on || !a.windowOutOfSight() {
 		return
 	}
@@ -1389,7 +1403,7 @@ func (w *eventWriter) flush() {
 	w.head, w.skipped = nil, 0
 	w.mu.Unlock()
 	if text != "" {
-		runtime.EventsEmit(w.ctx, w.event, map[string]string{"id": w.id, "text": text})
+		emit(w.ctx, w.event, map[string]string{"id": w.id, "text": text})
 	}
 }
 
@@ -1560,7 +1574,7 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	}()
 
 	// What it is doing now, for the screen locked while it deletes.
-	step := func(text string) { runtime.EventsEmit(a.ctx, "wsdelete:step", text) }
+	step := func(text string) { emit(a.ctx, "wsdelete:step", text) }
 	// The open workspace is closed first: nothing runs in it or reads its folder while it goes.
 	if a.isOpen(d.Root) {
 		step("Closing the workspace…")
@@ -1639,7 +1653,7 @@ func (a *App) ChooseImportSource(kind string) (string, error) {
 	if kind == "folder" {
 		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("A docker compose project, or a workspace to open")})
 	}
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: i18n.T("A compose file, or a Rıhtım bundle (.zip)"),
 		Filters: []runtime.FileFilter{
 			{DisplayName: i18n.T("Compose files and bundles (*.yml, *.yaml, *.zip)"), Pattern: "*.yml;*.yaml;*.zip"},
@@ -1731,7 +1745,7 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 	emit := func(e ImportStep) {
 		e.At = time.Since(started).Milliseconds()
 		if a.ctx != nil {
-			runtime.EventsEmit(a.ctx, "import:progress", e)
+			emit(a.ctx, "import:progress", e)
 		}
 	}
 	var current string
@@ -1840,7 +1854,7 @@ func (a *App) ExportZip(withEnv bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           i18n.T("Export the workspace as a bundle"),
 		DefaultFilename: c.Project + ".zip",
 		Filters:         []runtime.FileFilter{{DisplayName: "Zip (*.zip)", Pattern: "*.zip"}},

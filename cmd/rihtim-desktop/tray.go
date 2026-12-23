@@ -68,7 +68,7 @@ func (a *App) notificationIcon() trayIcon {
 // trayReady: the icon is in the notification area; the window's "Keep in tray" can show.
 func (a *App) trayReady() {
 	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, "tray:ready")
+		emit(a.ctx, "tray:ready")
 	}
 }
 
@@ -187,7 +187,7 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 	a.tray.hidden.Store(true)
 	runtime.WindowHide(ctx)
 	a.collector.SetIdle(true)
-	runtime.EventsEmit(ctx, "window:hidden")
+	emit(ctx, "window:hidden")
 	go a.trayHint()
 	return true
 }
@@ -216,7 +216,7 @@ func (a *App) showWindow() {
 	runtime.WindowUnminimise(a.ctx)
 	a.tray.hidden.Store(false)
 	a.collector.SetIdle(false)
-	runtime.EventsEmit(a.ctx, "window:shown")
+	emit(a.ctx, "window:shown")
 }
 
 // windowOutOfSight: the window is hidden in the tray or minimised, so a toast in it is not seen.
@@ -237,7 +237,7 @@ func (a *App) SetKeepInTray(on bool) {
 	settings := a.settings
 	a.mu.Unlock()
 	saveSettings(settings)
-	runtime.EventsEmit(a.ctx, "tray:keep", on)
+	emit(a.ctx, "tray:keep", on)
 	a.trayRefresh()
 }
 
@@ -255,7 +255,7 @@ func (a *App) trayStart() {
 		return
 	}
 	a.showWindow()
-	runtime.EventsEmit(a.ctx, "tray:start")
+	emit(a.ctx, "tray:start")
 }
 
 func (a *App) trayStop() {

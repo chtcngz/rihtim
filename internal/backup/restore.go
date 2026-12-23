@@ -153,10 +153,13 @@ func (m *Manager) RestoreVolume(ctx context.Context, volume, source string, opts
 		if opts.SafetyBackupDir != "" {
 			// The containers are stopped already: this copy is consistent.
 			art, err := m.backupVolume(ctx, volume, BackupDestination{Type: "local", LocalDir: opts.SafetyBackupDir}, 0, archive)
-			if err != nil {
+			switch {
+			case errors.Is(err, errNoVolume): // it was removed: no data to keep, the restore makes it again
+			case err != nil:
 				return fmt.Errorf("back up the current data first: %w", err)
+			default:
+				res.SafetyBackup = &art
 			}
-			res.SafetyBackup = &art
 		}
 		f, err := os.Open(source)
 		if err != nil {

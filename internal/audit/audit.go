@@ -213,6 +213,7 @@ func matchesActionCategory(action, filter string) bool {
 		return a == "start_all" || a == "stop_all" || a == "restart_all" || a == "reset" || a == "reset_service" || a == "update_all" || a == "update" || a == "profile" || a == "enable" || a == "disable"
 	case "container":
 		return a == "start" || a == "stop" || a == "restart" || a == "recreate" || a == "realm_import" || a == "pause" || a == "unpause" || a == "kill" || a == "remove" || a == "pull" ||
+			a == "run" || a == "push" || a == "tag" || a == "image_save" || a == "image_load" || strings.HasPrefix(a, "network_") ||
 			strings.HasPrefix(a, "file_") || a == "folder_new"
 	case "prune":
 		return a == "prune" || a == "auto_prune"

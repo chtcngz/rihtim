@@ -89,6 +89,14 @@ var tr = map[string]string{
 	"Restart Docker":                                         "Docker'ı yeniden başlat",
 	"Stop for the switch":                                    "Geçiş için durdur",
 	"Extensions: follow the workspace":                       "Eklentiler: çalışma alanını takip et",
+	// What the Docker screens do (dockermake.go).
+	"Save the image as":                       "İmajı farklı kaydet",
+	"Image archives (*.tar)":                  "İmaj arşivleri (*.tar)",
+	"Image archives (*.tar, *.tar.gz, *.tgz)": "İmaj arşivleri (*.tar, *.tar.gz, *.tgz)",
+	"Load images from an archive":             "Bir arşivden imaj yükle",
+	"Watch the source files":                  "Kaynak dosyaları izle",
+	"Move Docker's disk image":                "Docker'ın disk imajını taşı",
+	"Change Docker's shared folders":          "Docker'ın paylaşılan klasörlerini değiştir",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most
@@ -114,6 +122,16 @@ var taskPatterns = []taskPattern{
 	{regexp.MustCompile(`^(.+): connect to (.+)$`), "$1: $2 projesine bağlan"},
 	{regexp.MustCompile(`^(.+): update the connections added by hand$`), "$1: elle eklenen bağlantıları güncelle"},
 	{regexp.MustCompile(`^(.+): move to port (\d+)$`), "$1: $2 portuna taşı"},
+	{regexp.MustCompile(`^Use the builder (.+)$`), "Derleyiciyi kullan: $1"},
+	{regexp.MustCompile(`^Start the builder (.+)$`), "Derleyiciyi başlat: $1"},
+	{regexp.MustCompile(`^Stop the builder (.+)$`), "Derleyiciyi durdur: $1"},
+	{regexp.MustCompile(`^Remove the builder (.+)$`), "Derleyiciyi kaldır: $1"},
+	{regexp.MustCompile(`^Make the builder (.+)$`), "Derleyici oluştur: $1"},
+	{regexp.MustCompile(`^Clear the cache of the builder (.+)$`), "Derleyicinin önbelleğini temizle: $1"},
+	{regexp.MustCompile(`^Run (.+)$`), "Çalıştır: $1"},
+	{regexp.MustCompile(`^Push (.+)$`), "Gönder: $1"},
+	{regexp.MustCompile(`^Save (.+)$`), "Kaydet: $1"},
+	{regexp.MustCompile(`^Load (.+)$`), "Yükle: $1"},
 	{regexp.MustCompile(`^Start (.+)$`), "Başlat: $1"},
 	{regexp.MustCompile(`^Stop (.+)$`), "Durdur: $1"},
 	{regexp.MustCompile(`^Restart (.+)$`), "Yeniden başlat: $1"},

@@ -662,7 +662,21 @@ func defaultStartContainers(ctx context.Context, ids []string) error {
 	return nil
 }
 
+// errNoVolume: the volume to archive is not there.
+var errNoVolume = errors.New("there is no such volume")
+
 func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) error {
+	// Docker makes a volume that is not there when it is mounted: its empty archive would pass for a
+	// good backup, and push the real ones out of what is kept.
+	var why bytes.Buffer
+	look := run.Command(ctx, "docker", "volume", "inspect", volumeName)
+	look.Stderr = &why
+	if err := look.Run(); err != nil {
+		if strings.Contains(strings.ToLower(why.String()), "no such volume") {
+			return fmt.Errorf("archive volume %s: %w", volumeName, errNoVolume)
+		}
+		return fmt.Errorf("archive volume %s: %w: %s", volumeName, err, strings.TrimSpace(why.String()))
+	}
 	if err := ensureArchiveImage(ctx); err != nil {
 		return err
 	}
