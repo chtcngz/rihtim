@@ -26,6 +26,10 @@ func (dataccBase) AuthToken(token string) ([]string, string) {
 	return []string{"AUTH_TOKEN=" + token}, "X-Auth-Token"
 }
 
+// startWith tells datacc which engine's screen to open with: the opened service's, where its
+// companion (CompanionEnv) is connected too. A datacc that does not know it opens PostgreSQL's.
+func startWith(engine string) string { return "DEFAULT_ENGINE=" + engine }
+
 // --- PostgreSQL -------------------------------------------------------------------------------------
 
 type postgresProvider struct{ dataccBase }
@@ -62,7 +66,7 @@ func (postgresProvider) BuildContainerConfig(t Target, network string) (*Contain
 	if err != nil {
 		return nil, err
 	}
-	return &ContainerConfig{Image: dataccImage, Env: postgresEnv(t, host)}, nil
+	return &ContainerConfig{Image: dataccImage, Env: append(postgresEnv(t, host), startWith("postgres"))}, nil
 }
 
 func postgresEnv(t Target, host string) []string {
@@ -167,7 +171,7 @@ func (redisProvider) BuildContainerConfig(t Target, network string) (*ContainerC
 	if err != nil {
 		return nil, err
 	}
-	return &ContainerConfig{Image: dataccImage, Env: redisEnv(t, host)}, nil
+	return &ContainerConfig{Image: dataccImage, Env: append(redisEnv(t, host), startWith("redis"))}, nil
 }
 
 func redisEnv(t Target, host string) []string {
