@@ -1,6 +1,6 @@
 // Package certgen issues a certificate (and its new RSA key) signed by a root CA the user gives as a
-// certificate and key in PEM, or makes such a root. Everything is done with Go's own crypto: no openssl or other program is
-// run, so it works the same on Windows, macOS and Linux.
+// certificate and key in PEM, or makes such a root. Everything is done with Go's own crypto: no
+// openssl or other program is run, so it works the same on Windows, macOS and Linux.
 package certgen
 
 import (

@@ -59,9 +59,13 @@ function tlProblems() {
   if (!TL.ca.key.trim()) out.push(__("Give the root key (.key)."));
   else if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(TL.ca.key)) out.push(__("The root key has no -----BEGIN … PRIVATE KEY----- block."));
   if (!f.cn.trim() && !f.sanText.trim()) out.push(__("Give a CN or at least one SAN."));
-  const c = f.c.trim();
+  return out.concat(tlSubjectProblems(f));
+}
+
+// What a root's form and a certificate's are both checked for.
+function tlSubjectProblems(f) {
+  const out = [], c = f.c.trim(), d = Number(f.days);
   if (c && !/^[A-Za-z]{2}$/.test(c)) out.push(__("C (country) is a two-letter code, such as TR."));
-  const d = Number(f.days);
   if (!Number.isInteger(d) || d < 1 || d > 36500) out.push(__("Validity is 1 to 36500 days."));
   return out;
 }
@@ -148,12 +152,13 @@ function tlCert() {
   </div></div>`;
 }
 
-// A root made here exists only in memory until it is saved: said for as long as it is the one used.
+// A root made here exists only in memory until it is saved: said, with the way to save it, until it
+// is, also after another root was chosen. Where it was saved is said while it is the one used.
 function tlNewRoot() {
   const n = TL.newRoot;
-  if (!n || n.cert !== TL.ca.cert || n.key !== TL.ca.key) return "";
-  if (n.saved) return `<div class="note info small">${__("Root saved: <span class=\"mono selectable\">{0}</span>", esc(n.saved.cert))} · <span class="mono selectable">${esc(n.saved.key)}</span><br>${__("Add the .crt to the trust store of whoever is to trust it. Keep the .key to yourself.")}</div>`;
-  return `<div class="note warn small">${__("New root certificate created. Save it now: it is lost when Rıhtım closes.")} <button class="btn small-btn primary" data-tl="save-root">${__("Save root to folder…")}</button></div>`;
+  if (!n) return "";
+  if (n.saved) return n.cert !== TL.ca.cert || n.key !== TL.ca.key ? "" : `<div class="note info small">${__("Root saved: <span class=\"mono selectable\">{0}</span>", esc(n.saved.cert))} · <span class="mono selectable">${esc(n.saved.key)}</span><br>${__("Add the .crt to the trust store of whoever is to trust it. Keep the .key to yourself.")}</div>`;
+  return `<div class="note warn small">${__("The new root <b>{0}</b> is not saved yet: it is lost when Rıhtım closes.", esc(n.cn))} <button class="btn small-btn primary" data-tl="save-root">${__("Save root to folder…")}</button></div>`;
 }
 
 function openNewRoot() {
@@ -173,10 +178,13 @@ function openNewRoot() {
     ],
     submit: async (v) => {
       if (!v.cn) throw Error(__("Give the root a name (CN)."));
-      if (TL.newRoot && !TL.newRoot.saved && !(await askConfirm(__("Replace the root that is not saved?"), __("The root created before was not saved: it is lost."), { ok: __("Replace"), danger: true }))) throw Error(__("Save the root created before first."));
+      const wrong = tlSubjectProblems(v);
+      if (wrong.length) throw Error(wrong.join(" "));
+      if (TL.newRoot && !TL.newRoot.saved && !(await askConfirm(__("Replace the root that is not saved?"), __("The root created before was not saved: it is lost."), { ok: __("Replace"), danger: true }))) throw Error(__("The root created before is kept: save it first."));
       const r = await api().IssueRootCertificate({ ...v, keyBits: Number(v.keyBits) });
       TL.newRoot = { cert: r.cert, key: r.key, cn: v.cn, saved: null };
       TL.ca = { cert: r.cert, certPath: "", key: r.key, keyPath: "" };
+      TL.error = "";
       paintTools();
       await tlReadRoot();
       toast(__("Root certificate created"), v.cn);
