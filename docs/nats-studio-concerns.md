@@ -2,6 +2,26 @@
 
 Veri doğruluğu sürüm koşuludur. Aşağıdaki kutular yalnızca test adı, sunucu ve istemci sürümü, gözlenen sonuç ve varsa ölçüm kaydedildikten sonra işaretlenir. Desteklenmeyen özellik kapalı kalır. Yanlış hedef, yanlış değer, sessiz kayıp veya doğrulanamayan bir işlemin başarılı gösterilmesi sürümü engeller.
 
+## Projeye alınırken yapılanlar · 23 Aralık 2026
+
+Linux üzerinde NATS 2.11, 2.12 ve 2.15.4 ile çalıştırıldı. Aşağıdaki 22 Aralık değerlendirmesi katkıcının özgün kaydıdır.
+
+| Konu | Önce | Şimdi | Test |
+| --- | --- | --- | --- |
+| Silme anında gelen mesaj | Sunucunun kabul ettiği mesaj stream ile birlikte silinebiliyordu | Stream önce yazanlara kapatılır, durum yeniden karşılaştırılır, fark varsa yapılandırma geri konur | `TestDeleteLosesNoConfirmedMessage`, `TestHoldAndReopen`, `TestCluster` |
+| Silme yarıda kalırsa | — | Bağlantı kopsa, panel ya da uygulama kapansa da yapılandırma geri konur. Konamazsa panel bunu söyler | `TestInterruptedDeletionIsUndone`, `TestHoldThatCannotBeUndone` |
+| Çok konulu stream | 1 milyon konuda her liste yazanları yaklaşık 0,5 saniye bekletiyordu | 200.000 konunun üstünde tam liste istenmez | `TestCrowdedStreamIsSpared` |
+| Büyük stream yedeği | Sunucu bütün stream’i okuduktan sonra sınır aşılıyordu | 256 MiB üstü baştan reddedilir | `TestSnapshotOfLargeStreamIsNotStarted` |
+| Kararsız testler | Sunucu hazır olmadan bağlanılıyordu | Sunucunun selamı beklenir | `awaitServer` |
+| Sızıntı | Elle ölçülüyordu | Her test koşusunda goroutine ve bellek denetlenir | `TestNothingIsLeftBehind` |
+| Uzak Docker context | Yalnızca kodda görülmüştü | Port önerilmediği test edilir | `TestNATSCandidatesOnlyOfThisComputer` |
+
+Gerçek uygulama arka tarafı ve görünür Chromium penceresiyle ölçüm (Linux): 200 aç/kapat sonrasında Go süreci 198 → 199 MB, arayüz belleği 4,1 → 4,1 MB, DOM düğümü 850 → 850. 160 kez 1 MB’lık mesaj okumada Go süreci 238 → 227 MB. Yoğun trafikte beş canlı örnek alındı. 50 ms’yi aşan arayüz donması ölçülmedi.
+
+**Hâlâ denenmedi:** Windows (WebView2) penceresinde aynı ölçüm, yerel dosya kaydetme ve açma pencereleri.
+
+**Kalan risk:** Rıhtım, silmenin birkaç milisaniyelik kapatma anında zorla sonlandırılırsa stream `_RIHTIM_HOLD.…` konusuyla kalabilir. Mirror ve source ile beslenen stream’lerde kaynaktan gelen kayıtlar kapatılamaz; özgün kayıtlar kaynakta durur.
+
 ## Sonuç · 22 Aralık 2026
 
 19 maddenin 16’sı kanıtla kapandı, 3’ü açık. **Bu haliyle sürüme hazır değildir.** Değerlendirme sırasında yedi ürün hatası bulundu ve testleriyle düzeltildi. En önemlisi, değişen bir sunucuda eksik stream listesinin tamam olarak gösterilmesiydi.

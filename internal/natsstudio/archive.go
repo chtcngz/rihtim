@@ -29,6 +29,9 @@ func (m *Manager) RunFile(id string, c Command, path string) (Result, error) {
 const archiveMagic = "RIHTIM-NATS-1\n"
 const maxArchive = 64 << 20
 
+// Snapshots are compressed, so a larger stream can still fit.
+var maxSnapshot uint64 = 4 * maxArchive
+
 type archiveMeta struct {
 	Config json.RawMessage `json:"config"`
 	State  json.RawMessage `json:"state"`
@@ -49,6 +52,15 @@ func (s *session) snapshot(ctx context.Context, c Command) (Result, error) {
 	before, e := s.streamStamp(ctx, c.Stream)
 	if e != nil {
 		return Result{}, e
+	}
+	// The server reads the whole stream before it sends the first byte. Do not
+	// put it through that for a snapshot that cannot fit.
+	var stored struct{ Bytes uint64 }
+	if json.Unmarshal([]byte(before.State), &stored) != nil {
+		return Result{}, invalid
+	}
+	if stored.Bytes > maxSnapshot {
+		return Result{}, limit
 	}
 	consumers, e := s.positions(ctx, c.Stream)
 	if e != nil {
@@ -157,6 +169,10 @@ func (s *session) snapshot(ctx context.Context, c Command) (Result, error) {
 	s.backup = &backupReceipt{c.file, hex.EncodeToString(sum), before, still}
 	if _, e = s.checkBackup(ctx, c.Stream); e != nil {
 		s.backup = old
+		if e == needBackup {
+			// Written to since the comparison above.
+			e = changed
+		}
 		return Result{}, e
 	}
 	saved = true

@@ -170,6 +170,11 @@ func (s *session) read(ctx context.Context, c Command) (Result, error) {
 			return Result{}, invalid
 		}
 	}
+	if filter, ok := body["subjects_filter"].(string); ok {
+		if e := s.sparing(ctx, path, filter); e != nil {
+			return Result{}, e
+		}
+	}
 	data, e := s.api(ctx, path, body)
 	if e != nil {
 		return Result{}, e
@@ -188,6 +193,57 @@ func (s *session) read(ctx context.Context, c Command) (Result, error) {
 }
 
 const maxItems = 1000
+
+// Listing subjects locks the stream on the server: with a million of them its
+// writers waited half a second for every page.
+var maxSubjects uint64 = 200_000
+
+var crowded = errors.New("crowded")
+
+// sparing turns down a listing of all the subjects of a stream with very many.
+// A narrower filter is let through.
+func (s *session) sparing(ctx context.Context, path, filter string) error {
+	d, e := s.api(ctx, path, struct{}{})
+	if e != nil {
+		return e
+	}
+	var v struct {
+		Config struct{ Subjects []string }
+		State  struct {
+			Subjects uint64 `json:"num_subjects"`
+		}
+	}
+	if json.Unmarshal(d, &v) != nil {
+		return invalid
+	}
+	if v.State.Subjects <= maxSubjects {
+		return nil
+	}
+	// The index of a bucket is always all of it.
+	if len(v.Config.Subjects) == 0 || strings.HasPrefix(filter, "$") {
+		return crowded
+	}
+	for _, sub := range v.Config.Subjects {
+		if covers(filter, sub) {
+			return crowded
+		}
+	}
+	return nil
+}
+
+// covers tells whether every subject that matches sub also matches filter.
+func covers(filter, sub string) bool {
+	f, s := strings.Split(filter, "."), strings.Split(sub, ".")
+	for i, p := range f {
+		if p == ">" {
+			return len(s) > i
+		}
+		if i >= len(s) || s[i] == ">" || p != "*" && p != s[i] {
+			return false
+		}
+	}
+	return len(f) == len(s)
+}
 
 // Links are derived only from server-provided names. The original response
 // remains available as JSON text, with no number conversion in JavaScript.

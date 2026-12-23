@@ -368,7 +368,8 @@ func TestPurgeWhileOthersWrite(t *testing.T) {
 	}()
 	defer func() { close(stop); wg.Wait() }()
 	done, refused, unsure := 0, 0, 0
-	for i := 0; i < 150; i++ {
+	// A slow machine needs more rounds until both outcomes occurred.
+	for i := 0; i < 150 || (done == 0 || refused == 0) && i < 3000; i++ {
 		info, e := j.StreamInfo("P")
 		if e != nil {
 			t.Fatal(e)

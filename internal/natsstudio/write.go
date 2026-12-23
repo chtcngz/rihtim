@@ -113,7 +113,15 @@ func (s *session) commit(ctx context.Context, c Command) (Result, error) {
 	if e != nil || proof != p.proof || ctx.Err() != nil {
 		return Result{}, changed
 	}
-	r, e := s.apply(ctx, p.cmd)
+	var r Result
+	if p.cmd.Op == "deleteStream" {
+		r, e = s.deleteStream(ctx, p.cmd.Stream, proof)
+	} else {
+		r, e = s.apply(ctx, p.cmd)
+	}
+	if e == kept || e == held || e == refused {
+		return Result{}, e
+	}
 	if e != nil {
 		return Result{}, errors.New("uncertain")
 	}
@@ -509,7 +517,7 @@ func (s *session) manage(ctx context.Context, c Command, n uint64) (Result, erro
 			return Result{}, e
 		}
 		return result(d)
-	case "deleteStream", "deleteConsumer":
+	case "deleteConsumer":
 		path = kind + ".DELETE." + target
 	case "streamLeader", "consumerLeader":
 		path = kind + ".LEADER.STEPDOWN." + target
@@ -583,9 +591,8 @@ func (s *session) manage(ctx context.Context, c Command, n uint64) (Result, erro
 		return Result{}, changed
 	}
 	switch c.Op {
-	case "deleteStream", "deleteConsumer":
-		_, e := s.api(ctx, kind+".INFO."+target, map[string]any{})
-		if !((consumer && errors.Is(e, js.ErrConsumerNotFound)) || (!consumer && errors.Is(e, js.ErrStreamNotFound))) {
+	case "deleteConsumer":
+		if _, e := s.api(ctx, kind+".INFO."+target, map[string]any{}); !errors.Is(e, js.ErrConsumerNotFound) {
 			return Result{}, changed
 		}
 	case "deleteMessage":

@@ -53,6 +53,9 @@ function natsProblem(error) {
     case "closed": return __("Session closed. Connect again.");
     case "missing": return __("Record not found or expired.");
     case "changed": return __("Target, revision or confirmation changed. Read again.");
+    case "kept": return __("Not deleted: the stream or its consumers changed in the meantime, or the server refused. It works as before. Read it again.");
+    case "held": return __("Not deleted, but the connection was lost while the stream was closed to new messages. It may still refuse them: set its subjects back on the server. The config it had is below.");
+    case "crowded": return __("This stream has more than 200,000 subjects. Listing them all would make its writers wait. Enter a narrower subject filter, or read a key by its name.");
     case "uncertain": return __("Outcome unknown. Check the server before retrying.");
     case "incomplete": return __("Incomplete or changing stream list. Read again.");
     case "limit": return __("Studio size or page limit exceeded.");

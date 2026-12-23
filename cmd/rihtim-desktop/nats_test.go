@@ -46,3 +46,12 @@ func TestNATSSaveNew(t *testing.T) {
 		t.Fatal("bytes changed", err)
 	}
 }
+
+// A port on a remote engine is not on this computer. Offering it as 127.0.0.1
+// could lead to another server that happens to listen there.
+func TestNATSCandidatesOnlyOfThisComputer(t *testing.T) {
+	a, _ := engineApp(t, nil)
+	if got := a.NATSCandidates(); got != nil {
+		t.Fatal("offered ports of a remote engine", got)
+	}
+}

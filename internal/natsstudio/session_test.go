@@ -163,7 +163,7 @@ func exerciseStudio(t *testing.T, port int, nc *nats.Conn) {
 	r := run(Command{Op: "deleteStream", Stream: "DEMO"})
 	nc.Publish("test.demo", []byte("concurrent"))
 	nc.Flush()
-	if _, e = m.Run(s.ID, Command{Op: "commit", Name: r.Challenge}); e != changed {
+	if _, e = m.Run(s.ID, Command{Op: "commit", Name: r.Challenge}); e != changed && e != kept {
 		t.Fatal("stale preview", e)
 	}
 	apply(Command{Op: "deleteStream", Stream: "DEMO"})

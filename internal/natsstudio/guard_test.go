@@ -189,10 +189,13 @@ func TestSnapshotUnverified(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	path := filepath.Join(t.TempDir(), "busy.rnats")
-	_, e = m.RunFile(s.ID, Command{Op: "snapshot", Stream: "BUSY"}, path)
-	if e == nil {
-		t.Skip("the snapshot finished before the concurrent write")
+	// The snapshot can be faster than the other client. Then ask again.
+	var path string
+	for i := 0; i < 50; i++ {
+		path = filepath.Join(t.TempDir(), "busy.rnats")
+		if _, e = m.RunFile(s.ID, Command{Op: "snapshot", Stream: "BUSY"}, path); e != nil {
+			break
+		}
 	}
 	if e != changed {
 		t.Fatal(e)

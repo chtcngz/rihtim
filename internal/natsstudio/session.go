@@ -80,22 +80,26 @@ type Manager struct {
 	mu      sync.Mutex
 	epoch   uint64
 	current *session
+	// Held while a stream is closed to its writers.
+	critical sync.Mutex
 }
 
 type session struct {
 	Connection
-	ctx     context.Context
-	cancel  context.CancelFunc
-	nc      *nats.Conn
-	jet     js.JetStream
-	prefix  string
-	busy    atomic.Bool
-	denied  atomic.Uint64
-	slow    atomic.Uint64
-	pending *preview
-	backup  *backupReceipt
-	active  atomic.Pointer[context.CancelFunc]
-	answer  atomic.Pointer[answer]
+	ctx      context.Context
+	cancel   context.CancelFunc
+	nc       *nats.Conn
+	dial     func() (*nats.Conn, error)
+	critical *sync.Mutex
+	jet      js.JetStream
+	prefix   string
+	busy     atomic.Bool
+	denied   atomic.Uint64
+	slow     atomic.Uint64
+	pending  *preview
+	backup   *backupReceipt
+	active   atomic.Pointer[context.CancelFunc]
+	answer   atomic.Pointer[answer]
 }
 
 var token = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -158,8 +162,7 @@ func (m *Manager) closeLocked(id string) {
 	}
 	m.epoch++
 	if s := m.current; s != nil {
-		s.cancel()
-		s.nc.Close()
+		s.disconnect()
 		m.current = nil
 	}
 }
@@ -173,7 +176,7 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	m.closeLocked("")
 	epoch := m.epoch
 	m.mu.Unlock()
-	s := &session{prefix: "$JS.API."}
+	s := &session{prefix: "$JS.API.", critical: &m.critical}
 	opts = append(opts, nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
 		if errors.Is(e, nats.ErrPermissionViolation) {
 			s.denied.Add(1)
@@ -185,7 +188,8 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 			s.slow.Add(1)
 		}
 	}))
-	nc, err := nats.Connect("nats://"+addr, opts...)
+	s.dial = func() (*nats.Conn, error) { return nats.Connect("nats://"+addr, opts...) }
+	nc, err := s.dial()
 	if err != nil {
 		if errors.Is(err, nats.ErrAuthorization) {
 			return Connection{}, errors.New("auth")
@@ -258,6 +262,10 @@ func (m *Manager) Run(id string, c Command) (Result, error) {
 			r, err = s.read(ctx, c)
 		}
 	}
+	if err == kept || err == held || err == refused {
+		// Nothing was deleted, and that is certain.
+		return Result{}, err
+	}
 	if c.Op == "commit" && ((err != nil && err != changed && err != invalid) || s.ctx.Err() != nil || denied != s.denied.Load()) {
 		return Result{}, errors.New("uncertain")
 	}
@@ -275,7 +283,7 @@ func (m *Manager) Run(id string, c Command) (Result, error) {
 			return Result{}, errors.New("unavailable")
 		case errors.Is(err, js.ErrMsgNotFound), errors.Is(err, js.ErrStreamNotFound), errors.Is(err, js.ErrConsumerNotFound), errors.Is(err, js.ErrKeyNotFound), errors.Is(err, js.ErrObjectNotFound):
 			return Result{}, errors.New("missing")
-		case err == invalid || err == limit || err == changed || err == closed || err == disabled || err == needBackup || err == unsupported || err == unsafePeer:
+		case err == invalid || err == limit || err == changed || err == closed || err == disabled || err == needBackup || err == unsupported || err == unsafePeer || err == crowded:
 			return Result{}, err
 		default:
 			return Result{}, errors.New("api")

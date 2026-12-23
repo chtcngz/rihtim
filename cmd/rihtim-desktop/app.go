@@ -186,7 +186,8 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	a.stopWatch()
-	a.natsStudio.Close("")
+	// A stream deletion that is under way is finished or undone first.
+	a.natsStudio.Shutdown(5 * time.Second)
 	closeAllHostTerminals()
 	closeAllTerminals()
 	closeAllTools()

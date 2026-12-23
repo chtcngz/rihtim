@@ -321,6 +321,7 @@ function natsWorkspace(root) {
       if (action==="deleteConsumer") note=__("Removing interest can also delete messages. Take a snapshot first.");
       if (action==="purge"||action==="deleteStream") note=__("This can erase all messages. Take a snapshot first.");
       if (action==="keys") note=__("Subjects can include deleted keys. Check the latest revision.");
+      if (action==="deleteStream") note+=" "+__("For a moment before the deletion the stream takes no new messages. If one arrived since the preview, nothing is deleted.");
       if (["limits","resetConsumer","deleteConsumer","deleteStream","deleteMessage","purge"].includes(action)) note+=" "+__("File streams require a current snapshot from this session. Memory streams cannot be backed up.");
       const blocked=write&&!conn.write;
       if (blocked) note=conn.account?__("Connect again with changes allowed to use this."):__("Writes blocked. This session could not verify the account.");
@@ -430,7 +431,7 @@ function natsWorkspace(root) {
         if (!current()) return;
         out.innerHTML=`<div class="ns-read"><strong>${esc(about.target)}</strong>
           <span class="ns-dim" title="${__("Read at, this computer's clock")} · UTC ${esc(r.at)}">${__("Read at")} ${nsTime(r.at)}</span></div>`;
-        if (r.challenge) plan(r,about);
+        if (r.challenge) plan(r,{...about,before:r.text});
         if (cmd.op==="commit") {
           add(`<p class="note ns-done ${about.action==="publish"?"ns-unproven":""}" role="status">${about.action==="publish"?__("Sent to the server. Delivery to a subscriber is not confirmed."):about.action==="request"?__("A subscriber replied."):/Leader$/.test(about.action)?__("The server started an election. Read again to see the leader."):r.facts?.some(f=>f.key==="duplicate"&&f.value==="true")?__("Nothing new was stored. The same message with this ID is already there."):__("Done. The server confirmed the change.")}</p>`);
           const id=op.querySelector('[name="msgid"]');
@@ -514,10 +515,16 @@ function natsWorkspace(root) {
       } catch(e) {
         if(!current()) return;
         const code=nsCode(e);
-        out.innerHTML=`<p class="note ${code==="uncertain"?"warn":"error"}" role="alert">${esc(natsProblem(e))}</p>`;
+        out.innerHTML=`<p class="note ${code==="uncertain"?"warn":"error"}" role="alert">${esc(code==="unavailable"&&/^[A-Z]+Z$/.test(cmd.op)?__("The server did not answer. Its reports need the system account."):natsProblem(e))}</p>`;
         if(code==="backup-required"&&about.stream)button(__("Take a snapshot"),()=>open("snapshot",{stream:about.stream}));
-        if(code==="closed")button(__("Connect again"),()=>renderNATS($("#main"),true));
-        if(code==="uncertain"&&cmd.op==="commit"&&about.stream)button(__("Read the stream"),()=>open("stream",{stream:about.stream}));
+        if(code==="held"&&about.before){
+          const pre=document.createElement("pre");
+          pre.dataset.nsBefore="";
+          pre.textContent=about.before;
+          out.append(pre);
+        }
+        if(code==="closed"||code==="held")button(__("Connect again"),()=>renderNATS($("#main"),true));
+        if((code==="uncertain"||code==="kept")&&cmd.op==="commit"&&about.stream)button(__("Read the stream"),()=>open("stream",{stream:about.stream}));
       } finally {
         model.busy=false;
         fieldset.disabled=false;

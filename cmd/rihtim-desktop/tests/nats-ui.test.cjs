@@ -8,7 +8,7 @@ const { spawnSync } = require("node:child_process");
 
 const browser = process.env.NATS_BROWSER || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium",
+  "/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].find(fs.existsSync) || "";
 test("NATS Studio browser navigation, permissions and exact preview", {skip: !fs.existsSync(browser)}, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rihtim-nats-"));
@@ -274,6 +274,26 @@ test("NATS Studio browser navigation, permissions and exact preview", {skip: !fs
         document.querySelectorAll(".ns-feedback details").forEach(d=>d.open=true);
         fits(id);
       }
+      // A deletion that was undone, and one whose undoing failed.
+      for(const code of ["kept","held"]){
+        bridge.NATSRun=async(id,c)=>{
+          if(c.op==="commit")throw Error(code);
+          return {at:"2026-12-22T16:02:11Z",text:'{"config":{"subjects":["orders.>"]}}',challenge:c.op==="deleteStream"?"code":""};
+        };
+        await go(5,"deleteStream",{stream:"orders"});
+        const answer=$("[data-ns-plan] input");
+        answer.value="code";answer.oninput();
+        $("[data-ns-plan]").requestSubmit();await wait();
+        expect($(".ns-feedback [role=alert]").textContent.startsWith("Not deleted"),code+" says nothing was deleted");
+        expect(!!$("[data-ns-before]")===(code==="held"),code+" shows the config to put back");
+        if(code==="held")expect($("[data-ns-before]").textContent.includes("orders.>"),"the subjects to put back");
+      }
+      // Without the system account the server tab says so, not that JetStream is missing.
+      bridge.NATSRun=async()=>{throw Error("unavailable");};
+      await go(1,"VARZ",{});
+      expect($(".ns-feedback").textContent.includes("system account"),"server report without the system account");
+      await go(0,"account",{});
+      expect($(".ns-feedback").textContent.includes("No JetStream responder"),"JetStream not there");
       document.body.textContent="STUDIO_OK";
     }
     check().catch(e=>document.body.textContent="STUDIO_ERROR "+e.stack);
