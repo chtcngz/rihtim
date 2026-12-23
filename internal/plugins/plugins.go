@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	portpkg "github.com/chtcngz/rihtim/internal/port"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -604,6 +604,7 @@ func (m *Manager) compose(ctx context.Context, id string, out io.Writer, args ..
 	cmd.Dir = m.pluginDir(id)
 	cmd.Env = append(cmd.Environ(), "COMPOSE_REMOVE_ORPHANS=false", "COMPOSE_IGNORE_ORPHANS=true")
 	cmd.Stdout, cmd.Stderr = out, out
+	run.EndTree(cmd)
 	if err := cmd.Run(); err != nil {
 		return run.Error("docker", full, err, "")
 	}
@@ -892,9 +893,8 @@ func holderOf(ctx context.Context, port int, self string) string {
 	}
 	// Docker takes it on 127.0.0.1; a program on every address (0.0.0.0) holds it there too.
 	for _, addr := range []string{"127.0.0.1", "0.0.0.0"} {
-		l, err := net.Listen("tcp", net.JoinHostPort(addr, strconv.Itoa(port)))
+		err := portpkg.Try(addr, port)
 		if err == nil {
-			l.Close()
 			continue
 		}
 		if runtime.GOOS != "windows" && port < 1024 && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM)) {

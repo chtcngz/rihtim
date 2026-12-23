@@ -1703,3 +1703,55 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .pull-row { padding: 6px 0; border-top: 1px solid var(--border); display: grid; gap: 3px; }
 .pull-row .row { gap: 6px; align-items: center; }
 .jobbar-pulls { white-space: nowrap; }
+
+/* --- Docker screens: making things, searching registries, builds (dkmake, dksearch, dkbuilds) ------ */
+.modal-back:has(.mk-modal) { padding-top: 6vh; z-index: 60; }
+/* The fields scroll, the buttons stay: the way out is always in sight. */
+.mk-modal { max-height: 88vh; display: flex; flex-direction: column; }
+.mk-fields { min-height: 0; overflow: auto; margin: 0 -20px; padding: 2px 20px; }
+.mk-modal.wide { width: 680px; }
+.mk-modal .field { margin: 8px 0; align-items: start; }
+.mk-modal .field > label:not(.check) { color: var(--muted); padding-top: 6px; }
+.mk-modal textarea { width: 100%; resize: vertical; padding: 7px 10px; }
+.mk-modal .field .small { margin-top: 3px; line-height: 1.4; }
+.mk-intro { margin: 0 0 12px; line-height: 1.45; }
+.mk-more { margin: 10px 0; }
+.mk-more summary { cursor: pointer; color: var(--accent); font-size: calc(12px * var(--fs)); }
+.mk-actions { margin-top: 14px; flex: none; }
+.mk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sr-bar { margin-bottom: 12px; }
+.sr-bar input { flex: 1; min-width: 200px; height: 32px; }
+.sr-regs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.sr-reg { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.sr-reg.off { opacity: .55; }
+.sr-reg .check b { color: var(--text); font-weight: 600; }
+.sr-card { margin-bottom: 14px; }
+.sr-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; max-height: 160px; overflow: auto; }
+.bd-platforms { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-share { display: flex; margin: 4px 0; }
+
+/* --- Docker screens: scales, edges and rows that line up --------------------------------------------- */
+/* The numbers beside bars take the same room: the bars are then of one length, and can be compared. */
+.row > .meter + .mono { flex: none; min-width: 9ch; text-align: right; white-space: nowrap; }
+/* A table in a card begins and ends where the card's title does. */
+.dk-flush table.dk-table th:first-child, .dk-flush table.dk-table td:first-child { padding-left: 0; }
+.dk-flush table.dk-table th:last-child, .dk-flush table.dk-table td:last-child { padding-right: 0; }
+.sr-note { margin: -2px 0 8px; }
+.sr-card table.dk-table td.sr-name { width: 100%; max-width: 0; }
+.sr-card table.dk-table td.sr-name .cname, .sr-card table.dk-table td.sr-name .sub { max-width: 100%; }
+.sr-card table.dk-table tr.sr-of td { border-bottom-color: transparent; }
+.sr-card table.dk-table tr.sr-open:hover td { background: none; }
+.sr-card .sr-tags { margin: 0 0 6px; }
+.modal.dk-modal.dk-detail.dk-inside { height: auto; min-height: 220px; max-height: 82vh; }
+.pop-menu.fixed-pop:has(.ps) { max-width: 320px; }
+.pop-menu.fixed-pop .ps { line-height: 1.35; }
+/* A volume's name gives way, not the buttons at the row's end. */
+table.dk-table th.vol-name, table.dk-table td.vol-name { width: 100%; max-width: 0; min-width: 160px; }
+table.dk-table td.vol-name .cname, table.dk-table td.vol-name .sub { max-width: 100%; }
+table.dk-table .tag.proj { max-width: 150px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+table.dk-table td.net-users { white-space: normal; overflow-wrap: anywhere; }
+/* The toolbar is one row whatever it counts: the filter gives way first, then the sums. */
+#dk-toolbar:has(> #dk-filter) { flex-wrap: nowrap; }
+#dk-toolbar > #dk-filter { width: auto; flex: 0 4 260px; min-width: 130px; }
+#dk-toolbar > #dk-summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1120px) { #dk-toolbar > #dk-summary { display: none; } }
