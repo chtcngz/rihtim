@@ -331,11 +331,10 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 			ownerLabel:                   thisOwner(),
 		},
 	}
-	if strings.HasPrefix(target.ID, externalTarget) {
-		// Docker Desktop knows the name by itself, an engine on Linux does not.
-		spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
-	}
 	if imageOf(p) == agentImage {
+		// Brokers name themselves by it at times, and outside ones are given by it. Docker Desktop
+		// knows the name by itself, an engine on Linux does not.
+		spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
 		spec.Memory = 256 << 20
 		spec.NanoCPUs = 1_000_000_000
 	}

@@ -221,7 +221,7 @@ func (p kafkaProvider) BuildContainerConfig(t Target, network string) (*Containe
 		if (login.Cert == "") != (login.Key == "") {
 			return nil, fmt.Errorf("mTLS requires both certificate and key")
 		}
-		cfg = &ContainerConfig{Env: []string{"KAFKA_BROKERS=" + net.JoinHostPort(host, login.TLSPort), "RIHTIM_CA=" + login.CA, "RIHTIM_CERT=" + login.Cert, "RIHTIM_KEY=" + login.Key}}
+		cfg = &ContainerConfig{Env: append(brokerEnv(t, host, login.TLSPort), "RIHTIM_CA="+login.CA, "RIHTIM_CERT="+login.Cert, "RIHTIM_KEY="+login.Key)}
 		if login.Username != "" {
 			cfg.Env = append(cfg.Env, saslEnv(login.Mechanism, login.Username, login.Password)...)
 		}

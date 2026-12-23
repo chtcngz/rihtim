@@ -190,6 +190,48 @@ func TestKafkaBrokers(t *testing.T) {
 	}
 }
 
+// Where the broker names only this computer's address, the agent is told which one is the container.
+func TestKafkaOnlyOnLocalhost(t *testing.T) {
+	for _, c := range []struct {
+		name, image string
+		env         map[string]string
+		login       *Login
+		broker, own string
+	}{
+		{"the image's default", "apache/kafka", nil, nil, "shop-db-1:9092", "9092=shop-db-1:9092"},
+		{"another port in the container", "apache/kafka", map[string]string{
+			"KAFKA_LISTENERS": "PLAINTEXT://:19092,CONTROLLER://:9093", "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://localhost:9092",
+		}, nil, "shop-db-1:19092", "9092=shop-db-1:19092"},
+		{"this computer's Docker name", "apache/kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://host.docker.internal:9094",
+		}, nil, "shop-db-1:9094", "9094=shop-db-1:9094"},
+		{"a listener for containers comes first", "apache/kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS": "INTERNAL://kafka:29092,PLAINTEXT://localhost:9092",
+		}, nil, "shop-db-1:29092", ""},
+		{"the TLS port", "apache/kafka", map[string]string{
+			"KAFKA_LISTENERS": "SSL://:19093,PLAINTEXT://:29092", "KAFKA_ADVERTISED_LISTENERS": "SSL://localhost:9093,PLAINTEXT://kafka:29092",
+		}, &Login{TLSPort: "19093", CA: "pem"}, "shop-db-1:19093", "9093=shop-db-1:19093"},
+		{"typed addresses", "apache/kafka", nil, &Login{Bootstrap: "broker.example.org:9092"}, "broker.example.org:9092", ""},
+	} {
+		cfg, err := kafkaProvider{login: c.login}.BuildContainerConfig(target(c.image, c.env), "shop_default")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if e := envMap(t, cfg); e["KAFKA_BROKERS"] != c.broker || e["RIHTIM_OWN_BROKER"] != c.own {
+			t.Errorf("%s: %q %q", c.name, e["KAFKA_BROKERS"], e["RIHTIM_OWN_BROKER"])
+		}
+	}
+	// Its login and its TLS are asked for as those of any other listener.
+	_, err := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{"KAFKA_ADVERTISED_LISTENERS": "SASL_PLAINTEXT://localhost:9092"}), "shop_default")
+	var need *LoginNeeded
+	if !errors.As(err, &need) {
+		t.Errorf("a login on localhost: %v", err)
+	}
+	if _, err := (kafkaProvider{}).BuildContainerConfig(target("apache/kafka", map[string]string{"KAFKA_ADVERTISED_LISTENERS": "SSL://localhost:9092"}), "shop_default"); err == nil {
+		t.Error("TLS on localhost was opened without its CA")
+	}
+}
+
 func TestKafkaSASL(t *testing.T) {
 	cases := []struct {
 		name, image string

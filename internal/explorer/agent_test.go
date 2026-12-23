@@ -196,7 +196,7 @@ func TestKafkaOpensInRihtimKafka(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	spec := eng.specs[0]
-	if spec.Image != agentTag("b") || spec.Memory == 0 || spec.NanoCPUs == 0 || len(spec.ExtraHosts) != 0 {
+	if spec.Image != agentTag("b") || spec.Memory == 0 || spec.NanoCPUs == 0 || !slices.Equal(spec.ExtraHosts, []string{"host.docker.internal:host-gateway"}) {
 		t.Fatalf("%+v", spec)
 	}
 	if len(eng.pulls) != 0 {

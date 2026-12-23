@@ -34,13 +34,14 @@ func options() ([]kgo.Opt, error) {
 	if broker == "" {
 		return nil, errors.New("missing broker")
 	}
-	opts := []kgo.Opt{kgo.SeedBrokers(strings.Split(broker, ",")...), kgo.ClientID("rihtim-inspect"), kgo.RequestRetries(2), kgo.DialTimeout(4 * time.Second)}
+	opts := []kgo.Opt{kgo.SeedBrokers(strings.Split(broker, ",")...), kgo.ClientID("rihtim-inspect"), kgo.RequestRetries(2)}
+	var conf *tls.Config
 	if ca := os.Getenv("RIHTIM_CA"); ca != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(ca)) {
 			return nil, errors.New("invalid broker CA PEM")
 		}
-		conf := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		conf = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 		if os.Getenv("RIHTIM_CERT") != "" || os.Getenv("RIHTIM_KEY") != "" {
 			cert, err := tls.X509KeyPair([]byte(os.Getenv("RIHTIM_CERT")), []byte(os.Getenv("RIHTIM_KEY")))
 			if err != nil {
@@ -48,8 +49,8 @@ func options() ([]kgo.Opt, error) {
 			}
 			conf.Certificates = []tls.Certificate{cert}
 		}
-		opts = append(opts, kgo.DialTLSConfig(conf))
 	}
+	opts = append(opts, kgo.Dialer(brokerDialer(os.Getenv("RIHTIM_OWN_BROKER"), conf, (&net.Dialer{}).DialContext)))
 	if os.Getenv("KAFKA_SASL_ENABLED") == "true" {
 		a := scram.Auth{User: os.Getenv("KAFKA_SASL_USERNAME"), Pass: os.Getenv("KAFKA_SASL_PASSWORD")}
 		switch os.Getenv("KAFKA_SASL_MECHANISM") {
