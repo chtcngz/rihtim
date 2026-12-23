@@ -32,7 +32,16 @@ func newLoginLab(t *testing.T) *loginLab {
 		t.Fatal(err)
 	}
 	sh(t, "network", "create", loginProject)
-	t.Cleanup(func() { exec.Command("docker", "network", "rm", loginProject).Run() })
+	t.Cleanup(func() {
+		// The engine may still be removing the last tool from it.
+		for range 20 {
+			if exec.Command("docker", "network", "rm", loginProject).Run() == nil {
+				return
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		t.Error("the network was left")
+	})
 	t.Cleanup(m.Shutdown)
 	return &loginLab{cl: cl, m: m, ids: map[string]string{}}
 }

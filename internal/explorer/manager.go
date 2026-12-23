@@ -99,6 +99,7 @@ type session struct {
 	jar      http.CookieJar
 	auth     [2]string // header, token (TokenAuther): added to each request to the tool
 	proxy    http.Handler
+	starts   int // of the tool, by prepare alone: one for each login tried
 }
 
 // Manager opens and closes the explorers, runs the proxy they are shown through, and cleans up the
@@ -359,8 +360,13 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 		s.auth = [2]string{header, token}
 	}
 	m.setPhase(s, PhaseStarting, "Starting "+toolName(p)+"…")
+	name := "rihtim-explorer-" + p.Type() + "-" + s.info.ID
+	if s.starts++; s.starts > 1 {
+		// The engine may still be removing the container of the login tried before, under its name.
+		name += "-" + strconv.Itoa(s.starts)
+	}
 	spec := docker.HelperSpec{
-		Name:    "rihtim-explorer-" + p.Type() + "-" + s.info.ID,
+		Name:    name,
 		Image:   image,
 		Env:     env,
 		Cmd:     cfg.Cmd,

@@ -103,7 +103,13 @@ func TestKafkaOpensWithItsClientsLogin(t *testing.T) {
 	l := newKafkaLab(t, "", "a:old", "b:right")
 	l.right = "b:right"
 	l.want(t, l.open(t, &Login{Manage: true}), PhaseReady, "a:old", "b:right")
+	names := map[string]bool{}
 	for _, s := range l.eng.specs {
+		// The engine may still be removing the last try's container, and its name is taken till then.
+		if names[s.Name] {
+			t.Errorf("two containers named %s", s.Name)
+		}
+		names[s.Name] = true
 		if envOf2(s)["RIHTIM_MANAGE"] != "1" {
 			t.Error("the settings chosen were lost")
 		}
