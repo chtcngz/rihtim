@@ -2096,6 +2096,7 @@ const I18N_TR = {
   "replace": "değiştir",
   "repository {0}; its latest commit on every update": "{0} deposu; her güncellemede son commit'i",
   "reset": "sıfırla",
+  "Docker restarted it {0}× after it stopped on its own. Restarting it by hand sets the count back to 0.": "Kendiliğinden durduktan sonra Docker {0}× yeniden başlattı. Elle yeniden başlatmak sayıyı sıfırlar.",
   "restarted {0}×": "{0}× yeniden başlatıldı",
   "restarting": "yeniden başlıyor",
   "rihtim.yaml and .env are valid.": "rihtim.yaml ve .env geçerli.",
