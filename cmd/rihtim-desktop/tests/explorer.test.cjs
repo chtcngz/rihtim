@@ -11,8 +11,8 @@ const context = vm.createContext({
   __: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])),
   esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
 });
-vm.runInContext(part + "\nthis.h = { xpRegistryName, xpPullPercent, xpPullLine, xpUpdateBadge };", context);
-const { xpRegistryName, xpPullPercent, xpPullLine, xpUpdateBadge } = context.h;
+vm.runInContext(part + "\nthis.h = { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge };", context);
+const { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge } = context.h;
 
 test("docker.io is said as Docker Hub", () => {
   assert.equal(xpRegistryName("docker.io"), "Docker Hub");
@@ -41,4 +41,18 @@ test("the update badge follows what the registry said", () => {
   const off = xpUpdateBadge({ error: 'dial tcp: <no> "host"', registry: "nexus.corp" });
   assert.match(off, /Could not check nexus.corp/);
   assert.ok(!off.includes("<no>"), "the error is escaped");
+});
+
+test("the Tools screen says where a pull goes and why", () => {
+  assert.equal(xpPlanText(null), null);
+  const logins = xpPlanText({ logins: true, candidates: [
+    { registry: "nexus.corp:8082", loggedIn: true }, { registry: "docker.io", own: true }] });
+  assert.deepEqual([...logins.order], ["nexus.corp:8082 (logged in)", "Docker Hub"]);
+  assert.equal(logins.why, "The registries logged in with docker login, in order.");
+  assert.equal(logins.strict, "");
+  const rule = xpPlanText({ rule: "docker.io", strict: true, candidates: [{ registry: "harbor.corp/hub" }] });
+  assert.equal(rule.why, "By the rule for Docker Hub.");
+  assert.equal(rule.strict, "Strict mode: Docker Hub is not tried.");
+  assert.equal(xpPlanText({ rule: "*", candidates: [] }).why, "By the rule for any registry.");
+  assert.match(xpPlanText({ candidates: [{ registry: "docker.io", own: true }] }).why, /No registry logged in/);
 });

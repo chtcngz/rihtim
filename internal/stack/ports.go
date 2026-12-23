@@ -17,6 +17,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/port"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
@@ -154,12 +155,11 @@ func GatewayPortHeld(ctx context.Context, c *config.Config) (*PortClash, int, er
 	return &clashes[0], 0, nil
 }
 
-// programHolds tells why port cannot be published on this computer, "" if it can: Docker takes it
+// programHolds tells why a port cannot be published on this computer, "" if it can: Docker takes it
 // on every address (0.0.0.0), so the same is tried here.
-func programHolds(port int) string {
-	l, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(port)))
+func programHolds(number int) string {
+	err := port.Try("0.0.0.0", number)
 	if err == nil {
-		l.Close()
 		return ""
 	}
 	if runtime.GOOS != "windows" && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM)) {

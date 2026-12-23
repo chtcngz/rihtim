@@ -115,7 +115,7 @@ type Manager struct {
 	// not hold up the event stream (and the events after it).
 	alerts   sync.WaitGroup
 	stopOnce sync.Once
-	stopCh    chan struct{}
+	stopCh   chan struct{}
 }
 
 // DefaultConfigPath returns %APPDATA%\rihtim\guardrails.json (or OS user config equivalent).

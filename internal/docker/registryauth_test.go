@@ -61,6 +61,28 @@ func TestLoggedInRegistries(t *testing.T) {
 	}
 }
 
+// Logins say where each login is kept: a helper of its own before the store, the store before
+// config.json's auths.
+func TestLoginsSayWhereTheyAreKept(t *testing.T) {
+	withConfig(t, `{
+		"auths": {"nexus.corp:8082": {"auth": "`+base64.StdEncoding.EncodeToString([]byte("dev:pw"))+`"}, "harbor.corp": {}},
+		"credsStore": "desktop",
+		"credHelpers": {"ghcr.io": "gh"}
+	}`, map[string]map[string][2]string{
+		"desktop": {"https://harbor.corp/": {"robot", "tok"}, "docker.io": {"me", "hub"}},
+	})
+	var got []string
+	for _, l := range Logins() {
+		got = append(got, l.Registry+"="+l.Via)
+	}
+	if s := strings.Join(got, " "); s != "ghcr.io=credHelpers:gh harbor.corp=credsStore:desktop nexus.corp:8082=auths" {
+		t.Fatalf("logins: %s", s)
+	}
+	if RefRegistry("nexus.corp:8082/a/b:1") != "nexus.corp:8082" || RefRegistry("postgres:16") != "docker.io" {
+		t.Fatal("RefRegistry")
+	}
+}
+
 func TestLoginFor(t *testing.T) {
 	withConfig(t, `{
 		"auths": {"nexus.corp:8082": {"auth": "`+base64.StdEncoding.EncodeToString([]byte("dev:p:w"))+`"}, "harbor.corp": {}, "tok.corp": {"identitytoken": "idt"}},
@@ -206,5 +228,45 @@ func TestPullAndDigestCarryTheLogin(t *testing.T) {
 	}
 	if strings.Contains(all, "GET /images/nexus.corp:8082/getccapps/datacc:latest/json") {
 		t.Error("the pull was skipped for an image already there")
+	}
+}
+
+// The log sizes' helper image is pulled by the ensurer the app sets (internal/pull), not straight
+// from Docker Hub; one the engine has is not pulled.
+func TestHelperImageGoesThroughTheEnsurer(t *testing.T) {
+	has := false
+	var asked []string
+	useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/images/alpine:latest/json") && has {
+			fmt.Fprint(w, `{}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	c := DefaultManager().ActiveClient()
+	var got []string
+	SetImageEnsurer(func(_ context.Context, cl *Client, image, reason string) error {
+		if cl != c {
+			t.Error("another client")
+		}
+		got = append(got, image+" for "+reason)
+		return errors.New("manifest unknown")
+	})
+	t.Cleanup(func() { SetImageEnsurer(nil) })
+	if err := c.ensureImage(context.Background(), "alpine", "latest"); err == nil || err.Error() != "manifest unknown" {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Join(got, ",") != LogHelperImage()+" for log sizes" {
+		t.Fatalf("ensurer asked %v", got)
+	}
+	for _, a := range asked {
+		if strings.Contains(a, "/images/create") {
+			t.Fatalf("pulled by itself: %v", asked)
+		}
+	}
+	has, got = true, nil
+	if err := c.ensureImage(context.Background(), "alpine", "latest"); err != nil || len(got) != 0 {
+		t.Fatalf("an image the engine has: %v %v", err, got)
 	}
 }

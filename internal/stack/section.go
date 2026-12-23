@@ -307,7 +307,7 @@ func (s *Stack) Traefik(ctx context.Context) (TraefikInfo, error) {
 }
 
 func (s *Stack) traefik(ctx context.Context) (TraefikInfo, error) {
-	c, _, err := s.Load()
+	c, st, err := s.Load()
 	if err != nil {
 		return TraefikInfo{}, err
 	}
@@ -315,7 +315,7 @@ func (s *Stack) traefik(ctx context.Context) (TraefikInfo, error) {
 		return TraefikInfo{}, errors.New("the gateway is not Traefik")
 	}
 	var info TraefikInfo
-	traefikFiles(c, &info)
+	traefikFiles(c, st, &info)
 	if c.Gateway.DashboardPort == 0 {
 		return info, nil
 	}

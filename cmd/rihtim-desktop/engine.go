@@ -19,7 +19,8 @@ import (
 // One at a time: the service name of these tasks (no service can be called this).
 const engineTask = "docker engine"
 
-func engineManager() *desktop.Manager {
+// Replaced in tests: they are not to touch this computer's Docker.
+var engineManager = func() *desktop.Manager {
 	memory := 0
 	if v, err := mem.VirtualMemory(); err == nil {
 		memory = int(v.Total >> 20)

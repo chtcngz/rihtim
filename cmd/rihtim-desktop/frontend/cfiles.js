@@ -4,6 +4,7 @@
 "use strict";
 
 function openFiles(id, name) {
+  if (dk.files && dk.files.tool) closeFilesTool();
   const f = dk.files = {
     id, name, info: null, dir: "", entries: [], loading: true, error: "", noShell: false, partial: false,
     filter: "", sort: "name", desc: false, editing: false, creating: "", sel: "",

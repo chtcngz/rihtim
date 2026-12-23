@@ -15,7 +15,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 - **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
 - **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
-- **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, and manage Docker settings — all in one app.
+- **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
 - **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
 - **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
 - **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
@@ -26,7 +26,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 ## Install
 
-Download prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, and **Linux** from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest).
+Download prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, and **Linux** from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest). The macOS file may be added to a new release a little later than the others.
 
 Or install the CLI directly with Go 1.26+:
 
@@ -121,6 +121,7 @@ services:
 | `rihtim up [service...]` / `down` / `reset [-y]` | Start / stop (keeps data) / stop and wipe volumes |
 | `rihtim status [--json]` | Show running state and routing targets |
 | `rihtim start\|stop\|restart <service>` | Control an individual service |
+| `rihtim watch [service...]` | Carry source changes into the containers (`develop.watch`) |
 | `rihtim update [service...] [--ref <ref>]` / `build` | Rebuild repo services or pull updated images |
 | `rihtim ref <service> [<ref> \| --reset]` / `branches <service>` | Switch or list Git branches for repo-built services |
 | `rihtim enable\|disable <service>` | Include or exclude a service from the stack |
@@ -159,10 +160,9 @@ go build -o bin/rihtim ./cmd/rihtim
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux
 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -o bin/rihtim-desktop ./cmd/rihtim-desktop  # macOS
-
-# Run tests
-go test ./internal/...
 ```
+
+To run the tests, see [CONTRIBUTING.md](CONTRIBUTING.md#tests).
 
 For Windows icons/manifest, run `go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc` inside `cmd/rihtim-desktop`.
 

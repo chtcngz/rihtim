@@ -19,9 +19,10 @@ Genel kurulum ve derleme için [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### CI kapısı
 
-`.github/workflows/test-gate.yml` her PR'da self-hosted runner'larda (WSL Ubuntu) çalışır ve şu
+`.github/workflows/test-gate.yml` her PR'da GitHub'ın runner'larında (`ubuntu-latest`) çalışır ve şu
 durumlarda PR'ı kırmızı yapar:
 
+- bir Go dosyası `gofmt` ile biçimlenmemişse,
 - `go vet` ya da herhangi bir Go testi (`internal`, `cmd/rihtim`, `cmd/rihtim-desktop`, `tools`) ya da
   frontend testi kırılırsa,
 - Go kodu değişip hiçbir `*_test.go` (ya da `testdata/`) değişmemişse; frontend kodu
@@ -41,6 +42,7 @@ go run ./tools/testgate coverage -base /tmp/base.out -head /tmp/head.out
 
 ```bash
 # PR'dan önce hepsi yeşil olmalı
+gofmt -l .   # hiçbir şey yazmamalı
 go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 node --test 'cmd/rihtim-desktop/tests/*.test.cjs'

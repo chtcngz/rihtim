@@ -39,6 +39,17 @@ type fakeEngine struct {
 	remote  map[string]string
 	// authToken: the AUTH_TOKEN the last tool was started with.
 	authToken string
+	// listed: the containers the engine lists (their filter kept in filters); others: their details.
+	listed  []docker.Container
+	filters []map[string][]string
+	others  map[string]docker.ContainerDetails
+}
+
+func (f *fakeEngine) ContainersFilteredAPI(_ context.Context, _ bool, filters map[string][]string) ([]docker.Container, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.filters = append(f.filters, filters)
+	return f.listed, nil
 }
 
 func (f *fakeEngine) ContainerDetailsAPI(_ context.Context, id string) (docker.ContainerDetails, error) {
@@ -46,6 +57,9 @@ func (f *fakeEngine) ContainerDetailsAPI(_ context.Context, id string) (docker.C
 	defer f.mu.Unlock()
 	if id == f.target.ID {
 		return f.target, nil
+	}
+	if d, ok := f.others[id]; ok {
+		return d, nil
 	}
 	if f.running[id] {
 		return docker.ContainerDetails{ID: id, Running: true}, nil
@@ -181,7 +195,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.LoggedIn = func() []string { return nil } // not this computer's docker login
+	m.Pulls.LoggedIn = func() []string { return nil } // not this computer's docker login
 	t.Cleanup(m.Shutdown)
 	return m, eng
 }
@@ -304,7 +318,7 @@ func TestBasePatherKeepsThePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
-	m.LoggedIn = func() []string { return nil }
+	m.Pulls.LoggedIn = func() []string { return nil }
 	ready := make(chan SessionInfo, 8)
 	m.OnStatus = func(s SessionInfo) {
 		if s.Phase == PhaseReady || s.Phase == PhaseError {
@@ -477,7 +491,7 @@ func TestNoArchiveOfflineSaysSo(t *testing.T) {
 	m, eng := newTestManager(t)
 	eng.hasImg = false
 	m.Dirs = []string{t.TempDir()}
-	m.LoggedIn = func() []string { return nil }
+	m.Pulls.LoggedIn = func() []string { return nil }
 	got := make(chan SessionInfo, 8)
 	m.OnStatus = func(s SessionInfo) {
 		if s.Phase == PhaseError {

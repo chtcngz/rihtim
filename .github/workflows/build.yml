@@ -1,14 +1,21 @@
-# Tests and builds on every push. Every push to main (a merge included) is a release once its tests
+# Tests and builds on every pull request commit and every push to main; a branch without a pull
+# request is built by hand (Actions → build → Run workflow). Every push to main (a merge included) is a release once its tests
 # and builds pass: the next version after the last vX.Y.Z tag, the minor one when a commit since
 # then is a feat (feat: or feat(scope):), the patch one otherwise; "[skip release]" in the title (first
 # line) of the pushed commit skips it. A v* tag pushed by hand is released as it is (a major version, say:
 # git tag v1.0.0 && git push origin v1.0.0). Binaries for Windows, macOS and Linux: a release's
 # assets, artifacts of a run started by hand.
+#
+# A release comes out with Windows and Linux; macOS is added to it when its build is done, as GitHub
+# often has no macOS runner free. If that build was cancelled, "Re-run failed jobs" on the run adds it
+# (not "Re-run all jobs": the commit has its tag by then, and is not released again).
 name: build
 
 on:
   push:
-    branches: ["**"]
+    # Not every branch: a pull request's commit would be built twice, by the push and by the pull
+    # request, and GitHub's macOS runners are scarce.
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -89,11 +96,6 @@ jobs:
             tags: desktop,production
             ldflags: -H windowsgui
             ext: .exe
-          - os: macos-latest
-            name: macos-arm64
-            tags: desktop,production
-            # Wails' file dialogs; its own CLI adds it.
-            cgo_ldflags: -framework UniformTypeIdentifiers
           - os: ubuntu-latest
             name: linux-amd64
             tags: desktop,production,webkit2_41
@@ -115,16 +117,40 @@ jobs:
         run: go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc
       - name: Build
         shell: bash
-        env:
-          CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
         run: |
           mkdir -p dist
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
-      # On macOS the desktop app goes in an .app bundle: its name and icon in the Dock and Finder.
-      - name: macOS app bundle
-        if: runner.os == 'macOS'
-        shell: bash
+      # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
+      # request only proves the build, artifact storage being limited.
+      - uses: actions/upload-artifact@v4
+        if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        with:
+          name: rihtim-${{ matrix.name }}
+          path: dist/
+          retention-days: 14
+
+  # Its own job, not one of the matrix: the release waits for all of that.
+  binaries-macos:
+    needs: [test, test-windows, version]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          # Wails' file dialogs; its own CLI adds it.
+          CGO_LDFLAGS: -framework UniformTypeIdentifiers
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim ./cmd/rihtim
+          go build -trimpath -tags desktop,production -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim-desktop ./cmd/rihtim-desktop
+      # The desktop app goes in an .app bundle: its name and icon in the Dock and Finder.
+      - name: App bundle
         run: |
           app="dist/Rihtim.app/Contents"
           mkdir -p "$app/MacOS" "$app/Resources"
@@ -132,12 +158,10 @@ jobs:
           cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
           sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"
-      # Kept for a release, or a run started by hand (Actions → build → Run workflow); a push to
-      # another branch only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
         if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
         with:
-          name: rihtim-${{ matrix.name }}
+          name: rihtim-macos-arm64
           path: dist/
           retention-days: 14
 
@@ -150,9 +174,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: "*-amd64" # macOS (arm64) has its own job, below
           path: artifacts
+      # An artifact does not keep the executable bit.
       - name: Zip per platform
         run: |
+          chmod +x artifacts/rihtim-linux-amd64/rihtim artifacts/rihtim-linux-amd64/rihtim-desktop
           mkdir -p release
           for dir in artifacts/*; do
             (cd "$dir" && zip -qry "../../release/$(basename "$dir").zip" .)
@@ -166,3 +193,27 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: gh release create "$TAG" release/*.zip --repo "$REPO" --target "$SHA" --title "Rıhtım $TAG" --generate-notes
+
+  # After the release, whenever the macOS build is done. --clobber: a re-run replaces its own file.
+  release-macos:
+    if: needs.version.outputs.release == 'true'
+    needs: [version, binaries-macos, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rihtim-macos-arm64
+          path: macos
+      - name: Zip
+        run: |
+          cd macos
+          chmod +x rihtim Rihtim.app/Contents/MacOS/rihtim-desktop
+          zip -qry ../rihtim-macos-arm64.zip .
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" rihtim-macos-arm64.zip --repo "$REPO" --clobber

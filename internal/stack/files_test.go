@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 func sample(t *testing.T) *Stack {
@@ -248,7 +249,7 @@ func TestTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	var info TraefikInfo
-	traefikFiles(c, &info)
+	traefikFiles(c, state.State{}, &info)
 	missingMiddlewares(&info)
 	if len(info.Warnings) > 0 {
 		t.Errorf("warnings: %v", info.Warnings)
@@ -288,7 +289,7 @@ func TestTrace(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	os.WriteFile(path, []byte(strings.Replace(strings.ReplaceAll(string(data), "\r\n", "\n"), "redirect-to-https:\n      redirectScheme", "redirect-elsewhere:\n      redirectScheme", 1)), 0o644)
 	info = TraefikInfo{}
-	traefikFiles(c, &info)
+	traefikFiles(c, state.State{}, &info)
 	missingMiddlewares(&info)
 	if len(info.Warnings) != 1 || !strings.Contains(info.Warnings[0], "redirect-to-https@file, which is defined nowhere") {
 		t.Errorf("warnings: %v", info.Warnings)

@@ -253,6 +253,10 @@ func (b *Build) Plain() bool { return b != nil && b.Repo == "" }
 // Strips tells whether the gateway strips the route's prefix (the default).
 func (s *Service) Strips() bool { return s.StripPrefix == nil || *s.StripPrefix }
 
+// RouteOfLabels tells whether the route is the one of the service's Traefik router in the compose
+// files, not one rihtim.yaml gives it.
+func (s *Service) RouteOfLabels() bool { return s.Route != "" && len(s.RouteLabels) > 0 }
+
 func (s *Service) IsEnabled() bool {
 	return s.Enabled == nil || *s.Enabled
 }
@@ -683,10 +687,12 @@ func (c *Config) Validate() error {
 			if s.Port == 0 {
 				fail("%s: a route needs the container's port (port)", at)
 			}
-			if other, taken := routes[s.Route]; taken && s.IsEnabled() {
-				fail("%s.route: %s is also %s's", at, s.Route, other)
-			}
-			if s.IsEnabled() {
+			// Only rihtim.yaml's own routes must differ: services of the compose files may have the
+			// same Traefik rule (variants of a service), and share the route (generate.RouteOrder).
+			if s.IsEnabled() && !s.RouteOfLabels() {
+				if other, taken := routes[s.Route]; taken {
+					fail("%s.route: %s is also %s's", at, s.Route, other)
+				}
 				routes[s.Route] = s.Name
 			}
 		}

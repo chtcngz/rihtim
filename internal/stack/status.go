@@ -68,6 +68,8 @@ type ServiceStatus struct {
 	Listening bool     `json:"listening"`
 	Route     string   `json:"route"`
 	URL       string   `json:"url"`
+	// The service that gets the route instead of this one, when several have the same.
+	RouteTo string `json:"routeTo"`
 	// Built from a repository: what it is to be built from, and what its image was built from.
 	Built      bool       `json:"built"`
 	Repo       string     `json:"repo"`
@@ -98,6 +100,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	if c.Gateway.Kind == config.Traefik {
 		plan, _ = generate.PlanTraefik(c)
 	}
+	owners := generate.RouteOwners(c, st)
 	for i, svc := range c.Services {
 		out = append(out, ServiceStatus{
 			Name:         svc.Name,
@@ -118,7 +121,9 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			Container:    containers[svc.Name],
 			EnvOverrides: len(st.Env[svc.Name]),
 		})
-		if svc.Route != "" {
+		if to := owners[svc.Route]; svc.Route != "" && to != svc.Name {
+			out[i].RouteTo = to
+		} else if svc.Route != "" {
 			out[i].URL = generate.RouteURL(c, plan, svc)
 		}
 		if svc.Build != nil {
@@ -169,7 +174,7 @@ func where(s ServiceStatus) string {
 	running := s.Container != nil && s.Container.State == "running"
 	switch {
 	// The gateway tries the developer's machine first.
-	case s.LocalPort != 0 && s.Listening && (s.Switch || s.Route != "" || !(running || restarting || paused)):
+	case s.LocalPort != 0 && s.Listening && (s.Switch || (s.Route != "" && s.RouteTo == "") || !(running || restarting || paused)):
 		return WhereHost
 	case !s.Enabled:
 		return WhereOff

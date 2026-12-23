@@ -1,7 +1,8 @@
 // The job bar: a strip at the bottom of the window while a long operation runs (start the stack, a
 // build, a pull, a backup…), so its progress shows from any screen, not only in Activity. It names the
 // latest running task, how long it has run and its last line of output; a click opens it in Activity.
-// Operations report no percentage, so the bar moves without one. A task that ends within a second never
+// Operations report no percentage, so the bar moves without one, except while images are pulled
+// (pulls.js): then it shows how far they are, with a button to the Pulls panel. A task that ends within a second never
 // shows; one that ends well leaves a short "done" behind, a failed one has its toast already.
 
 const JOBBAR = { shownFor: null, done: null, doneTimer: 0, tick: 0, pending: 0, paintQueued: false };
@@ -65,8 +66,13 @@ function paintJobbar() {
           <span class="jobbar-line">${esc(line)}</span>
           ${more > 0 ? `<span class="jobbar-more" title="${esc(running.slice(1).map((x) => x.label || x.title).join("\n"))}">${__("+{0} more", more)}</span>` : ""}
         </button>
+        ${typeof jobbarPullsHTML === "function" ? jobbarPullsHTML() : ""}
         <button class="btn small-btn" data-cancel="${esc(t.id)}" title="${__("Stop this operation")}">${__("Cancel")}</button>
       </div>`;
+    // The pulls said their sizes: the bar shows how far they are instead of moving.
+    const pt = typeof pullsTotal === "function" ? pullsTotal() : null;
+    const fill = bar.querySelector(".jobbar-fill");
+    if (fill && pt && pt.count && pt.pct !== null) { fill.style.animation = "none"; fill.style.left = "0"; fill.style.width = pt.pct + "%"; }
   } else if (JOBBAR.done) {
     bar.className = "jobbar done";
     bar.innerHTML = `<div class="jobbar-row">

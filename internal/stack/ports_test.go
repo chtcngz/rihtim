@@ -1,7 +1,6 @@
 package stack
 
 import (
-	"net"
 	"reflect"
 	"testing"
 
@@ -37,15 +36,11 @@ services:
 }
 
 func TestProgramHolds(t *testing.T) {
-	l, err := net.Listen("tcp", "0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
+	port, release := holdPort(t)
 	if why := programHolds(port); why == "" {
 		t.Errorf("port %d is held by this test, programHolds says free", port)
 	}
-	l.Close()
+	release()
 	if why := programHolds(port); why != "" {
 		t.Errorf("port %d is free, programHolds says %q", port, why)
 	}

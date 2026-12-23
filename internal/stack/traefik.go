@@ -16,6 +16,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // What the Traefik tab shows beyond the running Traefik's routers: the project's middlewares and
@@ -65,14 +66,16 @@ type RouteInfo struct {
 }
 
 // traefikFiles reads what the Traefik tab shows from the workspace, Traefik running or not.
-func traefikFiles(c *config.Config, info *TraefikInfo) {
+func traefikFiles(c *config.Config, st state.State, info *TraefikInfo) {
 	plan, err := generate.PlanTraefik(c)
 	if err != nil {
 		info.Warnings = append(info.Warnings, err.Error())
 		return
 	}
+	info.Warnings = append(info.Warnings, generate.SharedRouteWarnings(c, st)...)
+	owners := generate.RouteOwners(c, st)
 	for _, s := range c.Services {
-		if s.Route == "" {
+		if s.Route == "" || owners[s.Route] != s.Name {
 			continue
 		}
 		r := RouteInfo{Service: s.Name, Route: s.Route, Strip: s.Strips() && s.Route != "/", EntryPoints: []string{plan.EntryPoint}, URL: generate.RouteURL(c, plan, s)}
@@ -420,10 +423,11 @@ type Trace struct {
 // path the service gets, or the redirect it ends in. Middlewares are read from the project's
 // dynamic configuration (and the running Traefik, for the labels' own).
 func (s *Stack) Trace(info TraefikInfo, raw string) (Trace, error) {
-	c, _, err := s.Load()
+	c, st, err := s.Load()
 	if err != nil {
 		return Trace{}, err
 	}
+	owners := generate.RouteOwners(c, st)
 	t := Trace{URL: raw}
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "://") {
@@ -443,7 +447,7 @@ func (s *Stack) Trace(info TraefikInfo, raw string) (Trace, error) {
 	}
 	var svc *config.Service
 	for _, x := range c.Services {
-		if x.Route == "" {
+		if x.Route == "" || owners[x.Route] != x.Name {
 			continue
 		}
 		if (x.Route == "/" || path == x.Route || strings.HasPrefix(path, x.Route+"/")) && (svc == nil || len(x.Route) > len(svc.Route)) {
