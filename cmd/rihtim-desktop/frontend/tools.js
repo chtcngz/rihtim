@@ -20,6 +20,7 @@ const TL = {
   error: "",
   result: null,
   saved: null,
+  newRoot: null,   // the root made here {cert, key, cn, saved}
   fileName: "",    // the saved files' name (no extension); "" = from the CN
 };
 const TL_DIR_STORE = "rihtim.tools.certDir";
@@ -112,8 +113,9 @@ function tlCert() {
   return `<div class="scroll"><div class="tl-grid">
     <div class="pf-cards">
       <div class="pf-card">
-        <h2>${__("Root certificate")}</h2>
-        <span class="muted small">${__("The CA that signs the new certificate. The key stays in memory and is never saved by Rıhtım.")}</span>
+        <h2>${__("Root certificate")} <button class="btn card-btn" data-tl="new-root">${__("Create a root…")}</button></h2>
+        <span class="muted small">${__("The CA that signs the new certificate. Choose yours, or create one. Its key stays in memory: Rıhtım writes it only where you save it.")}</span>
+        ${tlNewRoot()}
         ${tlPemBox("cert", __("Certificate (.crt)"), "-----BEGIN CERTIFICATE-----")}
         ${tlPemBox("key", __("Private key (.key)"), "-----BEGIN RSA PRIVATE KEY-----")}
       </div>
@@ -144,6 +146,56 @@ function tlCert() {
     </div>
     <div class="pf-cards tl-out">${r ? tlResult(r) : `<div class="pf-card"><h2>${__("Result")}</h2><span class="muted">${__("The certificate and key appear here.")}</span></div>`}</div>
   </div></div>`;
+}
+
+// A root made here exists only in memory until it is saved: said for as long as it is the one used.
+function tlNewRoot() {
+  const n = TL.newRoot;
+  if (!n || n.cert !== TL.ca.cert || n.key !== TL.ca.key) return "";
+  if (n.saved) return `<div class="note info small">${__("Root saved: <span class=\"mono selectable\">{0}</span>", esc(n.saved.cert))} · <span class="mono selectable">${esc(n.saved.key)}</span><br>${__("Add the .crt to the trust store of whoever is to trust it. Keep the .key to yourself.")}</div>`;
+  return `<div class="note warn small">${__("New root certificate created. Save it now: it is lost when Rıhtım closes.")} <button class="btn small-btn primary" data-tl="save-root">${__("Save root to folder…")}</button></div>`;
+}
+
+function openNewRoot() {
+  const f = TL.form;
+  dkForm({
+    title: __("Create a root certificate"), ok: __("Create"),
+    intro: __("A CA of your own: certificates signed with it are trusted wherever its .crt is. Rıhtım does not add it to this computer's trust store."),
+    fields: [
+      { key: "cn", label: __("Common Name (CN)"), placeholder: "Dev Root CA", value: "" },
+      { key: "days", label: __("Validity (days)"), kind: "number", value: 3650 },
+      { key: "keyBits", label: __("RSA key size"), kind: "select", value: "4096", options: [["4096", "RSA 4096"], ["3072", "RSA 3072"], ["2048", "RSA 2048"]] },
+      { key: "o", label: __("Organization (O)"), value: f.o, more: true },
+      { key: "ou", label: __("Unit (OU)"), value: f.ou, more: true },
+      { key: "c", label: __("Country (C)"), value: f.c, placeholder: "TR", more: true },
+      { key: "st", label: __("State (ST)"), value: f.st, more: true },
+      { key: "l", label: __("Locality (L)"), value: f.l, more: true },
+    ],
+    submit: async (v) => {
+      if (!v.cn) throw Error(__("Give the root a name (CN)."));
+      if (TL.newRoot && !TL.newRoot.saved && !(await askConfirm(__("Replace the root that is not saved?"), __("The root created before was not saved: it is lost."), { ok: __("Replace"), danger: true }))) throw Error(__("Save the root created before first."));
+      const r = await api().IssueRootCertificate({ ...v, keyBits: Number(v.keyBits) });
+      TL.newRoot = { cert: r.cert, key: r.key, cn: v.cn, saved: null };
+      TL.ca = { cert: r.cert, certPath: "", key: r.key, keyPath: "" };
+      paintTools();
+      await tlReadRoot();
+      toast(__("Root certificate created"), v.cn);
+    },
+  });
+}
+
+// tlSavePair writes name.crt and name.key in a folder the user picks; null where they do not.
+async function tlSavePair(name, cert, key) {
+  let last = "";
+  try { last = localStorage.getItem(TL_DIR_STORE) || ""; } catch (e) { /* private mode */ }
+  const dir = await api().ChooseCertFolder(last);
+  if (!dir) return null;
+  const there = (await api().CertFilesExist(dir, name)) || [];
+  if (there.length && !(await askConfirm(__("Replace the files?"), `${__("These are in the folder already:\n")}${there.join("\n")}`, { ok: __("Replace"), danger: true }))) return null;
+  const s = await api().SaveCertificate(dir, name, cert, key);
+  try { localStorage.setItem(TL_DIR_STORE, dir); } catch (e) { /* private mode */ }
+  toast(__("Certificate saved"), `${s.cert}\n${s.key}`);
+  return s;
 }
 
 function tlRootInfo() {
@@ -311,6 +363,13 @@ async function tlClick(ev) {
       }
       return paintTools();
     }
+    if (act === "new-root") return openNewRoot();
+    if (act === "save-root" && TL.newRoot) {
+      const n = TL.newRoot, s = await tlSavePair(tlBaseName(n.cn), n.cert, n.key);
+      if (!s) return;
+      n.saved = s;
+      return paintTools();
+    }
     const r = TL.result;
     if (!r) return;
     const name = tlBaseName(tlFileName());
@@ -324,16 +383,9 @@ async function tlClick(ev) {
       return;
     }
     if (act === "save") {
-      let last = "";
-      try { last = localStorage.getItem(TL_DIR_STORE) || ""; } catch (e) { /* private mode */ }
-      const dir = await api().ChooseCertFolder(last);
-      if (!dir) return;
-      const there = (await api().CertFilesExist(dir, name)) || [];
-      if (there.length && !(await askConfirm(__("Replace the files?"), `${__("These are in the folder already:\n")}${there.join("\n")}`, { ok: __("Replace"), danger: true }))) return;
-      const s = await api().SaveCertificate(dir, name, r.cert, r.key);
-      try { localStorage.setItem(TL_DIR_STORE, dir); } catch (e) { /* private mode */ }
+      const s = await tlSavePair(name, r.cert, r.key);
+      if (!s) return;
       TL.saved = s;
-      toast(__("Certificate saved"), `${s.cert}\n${s.key}`);
       return paintTools();
     }
     if (act === "reveal" && TL.saved) return api().RevealPath(TL.saved.cert);

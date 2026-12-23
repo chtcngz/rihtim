@@ -160,6 +160,10 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 
 **Security.** The UI is shown through a reverse proxy that listens on `127.0.0.1` only (a free port), and the tools' ports are published on `127.0.0.1` only. A random 32-byte token is made at each start; every request must carry the session's path (`/api/explorer-proxy/<id>.<HMAC(token,id)>/`), the first load carries the token itself (then kept in an `HttpOnly; SameSite=Strict` cookie), any token given must be right, `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), and cross-site requests other than the panel's own page load are refused with `403` (`Origin`, `Sec-Fetch-Site`). `X-Frame-Options` and `Content-Security-Policy` are removed from the tools' answers so they show in the panel. Because Rıhtım's window is another site than the proxy, the browser keeps no cookie for the panel: the proxy keeps the tool's cookies for it, per session. datacc is started with a random `AUTH_TOKEN` per session that only the proxy adds to its requests (`X-Auth-Token`), so its loopback port answers no other program, and it serves at its root: the proxy takes the session's path off its requests.
 
+## Root certificates
+
+**Tools → Certificate Generator → Create a root…** makes a CA of your own (RSA, 10 years by default) and uses it at once to sign certificates. Save it with **Save root to folder…**: until then it exists only in memory. Rıhtım does not add it to a trust store.
+
 ## System Tray & Appearance
 
 ### System Tray
