@@ -3,8 +3,9 @@
 // End to end, against a Docker engine: go test -tags e2e ./internal/explorer -run E2E -v
 // It runs a PostgreSQL, a Redis and a Kafka on a network of their own, none of their ports
 // published, opens each one's explorer through the proxy and checks the tool reaches it; then
-// closes them and removes everything it made. The tools' images come from the archives in
-// RIHTIM_TOOLS_DIR (datacc.tar.gz, redpanda-console.tar.gz) where it is set: the offline path.
+// closes them and removes everything it made. datacc's image comes from the archive in
+// RIHTIM_TOOLS_DIR (datacc.tar.gz) where it is set: the offline path. Rıhtım Kafka's is made by
+// go run ./tools/kafkaimage, before the test is built.
 package explorer_test
 
 import (
@@ -39,11 +40,11 @@ func TestE2EExplorers(t *testing.T) {
 	}
 	ctx := context.Background()
 	const net = "rihtim-xp-e2e"
-	exec.Command("docker", "rm", "-f", "xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram", "xp-pg-file").Run()
+	exec.Command("docker", "rm", "-f", "xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram", "xp-redpanda", "xp-pg-file").Run()
 	exec.Command("docker", "network", "rm", net).Run()
 	sh(t, "network", "create", net)
 	t.Cleanup(func() {
-		exec.Command("docker", "rm", "-f", "xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram", "xp-pg-file").Run()
+		exec.Command("docker", "rm", "-f", "xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram", "xp-redpanda", "xp-pg-file").Run()
 		exec.Command("docker", "network", "rm", net).Run()
 	})
 	sh(t, "run", "-d", "--name", "xp-pg", "--network", net, "-e", "POSTGRES_USER=shop", "-e", "POSTGRES_PASSWORD=s3cret", "postgres:16-alpine")
@@ -84,6 +85,10 @@ func TestE2EExplorers(t *testing.T) {
 		"-e", "KAFKA_INTER_BROKER_USER=broker", "-e", "KAFKA_INTER_BROKER_PASSWORD=b-pw",
 		"bitnamilegacy/kafka:3.9")
 
+	// A Redpanda broker speaks Kafka too: its listeners are in its command.
+	sh(t, "run", "-d", "--name", "xp-redpanda", "--network", net, "redpandadata/redpanda:v24.3.1", "redpanda", "start", "--mode", "dev-container", "--smp", "1",
+		"--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092", "--advertise-kafka-addr", "internal://xp-redpanda:9092,external://localhost:19092")
+
 	m, err := explorer.NewManager(func() (explorer.Engine, error) { return cl, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +106,7 @@ func TestE2EExplorers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"xp-pg": "postgres", "xp-redis": "redis", "xp-kafka": "kafka", "xp-kafka-plain": "kafka", "xp-kafka-scram": "kafka"}
+	want := map[string]string{"xp-pg": "postgres", "xp-redis": "redis", "xp-kafka": "kafka", "xp-kafka-plain": "kafka", "xp-kafka-scram": "kafka", "xp-redpanda": "kafka"}
 	for _, c := range list {
 		if w, ok := want[c.Name]; ok && c.ExplorerType != w {
 			t.Errorf("%s: explorerType %q, want %q", c.Name, c.ExplorerType, w)
@@ -156,7 +161,7 @@ func TestE2EExplorers(t *testing.T) {
 		m.Close(s.ID)
 	}
 
-	for _, name := range []string{"xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram"} {
+	for _, name := range []string{"xp-pg", "xp-redis", "xp-kafka", "xp-kafka-plain", "xp-kafka-scram", "xp-redpanda"} {
 		s := open(name)
 		t.Logf("%s ready at %s", name, s.URL)
 		code, body := get(s.URL) // follows the token redirect
@@ -188,18 +193,11 @@ func TestE2EExplorers(t *testing.T) {
 				t.Fatalf("xp-redis keys: %d %.300s", code, body)
 			}
 		}
-		if strings.HasPrefix(name, "xp-kafka") {
-			// Redpanda Console reaches the broker over the network: its brokers are listed.
-			var ok bool
-			for i := 0; i < 60 && !ok; i++ {
-				code, body = get(base + "api/brokers")
-				ok = code == 200 && strings.Contains(body, name)
-				if !ok {
-					time.Sleep(2 * time.Second)
-				}
-			}
-			if !ok {
-				t.Fatalf("console sees no broker: %d %.400s", code, body)
+		if s.Type == "kafka" {
+			// Ready means that the brokers answered, with the login found in the settings.
+			code, body = get(base + "cluster")
+			if code != 200 || !strings.Contains(body, `"Host":"`+name+`"`) {
+				t.Fatalf("%s: %d %.400s", name, code, body)
 			}
 		}
 		// The tool's port is published on the loopback only, and the tool carries the label.
@@ -212,7 +210,7 @@ func TestE2EExplorers(t *testing.T) {
 		}
 		id := sh(t, "ps", "-q", "--filter", "label=com.rihtim.explorer.target", "--filter", "name=rihtim-explorer-"+s.Type+"-"+s.ID)
 		must(t, json.Unmarshal([]byte(sh(t, "inspect", id)), &insp))
-		if insp[0].Config.Labels["com.rihtim.internal"] != "true" || !insp[0].HostConfig.AutoRemove {
+		if insp[0].Config.Labels["rihtim.helper"] != "explorer" || !insp[0].HostConfig.AutoRemove {
 			t.Fatalf("%s tool: labels %v autoremove %v", name, insp[0].Config.Labels, insp[0].HostConfig.AutoRemove)
 		}
 		for _, bs := range insp[0].HostConfig.PortBindings {

@@ -266,11 +266,15 @@ func (a *App) open(root string) error {
 	}
 	a.mu.Lock()
 	a.natsStudio.Close("")
+	changed := a.stack == nil || a.stack.Root != s.Root
 	s.KeepVolumesOnStart = true
 	a.stack = s
 	a.settings.Workspace = s.Root
 	settings := a.settings
 	a.mu.Unlock()
+	if changed {
+		a.closeKafkaAgents()
+	}
 	saveSettings(settings)
 	_ = workspaces.Add("", s.Root, true)
 	runtime.WindowSetTitle(a.ctx, "Rıhtım — "+s.Root)
@@ -1534,6 +1538,7 @@ func (a *App) closeWorkspace() {
 	a.settings.Workspace = ""
 	settings := a.settings
 	a.mu.Unlock()
+	a.closeKafkaAgents()
 	saveSettings(settings)
 	runtime.WindowSetTitle(a.ctx, "Rıhtım")
 	a.trayWorkspace("")

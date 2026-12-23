@@ -1,27 +1,14 @@
 package explorer
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"regexp"
 	"strings"
-	"time"
 )
 
-// Redpanda Console (redpandadata/console) opens a Kafka, given its brokers in KAFKA_BROKERS.
-
-const (
-	consoleImage   = "redpandadata/console:latest"
-	consoleArchive = "tools/redpanda-console.tar.gz"
-	consolePort    = "8080"
-)
-
-type kafkaProvider struct {
-	login *Login // typed by the developer (WithLogin)
-}
+// What a Kafka's container says of itself: whether it is one, the listener other containers reach it
+// by, and the login that listener asks for. Rıhtım Kafka (agent.go) connects with it.
 
 var kafkaImages = map[string]bool{
 	"kafka":        true, // apache/kafka, bitnami/kafka, wurstmeister/kafka
@@ -31,14 +18,18 @@ var kafkaImages = map[string]bool{
 	"redpanda":     true, // redpandadata/redpanda: its Kafka API
 }
 
-func (kafkaProvider) Type() string                { return "kafka" }
-func (kafkaProvider) ImageSpec() (string, string) { return consoleImage, consoleArchive }
-func (kafkaProvider) InternalPort() string        { return consolePort }
-func (kafkaProvider) BasePathEnv(basePath string) []string {
-	return []string{"SERVER_BASEPATH=" + basePath}
+func controllerOnly(t Target) bool {
+	if t.Labels["strimzi.io/broker-role"] == "false" {
+		return true
+	}
+	roles := strings.ToLower(kafkaSetting(t, "PROCESS_ROLES"))
+	return strings.TrimSpace(roles) == "controller"
 }
 
 func (kafkaProvider) Detect(t Target) bool {
+	if controllerOnly(t) {
+		return false
+	}
 	if kafkaImages[imageBase(t.Image)] {
 		return true
 	}
@@ -108,12 +99,9 @@ type kafkaAccess struct {
 	password  string
 }
 
-// kafkaListenerAccess picks the broker's listener for other containers: one whose advertised
-// address is not the machine's (INTERNAL, DOCKER, BROKER… or the inter-broker one), plaintext
-// where there is one, else SASL_PLAINTEXT with PLAIN or SCRAM and a login found in the
-// container's settings (no TLS: the tool is on the same Docker network). The port is the one it
-// listens on (KAFKA_LISTENERS); 9092 where nothing says.
-func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
+// kafkaListeners are the broker's advertised listeners and the ones it listens on. With no advertised
+// ones, the listeners themselves are advertised.
+func kafkaListeners(t Target) (advertised, listening []listener) {
 	adv, listen := kafkaSetting(t, "ADVERTISED_LISTENERS"), kafkaSetting(t, "LISTENERS")
 	if imageBase(t.Image) == "redpanda" {
 		line := commandLine(t)
@@ -124,6 +112,47 @@ func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 			listen = m[1]
 		}
 	}
+	advertised, listening = parseListeners(adv), parseListeners(listen)
+	if len(advertised) == 0 {
+		advertised = listening
+	}
+	return advertised, listening
+}
+
+// listenPort is the port in the container of an advertised listener.
+func listenPort(l listener, listening []listener) string {
+	for _, x := range listening {
+		if x.name == l.name {
+			return x.port
+		}
+	}
+	return l.port
+}
+
+// ownPort is the port of this computer that the container's listener on port names as its address:
+// what the agent is to dial the container for. A listener the settings don't tell of, such as the
+// images' default one, is taken to name its own port.
+func ownPort(t Target, port string) string {
+	advertised, listening := kafkaListeners(t)
+	for _, l := range advertised {
+		if listenPort(l, listening) == port {
+			if machineHost(l.host) {
+				return l.port
+			}
+			return ""
+		}
+	}
+	return port
+}
+
+// kafkaListenerAccess picks the broker's listener for other containers: one whose advertised
+// address is not the machine's (INTERNAL, DOCKER, BROKER… or the inter-broker one), plaintext
+// where there is one, else SASL_PLAINTEXT with PLAIN or SCRAM and a login found in the
+// container's settings (no TLS: the tool is on the same Docker network). Where every listener names
+// the machine, as for local work, one of those is taken, and the agent dials the container for it. The
+// port is the one it listens on (KAFKA_LISTENERS); 9092 where nothing says.
+func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
+	adv, listen := kafkaListeners(t)
 	protos := protocolMap(kafkaSetting(t, "LISTENER_SECURITY_PROTOCOL_MAP"))
 	controllers := map[string]bool{}
 	for _, n := range strings.Split(kafkaSetting(t, "CONTROLLER_LISTENER_NAMES"), ",") {
@@ -143,24 +172,29 @@ func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 	score := func(l listener) int {
 		s := 0
 		switch {
+		case l.name == "CLIENT":
+			s += 5
 		case l.name == inter && inter != "":
 			s += 4
 		case strings.Contains(l.name, "INTERNAL"), strings.Contains(l.name, "DOCKER"), strings.Contains(l.name, "BROKER"):
 			s += 3
-		case l.name == "PLAINTEXT" || l.name == "CLIENT":
+		case l.name == "PLAINTEXT":
 			s++
 		}
 		return s
 	}
-	candidates := parseListeners(adv)
-	if len(candidates) == 0 {
-		// No advertised listeners: the listeners themselves are advertised.
-		candidates = parseListeners(listen)
+	forContainers := false
+	var candidates []listener
+	for _, l := range adv {
+		if !controllers[l.name] && !strings.Contains(l.name, "CONTROLLER") {
+			candidates = append(candidates, l)
+			forContainers = forContainers || !machineHost(l.host)
+		}
 	}
 	var plain, sasl *listener
 	secured := ""
 	for _, l := range candidates {
-		if controllers[l.name] || strings.Contains(l.name, "CONTROLLER") || machineHost(l.host) {
+		if forContainers && machineHost(l.host) {
 			continue
 		}
 		l := l
@@ -177,27 +211,19 @@ func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 			secured = p
 		}
 	}
-	portOf := func(best *listener) string {
-		for _, l := range parseListeners(listen) {
-			if l.name == best.name {
-				return l.port
-			}
-		}
-		return best.port
-	}
 	if plain != nil {
-		return kafkaAccess{port: portOf(plain), protocol: "PLAINTEXT"}, nil
+		return kafkaAccess{port: listenPort(*plain, listen), protocol: "PLAINTEXT"}, nil
 	}
 	if sasl != nil {
 		a, err := kafkaSASLLogin(t, sasl.name, typed)
 		if err != nil {
 			return kafkaAccess{}, err
 		}
-		a.port, a.protocol = portOf(sasl), "SASL_PLAINTEXT"
+		a.port, a.protocol = listenPort(*sasl, listen), "SASL_PLAINTEXT"
 		return a, nil
 	}
 	if secured != "" {
-		return kafkaAccess{}, fmt.Errorf("the broker's listener for containers is %s, which needs TLS certificates; PLAINTEXT and SASL_PLAINTEXT (PLAIN, SCRAM) are supported", secured)
+		return kafkaAccess{}, fmt.Errorf("the broker's listener for containers is %s: open Connection settings, choose TLS and give the broker's CA certificate", secured)
 	}
 	return kafkaAccess{port: "9092", protocol: "PLAINTEXT"}, nil
 }
@@ -311,61 +337,35 @@ func containsStr(list []string, s string) bool {
 	return false
 }
 
-// WithLogin is the provider with a login the developer typed, used for the SASL listener.
-func (kafkaProvider) WithLogin(login Login) ExplorerProvider { return kafkaProvider{login: &login} }
-
-// Verify asks the console for the cluster's brokers: it answers once it is up whether it reached
-// the broker or not, and says here whether the login worked.
-func (kafkaProvider) Verify(ctx context.Context, client *http.Client, base string) error {
-	var last string
-	for i := 0; i < 20; i++ {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/brokers", nil)
-		resp, err := client.Do(req)
-		if err == nil {
-			b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return nil
-			}
-			last = strings.TrimSpace(string(b))
-			low := strings.ToLower(last)
-			if strings.Contains(low, "sasl") || strings.Contains(low, "auth") || strings.Contains(low, "credential") {
-				return &LoginNeeded{Reason: "The broker refused the login: " + last}
-			}
-		} else {
-			last = err.Error()
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-	return fmt.Errorf("the console does not reach the broker: %s", last)
-}
-
-func (k kafkaProvider) BuildContainerConfig(t Target, network string) (*ContainerConfig, error) {
+// kafkaEnv is the agent's connection to the broker as the container's settings give it, or with the
+// login the developer typed for its SASL listener.
+func kafkaEnv(t Target, network string, typed *Login) ([]string, error) {
 	host, err := hostOn(t, network)
 	if err != nil {
 		return nil, err
 	}
-	a, err := kafkaListenerAccess(t, k.login)
+	a, err := kafkaListenerAccess(t, typed)
 	if err != nil {
 		return nil, err
 	}
-	env := []string{
-		"KAFKA_BROKERS=" + net.JoinHostPort(host, a.port),
-		"ANALYTICS_ENABLED=false",
-	}
+	env := brokerEnv(t, host, a.port)
 	if a.protocol == "SASL_PLAINTEXT" {
-		env = append(env,
-			"KAFKA_SASL_ENABLED=true",
-			"KAFKA_SASL_MECHANISM="+a.mechanism,
-			"KAFKA_SASL_USERNAME="+a.username,
-			"KAFKA_SASL_PASSWORD="+a.password,
-			// The console's own login, not each viewer's: there is no console login here.
-			"KAFKA_SASL_IMPERSONATEUSER=false",
-		)
+		env = append(env, saslEnv(a.mechanism, a.username, a.password)...)
 	}
-	return &ContainerConfig{Image: consoleImage, Env: env}, nil
+	return env, nil
+}
+
+// brokerEnv is the broker's address in the Docker network, and which address of this computer is the
+// same broker.
+func brokerEnv(t Target, host, port string) []string {
+	at := net.JoinHostPort(host, port)
+	env := []string{"KAFKA_BROKERS=" + at}
+	if own := ownPort(t, port); own != "" {
+		env = append(env, "RIHTIM_OWN_BROKER="+own+"="+at)
+	}
+	return env
+}
+
+func saslEnv(mechanism, username, password string) []string {
+	return []string{"KAFKA_SASL_ENABLED=true", "KAFKA_SASL_MECHANISM=" + mechanism, "KAFKA_SASL_USERNAME=" + username, "KAFKA_SASL_PASSWORD=" + password}
 }

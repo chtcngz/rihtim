@@ -103,7 +103,7 @@ func TestCompanionScope(t *testing.T) {
 	}
 }
 
-// Redpanda Console opens one broker: it is no Companioner.
+// Rıhtım Kafka opens one cluster: it is no Companioner.
 func TestKafkaHasNoCompanions(t *testing.T) {
 	if _, ok := any(kafkaProvider{}).(Companioner); ok {
 		t.Fatal("kafka takes companions")

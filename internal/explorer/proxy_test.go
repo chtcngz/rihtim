@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +44,11 @@ type fakeEngine struct {
 	listed  []docker.Container
 	filters []map[string][]string
 	others  map[string]docker.ContainerDetails
+	// images: the ones the engine has beside hasImg; loads: the one an archive holds ("": no load);
+	// untagged: the ones removed.
+	images   []string
+	loads    string
+	untagged []string
 }
 
 func (f *fakeEngine) ContainersFilteredAPI(_ context.Context, _ bool, filters map[string][]string) ([]docker.Container, error) {
@@ -66,9 +72,27 @@ func (f *fakeEngine) ContainerDetailsAPI(_ context.Context, id string) (docker.C
 	}
 	return docker.ContainerDetails{}, errors.New("no such container")
 }
-func (f *fakeEngine) ImageExists(context.Context, string) bool { return f.hasImg }
-func (f *fakeEngine) ImageLoad(context.Context, io.Reader) ([]string, error) {
-	return nil, errors.New("not here")
+func (f *fakeEngine) ImageExists(_ context.Context, ref string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hasImg || slices.Contains(f.images, ref)
+}
+func (f *fakeEngine) ImageLoad(_ context.Context, r io.Reader) ([]string, error) {
+	if f.loads == "" {
+		return nil, errors.New("not here")
+	}
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.images = append(f.images, f.loads)
+	return []string{f.loads}, nil
+}
+func (f *fakeEngine) ImageTags(_ context.Context, repo string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.images), nil
 }
 func (f *fakeEngine) ImagePull(_ context.Context, ref string, progress func(docker.PullProgress)) error {
 	f.mu.Lock()
@@ -129,7 +153,10 @@ func (f *fakeEngine) HelperLogs(context.Context, string) (io.ReadCloser, error) 
 	return io.NopCloser(strings.NewReader("")), nil
 }
 func (f *fakeEngine) ImageSize(context.Context, string) (int64, bool) { return 42, f.hasImg }
-func (f *fakeEngine) RemoveImageAPI(context.Context, string, bool) error {
+func (f *fakeEngine) RemoveImageAPI(_ context.Context, ref string, _ bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.untagged = append(f.untagged, ref)
 	return nil
 }
 func (f *fakeEngine) InternalContainers(context.Context) ([]string, error) {
@@ -295,57 +322,6 @@ func TestToolPortWantsTheProxysToken(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("the tool answered %d without its token", resp.StatusCode)
-	}
-}
-
-// A tool that serves under the base path (BasePather, as Redpanda Console) gets it as it is, and is
-// given no token.
-func TestBasePatherKeepsThePrefix(t *testing.T) {
-	var gotPath string
-	tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		if r.Header.Get("X-Auth-Token") != "" {
-			http.Error(w, "a token it does not take", http.StatusBadRequest)
-			return
-		}
-		fmt.Fprint(w, "console")
-	}))
-	t.Cleanup(tool.Close)
-	eng := &fakeEngine{tool: tool, hasImg: true, running: map[string]bool{}}
-	eng.target = target("apache/kafka:3.9.0", nil)
-	m, err := NewManager(func() (Engine, error) { return eng, nil }, kafkaProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(m.Shutdown)
-	m.Pulls.LoggedIn = func() []string { return nil }
-	ready := make(chan SessionInfo, 8)
-	m.OnStatus = func(s SessionInfo) {
-		if s.Phase == PhaseReady || s.Phase == PhaseError {
-			ready <- s
-		}
-	}
-	if _, err := m.Open(context.Background(), "abc123", nil); err != nil {
-		t.Fatal(err)
-	}
-	var s SessionInfo
-	select {
-	case s = <-ready:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no status")
-	}
-	if s.Phase != PhaseReady {
-		// Verify asks the console for brokers; this one is not a console: its own error is fine,
-		// but the path it was asked under must still be the base path.
-		if !strings.HasPrefix(gotPath, proxyPrefix) {
-			t.Fatalf("asked at %q: %+v", gotPath, s)
-		}
-		return
-	}
-	u, _ := url.Parse(s.URL)
-	resp := do(t, "GET", "http://"+u.Host+u.Path+"topics", nil)
-	if resp.StatusCode != 200 || gotPath != u.Path+"topics" {
-		t.Fatalf("%d at %q", resp.StatusCode, gotPath)
 	}
 }
 
