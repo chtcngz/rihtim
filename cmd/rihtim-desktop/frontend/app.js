@@ -555,6 +555,7 @@ function toggleGroup(name) {
 // --- rendering: main -----------------------------------------------------------------------------
 
 function render() {
+  if (state.view !== "nats" && typeof natsLeave === "function") natsLeave();
   renderSidebar();
   const main = $("#main");
   const isHostTerm = state.view === "terminal";
@@ -569,6 +570,7 @@ function render() {
   if (state.view === "import") return renderImport(main);
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
+  if (state.view === "nats") return renderNATS(main);
   if (state.view === "settings") return renderPrefs(main);
   if (state.view === "tools") return renderTools(main);
 }
@@ -1900,6 +1902,7 @@ function resetService() {
 }
 
 function enterWorkspace(workspace) {
+  if (typeof natsLeave === "function") natsLeave();
   workspaceEpoch++;
   if (typeof gtClose === "function") gtClose();
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
@@ -3829,6 +3832,7 @@ async function boot() {
     if (box) box.checked = keep;
   });
   on("window:hidden", () => {
+    if (state.view === "nats") renderNATS($("#main"), true);
     state.hidden = true;
     const l = state.logs;
     if (l.paused || !l.follow) {

@@ -205,11 +205,17 @@ function paintExtensions(main = $("#main")) {
   const keep = main.querySelector(".scroll");
   const top = keep ? keep.scrollTop : 0;
   main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("Extensions")}</h1>
-      <span class="full-name">${__("Shared services every workspace can use. They keep running when you switch workspaces.")}</span>
+      <span class="full-name">${__("Built-in tools and shared services for your workspaces.")}</span>
       <span class="spacer"></span>
       <button class="btn icon" data-ext="refresh" title="${__("Read their state again")}">${IC.restart}</button></div></div>
     <div class="scroll">
-      <div class="ext-grid">${(EXT.list || []).map(extCard).join("")}</div>
+      <div class="ext-grid">
+        <section class="ext-card">
+          <div class="ext-top"><span class="ext-name">NATS Studio</span><span class="note">Core · JetStream · KV · Object Store</span></div>
+          <p class="note">${__("Inspect and manage NATS directly from Rıhtım.")}</p>
+          <div><button class="btn" data-view="nats">${__("Open NATS Studio")}</button></div>
+        </section>
+        ${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
   const sc = main.querySelector(".scroll");
   if (sc) sc.scrollTop = top;

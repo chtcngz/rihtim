@@ -108,6 +108,42 @@ Docker Desktop is not required on Linux — standard Docker Engine (including ro
 
 ---
 
+## NATS Studio
+
+Open **Extensions → NATS Studio**. The panel uses an in-process Go client. It starts no helper container and does no background polling. The quick local read connects to loopback once. The main panel keeps one connection until you leave, hide the window, switch workspace or Docker context, or disconnect. Reconnect explicitly after a network failure.
+
+### Connect
+
+- Select a port found in Docker or enter a host and port. Docker suggestions are candidates based on container port 4222. Check the server ID, cluster, domain and account after connecting. An unexposed container port is unreachable from the desktop client.
+- For a remote host, use TLS. Use the server's DNS name matching its certificate. The CA, client certificate, key and credentials fields accept local file paths. Choose the sign-in method first. Only the fields on screen are sent. Select **TLS handshake first** only for servers that require that handshake mode.
+- Saved endpoints include the host, port, domain and TLS switches. They exclude credentials, file paths and write access. The default API prefix is `$JS.API`. A domain selects `$JS.<domain>.API`.
+- Start with read-only access. Limit the NATS user's server permissions independently. Studio requires an account from `$SYS.REQ.USER.INFO` and **Allow changes in this session** before allowing a write. The server tab requests individual node reports over `$SYS`. Many require a separate system account. No monitoring HTTP port is opened.
+
+### Inspect
+
+Select a stream name for its details. KV and object streams open their own index. Buttons above the answer lead to its messages, consumers, subjects and snapshot. Streams, consumers and messages show a readable summary with the complete server answer under **Raw server answer**. Values the server did not send are left out. Sizes are rounded, times are local and durations use days to nanoseconds. Point at them for the exact bytes, UTC and nanoseconds. Digits are grouped by spacing only, so a copied number has no separators. The server, account and write mode stay in sight while scrolling, with an amber line when changes are allowed. Text left out of a summary is always announced. Sequences and filters are not carried to another operation. An answer turns pale when you edit the fields it came from.
+
+**Browse messages** starts at or after the supplied sequence and returns up to 20 retained messages. **Message by sequence** looks up one record. Sequences can have gaps. Message bodies and stored headers include their original Base64 representation. UTF-8 is a convenience view. Save payloads to a new file to preserve the bytes.
+
+KV history uses stream sequences. The latest entry can be a delete or purge marker. Object reads verify the chunk data against the metadata size and digest. Links and deleted objects return metadata only. For other operations the raw server JSON is shown as text, preserving large integers. The read time comes from this computer's clock. Answers longer than 65,536 characters are cut on screen with a notice and a **Show all** button. Saving a payload always uses the full data of the answer on screen. Key and object indexes list up to 1,000 entries per page. KV entries name their operation: PUT, DEL or PURGE. Refresh manually. Pages are separate observations and cannot establish a single atomic view of a changing cluster.
+
+Core live samples stop after four seconds, 50 messages or 512 KiB. A disconnected or slow observer can miss messages. A subscription can change request/reply interest. Use a narrow subject filter. The advisory sample subscribes to JetStream advisory events.
+
+### Change data
+
+Allow changes when connecting. **Preview change** changes nothing. Review the target, previous state and submitted command, then type the displayed code within 90 seconds. Editing a field drops the preview. It names the exact key, object or message sequence. Another operation invalidates the plan. Studio rechecks the target before execution. Concurrent edits can still race operations without a server-side precondition. If the result is uncertain, inspect the server before retrying.
+
+- A Core flush confirms a server round trip. It cannot confirm subscriber delivery. JetStream publishing requires a message ID, stream and expected last sequence. Replay republishes one payload with a new ID. It excludes original headers and reply subjects.
+- For KV updates provide the current revision, or zero for a new key. Typed or pasted text is sent with LF line breaks, and the preview says so. Load a file to keep every byte. File inputs use Base64 and accept up to 1 MiB. Object replacement lacks atomic compare-and-swap. Avoid concurrent writers.
+- Stream creation accepts subjects, description, storage, retention, max_msgs, max_bytes, max_age, num_replicas and discard. Existing streams support description changes and, through **Retention limits**, max_msgs, max_bytes, max_age and max_msgs_per_subject. Lower limits can expire messages immediately. Pull consumer changes cover description, max_ack_pending, ack_wait and max_deliver. Durations in raw configuration use nanoseconds. To replay from a sequence, create a separate pull consumer with `{"deliver_policy":"by_start_sequence","opt_start_seq":42}` where the retention policy permits. Existing consumers are never implicitly recreated.
+- On file streams, limits, purge, message, stream and consumer deletion and consumer reset require a snapshot taken in the same session. Only the latest snapshot counts, and any change to the stream since then requires a new one. Deleting a stream also requires every consumer to be where the snapshot left it. Deleting or resetting a consumer requires that for the consumer itself, so stop its readers first. The server cannot snapshot memory streams. They continue with a warning. KV and object deletions have no backup requirement.
+- **Reset position** needs NATS 2.15 or later, no active readers or unacknowledged messages, and an existing sequence. It can skip or redeliver messages.
+- Snapshot a stream before destructive work. Studio stores a private, unencrypted `.rnats` archive with server metadata, snapshot bytes and a SHA-256 checksum. The limit is 64 MiB. Choose a new file. If the stream changes while the snapshot is taken, the operation fails and the file is removed. Restore only trusted archives into an absent stream of the same name. A checksum detects damage and does not authenticate the source. Restore may reactivate consumers. NATS 2.15 gives the restored stream a new creation time, with any client. Records, sequences and consumer positions are kept. Purge uses the previewed last sequence as an upper bound.
+- Leader stepdown requests an election. Read the stream or consumer again to see the elected leader.
+- **Retire offline peer** needs the system account on the metadata leader in the default domain. The name and peer ID must match one offline member, and at least three healthy members must remain. Streams kept as a single replica on that peer lose their data. NATS can recreate them empty on another peer with the same name and creation time, so the loss is easy to miss. If placement rules allow no other peer, they stay missing and the stream list stays incomplete. Studio cannot list them. Check every account first.
+
+The [verification checklist](nats-studio-concerns.md) records tested cases and remaining boundaries.
+
 ## Extensions
 
 The **Extensions** page installs shared tools in an independent `rihtim-common` project (bound to `127.0.0.1` only, stored under `%APPDATA%\rihtim\common\`):
