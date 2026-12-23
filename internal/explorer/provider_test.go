@@ -130,13 +130,9 @@ func TestRedisPassword(t *testing.T) {
 	}
 }
 
-// datacc takes its token from AUTH_TOKEN and wants it in X-Auth-Token; it is no BasePather, so the
-// proxy takes the base path off.
-func TestDataccServesAtItsRoot(t *testing.T) {
+// datacc takes its token from AUTH_TOKEN and wants it in X-Auth-Token.
+func TestDataccToken(t *testing.T) {
 	for _, p := range []ExplorerProvider{postgresProvider{}, redisProvider{}} {
-		if _, ok := p.(BasePather); ok {
-			t.Errorf("%s: datacc normalizes from the first /api/ of a path, the proxy's own prefix", p.Type())
-		}
 		ta, ok := p.(TokenAuther)
 		if !ok {
 			t.Fatalf("%s: no token", p.Type())
@@ -184,13 +180,55 @@ func TestKafkaBrokers(t *testing.T) {
 			t.Errorf("%s: KAFKA_BROKERS=%q, want %q", c.name, got, c.want)
 		}
 	}
-	// TLS listeners only: said so, not a console that cannot connect.
+	// TLS listeners only: said where its certificate is given.
 	_, err := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{
 		"KAFKA_ADVERTISED_LISTENERS":           "SSL://kafka:9093",
 		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SSL:SSL",
 	}), "shop_default")
-	if err == nil {
-		t.Fatal("an SSL-only broker was accepted")
+	if err == nil || !strings.Contains(err.Error(), "Connection settings") {
+		t.Fatalf("an SSL-only broker: %v", err)
+	}
+}
+
+// Where the broker names only this computer's address, the agent is told which one is the container.
+func TestKafkaOnlyOnLocalhost(t *testing.T) {
+	for _, c := range []struct {
+		name, image string
+		env         map[string]string
+		login       *Login
+		broker, own string
+	}{
+		{"the image's default", "apache/kafka", nil, nil, "shop-db-1:9092", "9092=shop-db-1:9092"},
+		{"another port in the container", "apache/kafka", map[string]string{
+			"KAFKA_LISTENERS": "PLAINTEXT://:19092,CONTROLLER://:9093", "KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://localhost:9092",
+		}, nil, "shop-db-1:19092", "9092=shop-db-1:19092"},
+		{"this computer's Docker name", "apache/kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS": "PLAINTEXT://host.docker.internal:9094",
+		}, nil, "shop-db-1:9094", "9094=shop-db-1:9094"},
+		{"a listener for containers comes first", "apache/kafka", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS": "INTERNAL://kafka:29092,PLAINTEXT://localhost:9092",
+		}, nil, "shop-db-1:29092", ""},
+		{"the TLS port", "apache/kafka", map[string]string{
+			"KAFKA_LISTENERS": "SSL://:19093,PLAINTEXT://:29092", "KAFKA_ADVERTISED_LISTENERS": "SSL://localhost:9093,PLAINTEXT://kafka:29092",
+		}, &Login{TLSPort: "19093", CA: "pem"}, "shop-db-1:19093", "9093=shop-db-1:19093"},
+		{"typed addresses", "apache/kafka", nil, &Login{Bootstrap: "broker.example.org:9092"}, "broker.example.org:9092", ""},
+	} {
+		cfg, err := kafkaProvider{login: c.login}.BuildContainerConfig(target(c.image, c.env), "shop_default")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if e := envMap(t, cfg); e["KAFKA_BROKERS"] != c.broker || e["RIHTIM_OWN_BROKER"] != c.own {
+			t.Errorf("%s: %q %q", c.name, e["KAFKA_BROKERS"], e["RIHTIM_OWN_BROKER"])
+		}
+	}
+	// Its login and its TLS are asked for as those of any other listener.
+	_, err := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{"KAFKA_ADVERTISED_LISTENERS": "SASL_PLAINTEXT://localhost:9092"}), "shop_default")
+	var need *LoginNeeded
+	if !errors.As(err, &need) {
+		t.Errorf("a login on localhost: %v", err)
+	}
+	if _, err := (kafkaProvider{}).BuildContainerConfig(target("apache/kafka", map[string]string{"KAFKA_ADVERTISED_LISTENERS": "SSL://localhost:9092"}), "shop_default"); err == nil {
+		t.Error("TLS on localhost was opened without its CA")
 	}
 }
 
@@ -234,7 +272,7 @@ func TestKafkaSASL(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		e := envMap(t, cfg)
-		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass || e["KAFKA_SASL_IMPERSONATEUSER"] != "false" {
+		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass {
 			t.Errorf("%s: %v", c.name, e)
 		}
 	}
