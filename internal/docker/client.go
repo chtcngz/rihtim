@@ -38,13 +38,14 @@ type Client struct {
 
 	sshMu     sync.Mutex
 	sshClient *ssh.Client
+	sshLogin  chan struct{} // held by the caller that is connecting
 
 	helperSweep sync.Once // log-size helpers left behind are removed once, see sweepHelpers
 }
 
 // NewClient constructs a Docker Engine API Client for the given context configuration.
 func NewClient(cfg DockerContext) *Client {
-	c := &Client{cfg: normalizeContext(cfg)}
+	c := &Client{cfg: normalizeContext(cfg), sshLogin: make(chan struct{}, 1)}
 	tr := &http.Transport{
 		MaxIdleConns: 16,
 		// Every request goes to one host: without this, Go keeps only 2 idle connections and the
@@ -250,10 +251,14 @@ const (
 )
 
 // openSSHStream stops waiting when ctx ends. The connection is shared with other
-// streams, so it is only dropped when it no longer answers at all.
+// streams, so it is only dropped when it no longer answers at all. That is asked
+// as soon as opening is slow: the HTTP transport goes on dialing after the request
+// that wanted it gave up, so ctx alone would end only at sshTimeout.
 func (c *Client) openSSHStream(ctx context.Context, sc *ssh.Client, sock string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
 	defer cancel()
+	slow := time.AfterFunc(sshProbe, func() { c.probeSSH(sc) })
+	defer slow.Stop()
 	conn, err := sc.DialContext(ctx, "unix", sock)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -328,7 +333,17 @@ func sshHostKeyAlgorithms(cb ssh.HostKeyCallback, addr string, remote net.Addr) 
 	return slices.Concat(certs, known, rest)
 }
 
+// ensureSSHClient returns the shared connection, made by one caller while the others wait: a screen
+// asks for many things at once, and a server turns away many logins at once (MaxStartups).
 func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
+	defer cancel()
+	select {
+	case c.sshLogin <- struct{}{}:
+		defer func() { <-c.sshLogin }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("ssh connect %s: %w", u.Host, ctx.Err())
+	}
 	c.sshMu.Lock()
 	if c.sshClient != nil {
 		sc := c.sshClient
@@ -376,8 +391,6 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 		HostKeyCallback: hostKeyCB,
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
-	defer cancel()
 	var d net.Dialer
 	rawConn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -386,9 +399,11 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 	sshCfg.HostKeyAlgorithms = sshHostKeyAlgorithms(hostKeyCB, addr, rawConn.RemoteAddr())
 	stop := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, sshCfg)
-	if !stop() && err == nil {
-		_ = sshConn.Close()
-		err = ctx.Err()
+	if !stop() {
+		if err == nil {
+			_ = sshConn.Close()
+		}
+		err = ctx.Err() // not "use of closed network connection"
 	}
 	if err != nil {
 		_ = rawConn.Close()
@@ -397,11 +412,6 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 	sc := ssh.NewClient(sshConn, chans, reqs)
 
 	c.sshMu.Lock()
-	if first := c.sshClient; first != nil {
-		c.sshMu.Unlock()
-		_ = sc.Close()
-		return first, nil
-	}
 	c.sshClient = sc
 	c.sshMu.Unlock()
 	return sc, nil

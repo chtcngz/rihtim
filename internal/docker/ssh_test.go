@@ -9,10 +9,12 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,7 +23,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-func sshSigner(t *testing.T, key crypto.Signer) ssh.Signer {
+func sshSigner(t testing.TB, key crypto.Signer) ssh.Signer {
 	t.Helper()
 	s, err := ssh.NewSignerFromSigner(key)
 	if err != nil {
@@ -31,7 +33,7 @@ func sshSigner(t *testing.T, key crypto.Signer) ssh.Signer {
 }
 
 // sshServer accepts any key and hands each socket channel to handle.
-func sshServer(t *testing.T, keys []ssh.Signer, handle func(ssh.NewChannel)) (string, *atomic.Int32) {
+func sshServer(t testing.TB, keys []ssh.Signer, handle func(ssh.NewChannel)) (string, *atomic.Int32) {
 	t.Helper()
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
 	for _, k := range keys {
@@ -68,7 +70,7 @@ func sshServer(t *testing.T, keys []ssh.Signer, handle func(ssh.NewChannel)) (st
 
 // freezable forwards to addr. freeze stops the traffic of the connections open
 // at that moment without closing them; later ones work.
-func freezable(t *testing.T, addr string) (string, func()) {
+func freezable(t testing.TB, addr string) (string, func()) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -132,7 +134,7 @@ func echo(n ssh.NewChannel) {
 }
 
 // sshHome isolates the test from the developer's own keys and known hosts.
-func sshHome(t *testing.T, addr string, known ...ssh.PublicKey) *Client {
+func sshHome(t testing.TB, addr string, known ...ssh.PublicKey) *Client {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -250,7 +252,13 @@ func TestSSHSilentHost(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer l.Close()
-		dial(t, sshHome(t, l.Addr().String(), host.PublicKey()))
+		c := sshHome(t, l.Addr().String(), host.PublicKey())
+		dial(t, c)
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		if _, err := c.Dial(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want the time limit named", err)
+		}
 	})
 	t.Run("opening the socket", func(t *testing.T) {
 		addr, logins := sshServer(t, []ssh.Signer{host}, echo)
@@ -279,6 +287,26 @@ func TestSSHSilentHost(t *testing.T) {
 		if n := logins.Load(); n != 2 {
 			t.Fatalf("%d logins, want a new connection", n)
 		}
+	})
+	// Without a caller giving up, as the HTTP transport's dials: the one waiting
+	// is the one to notice, and it gets its stream on a new connection.
+	t.Run("opening the socket, no hurry", func(t *testing.T) {
+		addr, _ := sshServer(t, []ssh.Signer{host}, echo)
+		addr, freeze := freezable(t, addr)
+		c := sshHome(t, addr, host.PublicKey())
+		conn, err := c.Dial(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		freeze()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*sshProbe)
+		defer cancel()
+		again, err := c.Dial(ctx)
+		if err != nil {
+			t.Fatal("not reconnected: ", err)
+		}
+		again.Close()
 	})
 	t.Run("closing while reading", func(t *testing.T) {
 		addr, _ := sshServer(t, []ssh.Signer{host}, echo)
@@ -344,5 +372,74 @@ func TestSSHSilentHost(t *testing.T) {
 				t.Error(string(b), err)
 			}
 		})
+	})
+}
+
+// A screen asks for many things at once. They share one login.
+func TestSSHOneLogin(t *testing.T) {
+	_, d, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := sshSigner(t, d)
+	addr, logins := sshServer(t, []ssh.Signer{host}, echo)
+	c := sshHome(t, addr, host.PublicKey())
+	var wg sync.WaitGroup
+	for range 30 {
+		wg.Go(func() {
+			conn, err := c.Dial(context.Background())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conn.Close()
+		})
+	}
+	wg.Wait()
+	if n := logins.Load(); n != 1 {
+		t.Fatalf("%d logins, want 1", n)
+	}
+}
+
+// The throughput of a stream (logs, a file copied out of a container) and the
+// cost of opening one, on a connection already made.
+func BenchmarkSSH(b *testing.B) {
+	_, d, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		b.Fatal(err)
+	}
+	host := sshSigner(b, d)
+	b.Run("open", func(b *testing.B) {
+		addr, _ := sshServer(b, []ssh.Signer{host}, echo)
+		c := sshHome(b, addr, host.PublicKey())
+		for b.Loop() {
+			conn, err := c.Dial(context.Background())
+			if err != nil {
+				b.Fatal(err)
+			}
+			conn.Close()
+		}
+	})
+	b.Run("read", func(b *testing.B) {
+		addr, _ := sshServer(b, []ssh.Signer{host}, func(n ssh.NewChannel) {
+			if ch, reqs, err := n.Accept(); err == nil {
+				go ssh.DiscardRequests(reqs)
+				for chunk := make([]byte, 32<<10); err == nil; {
+					_, err = ch.Write(chunk)
+				}
+			}
+		})
+		conn, err := sshHome(b, addr, host.PublicKey()).Dial(context.Background())
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer conn.Close()
+		buf := make([]byte, 1<<20)
+		b.SetBytes(int64(len(buf)))
+		for b.Loop() {
+			if _, err := io.ReadFull(conn, buf); err != nil {
+				b.Fatal(err)
+			}
+		}
 	})
 }
