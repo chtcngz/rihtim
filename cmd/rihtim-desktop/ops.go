@@ -62,6 +62,9 @@ func (a *App) SwitchDockerContext(id string) (docker.DockerContext, error) {
 		a.recordAudit("context_switch", id, "error", 0, err.Error())
 		return c, err
 	}
+	a.mu.Lock()
+	a.resetRedisLocked()
+	a.mu.Unlock()
 	a.recordAudit("context_switch", c.Name, "ok", 0, c.Host)
 	return c, nil
 }

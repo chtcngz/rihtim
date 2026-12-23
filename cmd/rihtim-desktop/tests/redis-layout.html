@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Finds clipped, overlapping and unreachable controls of the Redis screens at the window and text
+     sizes the app allows (980x620 at least; less on scaled displays), with long names. Run:
+     msedge --headless=new --allow-file-access-from-files --virtual-time-budget=120000 --dump-dom <this file>
+     and expect PASS. With a hash (#screen,theme,scale) the page shows that one screen. -->
+<link rel="stylesheet" href="../frontend/style.css">
+<link rel="stylesheet" href="../frontend/redis.css">
+<script>try { localStorage.setItem("rihtim.lang", "tr"); } catch {}</script>
+<script src="../frontend/i18n-tr.js"></script>
+<script src="../frontend/i18n.js"></script>
+<script src="../frontend/redis.js"></script>
+<script src="../frontend/redis-tools.js"></script>
+<body>
+<pre id="result">running</pre>
+<script>
+if (location.hash) {
+const [scene,theme,fs]=decodeURIComponent(location.hash.slice(1)).split(",");if(fs)document.documentElement.style.setProperty("--fs",fs);
+if(theme==="light")document.documentElement.dataset.theme="light";
+var state={workspace:{root:"r"}},esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;"),on=()=>()=>{};
+const b=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const names=["session:8f21","session:9a02","user:1001","user:1002","user:1003:profile","cart:1001","queue:mail","rate:10.0.0.4","feature:flags","report:2026-12","lock:billing","config:site","cok:uzun:"+"anahtar-adi-".repeat(14)];
+var api=()=>({OpenRedisView:async()=>({token:"t",engine:"Local",container:"0123456789abcdef",project:"musteri-siparis-platformu-staging",service:"redis-oturum-onbellek"}),CloseRedisView:async()=>{},
+RedisNodes:async()=>[],RedisChange:async()=>{throw "Write outcome unknown. Check the key before retrying."},
+RedisTools:async(t,q)=>({items:(q.op==="memory"?["session:8f21","string","204800","user:1001","hash","1200","queue:mail","list","880"]:["redis_version","7.4.1","used_memory_human","4.9M","connected_clients","2"]).map(b),next:"0"}),
+RedisRead:async(t,q)=>{
+ if(q.key==null)return scene==="empty"?{items:[],size:8000,next:"0",ticket:"c"}:{items:names.map(b),size:8000,next:"77",ticket:"c"};
+ if(scene==="hash"||scene==="put")return {kind:"hash",size:4,ttl:"86399000",next:"0",ticket:"d",items:["cok-uzun-bir-alan-adi-ornegi","https://example.com/"+"uzunyol/".repeat(20),"email","ayse@example.com","plan","pro","note",""].map(b)};
+ if(scene==="list")return {kind:"list",size:3,ttl:"-1",next:"0",ticket:"d",items:["first","second","third"].map(b)};
+ if(scene==="readerr")throw "Redis read failed. Check Redis 7, redis-cli, database, credentials and EVAL_RO access.";
+ return {kind:"string",size:62,ttl:"5400000",next:"0",ticket:"d",items:[b('{"user":1001,"role":"admin","expires":"2026-12-24T10:00:00Z"}')]};}});
+const w=ms=>new Promise(r=>setTimeout(r,ms)),g=s=>document.querySelector(s);
+(async()=>{
+ if(scene==="connect"){redisConnection();const f=g(".rv-extra form").elements;f.tls.checked=true;f.mode.value="sentinel";g(".rv-extra form").oninput({target:f.tls});document.documentElement.dataset.ready=1;return;}
+ await openRedisView("x","redis");await w(60);
+ if(scene==="empty"){document.documentElement.dataset.ready=1;return;}
+ document.querySelectorAll(".rv-keys button")[2].click();await w(60);
+ if(scene==="unknown"){g('[data-change="update"]').click();g(".rv-edit form").requestSubmit();await w(60);}
+ if(scene==="expire"){g("[data-change=expire]").click();g("[data-ms=\"3600000\"]").click();}
+ if(scene==="create"){g("[data-create]").click();}
+ if(scene==="console"||scene==="sub"){g("[data-tool="+scene+"]").click();await w(60);}
+ if(scene==="edit")g("[data-change=update]").click();
+ if(scene==="delete")g('[data-change="delete"]').click();
+ if(scene==="memory"){g('[data-tool="memory"]').click();await w(60);}
+document.documentElement.dataset.ready=1;})();
+} else {
+const sizes=[[1920,1080],[1536,864],[1366,768],[1280,720],[1093,614],[960,540],[940,500],[980,620],[760,900],[3440,1440]],fss=["1","1.24"];
+const scenes=["string","hash","list","unknown","edit","create","expire","delete","connect","memory","console","sub","empty"];
+const out=[];let n=0;
+function audit(d,w){const bad=[],W=w.innerWidth,H=w.innerHeight,top=[...d.querySelectorAll("dialog[open]")].pop();if(!top)return ["no dialog"];if(!d.documentElement.dataset.ready||top.querySelector(".rv-error"))return ["screen did not load"];
+ const t=top.getBoundingClientRect();if(t.left<0||t.top<0||t.right>W+1||t.bottom>H+1)bad.push("dialog off screen "+[t.left|0,t.top|0,t.right|0,t.bottom|0]);
+ const name=e=>e.tagName.toLowerCase()+(e.className?"."+String(e.className).split(" ")[0]:"")+" '"+(e.textContent||e.placeholder||"").trim().slice(0,22)+"'";
+ for(const e of top.querySelectorAll("*")){if(e.closest("dialog")!==top||!e.getClientRects().length)continue;const r=e.getBoundingClientRect(),c=w.getComputedStyle(e);
+  if(r.right>t.right+1||r.left<t.left-1)bad.push("outside "+name(e));
+  if(/auto|scroll/.test(c.overflowX)&&e.scrollWidth>e.clientWidth+1&&!/TEXTAREA|INPUT|SELECT/.test(e.tagName))bad.push("h-scroll "+name(e));
+  if(e.matches("button,select,label")&&!e.closest(".rv-keys")&&e.scrollWidth>e.clientWidth+1)bad.push("clipped "+name(e));
+  if(/auto|scroll/.test(c.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.clientHeight<70&&e.tagName!=="TEXTAREA")bad.push("tiny scroll area "+e.clientHeight+"px "+name(e).slice(0,18));
+  if(e.matches("input:not([type=checkbox])")&&r.width<60)bad.push("narrow input "+(r.width|0));
+ }
+ // every button must be reachable by scrolling, not cut by overflow hidden/visible
+ const bs=[...top.querySelectorAll("button")].filter(b=>b.closest("dialog")===top&&b.getClientRects().length&&!b.closest(".rv-keys"));
+ for(const b of bs){let r=b.getBoundingClientRect(),q=b.parentElement,s=false;for(;q&&q!==d.body;q=q.parentElement){if(/auto|scroll/.test(w.getComputedStyle(q).overflowY)&&q.scrollHeight>q.clientHeight+1)s=true;}if(!s&&r.bottom>t.bottom+1)bad.push("unreachable "+name(b));}
+ for(let i=0;i<bs.length;i++)for(let j=i+1;j<bs.length;j++){const a=bs[i].getBoundingClientRect(),b=bs[j].getBoundingClientRect();if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2&&!bs[i].closest("header")&&!bs[j].closest("header"))bad.push("overlap "+name(bs[i])+" / "+name(bs[j]));}
+ return [...new Set(bad)];}
+(async()=>{const jobs=[];for(const [W,H] of sizes)for(const f of fss)for(const s of scenes)jobs.push([W,H,f,s]);const total=jobs.length;
+ await Promise.all(Array.from({length:8},async()=>{let j;while(j=jobs.shift()){const [W,H,f,s]=j,i=document.createElement("iframe");i.style.cssText=`width:${W}px;height:${H}px;border:0;position:absolute;left:0;top:2000px`;i.src="redis-layout.html#"+s+",,"+f;document.body.append(i);
+  for(let k=0;k<200&&!i.contentDocument?.documentElement?.dataset?.ready;k++)await new Promise(r=>setTimeout(r,20));await new Promise(r=>setTimeout(r,60));
+  n++;const b=audit(i.contentDocument,i.contentWindow);if(b.length)out.push(W+"x"+H+" fs"+f+" "+s+": "+b.slice(0,6).join(" | "));i.remove();}}));
+ document.getElementById("result").textContent=(out.length?"FAIL":"PASS")+" "+n+"/"+total+"\n"+out.sort().join("\n");})();
+}
+</script>

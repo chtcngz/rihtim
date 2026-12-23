@@ -204,6 +204,7 @@ async function switchContext(id) {
   paintContextSwitcher();
   try {
     const active = await api().SwitchDockerContext(id);
+    if (typeof closeRedisView === "function") closeRedisView();
     CTX.active = active;
     if (state.view === "nats") renderNATS($("#main"), true);
     // A log in the dialog is the other engine's.
