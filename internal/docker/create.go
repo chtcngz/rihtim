@@ -346,11 +346,15 @@ func (c *Client) createStart(ctx context.Context, name string, body map[string]a
 		ID       string `json:"Id"`
 		Warnings []string
 	}
-	if err := c.DoJSON(ctx, http.MethodPost, p, body, &made); err != nil {
+	// Not cancelled on its way: the engine would make the container all the same, and its id would not
+	// be known here to remove it.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	if err := c.DoJSON(cctx, http.MethodPost, p, body, &made); err != nil {
 		return Created{}, err
 	}
-	var err error
-	if before != nil {
+	err := ctx.Err()
+	if err == nil && before != nil {
 		err = before(made.ID)
 	}
 	if err == nil {

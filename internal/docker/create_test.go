@@ -3,10 +3,14 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestSplitArgs(t *testing.T) {
@@ -238,5 +242,36 @@ func TestObjectsOfAnEmptyEngine(t *testing.T) {
 	o, err := GetObjects(context.Background())
 	if err != nil || o.Images == nil || o.Volumes == nil {
 		t.Errorf("%#v %v", o, err)
+	}
+}
+
+// A container whose making is cancelled on its way is made by the engine all the same: it is removed.
+func TestRunContainerCancelledWhileMade(t *testing.T) {
+	for _, debug := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var made, removed, started atomic.Bool
+		useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method + " " + r.URL.Path {
+			case "POST /containers/create":
+				io.Copy(io.Discard, r.Body)
+				cancel()
+				time.Sleep(50 * time.Millisecond) // the engine finishes what it began
+				made.Store(true)
+				w.WriteHeader(http.StatusCreated)
+				w.Write([]byte(`{"Id":"c1"}`))
+			case "POST /containers/c1/start":
+				started.Store(true)
+				w.WriteHeader(http.StatusNoContent)
+			case "DELETE /containers/c1":
+				removed.Store(true)
+				w.WriteHeader(http.StatusNoContent)
+			}
+		}))
+		_, err := RunContainer(ctx, RunSpec{Image: "app:1", Debug: debug})
+		time.Sleep(100 * time.Millisecond)
+		if !errors.Is(err, context.Canceled) || !made.Load() || !removed.Load() || started.Load() {
+			t.Errorf("debug %v: err %v, made %v, removed %v, started %v", debug, err, made.Load(), removed.Load(), started.Load())
+		}
+		cancel()
 	}
 }
