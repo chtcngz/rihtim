@@ -2184,7 +2184,7 @@ table.dk-table td.net-users { white-space: normal; overflow-wrap: anywhere; }
 .snap-text details { margin: 6px 0 0; }
 .snap-do { flex: none; max-width: 100%; margin: 0; gap: 6px; }
 .snap-list { margin: 10px 0; padding-left: 18px; line-height: 1.6; overflow-wrap: anywhere; }
-.snap-cut { font-family: inherit; white-space: normal; }
+.note.error.snap-cut { font-family: inherit; white-space: normal; }
 .snap-running .lab-row { margin-bottom: 8px; }
 .lab-env .warn-text { margin-top: 3px; font: calc(12px * var(--fs))/1.45 var(--sans); }
 
