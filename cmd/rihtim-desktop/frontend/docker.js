@@ -661,6 +661,12 @@ function containerState(c) {
   return { cls: "stop", label: __("Stopped") };
 }
 
+// How often Docker started a container again after it ended on its own; nothing where it never did.
+function restartBadge(c) {
+  const n = (c && c.restartCount) || 0;
+  return n > 0 ? `<span class="tag warnt restarts" title="${__("Docker restarted it {0}× after it stopped on its own. Restarting it by hand sets the count back to 0.", n)}">↻ ${n}</span>` : "";
+}
+
 function containerRow(c) {
   const s = dk.stats[c.id];
   const on = c.state === "running";
@@ -674,7 +680,7 @@ function containerRow(c) {
     <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
-    <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span><div class="sub dim">${esc(statusText(c.status))}</div></td>
+    <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span>${restartBadge(c)}<div class="sub dim">${esc(statusText(c.status))}</div></td>
     <td class="acts">${b ? `<span class="spin">●</span>` : `<span class="ct-acts">
       ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="${__("Stop")}">${IC.stop}</button>`
         : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="${__("Resume")}">${IC.play}</button>`

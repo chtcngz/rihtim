@@ -618,6 +618,12 @@ function renderWelcome(main) {
     </div></div>`;
 }
 
+// A service's container as the Docker screens know it (the collector's last pass), or undefined.
+function dockerContainerOf(s) {
+  const id = s.container && s.container.id;
+  return id && typeof dk !== "undefined" ? (dk.containers || []).find((c) => c.id.startsWith(id)) : undefined;
+}
+
 function serviceHeader(s) {
   const w = displayWhere(s);
   const img = s.built
@@ -626,7 +632,8 @@ function serviceHeader(s) {
   const stale = s.built && s.image.exists && s.desiredRef && s.image.ref !== s.desiredRef
     ? `<span style="color:var(--amber)">${__("Builds from <b>{0}</b> on the next update", esc(s.desiredRef))}</span>` : "";
   const st = state.stats[s.name];
-  const container = s.container ? `${__("Container")} <b>${esc(s.container.status)}</b>` : `${__("No container")}`;
+  const restarts = typeof restartBadge === "function" ? restartBadge(dockerContainerOf(s)) : "";
+  const container = s.container ? `${__("Container")} <b>${esc(s.container.status)}</b>${restarts ? ` ${restarts}` : ""}` : `${__("No container")}`;
   const isBusy = busy(s.name);
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
@@ -644,7 +651,7 @@ function serviceHeader(s) {
       if (running) a.push(`<button class="btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
       // Its own UI (datacc, Rıhtım Kafka) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
       if (running && typeof explorerButton === "function") {
-        const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));
+        const dc = dockerContainerOf(s);
         if (dc) a.push(explorerButton(dc, "btn"));
       }
       else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
