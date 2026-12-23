@@ -40,6 +40,14 @@ type State struct {
 	// from before (an earlier run of the project, or a workspace of the same name), so it is
 	// installed afresh.
 	Fresh bool `json:"fresh,omitempty"`
+	// The gateway's port was held on this computer when the stack started: it is on another one.
+	GatewayMoved *PortMove `json:"gatewayMoved,omitempty"`
+}
+
+// PortMove: the port rihtim.yaml (or the project) gives, and the one used in its place.
+type PortMove struct {
+	From int `json:"from"`
+	To   int `json:"to"`
 }
 
 // MarkFresh marks the workspace at root as new: its first start installs it afresh.

@@ -208,7 +208,7 @@ function toast(title, body = "", kind = "") {
   el.className = `toast ${kind}`;
   el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}`;
   $("#toasts").appendChild(el);
-  setTimeout(() => el.remove(), kind === "error" ? 9000 : 5000);
+  setTimeout(() => el.remove(), kind ? 9000 : 5000);
 }
 
 async function call(fn, ...args) {
@@ -3100,6 +3100,12 @@ function heldBy(c) {
   return `<span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}`;
 }
 
+// The gateway does not wait for its port: what the dialogs say of the one it takes instead.
+function gatewayMoves(clashes) {
+  const c = clashes.find((x) => x.instead);
+  return c ? `<p>${__("The gateway starts all the same: on port {0} while {1} is held.", c.instead, c.port)}</p>` : "";
+}
+
 function askSwitch(chk) {
   return new Promise((resolve) => {
     const el = document.createElement("div");
@@ -3120,6 +3126,7 @@ function askSwitch(chk) {
       ${clashes.length ? `<div class="sw-block warn">
         <div class="sw-title"><span class="hi-icon">!</span><b>${__("Port clash")}</b> <span class="dim">${__("· {0} port", clashes.length)}${clashes.length > 1 ? "s" : ""}</span></div>
         <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
+        ${gatewayMoves(clashes)}
         <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", target)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>
@@ -3216,6 +3223,8 @@ function onTaskDone(t) {
   if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), t.error.split("\n")[0], "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   rerenderForTasks();
+  // A start can move the gateway to another port: its links follow.
+  if (t.service) refreshWorkspace().then(rerenderForTasks).catch(() => {});
 }
 
 function rerenderForTasks() {

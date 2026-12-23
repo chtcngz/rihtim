@@ -52,7 +52,7 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	defer cancel()
-	project, ports, err := stack.HostPorts(target)
+	project, clashes, err := stack.StartClashes(ctx, target)
 	chk.TargetProject = project
 	if err != nil {
 		chk.Error = err.Error()
@@ -62,16 +62,12 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 			for _, ct := range containers {
 				if ct.Project == chk.CurrentProject {
 					chk.CurrentTotal++
-					if ct.State == "running" || ct.State == "restarting" {
+					if ct.HoldsPorts() {
 						chk.CurrentRunning++
 					}
 				}
 			}
 		}
-	}
-	clashes, err := portClashes(ctx, project, ports)
-	if err != nil && chk.Error == "" {
-		chk.Error = err.Error()
 	}
 	chk.Clashes = clashes
 	return chk, nil

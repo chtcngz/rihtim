@@ -21,19 +21,29 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// HostPorts are the ports of this computer a workspace's services publish (those its profiles and
-// switches leave on), each with the service that takes it, and the workspace's compose project.
-func HostPorts(root string) (project string, ports map[int]string, err error) {
-	c, err := config.Load(root)
+// StartClashes are the ports of this computer the workspace at root publishes (those its profiles and
+// switches leave on) that are held, and its compose project. The gateway's says the port it takes
+// instead.
+func StartClashes(ctx context.Context, root string) (project string, clashes []PortClash, err error) {
+	c, st, err := (&Stack{Root: root, Store: state.NewStore(root)}).Load()
 	if err != nil {
 		return "", nil, err
 	}
-	st, err := state.NewStore(root).Load()
+	ports, err := hostPorts(c, st)
 	if err != nil {
-		return "", nil, err
+		return c.Project, nil, err
 	}
-	ports, err = hostPorts(c, st)
-	return c.Project, ports, err
+	containers, err := docker.Containers(ctx)
+	if err != nil {
+		return c.Project, nil, err
+	}
+	clashes = portClashes(containers, c.Project, ports)
+	for i := range clashes {
+		if c.Gateway.Kind != config.NoGateway && clashes[i].Port == c.Gateway.Port {
+			clashes[i].Instead = freeGatewayPort(containers, c, st)
+		}
+	}
+	return c.Project, clashes, nil
 }
 
 func hostPorts(c *config.Config, st state.State) (map[int]string, error) {
@@ -64,7 +74,13 @@ type PortClash struct {
 	Project     string `json:"project"`
 	// A program's: why the port cannot be taken, in the system's words.
 	Reason string `json:"reason,omitempty"`
+	// The gateway's: the free port it starts on instead (0: none, or not the gateway's).
+	Instead int `json:"instead,omitempty"`
 }
+
+// Moves tells whether the clash needs no answer: a program holds the gateway's port, and the gateway
+// starts on another one. (A container can be stopped for it, so that is asked.)
+func (p PortClash) Moves() bool { return p.Container == "" && p.Instead > 0 }
 
 func (p PortClash) String() string {
 	if p.Container == "" {
@@ -76,24 +92,16 @@ func (p PortClash) String() string {
 	return fmt.Sprintf("port %d is held by the container %s", p.Port, p.Container)
 }
 
-// PortClashes are the ports of ports (HostPorts') that are held: by a running container of a
-// project other than project, or by a program on this computer, which docker compose cannot tell
-// until the container fails ("ports are not available").
-func PortClashes(ctx context.Context, project string, ports map[int]string) ([]PortClash, error) {
-	containers, err := docker.Containers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return portClashes(containers, project, ports), nil
-}
-
+// portClashes are the ports of ports (hostPorts') that are held: by one of containers of a project
+// other than project, or by a program on this computer, which docker compose cannot tell until the
+// container fails ("ports are not available").
 func portClashes(containers []docker.Container, project string, ports map[int]string) []PortClash {
 	var out []PortClash
 	seen := map[string]bool{}
-	// Ports a running container publishes: Docker holds them here, a program does not.
+	// Ports a running (or paused) container publishes: Docker holds them here, a program does not.
 	published := map[int]bool{}
 	for _, ct := range containers {
-		if ct.State != "running" && ct.State != "restarting" {
+		if !ct.HoldsPorts() {
 			continue
 		}
 		for _, p := range ct.Ports {
@@ -143,16 +151,71 @@ func GatewayPortHeld(ctx context.Context, c *config.Config) (*PortClash, int, er
 	if len(clashes) == 0 {
 		return nil, 0, nil
 	}
-	taken, _ := hostPorts(c, state.State{})
+	return &clashes[0], freeGatewayPort(containers, c, state.State{}), nil
+}
+
+// freeGatewayPort is a port the gateway can have in place of its own: the first one from 8080 that
+// nothing holds and the workspace does not publish; 0 if there is none.
+func freeGatewayPort(containers []docker.Container, c *config.Config, st state.State) int {
+	taken, _ := hostPorts(c, st)
 	for port := 8080; port < 8200; port++ {
 		if _, ok := taken[port]; ok || port == c.Gateway.DashboardPort {
 			continue
 		}
-		if len(portClashes(containers, c.Project, map[int]string{port: gateway})) == 0 {
-			return &clashes[0], port, nil
+		if len(portClashes(containers, c.Project, map[int]string{port: c.GatewayName()})) == 0 {
+			return port
 		}
 	}
-	return &clashes[0], 0, nil
+	return 0
+}
+
+// applyGatewayMove gives the gateway of c the port it was moved to; a port changed in rihtim.yaml
+// since then wins, and the move is dropped from st.
+func applyGatewayMove(c *config.Config, st *state.State) {
+	switch m := st.GatewayMoved; {
+	case m == nil:
+	case m.From == c.Gateway.Port:
+		c.Gateway.Port = m.To
+	default:
+		st.GatewayMoved = nil
+	}
+}
+
+// settleGatewayPort makes sure the gateway of c can start: when its port is held, it is moved to a
+// free one, which out says and the state keeps. It moves back once its own port is free, at a start
+// of the whole stack (whole): starting one service does not recreate a gateway that runs.
+func (s *Stack) settleGatewayPort(c *config.Config, st state.State, containers []docker.Container, out io.Writer, whole bool) error {
+	if c.Gateway.Kind == config.NoGateway {
+		return nil
+	}
+	clash := func(port int) *PortClash {
+		if clashes := portClashes(containers, c.Project, map[int]string{port: c.GatewayName()}); len(clashes) > 0 {
+			return &clashes[0]
+		}
+		return nil
+	}
+	own := c.Gateway.Port
+	if m := st.GatewayMoved; m != nil {
+		own = m.From
+	}
+	held := clash(c.Gateway.Port)
+	if own != c.Gateway.Port && (whole || held != nil) && clash(own) == nil {
+		c.Gateway.Port = own
+		fmt.Fprintf(out, "Port %d is free again: the gateway is back on it\n", own)
+		_, err := s.Store.Update(func(st *state.State) { st.GatewayMoved = nil })
+		return err
+	}
+	if held == nil {
+		return nil
+	}
+	free := freeGatewayPort(containers, c, st)
+	if free == 0 {
+		return nil // heldPorts leaves the gateway out and says why
+	}
+	c.Gateway.Port = free
+	fmt.Fprintf(out, "Warning: %s; the gateway starts on port %d instead: http://localhost:%d. It goes back to %d at a start of the stack once that is free. To choose the port yourself, set gateway.port in %s.\n", held, free, free, own, config.FileName)
+	_, err := s.Store.Update(func(st *state.State) { st.GatewayMoved = &state.PortMove{From: own, To: free} })
+	return err
 }
 
 // programHolds tells why a port cannot be published on this computer, "" if it can: Docker takes it

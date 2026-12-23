@@ -661,6 +661,7 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .toast .tt { font-weight: 600; margin-bottom: 2px; }
 .toast .tb { color: var(--muted); font-size: calc(12px * var(--fs)); word-break: break-word; }
 .toast.error { border-color: rgba(240, 98, 109, .5); }
+.toast.warn { border-color: var(--amber); }
 @keyframes slide { from { transform: translateY(8px); opacity: 0; } }
 
 /* --- workspaces and import ---------------------------------------------------------------------- */

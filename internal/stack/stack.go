@@ -111,6 +111,7 @@ func (s *Stack) Load() (*config.Config, state.State, error) {
 		return nil, state.State{}, err
 	}
 	st, err := s.Store.Load()
+	applyGatewayMove(c, &st)
 	return c, st, err
 }
 
@@ -273,6 +274,13 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		return err
 	}
 
+	// Listed once, for both port checks; when they cannot be, docker compose says why.
+	containers, listErr := docker.Containers(ctx)
+	if listErr == nil {
+		if err := s.settleGatewayPort(c, st, containers, out, len(names) == 0); err != nil {
+			return err
+		}
+	}
 	st, err = s.Store.Update(func(st *state.State) {
 		for _, svc := range targets {
 			st.Stopped = state.Set(st.Stopped, svc.Name, false)
@@ -298,7 +306,10 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 	// A port held by a program or another project's container stops docker compose at that
 	// service's container, and with it every service still waiting for a dependency (a database's
 	// healthcheck on a first start): those are left out, the others start in compose's order.
-	held := s.heldPorts(ctx, c, st, here)
+	var held map[string]string
+	if listErr == nil {
+		held = heldPorts(c, st, containers, here)
+	}
 	if len(held) > 0 {
 		kept := here[:0:0]
 		for _, name := range here {
@@ -322,6 +333,9 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 	}
 	if len(here) > 0 {
+		if err := s.unpause(ctx, c, out, here); err != nil {
+			return err
+		}
 		if err := s.compose(ctx, c, st, out, args...); err != nil {
 			return err
 		}
@@ -344,7 +358,7 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 
 // heldPorts are the services of here that cannot start for a port held elsewhere (heldServices).
 // Ports that cannot be checked are left to docker compose.
-func (s *Stack) heldPorts(ctx context.Context, c *config.Config, st state.State, here []string) map[string]string {
+func heldPorts(c *config.Config, st state.State, containers []docker.Container, here []string) map[string]string {
 	ports, err := hostPorts(c, st)
 	if err != nil {
 		return nil
@@ -362,8 +376,8 @@ func (s *Stack) heldPorts(ctx context.Context, c *config.Config, st state.State,
 	if len(mine) == 0 {
 		return nil
 	}
-	clashes, err := PortClashes(ctx, c.Project, mine)
-	if err != nil || len(clashes) == 0 {
+	clashes := portClashes(containers, c.Project, mine)
+	if len(clashes) == 0 {
 		return nil
 	}
 	return heldServices(c, here, clashes)
