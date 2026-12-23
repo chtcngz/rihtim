@@ -101,6 +101,10 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 - **Terminal:** Tabbed TTY sessions (`Ctrl+Shift+C/V`, right-click paste, copy-on-select, `Ctrl +/−` font size, `Ctrl+Tab` switch tabs) connected directly to the Docker Engine API (Windows named pipe, Unix socket, `DOCKER_HOST`, or active `docker context`).
 - **Docker Settings:** Configure Docker Desktop settings (autostart, containerd store, TCP 2375, Resource Saver, subnet, proxy, host networking, WSL integration, Kubernetes, etc.), `.wslconfig` (CPU/memory/swap), and `daemon.json`, plus start/stop/restart Docker. Changes are batched and applied safely with **Apply and restart…** (backups saved to `%APPDATA%\rihtim\docker-backups`, last 10 kept). With Docker Desktop, its **disk image** can be moved to another folder (Docker stops meanwhile) and, where Docker has such a list (not with WSL 2), the **shared folders** changed. On Linux without Docker Desktop, `daemon.json` and engine service control are shown.
 
+### What an operation does
+
+**Activity › Live Tasks** shows what an operation does in a sentence and one row for each image, build and service: what is being downloaded, which service is waited for and what starts after it. A service that takes much longer than it usually does is marked, one that fails is shown with the end of its log. Docker's own lines are under **Detailed output**.
+
 ### Following the source files (`compose watch`)
 
 When a service of the workspace has `develop.watch` in its compose file, the header shows **Watch** (CLI: `rihtim watch [service...]`): Docker Compose carries the changes of the source files into the containers, or rebuilds, as the file says. Activity shows what it does; **Stop watching** ends it.

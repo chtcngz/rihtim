@@ -1,8 +1,9 @@
 // The job bar: a strip at the bottom of the window while a long operation runs (start the stack, a
 // build, a pull, a backup…), so its progress shows from any screen, not only in Activity. It names the
-// latest running task, how long it has run and its last line of output; a click opens it in Activity.
-// Operations report no percentage, so the bar moves without one, except while images are pulled
-// (pulls.js): then it shows how far they are, with a button to the Pulls panel. A task that ends within a second never
+// latest running task, how long it has run and what it does now (livetask.js; else its last line of
+// output); a click opens it in Activity.
+// The bar shows how far the operation is where that is known, else it only moves; while images are
+// pulled there is a button to the Pulls panel (pulls.js). A task that ends within a second never
 // shows; one that ends well leaves a short "done" behind, a failed one has its toast already.
 
 const JOBBAR = { shownFor: null, done: null, doneTimer: 0, tick: 0, pending: 0, paintQueued: false };
@@ -10,11 +11,8 @@ const JOBBAR_DELAY = 1000;   // ms a task runs before the bar shows it
 const JOBBAR_DONE = 4000;    // ms the "done" line stays
 
 function jobbarElapsed(t, end) {
-  const s = Math.max(0, Math.round(((end || Date.now()) - Date.parse(t.started)) / 1000));
-  if (!isFinite(s)) return "";
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-  return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`;
+  const ms = (end || Date.now()) - Date.parse(t.started);
+  return isFinite(ms) ? liveTime(ms) : "";
 }
 
 // The last line of a task's output that says something, without terminal colors.
@@ -55,7 +53,7 @@ function paintJobbar() {
     JOBBAR.shownFor = t.id;
     JOBBAR.done = null;
     const more = running.length - 1;
-    const line = jobbarLastLine(t.id);
+    const live = liveNow(t), line = live.line || jobbarLastLine(t.id);
     bar.className = "jobbar running";
     bar.innerHTML = `<div class="jobbar-track"><div class="jobbar-fill"></div></div>
       <div class="jobbar-row">
@@ -63,16 +61,17 @@ function paintJobbar() {
           <span class="spinner"></span>
           <span class="jobbar-title">${esc(t.label || t.title)}</span>
           <span class="jobbar-time">${esc(jobbarElapsed(t))}</span>
-          <span class="jobbar-line">${esc(line)}</span>
+          <span class="jobbar-line ${live.line ? "said" : ""}">${esc(line)}</span>
           ${more > 0 ? `<span class="jobbar-more" title="${esc(running.slice(1).map((x) => x.label || x.title).join("\n"))}">${__("+{0} more", more)}</span>` : ""}
         </button>
         ${typeof jobbarPullsHTML === "function" ? jobbarPullsHTML() : ""}
         <button class="btn small-btn" data-cancel="${esc(t.id)}" title="${__("Stop this operation")}">${__("Cancel")}</button>
       </div>`;
-    // The pulls said their sizes: the bar shows how far they are instead of moving.
+    // How far it is, where the task or its pulls tell; else the bar moves without saying.
     const pt = typeof pullsTotal === "function" ? pullsTotal() : null;
+    const pct = live.pct ?? (pt && pt.count ? pt.pct : null);
     const fill = bar.querySelector(".jobbar-fill");
-    if (fill && pt && pt.count && pt.pct !== null) { fill.style.animation = "none"; fill.style.left = "0"; fill.style.width = pt.pct + "%"; }
+    if (fill && pct !== null) { fill.style.animation = "none"; fill.style.left = "0"; fill.style.width = pct + "%"; }
   } else if (JOBBAR.done) {
     bar.className = "jobbar done";
     bar.innerHTML = `<div class="jobbar-row">

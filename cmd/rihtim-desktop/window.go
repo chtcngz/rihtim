@@ -12,8 +12,11 @@ func emit(ctx context.Context, name string, data ...any) {
 	if ctx == nil || ctx.Value("events") == nil {
 		return
 	}
-	runtime.EventsEmit(ctx, name, data...)
+	eventsEmit(ctx, name, data...)
 }
+
+// Listened to in tests.
+var eventsEmit = runtime.EventsEmit
 
 // quitApp ends the app, and wakeWindow brings its window to the front. Replaced in tests.
 var (

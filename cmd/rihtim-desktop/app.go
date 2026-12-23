@@ -564,6 +564,8 @@ type task struct {
 	// a task first instead of waiting for it.
 	Root   string `json:"root"`
 	Starts bool   `json:"starts"`
+	// What it said it will do (nil: nothing), for the Activity screen (livetask.js).
+	Plan *stack.Plan `json:"plan"`
 
 	cancel context.CancelFunc
 	ended  chan struct{} // closed when it is over
@@ -579,6 +581,7 @@ func (a *App) Tasks() []task {
 	for _, t := range a.tasks {
 		c := *t
 		c.Label = i18n.Task(c.Title)
+		c.Plan = t.out.planned()
 		out = append(out, c)
 	}
 	sortTasks(out)
@@ -707,6 +710,7 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		}
 		close(t.ended)
 		done := *t
+		done.Plan = t.out.planned()
 		// Keep running jobs and the latest 50 completed jobs per session.
 		var completed []task
 		for _, job := range a.tasks {
@@ -727,19 +731,24 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		}
 		a.trayRefresh()
 		a.auditTask(done)
-		if done.Notify || done.Error != "" && !done.quiet {
-			body := "Done in " + done.Ended.Sub(done.Started).Round(time.Second).String()
-			if done.Error != "" {
-				body = firstLine(done.Error)
-			}
-			a.notify(done.ID, i18n.F(map[bool]string{true: "%s failed", false: "%s finished"}[done.Error != ""], i18n.Task(done.Title)), body)
-		}
+		a.tellEnd(done)
 		a.watcher.poke()
 		if !isExtensionTask(done.Service) {
 			go a.followExtensions()
 		}
 	}()
 	return id
+}
+
+// tellEnd tells that a task is over. The window tells a failure itself, from task:done: a notice
+// beside it would say it twice.
+func (a *App) tellEnd(done task) {
+	switch {
+	case done.Error != "" && (done.Notify || !done.quiet):
+		a.notifyOutside(done.ID, i18n.F("%s failed", i18n.Task(done.Title)), firstLine(done.Error))
+	case done.Error == "" && done.Notify:
+		a.notify(done.ID, i18n.F("%s finished", i18n.Task(done.Title)), "Done in "+done.Ended.Sub(done.Started).Round(time.Second).String())
+	}
 }
 
 func firstLine(s string) string {
@@ -1400,16 +1409,40 @@ func (a *App) StopLogs(id string) {
 	}
 }
 
+// LogTail is the end of a service's log, up to count lines: of one that failed to start.
+func (a *App) LogTail(name string, count int) ([]string, error) {
+	s, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	if err := s.Logs(ctx, &out, stack.LogOptions{Tail: count, NoPrefix: true}, name); err != nil {
+		return nil, err
+	}
+	text := strings.TrimSpace(out.String())
+	if text == "" {
+		return []string{}, nil
+	}
+	return strings.Split(text, "\n"), nil
+}
+
 // --- notifications -------------------------------------------------------------------------------
 
 // notify tells something to the developer: always as a toast in the window, and as a system
 // notification too only while the window is out of sight (hidden in the tray or minimised), so an
 // open window does not tell the same thing twice.
 func (a *App) notify(id, title, body string) {
+	emit(a.ctx, "notice", map[string]string{"title": title, "body": body})
+	a.notifyOutside(id, title, body)
+}
+
+// notifyOutside is notify's system notification alone.
+func (a *App) notifyOutside(id, title, body string) {
 	a.mu.Lock()
 	on := a.settings.Notifications
 	a.mu.Unlock()
-	emit(a.ctx, "notice", map[string]string{"title": title, "body": body})
 	if !on || !a.windowOutOfSight() {
 		return
 	}
@@ -1436,6 +1469,7 @@ type eventWriter struct {
 	head    []byte // the batch's first line, before the ones left out
 	skipped int    // lines left out of the batch
 	kept    bytes.Buffer
+	plan    *stack.Plan
 	done    chan struct{}
 	stopped chan struct{}
 }
@@ -1457,6 +1491,23 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 		w.kept.Write(p[:min(len(p), remaining)])
 	}
 	return len(p), nil
+}
+
+// Plan tells the window what the task will do (stack.Planner).
+func (w *eventWriter) Plan(p stack.Plan) {
+	w.mu.Lock()
+	if w.plan != nil {
+		p = w.plan.Merge(p)
+	}
+	w.plan = &p
+	w.mu.Unlock()
+	emit(w.ctx, "task:plan", map[string]any{"id": w.id, "plan": p})
+}
+
+func (w *eventWriter) planned() *stack.Plan {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.plan
 }
 
 func (w *eventWriter) loop() {

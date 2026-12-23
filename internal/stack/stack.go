@@ -292,6 +292,7 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 			missing = append(missing, svc.Name)
 		}
 	}
+	announce(out, Plan{Project: c.Project, Services: startsOf(c, targets, nil)})
 	if len(missing) > 0 {
 		if err := s.Build(ctx, out, "", missing...); err != nil {
 			return err
@@ -346,6 +347,16 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 			}
 		}
 		here = kept
+	}
+	if len(there)+len(held) > 0 {
+		skip := map[string]string{}
+		for _, name := range there {
+			skip[name] = "local"
+		}
+		for name := range held {
+			skip[name] = "port"
+		}
+		announce(out, Plan{Project: c.Project, Services: startsOf(c, targets, skip)})
 	}
 	args := []string{"up", "-d"}
 	if recreate {
@@ -700,6 +711,11 @@ func (s *Stack) Build(ctx context.Context, out io.Writer, ref string, names ...s
 	if err != nil {
 		return err
 	}
+	builds := make([]string, 0, len(targets))
+	for _, svc := range targets {
+		builds = append(builds, svc.Name)
+	}
+	announce(out, Plan{Project: c.Project, Builds: builds})
 	var built []string
 	for _, svc := range targets {
 		if svc.Build.Plain() {
@@ -846,6 +862,7 @@ func ensureImages(ctx context.Context, c *config.Config, out io.Writer, always b
 	if EnsureImage == nil {
 		return nil
 	}
+	announceImages(ctx, c, out, always, images)
 	for _, image := range images {
 		if err := EnsureImage(ctx, image, "workspace "+c.Project, always, out); err != nil {
 			return fmt.Errorf("could not pull %s: %w", image, err)
