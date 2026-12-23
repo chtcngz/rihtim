@@ -17,9 +17,14 @@ import (
 // What the service explorers (internal/explorer) need of the engine: a container's full settings,
 // an image loaded from an archive, and Rıhtım's own helper containers, made, found and removed.
 
-// InternalLabel marks the containers Rıhtım runs for itself (the service explorers): they are left
-// out of every list, and the ones a crashed run left behind are removed at the next start.
+// InternalLabel marked the service explorers' containers of versions up to 0.37. Those versions remove
+// every container that carries it when they start, another running Rıhtım's too: the explorers have
+// HelperLabel instead (explorerHelper), which they leave out of their lists but do not remove.
 const InternalLabel = "com.rihtim.internal"
+
+// explorerHelper is HelperLabel's value on a service explorer's container: left out of every list,
+// and removed at the next start where a crashed run left it behind.
+const explorerHelper = "explorer"
 
 // isInternal tells whether a container is one of Rıhtım's own (left out of the lists).
 func isInternal(labels map[string]string) bool {
@@ -186,19 +191,22 @@ func (c *Client) ImageLoad(ctx context.Context, archive io.Reader) ([]string, er
 // HelperSpec is a helper container to run: its image and settings, the network it joins and the
 // one port of it published on the engine's loopback, on a port the engine picks.
 type HelperSpec struct {
-	Name    string
-	Image   string
-	Env     []string
-	Cmd     []string
-	Labels  map[string]string
-	Network string
-	Port    string // the container's port published on 127.0.0.1 ("8080")
+	Name       string
+	Image      string
+	Env        []string
+	Cmd        []string
+	Labels     map[string]string
+	Network    string
+	ExtraHosts []string // more names it knows ("host.docker.internal:host-gateway")
+	Memory     int64    // bytes, 0: no limit
+	NanoCPUs   int64    // billionths of a CPU, 0: no limit
+	Port       string   // the container's port published on 127.0.0.1 ("8080")
 }
 
 // RunHelper creates and starts a helper container. It is removed by the engine once it stops
-// (AutoRemove), carries InternalLabel, and its port is published on 127.0.0.1 only: never 0.0.0.0.
+// (AutoRemove), carries HelperLabel, and its port is published on 127.0.0.1 only: never 0.0.0.0.
 func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error) {
-	labels := map[string]string{InternalLabel: "true"}
+	labels := map[string]string{HelperLabel: explorerHelper}
 	for k, v := range spec.Labels {
 		labels[k] = v
 	}
@@ -218,6 +226,16 @@ func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error)
 			"EndpointsConfig": map[string]any{spec.Network: map[string]any{}},
 		},
 	}
+	host := body["HostConfig"].(map[string]any)
+	if spec.Memory > 0 {
+		host["Memory"] = spec.Memory
+	}
+	if len(spec.ExtraHosts) > 0 {
+		host["ExtraHosts"] = spec.ExtraHosts
+	}
+	if spec.NanoCPUs > 0 {
+		host["NanoCpus"] = spec.NanoCPUs
+	}
 	if len(spec.Cmd) > 0 {
 		body["Cmd"] = spec.Cmd
 	}
@@ -228,7 +246,12 @@ func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error)
 	var created struct {
 		ID string `json:"Id"`
 	}
-	if err := c.DoJSON(ctx, http.MethodPost, path, body, &created); err != nil {
+	// The engine finishes a create whose caller has gone, and only its answer
+	// names the container. Wait for it, so that a tool closed meanwhile is
+	// removed: the start below fails on the ended ctx.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := c.DoJSON(cctx, http.MethodPost, path, body, &created); err != nil {
 		return "", err
 	}
 	if err := c.DoJSON(ctx, http.MethodPost, "/containers/"+created.ID+"/start", nil, nil); err != nil {
@@ -275,20 +298,41 @@ func (c *Client) RemoveHelper(ctx context.Context, id string) {
 	_ = c.DoJSON(ctx, http.MethodDelete, "/containers/"+url.PathEscape(id)+"?force=1&v=1", nil, nil)
 }
 
-// InternalContainers are the ids of Rıhtım's own containers (InternalLabel), running or not.
+// InternalContainers are the ids of the service explorers' containers, running or not: this
+// version's and those of versions that marked them with InternalLabel.
 func (c *Client) InternalContainers(ctx context.Context) ([]string, error) {
-	filters, _ := json.Marshal(map[string][]string{"label": {InternalLabel + "=true"}})
-	var raw []struct {
-		ID string `json:"Id"`
-	}
-	if err := c.DoJSON(ctx, http.MethodGet, "/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil, &raw); err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(raw))
-	for _, r := range raw {
-		ids = append(ids, r.ID)
+	ids := []string{}
+	for _, label := range []string{HelperLabel + "=" + explorerHelper, InternalLabel + "=true"} { // the engine's label filters are all to hold
+		filters, _ := json.Marshal(map[string][]string{"label": {label}})
+		var raw []struct {
+			ID string `json:"Id"`
+		}
+		if err := c.DoJSON(ctx, http.MethodGet, "/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil, &raw); err != nil {
+			return nil, err
+		}
+		for _, r := range raw {
+			ids = append(ids, r.ID)
+		}
 	}
 	return ids, nil
+}
+
+// ImageTags are the repository's tags the engine has, as "repo:tag".
+func (c *Client) ImageTags(ctx context.Context, repo string) ([]string, error) {
+	filters, _ := json.Marshal(map[string][]string{"reference": {repo}})
+	var raw []struct{ RepoTags []string }
+	if err := c.DoJSON(ctx, http.MethodGet, "/images/json?filters="+url.QueryEscape(string(filters)), nil, &raw); err != nil {
+		return nil, err
+	}
+	var tags []string
+	for _, img := range raw {
+		for _, tag := range img.RepoTags {
+			if strings.HasPrefix(tag, repo+":") {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	return tags, nil
 }
 
 // HelperLogs follows a helper's output (stdout and stderr, demultiplexed) until it stops or ctx
