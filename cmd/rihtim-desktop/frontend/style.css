@@ -665,6 +665,12 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .lt-ph .chev { color:var(--faint); width:12px; } .lt-ph.wait > button { color:var(--muted); }
 .lt-rows { border-top:1px solid var(--border); padding:5px 0; }
 .lt-row { display:grid; grid-template-columns:16px minmax(130px,230px) minmax(0,1fr) 130px 48px; gap:12px; align-items:center; padding:0 14px; height:27px; }
+/* A small window: the status keeps its room, the bar of a download is the one on top. */
+.lt-sc { container-type: inline-size; }
+@container (max-width: 640px) {
+  .lt-row { grid-template-columns: 16px minmax(0, 34%) minmax(0, 1fr) 48px; }
+  .lt-row > :nth-child(4) { display: none; }
+}
 .lt-row .n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .lt-row .s { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .lt-row .t { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
