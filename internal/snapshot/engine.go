@@ -204,6 +204,30 @@ func within(root, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+type mount struct {
+	Type, Name, Source, Destination string
+	RW                              bool
+}
+
+type containerState struct {
+	status, dir, service     string
+	mounts                   []mount
+	started, finished, image string
+}
+
+// readContainer reads what atRest asks docker inspect for. Docker lists a container's mounts in
+// another order each time: they are sorted, so that the same container reads the same.
+func readContainer(raw string) (c containerState, err error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	for _, v := range []any{&c.status, &c.dir, &c.service, &c.mounts, &c.started, &c.finished, &c.image} {
+		if err = dec.Decode(v); err != nil {
+			return c, err
+		}
+	}
+	slices.SortFunc(c.mounts, func(a, b mount) int { return strings.Compare(a.Destination, b.Destination) })
+	return c, nil
+}
+
 // atRest reads the project, and refuses while anything runs that can write to its volumes.
 func atRest(ctx context.Context, c *config.Config) (project, error) {
 	p := project{volumes: map[string]string{}}
@@ -241,27 +265,23 @@ func atRest(ctx context.Context, c *config.Config) (project, error) {
 	}
 	var running []string
 	for _, id := range own {
-		raw, err := query(ctx, "inspect", "--format", `{{json .State.Status}} {{json (index .Config.Labels "com.docker.compose.project.working_dir")}} {{json (index .Config.Labels "com.docker.compose.service")}} {{json .Mounts}} {{.State.StartedAt}} {{.State.FinishedAt}} {{.Image}}`, id)
+		raw, err := query(ctx, "inspect", "--format", `{{json .State.Status}} {{json (index .Config.Labels "com.docker.compose.project.working_dir")}} {{json (index .Config.Labels "com.docker.compose.service")}} {{json .Mounts}} {{json .State.StartedAt}} {{json .State.FinishedAt}} {{json .Image}}`, id)
 		if err != nil {
 			return p, err
 		}
-		fmt.Fprintln(&mark, id, raw)
-		var status, dir, service string
-		var mounts []struct {
-			Type, Name, Source, Destination string
-			RW                              bool
-		}
-		dec := json.NewDecoder(strings.NewReader(raw))
-		if err = errors.Join(dec.Decode(&status), dec.Decode(&dir), dec.Decode(&service), dec.Decode(&mounts)); err != nil {
+		ct, err := readContainer(raw)
+		if err != nil {
 			return p, err
 		}
+		fmt.Fprintf(&mark, "%s %+v\n", id, ct)
+		status, dir, service := ct.status, ct.dir, ct.service
 		if dir != "" && !within(c.Root, dir) {
 			return p, errors.New(i18n.F("The Docker project %s also has containers of another folder: %s", c.Project, dir))
 		}
 		if status != "exited" && status != "created" && status != "dead" {
 			running = append(running, service)
 		}
-		for _, m := range mounts {
+		for _, m := range ct.mounts {
 			// Nor Docker's socket and the files Rıhtım writes anew at each start.
 			if p.volumes[m.Name] != "" || m.Type == "tmpfs" || strings.HasSuffix(m.Source, "/docker.sock") || within(filepath.Join(c.Root, state.Dir), m.Source) {
 				continue
