@@ -77,7 +77,7 @@ func postgresEnv(t Target, host string) []string {
 }
 
 // postgresConn is the connection, from the official image's settings, then bitnami's. Where the
-// password is not in them (POSTGRES_PASSWORD_FILE), datacc's own Connect dialog asks for it.
+// password is not in them, nor in a file they name (withPostgresFiles), datacc's own Connect dialog asks for it.
 func postgresConn(t Target, host string) pgConn {
 	user := envOf(t, "POSTGRES_USER", "POSTGRESQL_USERNAME")
 	password := envOf(t, "POSTGRES_PASSWORD", "POSTGRESQL_PASSWORD")
@@ -142,8 +142,11 @@ func redisArgs(t Target) string {
 }
 
 // redisPassword is --requirepass of its command line (a $VARIABLE read from its environment), or
-// REDIS_PASSWORD; "" where it has none.
+// REDIS_PASSWORD; "" where it has none. A login found for it (withLogin) comes first.
 func redisPassword(t Target) string {
+	if t.Auth != nil {
+		return t.Auth.Password
+	}
 	if m := redisPassArg.FindStringSubmatch(redisArgs(t)); m != nil {
 		return expand(t, strings.Trim(m[1], `"'`))
 	}
@@ -174,6 +177,9 @@ func redisEnv(t Target, host string) []string {
 	env := []string{"REDIS_HOST=" + host, "REDIS_PORT=" + redisPort(t)}
 	if pw := redisPassword(t); pw != "" {
 		env = append(env, "REDIS_PASSWORD="+pw)
+	}
+	if t.Auth != nil && t.Auth.User != "" {
+		env = append(env, "REDIS_USERNAME="+t.Auth.User)
 	}
 	return env
 }

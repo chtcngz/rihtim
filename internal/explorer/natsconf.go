@@ -181,8 +181,8 @@ func natsText(m map[string]any, names ...string) string {
 }
 
 // natsConfigLogins are the logins of a server's configuration file: its own users, then those of
-// its accounts, the system account's last (it sees no application's data). A user with narrowed
-// permissions comes after the others.
+// its accounts. A user with narrowed permissions comes after the others. The system account's are
+// left out: it sees no application's data, and is for the developer to choose.
 func natsConfigLogins(file string, env map[string]string, read func(string) string) []Credential {
 	file = path.Join("/", file)
 	p := &natsConf{s: read(file), dir: path.Dir(file), env: env, read: read}
@@ -213,27 +213,15 @@ func natsConfigLogins(file string, env map[string]string, read func(string) stri
 	}
 	names := make([]string, 0, len(accounts))
 	for name := range accounts {
-		names = append(names, name)
-	}
-	sort.Slice(names, func(i, j int) bool {
-		if (names[i] == system) != (names[j] == system) {
-			return names[j] == system
+		if name != system {
+			names = append(names, name)
 		}
-		return names[i] < names[j]
-	})
-	var last []Credential
+	}
+	sort.Strings(names)
 	for _, name := range names {
 		if account, ok := accounts[name].(map[string]any); ok {
-			if name == system {
-				keep, kept := full, narrow
-				full, narrow = nil, nil
-				users(account["users"])
-				last = append(full, narrow...)
-				full, narrow = keep, kept
-			} else {
-				users(account["users"])
-			}
+			users(account["users"])
 		}
 	}
-	return append(append(full, narrow...), last...)
+	return append(full, narrow...)
 }

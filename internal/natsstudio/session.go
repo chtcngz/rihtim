@@ -33,8 +33,10 @@ type Profile struct {
 	Password string `json:"password"`
 	Token    string `json:"token"`
 	Creds    string `json:"creds"`
-	Domain   string `json:"domain"`
-	Write    bool   `json:"write"`
+	// CredsText is a .creds file's content, found in a container.
+	CredsText string `json:"-"`
+	Domain    string `json:"domain"`
+	Write     bool   `json:"write"`
 }
 
 type Connection struct {
@@ -145,6 +147,10 @@ func options(p Profile) (string, []nats.Option, error) {
 		modes++
 		opts = append(opts, nats.UserCredentials(p.Creds))
 	}
+	if p.CredsText != "" {
+		modes++
+		opts = append(opts, nats.UserCredentialBytes([]byte(p.CredsText)))
+	}
 	if modes > 1 {
 		return "", nil, invalid
 	}
@@ -192,7 +198,7 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	s.dial = func() (*nats.Conn, error) { return nats.Connect("nats://"+addr, opts...) }
 	nc, err := s.dial()
 	if err != nil {
-		if errors.Is(err, nats.ErrAuthorization) {
+		if errors.Is(err, nats.ErrAuthorization) || errors.Is(err, nats.ErrAuthExpired) || errors.Is(err, nats.ErrAuthRevoked) {
 			return Connection{}, errors.New("auth")
 		}
 		return Connection{}, errors.New("connection")

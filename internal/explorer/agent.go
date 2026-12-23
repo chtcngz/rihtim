@@ -74,6 +74,9 @@ func askCluster(ctx context.Context, base string, auth [2]string) error {
 	}
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 	msg := strings.TrimSpace(string(data))
+	if strings.Contains(msg, "UNSUPPORTED_SASL_MECHANISM") {
+		return &LoginNeeded{Reason: "Kafka does not take this SASL mechanism."}
+	}
 	if strings.Contains(strings.ToLower(msg), "authenticat") {
 		return &LoginNeeded{Reason: "Kafka refused the login."}
 	}
@@ -193,6 +196,16 @@ func (kafkaProvider) AuthToken(token string) ([]string, string) {
 	return []string{"RIHTIM_TOKEN=" + token}, "X-Rihtim-Agent"
 }
 func (kafkaProvider) WithLogin(l Login) ExplorerProvider { return kafkaProvider{login: &l} }
+
+// withCredential is the provider with a login found, and the other settings as they were chosen.
+func (p kafkaProvider) withCredential(c Credential) kafkaProvider {
+	l := Login{}
+	if p.login != nil {
+		l = *p.login
+	}
+	l.Username, l.Password, l.Mechanism = c.User, c.Password, c.Mechanism
+	return kafkaProvider{login: &l}
+}
 func (p kafkaProvider) BuildContainerConfig(t Target, network string) (*ContainerConfig, error) {
 	login := p.login
 	// Never fall back to another connection when the typed one is incomplete.

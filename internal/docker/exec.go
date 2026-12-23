@@ -79,7 +79,7 @@ type engine struct {
 
 func newEngine(ctx context.Context) (*engine, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil && cl.Context().Type != ContextLocal {
-		return &engine{host: cl.EffectiveHost(), client: cl.httpClient, raw: cl}, nil
+		return cl.engine(), nil
 	}
 	h, err := host(ctx)
 	if err != nil {
@@ -87,6 +87,10 @@ func newEngine(ctx context.Context) (*engine, error) {
 	}
 	cl := localClient(h)
 	return &engine{host: h, client: cl.httpClient, raw: cl}, nil
+}
+
+func (c *Client) engine() *engine {
+	return &engine{host: c.EffectiveHost(), client: c.httpClient, raw: c}
 }
 
 // localClients keeps one Client per local engine address, so that exec sessions and file reads reuse
