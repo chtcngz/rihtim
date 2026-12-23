@@ -2512,7 +2512,6 @@ const I18N_TR = {
   "Context": "Bağlam",
   "Where the time went": "Zamanın geçtiği yer",
   "from the cache": "önbellekten",
-  "failed": "başarısız",
   "Only its end: it is a long one.": "Yalnızca sonu: günlük çok uzun.",
   "Clear the cache of {0}?": "{0} önbelleği temizlensin mi?",
   "The next builds on it start from scratch and take longer.": "Sonraki derlemeler sıfırdan başlar ve daha uzun sürer.",
@@ -2780,6 +2779,18 @@ const I18N_TR = {
   "The root created before was not saved: it is lost.": "Önceki kök sertifika kaydedilmedi: kaybolur.",
   "Save the root created before first.": "Önce daha önce oluşturulan kök sertifikayı kaydedin.",
   "Root certificate created": "Kök sertifika oluşturuldu",
+  "Pulling an image": "İmaj çekiliyor",
+  "Pulling {0} images": "{0} imaj çekiliyor",
+  "Where each image comes from, and how far": "Her imajın nereden geldiği ve ne kadarının indiği",
+  "pulled": "çekildi",
+  "failed": "başarısız",
+  "None running": "Süren yok",
+  "Pulls": "Çekmeler",
+  "No image pulled in the last minutes.": "Son dakikalarda çekilen imaj yok.",
+  "Workspace {0}": "Çalışma alanı {0}",
+  "Extension {0}": "Eklenti {0}",
+  "Pulled again: {0}": "Yeniden çekme: {0}",
+  "Log sizes": "Log boyutları",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

@@ -8,7 +8,9 @@
 bin/
 /internal/lab/relaybin/linux-*
 *.syso
-# go build run inside a command folder leaves its binary there.
+# go build with no -o leaves its binary in the folder it runs in.
+/rihtim
+/rihtim-desktop
 /cmd/rihtim/rihtim
 /cmd/rihtim-desktop/rihtim-desktop
 /rihtim-desktop

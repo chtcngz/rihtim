@@ -2193,3 +2193,10 @@ table.dk-table td.net-users { white-space: normal; overflow-wrap: anywhere; }
   .lab-op { grid-template-columns: calc(66px * var(--fs)) minmax(0, 1fr); }
   .lab-op small { grid-column: 2; }
 }
+
+/* The Pulls panel (pulls.js): every image being pulled, where from, how far. Above the job bar. */
+.pulls-panel { position: fixed; right: 14px; bottom: 48px; width: min(520px, calc(100vw - 28px)); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 10px 12px; z-index: 40; }
+.pulls-head { gap: 8px; margin-bottom: 6px; }
+.pull-row { padding: 6px 0; border-top: 1px solid var(--border); display: grid; gap: 3px; }
+.pull-row .row { gap: 6px; align-items: center; }
+.jobbar-pulls { white-space: nowrap; }

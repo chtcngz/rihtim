@@ -13,6 +13,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/pull"
+	"github.com/chtcngz/rihtim/internal/stack"
 )
 
 // Where images are pulled from (internal/pull): the registries docker login signed in to, and the
@@ -41,6 +42,34 @@ func (a *App) wirePulls() {
 	if a.plugins != nil {
 		a.plugins.Ensure = a.ensureImage
 	}
+	// A workspace's images before compose starts it (only those missing), and all of them again
+	// on an update.
+	stack.EnsureImage = func(ctx context.Context, image, reason string, always bool, out io.Writer) error {
+		if always {
+			return a.pullImage(ctx, image, reason, out)
+		}
+		return a.ensureImage(ctx, image, reason, out)
+	}
+	// Update checks ask the registry a pull would go to, with its login.
+	docker.SetDigestAsker(func(ctx context.Context, ref string) (string, string, error) {
+		cl := a.contexts.ActiveClient()
+		if cl == nil {
+			return "", "", errors.New("Docker is not reachable")
+		}
+		return a.pulls.Digest(ctx, cl, ref)
+	})
+}
+
+// pullImage pulls the image on the active engine, even where it has it (its newest under its tag).
+func (a *App) pullImage(ctx context.Context, image, reason string, out io.Writer) error {
+	if a.pulls == nil || a.contexts == nil {
+		return errors.New("registry settings are unavailable")
+	}
+	cl := a.contexts.ActiveClient()
+	if cl == nil {
+		return errors.New("Docker is not reachable")
+	}
+	return a.pulls.Pull(ctx, cl, image, reason, pullLog(out))
 }
 
 // ensureImage pulls the image on the active engine where it does not have it; out (the task's

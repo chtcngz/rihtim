@@ -4,17 +4,17 @@ import "regexp"
 
 // tr is every Turkish text of the Go side, keyed by its English.
 var tr = map[string]string{
-	"Publish message": "Mesaj yayınla",
-	"Create collection": "Koleksiyon oluştur",
-	"Add entry": "Öğe ekle",
-	"Replace entry": "Öğeyi değiştir",
-	"Remove entry": "Öğeyi kaldır",
-	"Confirm Redis change": "Redis değişikliğini onayla",
-	"Create Redis string": "Redis anahtarı oluştur",
+	"Publish message":                     "Mesaj yayınla",
+	"Create collection":                   "Koleksiyon oluştur",
+	"Add entry":                           "Öğe ekle",
+	"Replace entry":                       "Öğeyi değiştir",
+	"Remove entry":                        "Öğeyi kaldır",
+	"Confirm Redis change":                "Redis değişikliğini onayla",
+	"Create Redis string":                 "Redis anahtarı oluştur",
 	"Update Redis string and keep expiry": "Değeri güncelle ve son kullanma zamanını koru",
-	"Delete Redis key": "Redis anahtarını sil",
-	"Set Redis expiry": "Redis anahtarına süre ata",
-	"Remove Redis expiry": "Redis anahtarının süresini kaldır",
+	"Delete Redis key":                    "Redis anahtarını sil",
+	"Set Redis expiry":                    "Redis anahtarına süre ata",
+	"Remove Redis expiry":                 "Redis anahtarının süresini kaldır",
 	// Service UI images (explorer.go).
 	"The image archive of %s":                 "%s imajının arşivi",
 	"Image archives (*.tar.gz, *.tgz, *.tar)": "İmaj arşivleri (*.tar.gz, *.tgz, *.tar)",

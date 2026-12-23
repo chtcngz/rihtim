@@ -269,6 +269,10 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 	}
 
+	if err := ensureImages(ctx, c, out, false, imagesOf(c, targets, true)); err != nil {
+		return err
+	}
+
 	st, err = s.Store.Update(func(st *state.State) {
 		for _, svc := range targets {
 			st.Stopped = state.Set(st.Stopped, svc.Name, false)
@@ -726,7 +730,15 @@ func (s *Stack) Update(ctx context.Context, out io.Writer, ref string, names ...
 		}
 	}
 	if len(pulled) > 0 {
-		if err := s.compose(ctx, c, st, out, append([]string{"pull"}, pulled...)...); err != nil {
+		if EnsureImage != nil {
+			var svcs []*config.Service
+			for _, name := range pulled {
+				svcs = append(svcs, c.Service(name))
+			}
+			if err := ensureImages(ctx, c, out, true, imagesOf(c, svcs, false)); err != nil {
+				return err
+			}
+		} else if err := s.compose(ctx, c, st, out, append([]string{"pull"}, pulled...)...); err != nil {
 			return err
 		}
 	}
@@ -740,6 +752,53 @@ func (s *Stack) Update(ctx context.Context, out io.Writer, ref string, names ...
 		return nil
 	}
 	return s.Up(ctx, out, on...)
+}
+
+// EnsureImage, where it is set, gets an image through the registries Rıhtım pulls from
+// (internal/pull, set by the app): where the engine does not have it, or always (an update).
+// Without it, docker compose pulls what it lacks itself.
+var EnsureImage func(ctx context.Context, image, reason string, always bool, out io.Writer) error
+
+// imagesOf are the images the services pull (built ones are left out), once each, with the
+// gateway's and the switch's where generated says so; an image still holding a variable compose
+// fills in is left to compose.
+func imagesOf(c *config.Config, svcs []*config.Service, generated bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(image string) {
+		image = strings.TrimSpace(image)
+		if image == "" || strings.Contains(image, "$") || seen[image] {
+			return
+		}
+		seen[image] = true
+		out = append(out, image)
+	}
+	for _, svc := range svcs {
+		if svc != nil && svc.Build == nil {
+			add(svc.Image)
+		}
+	}
+	if generated {
+		if c.Gateway.Kind != config.NoGateway {
+			add(c.Gateway.Image)
+		}
+		add(c.Switch.Image)
+	}
+	return out
+}
+
+// ensureImages gets the images through EnsureImage (nothing where it is not set), one after the
+// other: the first that cannot be had stops the start, as compose would.
+func ensureImages(ctx context.Context, c *config.Config, out io.Writer, always bool, images []string) error {
+	if EnsureImage == nil {
+		return nil
+	}
+	for _, image := range images {
+		if err := EnsureImage(ctx, image, "workspace "+c.Project, always, out); err != nil {
+			return fmt.Errorf("could not pull %s: %w", image, err)
+		}
+	}
+	return nil
 }
 
 // SetRef makes a built service be built from ref from now on; "" goes back to rihtim.yaml's.
