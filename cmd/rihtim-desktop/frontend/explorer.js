@@ -1,5 +1,5 @@
 // Service explorers (explorer.go, internal/explorer): a PostgreSQL's or a Redis' datacc, a Kafka's
-// Redpanda Console, run beside the service and shown in a panel over the screen, in an iframe of
+// Rıhtım Kafka (cmd/kafka-agent), run beside the service and shown in a panel over the screen, in an iframe of
 // the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
 // closing a tab stops and removes the tool's container. Sessions are tabs of the one panel.
 "use strict";
@@ -36,17 +36,18 @@ function expText(t) {
 
 const expKind = (type) => EXP_KINDS[type] || { label: type, icon: IC.external };
 
-// The button a container's row shows where the backend found an explorer for it (explorerType).
+// The button a container's row shows where the backend found an explorer for it (explorerType). A
+// Kafka's details also offer its connection settings (TLS, a login, a Schema Registry, changes).
 function explorerButton(c, cls = "icon-btn") {
   if (!c || !c.explorerType || c.state !== "running") return "";
   const k = expKind(c.explorerType);
-  const tool = c.explorerType === "kafka" ? "Redpanda Console" : "datacc";
-  const native = c.explorerType === "kafka" && cls === "btn"
-    ? `<button class="btn xp-open" data-xp-open="${esc(c.id)}" data-xp-native="1">${k.icon}${__("Open {0}", "R\u0131ht\u0131m Kafka")}</button><button class="btn" data-xp-open="${esc(c.id)}" data-xp-native="advanced">${__("Connection settings")}</button>` : "";
-  return native + `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>`;
+  const kafka = c.explorerType === "kafka";
+  const tool = kafka ? "Rıhtım Kafka" : "datacc";
+  const settings = kafka && cls === "btn" ? `<button class="btn" data-xp-settings="${esc(c.id)}">${__("Connection settings")}</button>` : "";
+  return `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
 }
 
-function nativeKafka(s) { return s.tool === "Rihtim Kafka"; }
+const isKafka = (s) => s.type === "kafka";
 
 function kafkaUIAddress(url) {
   const root = document.documentElement;
@@ -62,7 +63,7 @@ window.addEventListener("message", event => {
   for (const frame of document.querySelectorAll("#explorer iframe[data-xp-frame]")) {
     if (frame.contentWindow !== event.source || event.origin !== new URL(frame.src).origin) continue;
     const s = XP.sessions[frame.dataset.xpFrame];
-    if (!s || !nativeKafka(s)) return;
+    if (!s || !isKafka(s)) return;
     const msg = event.data;
     if (typeof msg?.cluster !== "string" || !msg.cluster || msg.cluster.length > 256) return;
     if(msg.type==="kafka-reopen"){
@@ -114,9 +115,9 @@ function kafkaPemProblem(text, kind) {
   const wanted = kind === "key" ? /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+-----END/ : /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/;
   return wanted.test(text) ? "" : kind === "key" ? __("This is not a private key in PEM format.") : __("This is not a certificate in PEM format.");
 }
-// What was typed for a connection that has not opened yet, kept in memory only:
-// a mistake in one field must not cost the others, and trying again must go to
-// the same broker. It is dropped once the session is ready or given up.
+// What was typed for a connection, kept in memory only: a mistake in one field must
+// not cost the others, trying again must go to the same broker, and an open session's
+// settings can be changed. It is dropped once its session is closed or given up.
 const kafkaDrafts = new Map();
 function kafkaDraftKey(targetId) { return !targetId || targetId.startsWith("external-") ? "" : targetId; }
 function kafkaDraft(targetId) {
@@ -141,7 +142,7 @@ function configureKafka(containerID) {
     `<label><input type="radio" name="${name}" value="${value}" ${i ? "" : "checked"}><span>${text}</span></label>`).join("")}</div></div>`;
   const input = (name, label, attrs = "") => `<label class="field"><span>${label}</span><input name="${name}" spellcheck="false" autocomplete="off" ${attrs}></label>`;
   const login = (user, pass, required) => `<div class="field"><span>${__("Login")}</span><div class="kc-pair"><input name="${user}" placeholder="${__("Username")}" aria-label="${__("Username")}" spellcheck="false" autocomplete="off" ${required}><input name="${pass}" type="password" placeholder="${__("Password")}" aria-label="${__("Password")}" autocomplete="new-password"></div></div>`;
-  const pem = (name, label) => `<div class="field kc-pem"><span>${label}<button class="link" type="button" data-kc-file="${name}">${__("Read from file…")}</button></span><textarea name="${name}" aria-label="${label}" rows="3" required spellcheck="false" placeholder="-----BEGIN ${name === "key" ? "PRIVATE KEY" : "CERTIFICATE"}-----"></textarea></div>`;
+  const pem = (name, label, required = true) => `<div class="field kc-pem"><span>${label}<button class="link" type="button" data-kc-file="${name}">${__("Read from file…")}</button></span><textarea name="${name}" aria-label="${label}" rows="3" ${required ? "required" : ""} spellcheck="false" placeholder="-----BEGIN ${name === "key" ? "PRIVATE KEY" : "CERTIFICATE"}-----"></textarea></div>`;
   // The container's own settings are a source of their own; an address typed by hand has none.
   const unset = containerID ? __("From the container") : __("None");
   dialog.innerHTML = `<form method="dialog" autocomplete="off">
@@ -162,6 +163,7 @@ function configureKafka(containerID) {
     <fieldset>
       ${input("registry", "Schema Registry", `type="url" placeholder="${__("Optional, for example {0}", "http://schema-registry:8081")}"`)}
       <fieldset data-kc-when="registry:*">${login("registryUser", "registryPassword", "")}</fieldset>
+      <fieldset data-kc-when="registry:https">${pem("registryCa", __("CA certificate"), false)}<p class="kc-hint">${__("Only for a registry whose certificate is from your own CA.")}</p></fieldset>
     </fieldset>
     <fieldset>
       <label class="kc-check"><input type="checkbox" name="manage"><span>${__("Allow changes in this session")}<small>${__("Create and delete topics, send messages, reset offsets. Off, Kafka is only read.")}</small></span></label>
@@ -173,13 +175,13 @@ function configureKafka(containerID) {
   const form = dialog.querySelector("form");
   const profiles = kafkaProfiles(localStorage.getItem(profileKey));
   const fields = form.elements;
-  const ADDRESSES = ["registry","bootstrap","tlsPort","network"], SECRETS = ["ca","cert","key","username","password","registryUser","registryPassword"];
+  const ADDRESSES = ["registry","bootstrap","tlsPort","network"], SECRETS = ["ca","registryCa","cert","key","username","password","registryUser","registryPassword"];
   // Only the fields the choices call for are shown, and only those are sent:
   // a disabled fieldset is no part of the form's data.
   function sync() {
     for (const el of dialog.querySelectorAll("[data-kc-when]")) {
       const [name, values] = el.dataset.kcWhen.split(":"), value = fields[name].value.trim();
-      const on = values === "*" ? value !== "" : values.split(",").includes(value);
+      const on = values === "*" ? value !== "" : values === "https" ? /^https:/i.test(value) : values.split(",").includes(value);
       el.hidden = !on;
       if (el.tagName === "FIELDSET") el.disabled = !on;
     }
@@ -189,7 +191,7 @@ function configureKafka(containerID) {
     dialog.querySelector("[data-kc-secret]").hidden = !["password","key","registryPassword"].some((k) => data.get(k));
     fields.bootstrap?.setCustomValidity(fields.bootstrap.value.trim() ? kafkaBrokersProblem(fields.bootstrap.value) : "");
     fields.registry.setCustomValidity(kafkaAddressOK(fields.registry.value.trim(), "") ? "" : __("Enter an http or https address without a login."));
-    for (const k of ["ca","cert","key"]) fields[k].setCustomValidity(kafkaPemProblem(fields[k].value, k));
+    for (const k of ["ca","registryCa","cert","key"]) fields[k].setCustomValidity(kafkaPemProblem(fields[k].value, k));
   }
   function fill(values) {
     for (const key of [...ADDRESSES, ...SECRETS]) if (fields[key]) fields[key].value = values?.[key] || "";
@@ -239,7 +241,11 @@ function configureKafka(containerID) {
   dialog.onclose = () => {
     const login = Object.fromEntries(new FormData(form));
     dialog.remove();
-    if (dialog.returnValue !== "connect") return dropKafkaDraft(containerID);
+    if (dialog.returnValue !== "connect") {
+      const open = XP.order.some((id) => isKafka(XP.sessions[id]) && kafkaDraft(XP.sessions[id].targetId) === draft);
+      if (!open) dropKafkaDraft(containerID);
+      return;
+    }
     login.manage = login.manage === "on";
     for (const key of ADDRESSES) if (login[key]) login[key] = login[key].trim();
     try {
@@ -253,21 +259,22 @@ function configureKafka(containerID) {
   if (!draft) (fields.bootstrap && !fields.bootstrap.value ? fields.bootstrap : dialog.querySelector('[name="security"]:checked')).focus();
 }
 
-async function openExplorer(containerID, native = false, login = null) {
-  if (native && pendingKafka.has(containerID)) return;
+// kafka: it is a Kafka, opened with the connection settings in login (null: the container's own).
+async function openExplorer(containerID, kafka = false, login = null) {
+  if (kafka && pendingKafka.has(containerID)) return;
   // A tool already open on that container: show it again.
-  const open = containerID && XP.order.map((id) => XP.sessions[id]).find((s) => nativeKafka(s) === native && s.targetId.startsWith(containerID));
+  const open = containerID && XP.order.map((id) => XP.sessions[id]).find((s) => s.targetId.startsWith(containerID));
   if (open && !login && open.phase !== "error") { XP.active = open.id; showExplorer(true); return; }
   if (open) closeExplorer(open.id);
   let s;
   try {
-    if (native) pendingKafka.add(containerID);
-    s = native ? await api().OpenKafka(containerID, login || {}) : await api().OpenExplorer(containerID);
+    if (kafka) pendingKafka.add(containerID);
+    s = kafka ? await api().OpenKafka(containerID, login || {}) : await api().OpenExplorer(containerID);
   } catch (e) {
     toast(__("Could not open the UI"), String(e), "error");
     return;
   } finally {
-    if (native) pendingKafka.delete(containerID);
+    if (kafka) pendingKafka.delete(containerID);
   }
   // Its status may have come first.
   XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
@@ -290,14 +297,16 @@ function closeExplorer(id, remove = true) {
 }
 
 function showExplorer(on) {
-  if (!on) for (const id of XP.order) if (nativeKafka(XP.sessions[id])) closeExplorer(id);
   XP.shown = on && XP.order.length > 0;
   paintExplorer();
 }
 
 function onExplorerStatus(s) {
-  if (s.phase === "ready" && nativeKafka(s)) dropKafkaDraft(s.targetId);
-  if (s.phase === "closed") return closeExplorer(s.id, false);
+  if (s.phase === "closed") {
+    // Closed by the app (another workspace opened), not to be opened again at once.
+    if (XP.sessions[s.id] && isKafka(XP.sessions[s.id])) dropKafkaDraft(XP.sessions[s.id].targetId);
+    return closeExplorer(s.id, false);
+  }
   const cur = XP.sessions[s.id];
   if (!cur && !XP.order.includes(s.id)) {
     // Not one of ours yet (OpenExplorer has not answered): kept, its tab added when it does.
@@ -331,14 +340,15 @@ function paintExplorer() {
     const k = expKind(t.type);
     const dot = t.phase === "ready" ? "run" : t.phase === "error" ? "fail" : "warn";
     return `<div class="xp-tab ${id === XP.active ? "active" : ""}" data-xp-tab="${esc(id)}" title="${esc(t.tool)} · ${esc(t.target)}">
-      <span class="xp-dot ${dot}"></span>${k.icon}<span class="xp-tab-name">${nativeKafka(t) ? "Kafka / " : ""}${esc(t.target)}</span>
+      <span class="xp-dot ${dot}"></span>${k.icon}<span class="xp-tab-name">${esc(t.target)}</span>
       <button class="xp-x" data-xp-close="${esc(id)}" title="${__("Close: stops and removes the tool's container")}" aria-label="${__("Close")}">×</button></div>`;
   }).join("");
   host.querySelector(".xp-bar").innerHTML = `<div class="xp-tabs">${tabs}</div>
     ${s ? `<div class="xp-meta"><span class="st-badge run">${esc(expKind(s.type).label)}</span><span class="xp-target mono" title="${__("The service's container")}">${esc(s.target)}</span><span class="dim small">${esc(__("via {0}", s.tool))}</span></div>` : ""}
     <span class="spacer" style="flex:1"></span>
+    ${s && s.phase === "ready" && isKafka(s) ? `<button class="btn" data-xp-settings="${esc(s.targetId)}">${__("Connection settings")}</button>` : ""}
     ${s && s.phase === "ready" ? `<button class="icon-btn" data-xp-reload title="${__("Reload the UI")}">${IC.restart}</button>` : ""}
-    <button class="btn" data-xp-hide title="${XP.order.some(id => nativeKafka(XP.sessions[id])) ? __("Close Kafka agents and hide the panel (Esc)") : __("Back to Rıhtım; the UI stays open (Esc)")}">${__("Hide")}</button>
+    <button class="btn" data-xp-hide title="${__("Back to Rıhtım; the UI stays open (Esc)")}">${__("Hide")}</button>
     ${s ? `<button class="btn danger" data-xp-close="${esc(s.id)}" title="${__("Stop and remove the tool's container")}">${__("Close")}</button>` : ""}`;
   const body = host.querySelector(".xp-body");
   // The iframes of the sessions that are ready stay in place (hidden when another tab is shown), so
@@ -352,7 +362,7 @@ function paintExplorer() {
       frame.className = "xp-frame";
       frame.title = `${t.tool}: ${t.target}`;
       frame.referrerPolicy = "no-referrer";
-      frame.src = nativeKafka(t) ? kafkaUIAddress(t.url) : t.url;
+      frame.src = isKafka(t) ? kafkaUIAddress(t.url) : t.url;
       body.appendChild(frame);
     }
     if (frame) frame.classList.toggle("hidden", id !== XP.active);
@@ -383,13 +393,13 @@ function paintExplorer() {
   delete wait.dataset.loginFor;
   wait.innerHTML = s.phase === "error"
     ? `<div class="xp-msg err"><h3>${esc(expText(s.text) || __("The UI could not be opened"))}</h3><pre class="xp-err">${esc(s.error || "")}</pre>
-        <div class="row">${/was not found next to Rıhtım/.test(s.error || "") && s.image ? `<button class="btn primary" data-xp-loadfile="${esc(s.image)}" data-xp-then="${esc(s.targetId)}">${IC.upload}${__("Load image from file…")}</button>` : ""}<button class="btn ${/was not found next to Rıhtım/.test(s.error || "") ? "" : "primary"}" data-xp-retry="${esc(s.targetId)}">${IC.restart}${__("Try again")}</button><button class="btn" data-xp-close="${esc(s.id)}">${__("Close")}</button></div></div>`
+        <div class="row">${/was not found next to Rıhtım/.test(s.error || "") && s.image ? `<button class="btn primary" data-xp-loadfile="${esc(s.image)}" data-xp-then="${esc(s.targetId)}">${IC.upload}${__("Load image from file…")}</button>` : ""}<button class="btn ${/was not found next to Rıhtım/.test(s.error || "") ? "" : "primary"}" data-xp-retry="${esc(s.targetId)}">${IC.restart}${__("Try again")}</button>${isKafka(s) ? `<button class="btn" data-xp-settings="${esc(s.targetId)}">${__("Connection settings")}</button>` : ""}<button class="btn" data-xp-close="${esc(s.id)}">${__("Close")}</button></div></div>`
     : `<div class="xp-msg"><span class="spinner"></span><h3>${esc(expText(s.text) || __("Preparing the UI…"))}</h3>
-        <div class="dim small">${esc(__("{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.", s.tool, s.target))}</div></div>`;
+        <div class="dim small">${isKafka(s) ? esc(__("{0} for {1}. It comes with Rıhtım: nothing is downloaded.", s.tool, s.target)) : esc(__("{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.", s.tool, s.target))}</div></div>`;
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-external],[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check]");
+  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
@@ -398,12 +408,17 @@ document.addEventListener("click", (ev) => {
   if (d.xpOpen) {
     // From the container's dialog: the panel takes its place.
     if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();
-    if (d.xpNative === "advanced") return configureKafka(d.xpOpen);
-    return openExplorer(d.xpOpen, !!d.xpNative);
+    return openExplorer(d.xpOpen, !!d.xpKafka);
+  }
+  if (d.xpSettings !== undefined) {
+    if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();
+    const failed = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpSettings && t.phase === "error");
+    if (failed) closeExplorer(failed.id);
+    return configureKafka(kafkaDraftKey(d.xpSettings));
   }
   if (d.xpClose) {
     const s = XP.sessions[d.xpClose];
-    if (s && nativeKafka(s)) dropKafkaDraft(s.targetId);
+    if (s && isKafka(s)) dropKafkaDraft(s.targetId);
     return closeExplorer(d.xpClose);
   }
   if (d.xpLoadfile) return xpImageOp("load", d.xpLoadfile, d.xpThen);
@@ -414,19 +429,19 @@ document.addEventListener("click", (ev) => {
   if (d.xpRetry) {
     const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry);
     if (s) closeExplorer(s.id);
-    if (s && nativeKafka(s) && s.targetId.startsWith("external-")) return configureKafka("");
-    if (s && nativeKafka(s) && (kafkaDraft(d.xpRetry) || /connection settings|TLS|certificate|registry/i.test(s.error))) return configureKafka(d.xpRetry);
-    return openExplorer(d.xpRetry, !!s && nativeKafka(s));
+    const kafka = !!s && isKafka(s), typed = kafka ? kafkaDraft(d.xpRetry) : null;
+    if (kafka && d.xpRetry.startsWith("external-") && !typed) return configureKafka("");
+    return openExplorer(kafka ? kafkaDraftKey(d.xpRetry) : d.xpRetry, kafka, typed);
   }
   if (d.xpTab) { XP.active = d.xpTab; return paintExplorer(); }
   if (d.xpHide !== undefined) return showExplorer(false);
   if (d.xpReload !== undefined) {
     const f = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(XP.active)}"]`);
-    if (f) { const s = XP.sessions[XP.active]; f.src = nativeKafka(s) ? kafkaUIAddress(s.url) : s.url; }
+    if (f) { const s = XP.sessions[XP.active]; f.src = isKafka(s) ? kafkaUIAddress(s.url) : s.url; }
   }
 }, true);
 
-// The login the panel asked for: the session is opened again with it.
+// The login the panel asked for (a Kafka's): the session is opened again with it.
 document.addEventListener("submit", async (ev) => {
   const form = ev.target.closest("[data-xp-login]");
   if (!form) return;
@@ -438,11 +453,9 @@ document.addEventListener("submit", async (ev) => {
   let s;
   try {
     // The new login goes to the same broker, with the certificates typed for it.
-    if (nativeKafka(old)) {
-      Object.assign(login, { ...kafkaDraft(old.targetId), ...login });
-      kafkaDrafts.set(kafkaDraftKey(old.targetId), login);
-    }
-    s = nativeKafka(old) ? await api().OpenKafka(kafkaDraftKey(old.targetId), login) : await api().OpenExplorerWithLogin(old.targetId, login);
+    Object.assign(login, { ...kafkaDraft(old.targetId), ...login });
+    kafkaDrafts.set(kafkaDraftKey(old.targetId), login);
+    s = await api().OpenKafka(kafkaDraftKey(old.targetId), login);
   } catch (e) {
     toast(__("Could not open the UI"), String(e), "error");
     return;
@@ -601,8 +614,10 @@ function xpImagesHTML() {
         ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div></div>`;
   }).join("");
   return `<div class="scroll"><div class="xp-imgs">
-    <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button></div>
-    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL, a Redis or a Kafka with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
+    <div class="card xp-img"><div class="row"><h2 style="margin:0">Rıhtım Kafka</h2><span class="dim small">${esc(__("for {0}", "Kafka"))}</span></div>
+      <div class="dim small">${__("It comes inside Rıhtım: nothing to download or prepare. A Kafka in your containers opens from its own page; one elsewhere, by its address.")}</div>
+      <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button></div></div>
+    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
     ${xpSourcesHTML()}
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;

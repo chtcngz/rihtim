@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +26,10 @@ func TestE2EKafkaAgentStrimzi(t *testing.T) {
 
 func startTLSBroker(t *testing.T, san string) (string, string) {
 	t.Helper()
+	image := "quay.io/strimzi/kafka:0.45.0-kafka-3.9.0"
+	if other := os.Getenv("RIHTIM_KAFKA_TLS_IMAGE"); other != "" { // where quay.io is out of reach: apache/kafka:3.9.1
+		image = other
+	}
 	name := fmt.Sprintf("rihtim-strimzi-%d", time.Now().UnixNano())
 	script := `export LOG_DIR=/tmp/kafka-logs
  cd /opt/kafka
@@ -50,7 +54,7 @@ log.dirs=/tmp/logdata
 EOF
  bin/kafka-storage.sh format -t MkU3OEVBNTcwNTJENDM2Qk -c /tmp/broker.properties
  exec bin/kafka-server-start.sh /tmp/broker.properties`
-	id := sh(t, "run", "-d", "--network", "bridge", "--name", name, "--hostname", name, "-e", "KAFKA_HEAP_OPTS=-Xms128m -Xmx512m", "--entrypoint", "/bin/bash", "quay.io/strimzi/kafka:0.45.0-kafka-3.9.0", "-ec", script)
+	id := sh(t, "run", "-d", "--network", "bridge", "--name", name, "--hostname", name, "-e", "KAFKA_HEAP_OPTS=-Xms128m -Xmx512m", "--entrypoint", "/bin/bash", image, "-ec", script)
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Log(sh(t, "logs", "--tail", "32", id))
@@ -88,11 +92,6 @@ func TestE2EKafkaAgentBitnami(t *testing.T) {
 
 func verifyDistribution(t *testing.T, id string, login *explorer.Login) {
 	t.Helper()
-	dir, err := filepath.Abs("../../tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RIHTIM_TOOLS_DIR", dir)
 	cl := docker.DefaultManager().ActiveClient()
 	if cl == nil {
 		t.Fatal("Docker required")

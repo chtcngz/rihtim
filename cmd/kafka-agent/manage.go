@@ -103,7 +103,7 @@ func applyChange(ctx context.Context, a *kadm.Client, opts []kgo.Opt, c change) 
 		}
 		return visible(ctx, a, c, len(meta.Brokers)), nil
 	}
-	if c.Action != "delete-group" && (!ok || t.Err != nil || t.IsInternal || t.ID == (kadm.TopicID{}) || t.ID.String() != c.ID) {
+	if c.Action != "delete-group" && (!ok || t.Err != nil || t.IsInternal || t.ID.String() != c.ID) {
 		return "", errors.New("topic missing, internal or changed")
 	}
 	if c.Action == "reset" || c.Action == "delete-group" {

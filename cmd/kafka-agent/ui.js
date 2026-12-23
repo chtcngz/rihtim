@@ -165,6 +165,7 @@ function selectTopic(t) {
   $("favorite").hidden = false;
   $("favorite").textContent=preferences.favorites.includes(t.Name)?"★":"☆";
   $("name").textContent = t.Name;
+  $("name").title = /^A+=*$/.test(t.ID) ? T("This broker gives topics no id: a topic deleted and made again with the same name cannot be told apart.") : "";
   $("controls").hidden = !t.Partitions.length;
   $("partition").replaceChildren(...t.Partitions.map(p => new Option(p.Partition + (p.Problem ? " ⚠ " + p.Problem.split(":")[0] : ""), p.Partition)));
   $("offset").value = "";

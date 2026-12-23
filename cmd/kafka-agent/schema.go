@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -11,7 +13,11 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
+
+	// The image holds nothing but the agent: the public CAs come with it.
+	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
 type schema struct {
@@ -78,6 +84,28 @@ func fetchSchema(ctx context.Context, base string, id uint32) (decoder, error) {
 	return compileSchema(ctx, *root)
 }
 
+var registryClients sync.Map // a CA's PEM -> *http.Client, whose connections are used again
+
+// registryClient trusts the public CAs and the one given for the registry ("": none). A redirect
+// is not followed: it would take the login elsewhere.
+func registryClient(ca string) (*http.Client, error) {
+	if c, ok := registryClients.Load(ca); ok {
+		return c.(*http.Client), nil
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if ca != "" && !pool.AppendCertsFromPEM([]byte(ca)) {
+		return nil, errors.New("invalid Schema Registry CA PEM")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	c := &http.Client{Transport: transport, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	registryClients.Store(ca, c)
+	return c, nil
+}
+
 func registryGet(ctx context.Context, addr string) (*schema, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", addr, nil)
 	if err != nil {
@@ -86,7 +114,10 @@ func registryGet(ctx context.Context, addr string) (*schema, error) {
 	if user := os.Getenv("RIHTIM_REGISTRY_USER"); user != "" {
 		req.SetBasicAuth(user, os.Getenv("RIHTIM_REGISTRY_PASSWORD"))
 	}
-	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client, err := registryClient(os.Getenv("RIHTIM_REGISTRY_CA"))
+	if err != nil {
+		return nil, err
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err

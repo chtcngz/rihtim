@@ -130,13 +130,9 @@ func TestRedisPassword(t *testing.T) {
 	}
 }
 
-// datacc takes its token from AUTH_TOKEN and wants it in X-Auth-Token; it is no BasePather, so the
-// proxy takes the base path off.
-func TestDataccServesAtItsRoot(t *testing.T) {
+// datacc takes its token from AUTH_TOKEN and wants it in X-Auth-Token.
+func TestDataccToken(t *testing.T) {
 	for _, p := range []ExplorerProvider{postgresProvider{}, redisProvider{}} {
-		if _, ok := p.(BasePather); ok {
-			t.Errorf("%s: datacc normalizes from the first /api/ of a path, the proxy's own prefix", p.Type())
-		}
 		ta, ok := p.(TokenAuther)
 		if !ok {
 			t.Fatalf("%s: no token", p.Type())
@@ -184,13 +180,13 @@ func TestKafkaBrokers(t *testing.T) {
 			t.Errorf("%s: KAFKA_BROKERS=%q, want %q", c.name, got, c.want)
 		}
 	}
-	// TLS listeners only: said so, not a console that cannot connect.
+	// TLS listeners only: said where its certificate is given.
 	_, err := kafkaProvider{}.BuildContainerConfig(target("apache/kafka", map[string]string{
 		"KAFKA_ADVERTISED_LISTENERS":           "SSL://kafka:9093",
 		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SSL:SSL",
 	}), "shop_default")
-	if err == nil {
-		t.Fatal("an SSL-only broker was accepted")
+	if err == nil || !strings.Contains(err.Error(), "Connection settings") {
+		t.Fatalf("an SSL-only broker: %v", err)
 	}
 }
 
@@ -234,7 +230,7 @@ func TestKafkaSASL(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		e := envMap(t, cfg)
-		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass || e["KAFKA_SASL_IMPERSONATEUSER"] != "false" {
+		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass {
 			t.Errorf("%s: %v", c.name, e)
 		}
 	}

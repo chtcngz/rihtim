@@ -3,6 +3,11 @@
 "use strict";
 
 const I18N_TR = {
+  "It comes inside Rıhtım: nothing to download or prepare. A Kafka in your containers opens from its own page; one elsewhere, by its address.": "Rıhtım'ın içinde gelir: indirmeniz ya da hazırlamanız gerekmez. Konteynerlerinizdeki Kafka kendi sayfasından, başka yerdeki ise adresiyle açılır.",
+  "{0} for {1}. It comes with Rıhtım: nothing is downloaded.": "{1} için {0}. Rıhtım'la birlikte gelir: bir şey indirilmez.",
+  "Only for a registry whose certificate is from your own CA.": "Yalnızca sertifikası kendi CA'nızdan olan registry için.",
+  "Loading Rıhtım Kafka…": "Rıhtım Kafka yükleniyor…",
+  "Kafka refused the login.": "Kafka girişi reddetti.",
   "Connection settings": "Bağlantı ayarları",
   "Kafka connection": "Kafka bağlantısı",
   "Connect to a Kafka by its address…": "Adresiyle bir Kafka'ya bağlan…",
@@ -1946,7 +1951,6 @@ const I18N_TR = {
   "via {0}": "{0} ile",
   "Reload the UI": "Arayüzü yeniden yükle",
   "Back to Rıhtım; the UI stays open (Esc)": "Rıhtım'a dön; arayüz açık kalır (Esc)",
-  "Close Kafka agents and hide the panel (Esc)": "Kafka agent'larını kapat ve paneli gizle (Esc)",
   "Stop and remove the tool's container": "Aracın konteynerini durdur ve kaldır",
   "The UI could not be opened": "Arayüz açılamadı",
   "Preparing the UI…": "Arayüz hazırlanıyor…",
@@ -1979,7 +1983,7 @@ const I18N_TR = {
   "Load docker save's archive (.tar.gz or .tar) of it, offline": "docker save ile alınmış arşivini (.tar.gz veya .tar) çevrimdışı yükle",
   "Load from file…": "Dosyadan yükle…",
   "Remove it from Docker; it is loaded again when next needed": "Docker'dan kaldır; bir sonraki gerekişinde yeniden yüklenir",
-  "The images of the tools Rıhtım opens a PostgreSQL, a Redis or a Kafka with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.": "Rıhtım'ın PostgreSQL, Redis veya Kafka'yı açtığı araçların imajları (Arayüzü aç). Bunları burada önceden hazırlayın: indirin ya da internetsiz bir bilgisayarda dosyadan yükleyin.",
+  "The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.": "Rıhtım'ın PostgreSQL ve Redis'i açtığı araçların imajları (Arayüzü aç). Bunları burada önceden hazırlayın: indirin ya da internetsiz bir bilgisayarda dosyadan yükleyin.",
   "Signing in to {0}…": "{0} hesabına giriş yapılıyor…",
   "Connecting to {0}…": "{0} bağlantısı kuruluyor…",
   "Not signed in automatically: {0}": "Otomatik giriş yapılamadı: {0}",

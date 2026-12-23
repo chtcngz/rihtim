@@ -1,6 +1,6 @@
 # Rıhtım Kafka inceleme ekranı — riskler ve kabul ölçütleri
 
-Bu ekran isteğe bağlıdır ve varsayılan olarak salt okunurdur. Yönetim işlemleri her oturumda ayrıca açılır. İncelemeyi engelleyen tek bir hata, eksik sonuçların tam görünmesi veya başka bir cluster’a ait verinin gösterilmesi geçişi durdurur. AKHQ ve Redpanda Console geçiş kararı verilene kadar kullanılabilir.
+Rıhtım bir Kafka'yı bu ekranda açar. Ekran varsayılan olarak salt okunurdur. Yönetim işlemleri her oturumda ayrıca açılır. İncelemeyi engelleyen tek bir hata, eksik sonuçların tam görünmesi veya başka bir cluster’a ait verinin gösterilmesi geçişi durdurur. Redpanda Console kaldırıldı, Kafka'lar bu ekranda açılır. AKHQ eklentisi ayrıdır ve durur.
 
 ## Deneme
 
@@ -10,7 +10,7 @@ Bu ekran isteğe bağlıdır ve varsayılan olarak salt okunurdur. Yönetim işl
 
 Strimzi ve harici Kafka için **Tools → Service UI Images → Connect to a Kafka by its address…** yolunu kullanın. Strimzi listener’ının bootstrap adreslerini virgülle ayırarak girin. TLS için CA zorunludur. Docker’dan yalnızca bootstrap adresine erişilmesi yeterli değildir. Her broker’ın ilan ettiği adres de erişilebilir olmalıdır.
 
-Panel gizlenince tüm Rıhtım Kafka oturumları kapanır. Workspace değiştiğinde, sekme kapandığında ve uygulamadan çıkıldığında agent kaldırılır. Kapanma asenkrondur. Diğer araçlar mevcut davranışlarını korur.
+Panel gizlenince oturum açık kalır. Workspace değiştiğinde, sekme kapandığında ve uygulamadan çıkıldığında agent kaldırılır. Kapanma asenkrondur. Diğer araçlar mevcut davranışlarını korur.
 
 ## Doğrulanan kapsam
 
@@ -25,7 +25,8 @@ Panel gizlenince tüm Rıhtım Kafka oturumları kapanır. Workspace değiştiğ
 - Başsız Edge’de sayfalama, regex, tüm partition taraması, izleme ve canlı takip denendi. Yönetim formundan Türkçe karakterli kayıt gönderildi ve baytları ayrıca okunarak doğrulandı. Yanlış onay metniyle gönderme düğmesi kapalı kaldı.
 - Topic oluşturma, ayar değiştirme, partition artırma, silme, ACL ekleme ve kaldırma, offset sıfırlama ve grup silme gerçek broker üzerinde HTTP ile denendi.
 - Gerçek Strimzi Operator üzerinde mTLS ile okuma, geçici bir kind kümesinde geçti. Son kodla yeniden kurulan kümede tekrar geçti.
-- Wails penceresinin içinde elle kullanım henüz doğrulanmadı.
+- Linux'ta gerçek Wails penceresinde (WebKitGTK) mesaj okuma, tüketici grupları, gizleyip geri açma, yanlış ve doğru giriş, bağlantı ayarları ve topic oluşturma denendi. Windows (WebView2) ve macOS pencerelerinde denenmedi.
+- Redpanda 24.3 broker'ında bağlanma, okuma, yazma ve silme denendi.
 
 ## Risklerin durumu
 
@@ -36,14 +37,14 @@ Panel gizlenince tüm Rıhtım Kafka oturumları kapanır. Workspace değiştiğ
 | Broker adresleri | 🟡 | Üç broker’dan biri kapalıyken okuma. Oturumun açıldığı broker kapanınca diğerleriyle devam etme. Strimzi NodePort. | Ingress, OpenShift Route, gerçek çoklu ağ. |
 | Kimlik doğrulama | ✅ | ACL’li kullanıcı yalnızca izinli topic’i gördü, altı yazma işleminin altısı da reddedildi. Yanlış SAN ve başka CA açık bir sertifika hatasıyla durdu. Gerçek Operator ile mTLS okuması geçti. | Harici bağlantıda **TLS** seçilmezse iletişim düz metindir, bağlantı penceresi bunu yazar. Docker yöneticileri agent ortamındaki parolayı görebilir. Ayrı, salt okunur bir kullanıcı kullanın. |
 | Okuma doğruluğu | ✅ | 135 kaydın offset, ham key, header ve değeri Kafka’nın kendi Java read_committed tüketicisiyle birebir aynı çıktı. İptal edilen işlemler, null, boş ve ikili değerler dahil. Ekranın kendisi de 264 kayıtla denetlendi: liste, metin, JSON, ağaç, Base64, JSON ve CSV çıktısı yazılanla aynı. Grup tablosu, Kafka 3.9.1 ve 4.1.0’da `kafka-consumer-groups.sh` ile aynı. Silinen aralık reddedildi. Açık transaction’ın beklettiği offset sayısı ekranda ⚠ ile gösteriliyor. | Görünür kayıt olmayan çok uzun bir aralık 12 saniyede okunamazsa hata verir, sessizce atlamaz. |
-| Değişen veri | ✅ | Lider kapatılırken topic silinip aynı adla yeniden oluşturuldu. Eski imleç hiçbir yanıtta yeni topic’in kaydını göstermedi. | Sayfalar tek bir anlık görüntü değildir. Topic kimliği bildirmeyen eski broker’larda okuma engellenir. |
+| Değişen veri | ✅ | Lider kapatılırken topic silinip aynı adla yeniden oluşturuldu. Eski imleç hiçbir yanıtta yeni topic’in kaydını göstermedi. | Sayfalar tek bir anlık görüntü değildir. Topic kimliği bildirmeyen broker'larda (Redpanda, 2.8 öncesi Kafka) silinip aynı adla açılan topic ayırt edilemez, ekran bunu ipucunda yazar. |
 | Büyük veri | ✅ | 1.001 topic 38 ms’de listelendi. Açılmış hâli 40 MiB olan sıkıştırılmış batch’ler iki paralel sorguyla 24 kez okundu, örneklenen bellek en çok 158 MiB (sınır 256 MiB). Agent durdurulunca ekran hatayı ve **Oturumu yeniden aç** düğmesini gösterdi. | Çok daha büyük açılan bir batch agent’ı yine durdurabilir. |
-| Yaşam döngüsü | ✅ | 30 oturum açılışın farklı anlarında kapatıldı, konteyner kalmadı. Zorla sonlandırılan uygulamanın agent’ı artık sahipsiz sayılıyor. | Aynı Docker’da **eski** bir Rıhtım açılırsa bütün agent’ları siler. Bu sürüm, çalışan başka bir Rıhtım’ın araçlarına dokunmaz. Docker’ın kendisi yeniden başlarsa oturum kapanır. |
+| Yaşam döngüsü | ✅ | 30 oturum açılışın farklı anlarında kapatıldı, konteyner kalmadı. Zorla sonlandırılan uygulamanın agent’ı artık sahipsiz sayılıyor. | 0.37 ve öncesi Rıhtım'lar açılırken bu sürümün agent'larına dokunmaz (0.37.1'in temizliğiyle denendi). Docker’ın kendisi yeniden başlarsa oturum kapanır. |
 | Paketleme | 🟡 | ARM64 agent derlendi ve emülasyonla açıldı. Explorer kodu Linux ve macOS için denetlendi. | macOS, Linux ve gerçek ARM64 bilgisayarda çevrimdışı kurulum. Agent, masaüstüyle aynı CPU mimarisi için paketlenir. |
-| Arayüz | 🟡 | Başsız Edge’de 10 dakika canlı takipte yaklaşık 29.000 offset ilerlendi. Örneklenen ekranlarda boşluk yoktu, sayfa belleği 0,9 MiB’de sabit kaldı, agent 8 MiB’de bitirdi. Bağlantı penceresi ve çift tıklama koruması otomatik testlerle denendi. | Masaüstü (Wails) penceresinde elle kullanım. Kafka’dan gelen hata metinleri İngilizcedir. |
+| Arayüz | 🟡 | Başsız Edge’de 10 dakika canlı takipte yaklaşık 29.000 offset ilerlendi. Örneklenen ekranlarda boşluk yoktu, sayfa belleği 0,9 MiB’de sabit kaldı, agent 8 MiB’de bitirdi. Bağlantı penceresi ve çift tıklama koruması otomatik testlerle denendi. | Windows ve macOS penceresinde elle kullanım. Kafka’dan gelen hata metinleri İngilizcedir. |
 | Yönetim | ✅ | Bütün işlemler gerçek broker’da denendi, yetkisiz kullanıcıda hiçbiri uygulanmadı. | Zaman aşımında işlemin uygulanıp uygulanmadığı bilinmez. Tekrarlamadan önce Kafka’yı kontrol edin. |
-| Schema Registry | ✅ | Parolalı gerçek Registry 7.9.0 ile referanslı Avro, referanslı Protobuf ve şemalı key çözüldü. Yanlış parola ve bilinmeyen şemada hata ve ham değer birlikte gösterildi. Avro decimal, NaN ve sonsuz değerler birim testiyle denetlendi; şemada olmayan Protobuf alanı ve bozuk UTF-8 hata verir. | Özel CA desteklenmiyor. JSON şemaya göre değil, yalnızca sözdizimi açısından denetlenir. 0 baytıyla başlayan ikili bir key şemalı sanılabilir. |
-| Performans | ✅ | Üç dakika boyunca 528’er sorguda AKHQ ile karşılaştırıldı, iki tarafta da hata olmadı. 50 kayıtlık sayfanın ortancası 14 ms, AKHQ’da 35 ms. Örneklenen bellek 7,3–8,5 MiB, AKHQ’da 279–395 MiB. AKHQ’nun sayfası bir partition’dan okundu, iki sorgu birebir aynı iş değildir. | Masaüstü uygulamasının kendi tüketimi ve Redpanda Console ölçülmedi. |
+| Schema Registry | ✅ | Parolalı gerçek Registry 7.9.0 ile referanslı Avro, referanslı Protobuf ve şemalı key çözüldü. Yanlış parola ve bilinmeyen şemada hata ve ham değer birlikte gösterildi. Avro decimal, NaN ve sonsuz değerler birim testiyle denetlendi; şemada olmayan Protobuf alanı ve bozuk UTF-8 hata verir. | Özel CA'lı https registry gerçek Registry 7.9.0 ile denendi. JSON şemaya göre değil, yalnızca sözdizimi açısından denetlenir. 0 baytıyla başlayan ikili bir key şemalı sanılabilir. |
+| Performans | ✅ | Üç dakika boyunca 528’er sorguda AKHQ ile karşılaştırıldı, iki tarafta da hata olmadı. 50 kayıtlık sayfanın ortancası 14 ms, AKHQ’da 35 ms. Örneklenen bellek 7,3–8,5 MiB, AKHQ’da 279–395 MiB. AKHQ’nun sayfası bir partition’dan okundu, iki sorgu birebir aynı iş değildir. | Masaüstü uygulamasının kendi tüketimi ölçülmedi. |
 
 ### Bu kontrolde bulunup düzeltilen hatalar
 
@@ -73,13 +74,14 @@ go test -tags e2e ./cmd/kafka-agent -count=1 -v
 go test -tags e2e ./internal/explorer -run '^TestE2EConcern' -count=1 -v
 ```
 
-Gerçek Kafka testleri Apache, Bitnami Legacy ve Strimzi imajlarını kullanır. Ek koşular ortam değişkenleriyle açılır:
+Gerçek Kafka testleri Apache, Bitnami Legacy, Strimzi ve Redpanda imajlarını kullanır. Ek koşular ortam değişkenleriyle açılır:
 
 - `RIHTIM_KAFKA_LOAD=1`: 100 partition ve 1.000.000 kayıtlık yük testi
 - `RIHTIM_KAFKA_EXTENDED=1`: Schema Registry ve yönetim işlemleri
 - `RIHTIM_TEST_BROWSER=<Edge veya Chromium yolu>` ve `RIHTIM_KAFKA_BROWSER=1`: gerçek tarayıcı akışları
 - `RIHTIM_KAFKA_SOAK=5m`: aynı broker üzerinde AKHQ karşılaştırması
 - `RIHTIM_KAFKA_FOLLOW=10m`: canlı takip testinin süresi (tarayıcı yolu da gerekir)
+- `RIHTIM_KAFKA_TLS_IMAGE=apache/kafka:3.9.1`: quay.io'ya erişim yoksa TLS testlerinin imajı
 - `RIHTIM_KIND_LAB=1`: `scripts/perf/kafka-lab.yaml` ile kurulan geçici kind kümesinde mTLS testi
 
 Test sonunda imajlar Docker önbelleğinde kalır. Kullanıcı workspace’lerine mesaj yazılmaz.

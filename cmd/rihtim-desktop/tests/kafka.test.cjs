@@ -43,15 +43,21 @@ test("live reads keep exact cursors, pause safely and never display a superseded
 
 const source = path => readFileSync(require.resolve(path), "utf8");
 
-test("Kafka details offer both tools without changing the Redis action", () => {
+test("a Kafka opens in Rıhtım Kafka everywhere, with its connection settings in the details", () => {
   const src = source("../frontend/explorer.js");
-  const ctx = {window:{addEventListener(){}},expKind: () => ({icon:"", label:"Kafka"}), esc:s=>s, __:(s,t)=>s.replace("{0}",t)};
+  const ctx = {window:{addEventListener(){}},expKind: () => ({icon:"", label:"Kafka"}), esc:s=>s, __:(s,...a)=>s.replace(/\{(\d)\}/g,(_,i)=>a[i])};
   vm.runInNewContext(src.slice(src.indexOf("function explorerButton"),src.indexOf("async function openExplorer")),ctx);
   const c = {id:"abc",state:"running",explorerType:"kafka"};
-  assert.match(ctx.explorerButton(c,"btn"),/data-xp-native=.*Redpanda Console/);
-  assert.doesNotMatch(ctx.explorerButton({...c,explorerType:"redis"},"btn"),/xp-native/);
-  assert.equal(ctx.nativeKafka({tool:"Redpanda Console"}),false);
-  assert.equal(ctx.nativeKafka({tool:"Rihtim Kafka"}),true);
+  const details = ctx.explorerButton(c,"btn"), row = ctx.explorerButton(c);
+  assert.match(details,/data-xp-open="abc" data-xp-kafka="1".*Open Rıhtım Kafka/);
+  assert.match(details,/data-xp-settings="abc"/);
+  assert.match(row,/data-xp-open="abc" data-xp-kafka="1" title="Open Kafka in Rıhtım Kafka/);
+  assert.doesNotMatch(row,/data-xp-settings/);
+  assert.doesNotMatch(details + row + src,/Redpanda/);
+  const redis = ctx.explorerButton({...c,explorerType:"redis"},"btn");
+  assert.match(redis,/Open datacc/);
+  assert.doesNotMatch(redis,/xp-kafka|xp-settings/);
+  assert.equal(ctx.explorerButton({...c,state:"exited"},"btn"),"");
 });
 test("binary, null, empty and large JSON integers remain distinct",()=>{
   const src = source("../../kafka-agent/ui.js");

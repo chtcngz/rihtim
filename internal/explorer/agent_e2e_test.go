@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,11 +78,6 @@ func runKafkaAgent(t *testing.T, brokers int) {
 	if cl == nil {
 		t.Fatal("Docker required")
 	}
-	dir, err := filepath.Abs("../../tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RIHTIM_TOOLS_DIR", dir)
 	name := fmt.Sprintf("rihtim-agent-test-%d-%d", brokers, time.Now().UnixNano())
 	sh(t, "network", "create", name)
 	t.Cleanup(func() { sh(t, "network", "rm", name) })

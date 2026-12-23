@@ -179,13 +179,11 @@ func newReverseProxy(s *session) http.Handler {
 		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
-			if s.strip {
-				// The tool serves at its root (relative paths): the base path is the proxy's.
-				pr.Out.URL.Path = stripBase(pr.In.URL.Path, s.basePath)
-				pr.Out.URL.RawPath = ""
-				if pr.In.URL.RawPath != "" {
-					pr.Out.URL.RawPath = stripBase(pr.In.URL.RawPath, s.basePath)
-				}
+			// The tool serves at its root (relative paths): the base path is the proxy's.
+			pr.Out.URL.Path = stripBase(pr.In.URL.Path, s.basePath)
+			pr.Out.URL.RawPath = ""
+			if pr.In.URL.RawPath != "" {
+				pr.Out.URL.RawPath = stripBase(pr.In.URL.RawPath, s.basePath)
 			}
 			// The tool sees the proxy's own address, as the browser does: its redirects and its
 			// checks of Origin against Host hold.

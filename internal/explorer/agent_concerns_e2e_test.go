@@ -49,11 +49,6 @@ func concernManager(t *testing.T) *explorer.Manager {
 	if cl == nil {
 		t.Fatal("Docker required")
 	}
-	dir, err := filepath.Abs("../../tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RIHTIM_TOOLS_DIR", dir)
 	m, err := explorer.NewManager(func() (explorer.Engine, error) { return apart{cl}, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -369,6 +364,48 @@ func TestE2EConcernRegistry(t *testing.T) {
 		if !strings.Contains(r.DecodeError, "401") || r.Decoded != "" || r.Value != rows[i].Value {
 			t.Errorf("wrong password: %+v", r)
 		}
+	}
+}
+
+// Schema Registry over https with a certificate of a company's own CA: read with that CA given,
+// and said to be the certificate's fault without it.
+func TestE2EConcernRegistryOwnCA(t *testing.T) {
+	m := concernManager(t)
+	name, ids, cl := concernBrokers(t, 1)
+	host := name + "-registry"
+	registry := sh(t, "run", "-d", "--network", name, "--name", host, "-e", "SCHEMA_REGISTRY_HOST_NAME="+host,
+		"-e", "SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS="+name+"-1:29092", "-e", "SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR=1",
+		"-e", "SCHEMA_REGISTRY_LISTENERS=https://0.0.0.0:8443", "-e", "SCHEMA_REGISTRY_INTER_INSTANCE_PROTOCOL=https",
+		"-e", "SCHEMA_REGISTRY_SSL_KEYSTORE_LOCATION=/tmp/r.p12", "-e", "SCHEMA_REGISTRY_SSL_KEYSTORE_TYPE=PKCS12",
+		"-e", "SCHEMA_REGISTRY_SSL_KEYSTORE_PASSWORD=changeit", "-e", "SCHEMA_REGISTRY_SSL_KEY_PASSWORD=changeit",
+		"--entrypoint", "bash", "confluentinc/cp-schema-registry:7.9.0", "-ec", `keytool -genkeypair -alias r -keyalg RSA -storetype PKCS12 -keystore /tmp/r.p12 -storepass changeit -dname CN=registry -ext SAN=DNS:`+host+`
+ keytool -exportcert -rfc -alias r -keystore /tmp/r.p12 -storepass changeit -file /tmp/ca.pem
+ exec /etc/confluent/docker/run`)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(sh(t, "logs", "--tail", "12", registry))
+		}
+		sh(t, "rm", "-fv", registry)
+	})
+	sh(t, "exec", registry, "bash", "-ec", `for i in {1..60}; do curl -skf https://localhost:8443/subjects >/dev/null && exit 0; sleep 1; done; exit 1`)
+	out := sh(t, "exec", registry, "curl", "-sk", "-H", "Content-Type: application/vnd.schemaregistry.v1+json", "--data", `{"schema":"\"string\""}`, "https://localhost:8443/subjects/v/versions")
+	var schema struct{ ID uint32 }
+	if err := json.Unmarshal([]byte(out), &schema); err != nil || schema.ID == 0 {
+		t.Fatal(out)
+	}
+	if _, err := kadm.NewClient(cl).CreateTopic(t.Context(), 1, 1, nil, "schemas"); err != nil {
+		t.Fatal(err)
+	}
+	produce(t, cl, &kgo.Record{Topic: "schemas", Value: append(binary.BigEndian.AppendUint32([]byte{0}, schema.ID), 4, 'o', 'k')})
+	read := func(ca string) string {
+		s := openAgent(t, m, ids[0], &explorer.Login{Registry: "https://" + host + ":8443", RegistryCA: ca})
+		return ok(t, s, view(t, s).path("schemas", "first")+"&schema=1", nil)
+	}
+	if b := read(sh(t, "exec", registry, "cat", "/tmp/ca.pem")); !strings.Contains(b, `\"ok\"`) {
+		t.Errorf("with the CA: %s", b)
+	}
+	if b := read(""); !strings.Contains(b, "certificate") || strings.Contains(b, `\"ok\"`) {
+		t.Errorf("without the CA: %s", b)
 	}
 }
 

@@ -1,5 +1,6 @@
-// Build a single-layer docker load archive without requiring a Docker daemon
-// on the desktop release runners. Run from the repository root.
+// kafkaimage builds a single-layer docker load archive without requiring a Docker daemon
+// on the desktop release runners. Run it from the repository root before building
+// the desktop app, which carries the archive inside (internal/explorer/agentimage).
 package main
 
 import (
@@ -27,7 +28,7 @@ func put(w *tar.Writer, name string, b []byte, mode int64) {
 	check(err)
 }
 func main() {
-	dir := "tools"
+	dir := "internal/explorer/agentimage"
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}

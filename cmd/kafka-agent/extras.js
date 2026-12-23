@@ -41,6 +41,7 @@ const tr = {
   "A name is written twice in this JSON; the tree would hide one.":"Bu JSON'da bir ad iki kez yazılmış; ağaç birini gizlerdi.",
   "Total lag is not known. Partitions without a usable commit":"Toplam gecikme bilinmiyor. Geçerli commit'i olmayan partition",
   "This topic has new partitions. Refresh the cluster.":"Bu topic'e yeni partition eklenmiş. Listeyi yenileyin.",
+  "This broker gives topics no id: a topic deleted and made again with the same name cannot be told apart.":"Bu broker topic'lere kimlik vermiyor: silinip aynı adla yeniden oluşturulan topic ayırt edilemez.",
   "Topics that could not be checked":"Denetlenemeyen topic","State unknown":"Durum bilinmiyor"
 };
 function T(s) { return turkish && Object.hasOwn(tr,s) ? tr[s] : s; }

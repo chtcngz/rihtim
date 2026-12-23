@@ -119,7 +119,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          go run ./tools/kafkaimage dist/tools
+          go run ./tools/kafkaimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
@@ -148,6 +148,7 @@ jobs:
           CGO_LDFLAGS: -framework UniformTypeIdentifiers
         run: |
           mkdir -p dist
+          go run ./tools/kafkaimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim ./cmd/rihtim
           go build -trimpath -tags desktop,production -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim-desktop ./cmd/rihtim-desktop
       # The desktop app goes in an .app bundle: its name and icon in the Dock and Finder.
@@ -156,7 +157,6 @@ jobs:
           app="dist/Rihtim.app/Contents"
           mkdir -p "$app/MacOS" "$app/Resources"
           mv dist/rihtim-desktop "$app/MacOS/rihtim-desktop"
-          mv dist/tools "$app/Resources/tools"
           cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
           sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"

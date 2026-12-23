@@ -56,44 +56,37 @@ func (a *App) startExplorers(ctx context.Context) {
 // OpenExplorer opens the explorer of a running container. It answers at once; the session's
 // progress, then its address, come as explorer:status events.
 func (a *App) OpenExplorer(containerID string) (explorer.SessionInfo, error) {
-	return a.openExplorer(containerID, nil, false)
+	return a.openExplorer(containerID, func(ctx context.Context, m *explorer.Manager) (explorer.SessionInfo, error) {
+		return m.Open(ctx, containerID, nil)
+	})
 }
 
-// OpenExplorerWithLogin opens it again with a login the developer typed, where the panel asked
-// for one (phase login).
-func (a *App) OpenExplorerWithLogin(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
-	return a.openExplorer(containerID, &login, false)
+// OpenKafka opens a Kafka in Rıhtım Kafka with the connection settings the developer typed (none:
+// the container's own); with no container, the brokers at the addresses in them.
+func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
+	return a.openExplorer(containerID, func(ctx context.Context, m *explorer.Manager) (explorer.SessionInfo, error) {
+		if login == (explorer.Login{Mechanism: login.Mechanism}) {
+			return m.OpenKafka(ctx, containerID, nil)
+		}
+		return m.OpenKafka(ctx, containerID, &login)
+	})
 }
 
+// closeKafkaAgents closes the Kafka sessions: they belong to the workspace that was open.
 func (a *App) closeKafkaAgents() {
 	if a.explorers != nil {
 		a.explorers.CloseKafkaAgents()
 	}
 }
 
-func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
-	if login == (explorer.Login{}) || login == (explorer.Login{Mechanism: login.Mechanism}) {
-		return a.openExplorer(containerID, nil, true)
-	}
-	return a.openExplorer(containerID, &login, true)
-}
-
-func (a *App) openExplorer(containerID string, login *explorer.Login, native bool) (explorer.SessionInfo, error) {
+func (a *App) openExplorer(containerID string, open func(context.Context, *explorer.Manager) (explorer.SessionInfo, error)) (explorer.SessionInfo, error) {
 	if a.explorers == nil {
 		return explorer.SessionInfo{}, errors.New("service explorers are unavailable")
 	}
 	ctx, cancel := a.withTimeout(20 * time.Second)
 	defer cancel()
-	open := a.explorers.Open
-	if native {
-		open = a.explorers.OpenKafka
-	}
-	s, err := open(ctx, containerID, login)
-	status := "ok"
-	if err != nil {
-		status = "error"
-	}
-	a.recordAudit("explorer", shortID(containerID), status, 0, s.Type)
+	s, err := open(ctx, a.explorers)
+	a.recordAudit("explorer", shortID(containerID), auditStatus(err), 0, s.Type)
 	return s, err
 }
 

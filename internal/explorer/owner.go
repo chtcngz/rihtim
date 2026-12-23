@@ -9,8 +9,6 @@ import (
 	"sync"
 
 	"github.com/shirou/gopsutil/v4/process"
-
-	"github.com/chtcngz/rihtim/internal/docker"
 )
 
 // ownerLabel names the process that runs a tool: host/pid/start time. The
@@ -58,7 +56,7 @@ func ownerAlive(owner string) bool {
 
 // othersTools are the internal containers another running Rıhtım has open.
 func othersTools(ctx context.Context, eng Engine) (map[string]bool, error) {
-	list, err := eng.ContainersFilteredAPI(ctx, false, map[string][]string{"label": {docker.InternalLabel + "=true"}})
+	list, err := eng.ContainersFilteredAPI(ctx, false, map[string][]string{"label": {ownerLabel}})
 	if err != nil {
 		return nil, err
 	}

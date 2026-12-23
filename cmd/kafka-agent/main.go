@@ -83,6 +83,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if _, err := registryClient(os.Getenv("RIHTIM_REGISTRY_CA")); err != nil {
+		log.Fatal(err)
+	}
 	client, err := kgo.NewClient(opts...)
 	if err != nil {
 		log.Fatal(err)
@@ -203,14 +206,16 @@ func query(ctx context.Context, a *kadm.Client, opts []kgo.Opt, path string, q u
 	var known kadm.BrokerDetails
 	var current kadm.TopicDetail
 	verify := func() error {
-		// kadm otherwise uses cached topic metadata, including a deleted ID.
+		// kadm otherwise uses cached topic metadata, including a deleted ID. Brokers
+		// that give topics no id (Redpanda, Kafka before 2.8) all have the zero one:
+		// there only the name and the offsets tell a topic made again.
 		m, err := a.Metadata(kadm.WithAuthorizedOps(ctx), t)
 		if err != nil {
 			return err
 		}
 		var ok bool
 		current, ok = m.Topics[t]
-		if !ok || current.Err != nil || current.ID == (kadm.TopicID{}) || m.Cluster == "" || id == "" || current.ID.String() != id || q.Get("cluster") != m.Cluster {
+		if !ok || current.Err != nil || m.Cluster == "" || id == "" || current.ID.String() != id || q.Get("cluster") != m.Cluster {
 			return errors.New("topic or cluster changed, refresh before reading")
 		}
 		known = m.Brokers

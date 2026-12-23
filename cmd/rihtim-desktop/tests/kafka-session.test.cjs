@@ -80,7 +80,7 @@ test("automatic refreshes wait for a scan or a read and then resume", () => {
 function explorerPanel(open) {
   const calls = [];
   const ctx = {pendingKafka: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, showExplorer() {}, closeExplorer() {},
-    nativeKafka: s => s.type === "kafka", api: () => ({OpenKafka: id => { calls.push(id); return open(id); }})};
+    isKafka: s => s.type === "kafka", api: () => ({OpenKafka: id => { calls.push(id); return open(id); }})};
   const src = cut(read("../frontend/explorer.js"), "async function openExplorer(", "function closeExplorer(");
   vm.runInNewContext(src, ctx);
   return {ctx, calls};
@@ -139,8 +139,8 @@ test("what was typed is found again by its container until it is dropped", () =>
 });
 test("a login asked for later goes to the same broker with its certificates", async () => {
   const calls = [], handlers = {}, ctx = connection();
-  const old = {id: "s1", type: "kafka", targetId: "external-9", tool: "Rihtim Kafka"};
-  Object.assign(ctx, {document: {addEventListener: (k, f) => { handlers[k] = f; }}, XP: {sessions: {s1: old}, order: ["s1"]}, nativeKafka: () => true, toast() {}, closeExplorer() {}, showExplorer() {},
+  const old = {id: "s1", type: "kafka", targetId: "external-9", tool: "Rıhtım Kafka"};
+  Object.assign(ctx, {document: {addEventListener: (k, f) => { handlers[k] = f; }}, XP: {sessions: {s1: old}, order: ["s1"]}, isKafka: () => true, toast() {}, closeExplorer() {}, showExplorer() {},
     FormData: class { get(k) { return {mechanism: "PLAIN", username: "new", password: "right"}[k]; }},
     api: () => ({OpenKafka: async (id, login) => { calls.push([id, plain(login)]); return {id: "s2"}; }})});
   ctx.drafts.set("", {bootstrap: "b:9093", ca: "CA", username: "old", password: "wrong", manage: false});
@@ -148,4 +148,42 @@ test("a login asked for later goes to the same broker with its certificates", as
   vm.runInNewContext(src.slice(start, src.indexOf("\n});\n", start) + 5), ctx);
   await handlers.submit({target: {closest: () => ({dataset: {xpLogin: "s1"}})}, preventDefault() {}});
   assert.deepEqual(calls, [["", {bootstrap: "b:9093", ca: "CA", username: "new", password: "right", manage: false, mechanism: "PLAIN"}]]);
+});
+
+// The panel's functions on a page with nothing drawn.
+function panel() {
+  const removed = [], ctx = {__: s => s, CSS: {escape: s => s}, document: {querySelector: () => null}, paintExplorer() {}, api: () => ({CloseExplorer: async id => { removed.push(id); }}), kafkaDrafts: null};
+  const src = read("../frontend/explorer.js");
+  delete ctx.kafkaDrafts;
+  vm.runInNewContext("const XP = {sessions: {}, order: [], active: null, shown: false};\nthis.XP = XP;\nconst isKafka = s => s.type === 'kafka';\n" +
+    cut(src, "const kafkaDrafts", "function configureKafka") + cut(src, "function closeExplorer(", "function explorerHost(") + "\nthis.drafts = kafkaDrafts;", ctx);
+  const add = (id, targetId, type = "kafka") => { ctx.XP.sessions[id] = {id, targetId, type, phase: "ready"}; ctx.XP.order.push(id); ctx.XP.active = id; ctx.XP.shown = true; };
+  return {ctx, removed, add};
+}
+test("hiding the panel keeps a Kafka session open, as the other tools", () => {
+  const {ctx, removed, add} = panel();
+  add("k", "abc");
+  add("d", "def", "redis");
+  ctx.showExplorer(false);
+  assert.equal(ctx.XP.shown, false);
+  assert.deepEqual(plain(ctx.XP.order), ["k", "d"]);
+  assert.deepEqual(removed, []);
+  ctx.showExplorer(true);
+  assert.equal(ctx.XP.shown, true);
+});
+test("settings live as long as their session, and outlive one that is replaced", () => {
+  const {ctx, add} = panel(), typed = {ca: "CA"};
+  add("k", "abc");
+  ctx.drafts.set("abc", typed);
+  ctx.onExplorerStatus({id: "k", type: "kafka", targetId: "abc", phase: "ready"});
+  assert.equal(ctx.kafkaDraft("abc"), typed, "an open session's settings can be changed");
+  // Replaced: its tab is gone before the backend says closed, and the new one uses the same settings.
+  ctx.closeExplorer("k");
+  ctx.onExplorerStatus({id: "k", type: "kafka", targetId: "abc", phase: "closed"});
+  assert.equal(ctx.kafkaDraft("abc"), typed);
+  // Closed by the app itself (another workspace).
+  add("k2", "abc");
+  ctx.onExplorerStatus({id: "k2", type: "kafka", targetId: "abc", phase: "closed"});
+  assert.equal(ctx.kafkaDraft("abc"), null);
+  assert.deepEqual(plain(ctx.XP.order), []);
 });

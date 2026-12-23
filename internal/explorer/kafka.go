@@ -1,27 +1,14 @@
 package explorer
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"regexp"
 	"strings"
-	"time"
 )
 
-// Redpanda Console (redpandadata/console) opens a Kafka, given its brokers in KAFKA_BROKERS.
-
-const (
-	consoleImage   = "redpandadata/console:latest"
-	consoleArchive = "tools/redpanda-console.tar.gz"
-	consolePort    = "8080"
-)
-
-type kafkaProvider struct {
-	login *Login // typed by the developer (WithLogin)
-}
+// What a Kafka's container says of itself: whether it is one, the listener other containers reach it
+// by, and the login that listener asks for. Rıhtım Kafka (agent.go) connects with it.
 
 var kafkaImages = map[string]bool{
 	"kafka":        true, // apache/kafka, bitnami/kafka, wurstmeister/kafka
@@ -29,13 +16,6 @@ var kafkaImages = map[string]bool{
 	"cp-kafka":     true, // confluentinc
 	"cp-server":    true,
 	"redpanda":     true, // redpandadata/redpanda: its Kafka API
-}
-
-func (kafkaProvider) Type() string                { return "kafka" }
-func (kafkaProvider) ImageSpec() (string, string) { return consoleImage, consoleArchive }
-func (kafkaProvider) InternalPort() string        { return consolePort }
-func (kafkaProvider) BasePathEnv(basePath string) []string {
-	return []string{"SERVER_BASEPATH=" + basePath}
 }
 
 func controllerOnly(t Target) bool {
@@ -210,7 +190,7 @@ func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 		return a, nil
 	}
 	if secured != "" {
-		return kafkaAccess{}, fmt.Errorf("the broker's listener for containers is %s, which needs TLS certificates; PLAINTEXT and SASL_PLAINTEXT (PLAIN, SCRAM) are supported", secured)
+		return kafkaAccess{}, fmt.Errorf("the broker's listener for containers is %s: open Connection settings, choose TLS and give the broker's CA certificate", secured)
 	}
 	return kafkaAccess{port: "9092", protocol: "PLAINTEXT"}, nil
 }
@@ -324,61 +304,24 @@ func containsStr(list []string, s string) bool {
 	return false
 }
 
-// WithLogin is the provider with a login the developer typed, used for the SASL listener.
-func (kafkaProvider) WithLogin(login Login) ExplorerProvider { return kafkaProvider{login: &login} }
-
-// Verify asks the console for the cluster's brokers: it answers once it is up whether it reached
-// the broker or not, and says here whether the login worked.
-func (kafkaProvider) Verify(ctx context.Context, client *http.Client, base string) error {
-	var last string
-	for i := 0; i < 20; i++ {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/brokers", nil)
-		resp, err := client.Do(req)
-		if err == nil {
-			b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return nil
-			}
-			last = strings.TrimSpace(string(b))
-			low := strings.ToLower(last)
-			if strings.Contains(low, "sasl") || strings.Contains(low, "auth") || strings.Contains(low, "credential") {
-				return &LoginNeeded{Reason: "The broker refused the login: " + last}
-			}
-		} else {
-			last = err.Error()
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-	return fmt.Errorf("the console does not reach the broker: %s", last)
-}
-
-func (k kafkaProvider) BuildContainerConfig(t Target, network string) (*ContainerConfig, error) {
+// kafkaEnv is the agent's connection to the broker as the container's settings give it, or with the
+// login the developer typed for its SASL listener.
+func kafkaEnv(t Target, network string, typed *Login) ([]string, error) {
 	host, err := hostOn(t, network)
 	if err != nil {
 		return nil, err
 	}
-	a, err := kafkaListenerAccess(t, k.login)
+	a, err := kafkaListenerAccess(t, typed)
 	if err != nil {
 		return nil, err
 	}
-	env := []string{
-		"KAFKA_BROKERS=" + net.JoinHostPort(host, a.port),
-		"ANALYTICS_ENABLED=false",
-	}
+	env := []string{"KAFKA_BROKERS=" + net.JoinHostPort(host, a.port)}
 	if a.protocol == "SASL_PLAINTEXT" {
-		env = append(env,
-			"KAFKA_SASL_ENABLED=true",
-			"KAFKA_SASL_MECHANISM="+a.mechanism,
-			"KAFKA_SASL_USERNAME="+a.username,
-			"KAFKA_SASL_PASSWORD="+a.password,
-			// The console's own login, not each viewer's: there is no console login here.
-			"KAFKA_SASL_IMPERSONATEUSER=false",
-		)
+		env = append(env, saslEnv(a.mechanism, a.username, a.password)...)
 	}
-	return &ContainerConfig{Image: consoleImage, Env: env}, nil
+	return env, nil
+}
+
+func saslEnv(mechanism, username, password string) []string {
+	return []string{"KAFKA_SASL_ENABLED=true", "KAFKA_SASL_MECHANISM=" + mechanism, "KAFKA_SASL_USERNAME=" + username, "KAFKA_SASL_PASSWORD=" + password}
 }

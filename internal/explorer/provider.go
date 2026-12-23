@@ -1,5 +1,5 @@
 // Package explorer opens a service's own management UI inside Rıhtım, offline: datacc for a
-// PostgreSQL or a Redis, Redpanda Console for a Kafka. The tool runs as a helper container next to
+// PostgreSQL or a Redis, Rıhtım Kafka (cmd/kafka-agent) for a Kafka. The tool runs as a helper container next to
 // the service, on the service's Docker network (its port needs not be published), with the
 // connection already set from the service's own settings; Rıhtım shows it in a panel through a
 // reverse proxy on the loopback that only Rıhtım's window can use (proxy.go).
@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 
@@ -39,19 +38,14 @@ type ExplorerProvider interface {
 	Detect(target Target) bool
 	// ImageSpec is the tool's image and the archive it is loaded from where the engine has not got
 	// it ("tools/datacc.tar.gz"), relative to Rıhtım's own folder (or absolute): Manager.archive.
+	// No archive: the image comes inside Rıhtım (agent.go), with nothing to download or prepare.
 	ImageSpec() (imageName string, archivePath string)
 	// BuildContainerConfig is the tool's configuration for the target, which it reaches on the
 	// network named (the tool's container joins it).
 	BuildContainerConfig(target Target, networkName string) (*ContainerConfig, error)
-	// InternalPort is the port the tool serves its UI on in its container.
+	// InternalPort is the port the tool serves its UI on in its container: at its root, with relative
+	// paths, as the proxy takes its own prefix off the requests.
 	InternalPort() string
-}
-
-// BasePather is a provider whose tool can serve its UI under a path prefix: the proxy's
-// /api/explorer-proxy/{session}/. A tool that is not one serves it at its root, with relative
-// paths: the proxy takes the prefix off its requests.
-type BasePather interface {
-	BasePathEnv(basePath string) []string
 }
 
 // TokenAuther is a provider whose tool takes a secret of its own (env) and wants it on each request
@@ -82,6 +76,7 @@ type Login struct {
 	Registry         string `json:"registry,omitempty"`
 	RegistryUser     string `json:"registryUser,omitempty"`
 	RegistryPassword string `json:"registryPassword,omitempty"`
+	RegistryCA       string `json:"registryCa,omitempty"`
 	Mechanism        string `json:"mechanism,omitempty"` // Kafka: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
 	Username         string `json:"username"`
 	Password         string `json:"password"`
@@ -97,15 +92,16 @@ type LoginNeeded struct {
 func (e *LoginNeeded) Error() string { return e.Reason }
 
 // LoginTaker is a provider whose tool's login Rıhtım asks the developer for where it cannot find
-// it (Redpanda Console has no login page of its own). datacc has one: its own Connect dialog asks.
+// it (Rıhtım Kafka). datacc needs none: its own Connect dialog asks.
 type LoginTaker interface {
 	WithLogin(login Login) ExplorerProvider
 }
 
 // Verifier is a provider whose tool answers before it knows whether it reaches the service: it
-// says so once it is up (a LoginNeeded where the login was refused).
+// says so once it is up (a LoginNeeded where the login was refused). auth is the header and token its
+// requests need (TokenAuther).
 type Verifier interface {
-	Verify(ctx context.Context, client *http.Client, base string) error
+	Verify(ctx context.Context, base string, auth [2]string) error
 }
 
 // Providers are the services supported, asked in order: the first that detects a container opens

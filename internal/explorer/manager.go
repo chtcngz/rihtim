@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -37,6 +38,8 @@ type Engine interface {
 	InternalContainers(ctx context.Context) ([]string, error)
 	HelperLogs(ctx context.Context, id string) (io.ReadCloser, error)
 	ImageSize(ctx context.Context, ref string) (int64, bool)
+	// ImageTags are the repository's tags the engine has, as "repo:tag".
+	ImageTags(ctx context.Context, repo string) ([]string, error)
 	RemoveImageAPI(ctx context.Context, ref string, force bool) error
 	// ContainersFilteredAPI lists the containers the engine's filters keep (label, network…).
 	ContainersFilteredAPI(ctx context.Context, withSize bool, filters map[string][]string) ([]docker.Container, error)
@@ -66,7 +69,7 @@ const (
 type SessionInfo struct {
 	ID       string `json:"id"`
 	Type     string `json:"type"`     // postgres, redis, kafka
-	Tool     string `json:"tool"`     // datacc, Redpanda Console
+	Tool     string `json:"tool"`     // datacc, Rıhtım Kafka
 	Image    string `json:"image"`    // the tool's image
 	Target   string `json:"target"`   // the service's container name
 	TargetID string `json:"targetId"` // and id
@@ -90,7 +93,6 @@ type session struct {
 	eng      Engine // the engine it runs on (another may be chosen meanwhile)
 	upstream *url.URL
 	jar      http.CookieJar
-	strip    bool      // the tool serves at its root: the base path is taken off its requests
 	auth     [2]string // header, token (TokenAuther): added to each request to the tool
 	proxy    http.Handler
 }
@@ -112,6 +114,7 @@ type Manager struct {
 	Pulls *pull.Service
 
 	providers []ExplorerProvider
+	agent     fs.FS  // holds Rıhtım Kafka's image (agentArchive)
 	token     []byte // 32 random bytes, made at start: the proxy's secret
 	tokenHex  string
 
@@ -138,6 +141,7 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 		Pulls:     pulls,
 		Dirs:      DefaultDirs(),
 		providers: providers,
+		agent:     agentFiles,
 		token:     token,
 		tokenHex:  hex.EncodeToString(token),
 		sessions:  map[string]*session{},
@@ -177,9 +181,7 @@ func toolName(p ExplorerProvider) string {
 	case strings.Contains(image, "datacc"):
 		return "datacc"
 	case image == agentImage:
-		return "Rihtim Kafka"
-	case strings.Contains(image, "console"):
-		return "Redpanda Console"
+		return "Rıhtım Kafka"
 	}
 	return image
 }
@@ -188,31 +190,9 @@ func toolName(p ExplorerProvider) string {
 // progress, then its URL (or what went wrong), come through OnStatus.
 // login, where given, is one the developer typed (after a PhaseLogin).
 func (m *Manager) Open(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
-	return m.open(ctx, containerID, login, false)
-}
-
-func (m *Manager) OpenKafka(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
-	return m.open(ctx, containerID, login, true)
-}
-
-func (m *Manager) open(ctx context.Context, containerID string, login *Login, native bool) (SessionInfo, error) {
 	eng, err := m.Engine()
 	if err != nil {
 		return SessionInfo{}, err
-	}
-	if native && containerID == "" {
-		if login == nil || login.Bootstrap == "" {
-			return SessionInfo{}, errors.New("bootstrap address required")
-		}
-		target := Target{Name: login.Bootstrap, ID: "external-" + randomHex(12)}
-		network := strings.TrimSpace(login.Network)
-		if network == "" {
-			network = "bridge"
-		}
-		if strings.ContainsAny(network, "/:") || network == "host" || network == "none" {
-			return SessionInfo{}, errors.New("select a Docker bridge network")
-		}
-		return m.startSession(eng, agentProvider{login: login}, target, network)
 	}
 	target, err := eng.ContainerDetailsAPI(ctx, containerID)
 	if err != nil {
@@ -225,12 +205,6 @@ func (m *Manager) open(ctx context.Context, containerID string, login *Login, na
 	if p == nil {
 		return SessionInfo{}, fmt.Errorf("%s runs no service Rıhtım has an explorer for", target.Name)
 	}
-	if native {
-		if p.Type() != "kafka" {
-			return SessionInfo{}, errors.New("select a Kafka container")
-		}
-		p = agentProvider{}
-	}
 	if lt, ok := p.(LoginTaker); ok && login != nil {
 		p = lt.WithLogin(*login)
 	}
@@ -240,6 +214,35 @@ func (m *Manager) open(ctx context.Context, containerID string, login *Login, na
 	}
 	return m.startSession(eng, p, target, network)
 }
+
+// externalTarget starts the id of a target that is no container of this Docker (OpenKafka).
+const externalTarget = "external-"
+
+// OpenKafka is Open for a Kafka, with the connection settings the developer chose; with no
+// container, for the brokers at login's addresses (outside this Docker).
+func (m *Manager) OpenKafka(ctx context.Context, containerID string, login *Login) (SessionInfo, error) {
+	if containerID != "" {
+		return m.Open(ctx, containerID, login)
+	}
+	if login == nil || login.Bootstrap == "" {
+		return SessionInfo{}, errors.New("bootstrap address required")
+	}
+	network := strings.TrimSpace(login.Network)
+	if network == "" {
+		network = "bridge"
+	}
+	if strings.ContainsAny(network, "/:") || network == "host" || network == "none" {
+		return SessionInfo{}, errors.New("select a Docker bridge network")
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	target := Target{Name: login.Bootstrap, ID: externalTarget + randomHex(12)}
+	return m.startSession(eng, kafkaProvider{login: login}, target, network)
+}
+
+// startSession makes the session and prepares it in the background.
 func (m *Manager) startSession(eng Engine, p ExplorerProvider, target Target, network string) (SessionInfo, error) {
 	if _, err := m.ensureProxy(); err != nil {
 		return SessionInfo{}, err
@@ -256,8 +259,6 @@ func (m *Manager) startSession(eng Engine, p ExplorerProvider, target Target, ne
 		eng:      eng,
 	}
 	s.jar, _ = cookiejar.New(nil)
-	_, pathed := p.(BasePather)
-	s.strip = !pathed
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	m.mu.Lock()
@@ -310,9 +311,6 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		s.info.Companions = names
 		m.mu.Unlock()
 	}
-	if bp, ok := p.(BasePather); ok {
-		env = append(env, bp.BasePathEnv(s.basePath)...)
-	}
 	if ta, ok := p.(TokenAuther); ok {
 		token := randomHex(24)
 		more, header := ta.AuthToken(token)
@@ -332,6 +330,10 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 			"com.rihtim.explorer.target": target.ID,
 			ownerLabel:                   thisOwner(),
 		},
+	}
+	if strings.HasPrefix(target.ID, externalTarget) {
+		// Docker Desktop knows the name by itself, an engine on Linux does not.
+		spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
 	}
 	if imageOf(p) == agentImage {
 		spec.Memory = 256 << 20
@@ -374,23 +376,14 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	}
 	upstream := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(hostPort)}
 	m.setPhase(s, PhaseWaiting, "Waiting for "+toolName(p)+" to answer…")
-	toolBase := upstream.String() + s.toolPath()
+	toolBase := upstream.String()
 	if err := waitReady(ctx, eng, helper, toolBase+"/", 2*time.Minute); err != nil {
 		fail(explain(fmt.Errorf("%s did not answer: %w", toolName(p), err)))
 		return
 	}
-	if imageOf(p) == agentImage {
-		if err := verifyAgent(ctx, toolBase, s.auth); err != nil {
-			if ap, ok := p.(agentProvider); ok && ap.login != nil && (ap.login.Bootstrap != "" || ap.login.TLSPort != "" || ap.login.Registry != "") {
-				err = fmt.Errorf("check the connection settings: %v", err)
-			}
-			fail(err)
-			return
-		}
-	}
 	if v, ok := p.(Verifier); ok {
 		m.setPhase(s, PhaseWaiting, "Connecting to "+target.Name+"…")
-		if err := v.Verify(ctx, &http.Client{Timeout: 10 * time.Second}, toolBase); err != nil {
+		if err := v.Verify(ctx, toolBase, s.auth); err != nil {
 			fail(explain(err))
 			return
 		}
@@ -458,14 +451,6 @@ func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider
 	return env, names
 }
 
-// toolPath is where the tool serves its UI: under the base path, or at its root (strip).
-func (s *session) toolPath() string {
-	if s.strip {
-		return ""
-	}
-	return s.basePath
-}
-
 // ensureImage makes sure the engine has the tool's image: loaded from its archive, as it is read,
 // the first time; pulled only where there is no archive (an engine that is online).
 func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvider, s *session) (string, error) {
@@ -480,21 +465,7 @@ func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvide
 	lock.Lock()
 	defer lock.Unlock()
 	if image == agentImage {
-		path := m.archive(archive)
-		ref, err := bundledAgent(path)
-		if err != nil {
-			return "", err
-		}
-		if !eng.ImageExists(ctx, ref) {
-			m.setPhase(s, PhaseImage, "Loading Kafka agent…")
-			if _, err := loadArchive(ctx, eng, path); err != nil {
-				return "", err
-			}
-			if !eng.ImageExists(ctx, ref) {
-				return "", errors.New("unexpected Kafka agent archive version")
-			}
-		}
-		return ref, nil
+		return m.ensureAgent(ctx, eng, s)
 	}
 	if eng.ImageExists(ctx, image) {
 		return image, nil
@@ -687,7 +658,7 @@ func (m *Manager) Shutdown() {
 	}
 }
 
-// CleanupOrphans removes the internal containers (InternalLabel) a run that crashed left behind,
+// CleanupOrphans removes the internal containers (docker.InternalContainers) a run that crashed left behind,
 // keeping this run's own and those of another Rıhtım still running.
 func (m *Manager) CleanupOrphans(ctx context.Context) (int, error) {
 	eng, err := m.Engine()
@@ -808,7 +779,8 @@ type ToolImage struct {
 	Expected  string   `json:"expected"`          // where that archive is looked for
 }
 
-// ToolImages are the tools' images, one each, and whether the engine has them.
+// ToolImages are the tools' images, one each, and whether the engine has them (but Rıhtım Kafka's,
+// which comes inside Rıhtım).
 func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
 	eng, err := m.Engine()
 	if err != nil {
@@ -818,6 +790,9 @@ func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
 	idx := map[string]int{}
 	for _, p := range m.providers {
 		image, archive := p.ImageSpec()
+		if archive == "" {
+			continue
+		}
 		if i, ok := idx[image]; ok {
 			out[i].For = append(out[i].For, p.Type())
 			continue
@@ -839,7 +814,7 @@ func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
 
 func (m *Manager) toolImage(image string) error {
 	for _, p := range m.providers {
-		if i, _ := p.ImageSpec(); i == image {
+		if i, archive := p.ImageSpec(); i == image && archive != "" {
 			return nil
 		}
 	}
@@ -926,8 +901,8 @@ func (m *Manager) CheckUpdates(ctx context.Context) ([]ToolUpdate, error) {
 	var out []ToolUpdate
 	seen := map[string]bool{}
 	for _, p := range m.providers {
-		image, _ := p.ImageSpec()
-		if seen[image] {
+		image, archive := p.ImageSpec()
+		if archive == "" || seen[image] {
 			continue
 		}
 		seen[image] = true

@@ -5,7 +5,6 @@ package explorer_test
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,11 +17,6 @@ func TestE2EKafkaAgentSASL(t *testing.T) {
 	if cl == nil {
 		t.Fatal("Docker required")
 	}
-	path, err := filepath.Abs("../../tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RIHTIM_TOOLS_DIR", path)
 	name := fmt.Sprintf("rihtim-sasl-test-%d", time.Now().UnixNano())
 	sh(t, "network", "create", name)
 	t.Cleanup(func() { sh(t, "network", "rm", name) })
