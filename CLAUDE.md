@@ -43,8 +43,8 @@ go run ./tools/testgate coverage -base /tmp/base.out -head /tmp/head.out
 ```bash
 # PR'dan önce hepsi yeşil olmalı
 gofmt -l .   # hiçbir şey yazmamalı
-go vet ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
-go test ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+go vet ./internal/... ./cmd/kafka-agent ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+go test ./internal/... ./cmd/kafka-agent ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
 
 # Tek paket / tek test
@@ -71,6 +71,7 @@ Entegrasyon testlerinin bir kısmı Docker ve Docker Compose ≥ 2.27 ister (ür
 | `internal/<paket>/` | Uygulama mantığı (stack, config, generate, importer, plugins, explorer, docker…) | Aynı klasörde `<dosya>_test.go`, aynı paket (`package stack`). Girdi dosyaları `testdata/` altına. |
 | `internal/<paket>/*e2e*_test.go` | Gerçek Docker ile uçtan uca entegrasyon | Docker yoksa `t.Skip("no Docker engine")`; konteynerler `t.Cleanup` ile silinir. |
 | `cmd/rihtim/` | CLI | `cmd/rihtim/*_test.go` |
+| `cmd/kafka-agent/` | Rıhtım Kafka: Kafka'nın yanında açılan ajan ve ekranı. Değişince `go run ./tools/kafkaimage` çalıştırılır, imaj masaüstü uygulamasının içine girer | Aynı klasörde `*_test.go`; ekranı `cmd/rihtim-desktop/tests/kafka*.test.cjs` |
 | `cmd/rihtim-desktop/*.go` | Masaüstü uygulamasının Go tarafı (Wails) | `cmd/rihtim-desktop/*_test.go` |
 | `cmd/rihtim-desktop/frontend/*.js` | Masaüstü arayüzü (düz JS, paket yöneticisi yok) | `cmd/rihtim-desktop/tests/<ad>.test.cjs`, `node:test` ile |
 | `tools/` | Geliştirme/CI araçları (`testgate`) | Aynı klasörde `_test.go` |
