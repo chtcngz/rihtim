@@ -2702,6 +2702,15 @@ const I18N_TR = {
   "{0} is one of the image's names: only it goes, the image stays as {1}.": "{0} bu imajın adlarından biri: yalnızca bu ad gider, imaj {1} adıyla kalır.",
   "Name removed": "Ad kaldırıldı",
   "Remove this name: the image stays as {0}": "Bu adı kaldır: imaj {0} adıyla kalır",
+  "Open a terminal in it (debug)": "İçinde terminal aç (debug)",
+  "Its program is not started: the container only waits": "Programı başlatılmaz: konteyner yalnızca bekler",
+  "Its terminal opens once it is here. Activity shows its progress.": "İmaj inince terminali açılır. İlerlemesi Etkinlik'te görünür.",
+  "The image's program was not started.": "İmajın programı başlatılmadı.",
+  "It is: {0}": "Programı: {0}",
+  "Remove this container from the list when you are done.": "İşiniz bitince bu konteyneri listeden kaldırın.",
+  "Only wait, and open a terminal (debug)": "Yalnızca bekle ve terminal aç (debug)",
+  "The image's program is not started. Works for images with no shell or sleep too.": "İmajın programı başlatılmaz. Kabuğu ya da sleep komutu olmayan imajlarda da çalışır.",
+  "The terminal could not be opened": "Terminal açılamadı",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };
