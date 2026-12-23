@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -259,7 +260,7 @@ func (a *App) DockerSaveImage(ref string) (string, error) {
 }
 
 // told writes how far a copy is into a task's output, every ten seconds or so.
-func told(out *eventWriter) func(int64) {
+func told(out io.Writer) func(int64) {
 	last := time.Now()
 	return func(n int64) {
 		if time.Since(last) >= 10*time.Second {

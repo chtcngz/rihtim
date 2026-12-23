@@ -2,7 +2,6 @@ package docker
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -158,21 +157,12 @@ func TestImageArchiveEdges(t *testing.T) {
 	if _, err := LoadImages(ctx, filepath.Join(dir, "none"), nil); err == nil {
 		t.Error("loaded from a file that is not there")
 	}
-	if wholeArchive(closedFile(t), 10) == nil {
-		t.Error("a file that cannot be read back")
+	if wholeArchive(nil) == nil {
+		t.Error("an empty answer passed for an archive")
 	}
 	if _, err := ImageHistory(ctx, "-x"); err == nil {
 		t.Error("an option for an image")
 	}
-}
-
-func closedFile(t *testing.T) io.ReaderAt {
-	f, err := os.Create(filepath.Join(t.TempDir(), "f"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	return f
 }
 
 func TestRegistriesSkipWhatIsNone(t *testing.T) {

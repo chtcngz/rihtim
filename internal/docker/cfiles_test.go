@@ -238,7 +238,7 @@ func fakeEngine(t *testing.T) *fakeFS {
 }
 
 // useEngine makes h the engine this test's calls reach.
-func useEngine(t *testing.T, h http.Handler) {
+func useEngine(t testing.TB, h http.Handler) {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

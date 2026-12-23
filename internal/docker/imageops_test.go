@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
@@ -120,5 +121,85 @@ func TestSaveImagesEngineFailsHalfway(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(to); string(b) != "the one before" {
 		t.Errorf("a failed save replaced the file there (%d bytes)", len(b))
+	}
+}
+
+// A file named .tar.gz (or .tgz) is gzip'd on the way; a save that fails halfway still leaves the file
+// that was there, and nothing beside it.
+func TestSaveImagesGzip(t *testing.T) {
+	archive := strings.Repeat("layer", 10000) + strings.Repeat("\x00", 1024)
+	useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, archive) }))
+	dir := t.TempDir()
+	for _, name := range []string{"a.tar.gz", "a.tgz", "A.TAR.GZ"} {
+		to := filepath.Join(dir, name)
+		if err := SaveImages(context.Background(), []string{"a:1"}, to, nil); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b, err := io.ReadAll(gz)
+		f.Close()
+		if err != nil || string(b) != archive {
+			t.Errorf("%s: %d bytes, %v", name, len(b), err)
+		}
+	}
+	to := filepath.Join(dir, "a.tgz")
+	before, _ := os.ReadFile(to)
+	left, _ := os.ReadDir(dir)
+	archive = strings.Repeat("x", 20000) + `{"errorDetail":{"message":"no space left on device"},"error":"no space left on device"}`
+	if err := SaveImages(context.Background(), []string{"a:1"}, to, nil); err == nil || !strings.Contains(err.Error(), "no space left on device") {
+		t.Errorf("err = %v", err)
+	}
+	after, _ := os.ReadFile(to)
+	now, _ := os.ReadDir(dir)
+	if string(after) != string(before) || len(now) != len(left) {
+		t.Errorf("a failed save changed the folder: %d bytes, %v", len(after), now)
+	}
+}
+
+func TestTail(t *testing.T) {
+	var all strings.Builder
+	var end tail
+	for _, n := range []int{10, 5000, 3000, 500, 9000, 1, 8192, 7} {
+		p := strings.Repeat(string(rune('a'+n%26)), n)
+		all.WriteString(p)
+		end.Write([]byte(p))
+		want := all.String()
+		want = want[max(0, len(want)-tailSize):]
+		if string(end) != want {
+			t.Fatalf("after %d bytes the end is not the last %d", n, len(want))
+		}
+	}
+}
+
+// BenchmarkSaveImages saves a 64 MB archive, plain and gzip'd: what it allocates must not grow with it.
+func BenchmarkSaveImages(b *testing.B) {
+	const size = 64 << 20
+	piece := make([]byte, 1<<20)
+	for i := range piece[:len(piece)/2] { // half of it does not compress
+		piece[i] = byte(i * i >> 7)
+	}
+	useEngine(b, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for n := 0; n < size; n += len(piece) {
+			w.Write(piece)
+		}
+	}))
+	for _, name := range []string{"a.tar", "a.tar.gz"} {
+		b.Run(name, func(b *testing.B) {
+			b.SetBytes(size)
+			b.ReportAllocs()
+			to := filepath.Join(b.TempDir(), name)
+			for i := 0; i < b.N; i++ {
+				if err := SaveImages(context.Background(), []string{"a:1"}, to, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

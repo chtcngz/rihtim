@@ -2905,6 +2905,12 @@ const I18N_TR = {
   "{0} services start after the images.": "İmajlardan sonra {0} servis başlatılacak.",
   "{0} services, next": "{0} servis, sırada",
   "{0} started": "{0} servis başladı",
+
+  // Offline bundle of images (Configuration > Export)
+  "Export images…": "İmajları dışa aktar…",
+  "Every image the workspace runs in one .tar.gz, for a computer that cannot pull them": "Çalışma alanının çalıştırdığı tüm imajlar tek bir .tar.gz içinde, imaj çekemeyen bir bilgisayar için",
+  "Import images…": "İmajları içe al…",
+  "Load such an archive here: its images are named as the workspace asks for them": "Böyle bir arşivi buraya yükle: imajları çalışma alanının beklediği adlarla etiketlenir",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

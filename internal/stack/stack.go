@@ -830,6 +830,28 @@ func imagesOf(c *config.Config, svcs []*config.Service, generated bool) []string
 	return out
 }
 
+// Images are every image the workspace runs, for an offline bundle: its services' that are on
+// (pulled, or built here), the gateway's and the switch's.
+func (s *Stack) Images() ([]string, error) {
+	c, st, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	var on []*config.Service
+	var built []string
+	for _, svc := range c.Services {
+		if !generate.Enabled(svc, st) {
+			continue
+		}
+		if svc.Build != nil {
+			built = append(built, generate.ImageOf(c, svc))
+		} else {
+			on = append(on, svc)
+		}
+	}
+	return append(imagesOf(c, on, true), built...), nil
+}
+
 // ensureImages gets the images through EnsureImage (nothing where it is not set), one after the
 // other: the first that cannot be had stops the start, as compose would.
 func ensureImages(ctx context.Context, c *config.Config, out io.Writer, always bool, images []string) error {

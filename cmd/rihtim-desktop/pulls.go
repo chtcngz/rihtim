@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -161,4 +163,117 @@ func (a *App) PullPlan(image string) (pull.Plan, error) {
 		return pull.Plan{}, errors.New("no image")
 	}
 	return a.pulls.Plan(image), nil
+}
+
+// ExportWorkspaceImages writes every image the open workspace runs into one archive the developer
+// picks (.tar.gz), for a computer that cannot pull them. It answers the task's id ("": none chosen).
+func (a *App) ExportWorkspaceImages() (string, error) {
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return "", err
+	}
+	images, err := s.Images()
+	if err != nil {
+		return "", err
+	}
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           i18n.T("Export the workspace's images"),
+		DefaultFilename: c.Project + "-images.tar.gz",
+		Filters:         []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return a.startTask("Export the images of "+c.Project, "", true, func(ctx context.Context, out *eventWriter) error {
+		return a.exportImages(ctx, images, path, out)
+	})
+}
+
+func (a *App) exportImages(ctx context.Context, images []string, path string, out io.Writer) error {
+	cl := a.activeClient()
+	if cl == nil {
+		return errors.New("Docker is not reachable")
+	}
+	fmt.Fprintf(out, "Writing %d images to %s\n", len(images), path)
+	saved, missing, err := pull.SaveBundle(ctx, cl, images, path, told(out))
+	for _, m := range missing {
+		fmt.Fprintf(out, "Left out (not on this engine: start or pull the workspace first): %s\n", m)
+	}
+	if err != nil {
+		return err
+	}
+	for _, im := range saved {
+		fmt.Fprintln(out, "Saved", im)
+	}
+	if info, err := os.Stat(path); err == nil {
+		fmt.Fprintf(out, "%s: %s. Import it on the other computer: Configuration → Export → Import images.\n", path, docker.FormatBytes(info.Size()))
+	}
+	return nil
+}
+
+// ImportWorkspaceImages loads an archive of images (ExportWorkspaceImages', or docker save's) and
+// names what it held as the images the open workspace runs. It answers the task's id.
+func (a *App) ImportWorkspaceImages() (string, error) {
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return "", err
+	}
+	images, err := s.Images()
+	if err != nil {
+		return "", err
+	}
+	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   i18n.T("The images archive to import"),
+		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return a.startTask("Import images into "+c.Project, "", true, func(ctx context.Context, out *eventWriter) error {
+		return a.importImages(ctx, images, path, out)
+	})
+}
+
+func (a *App) importImages(ctx context.Context, images []string, path string, out io.Writer) error {
+	cl := a.activeClient()
+	if cl == nil {
+		return errors.New("Docker is not reachable")
+	}
+	fmt.Fprintf(out, "Loading %s\n", path)
+	got, err := pull.LoadBundle(ctx, cl, images, path, told(out))
+	if err != nil {
+		return err
+	}
+	for _, im := range images {
+		if ref, ok := got.Found[im]; ok {
+			if ref == im {
+				fmt.Fprintln(out, "Loaded", im)
+			} else {
+				fmt.Fprintf(out, "Loaded %s (from %s)\n", im, ref)
+			}
+		}
+	}
+	for _, o := range got.Other {
+		fmt.Fprintln(out, "Also in the archive:", o)
+	}
+	if len(got.Missing) > 0 {
+		return fmt.Errorf("the archive does not hold %s: those are pulled when the workspace starts", strings.Join(got.Missing, ", "))
+	}
+	return nil
+}
+
+// activeClient is the active engine's client, nil where there is none (or no context manager yet).
+func (a *App) activeClient() *docker.Client {
+	if a.contexts == nil {
+		return nil
+	}
+	return a.contexts.ActiveClient()
 }
