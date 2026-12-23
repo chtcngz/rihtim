@@ -191,7 +191,7 @@ A running PostgreSQL, Redis or Kafka service has an **Open datacc** / **Open Rı
 | Redis / Valkey | datacc | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
 | Kafka / Redpanda | Rıhtım Kafka (built in, see above) | the listener other containers use, or the `localhost` one where it is the only one (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`): `PLAINTEXT`, or `SASL_PLAINTEXT` with `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` (login from the listener's JAAS config, `user_<name>` entries, or bitnami's `KAFKA_CLIENT_USERS`/`KAFKA_CLIENT_PASSWORDS`) |
 
-**PostgreSQL and Redis together.** datacc opens both engines at once: a PostgreSQL's datacc also connects to the workspace's running Redis (and a Redis' to its PostgreSQL), so datacc's engine switch goes from one to the other in the same panel. The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of each kind the first by name is taken, and only one the tool can reach on that network.
+**PostgreSQL and Redis together.** datacc opens both engines at once: a PostgreSQL's datacc also connects to the workspace's running Redis (and a Redis' to its PostgreSQL), so datacc's engine switch goes from one to the other in the same panel. It opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of each kind the first by name is taken, and only one the tool can reach on that network.
 
 ### Logins found in the workspace
 

@@ -50,6 +50,9 @@ func TestDataccOpensTheWorkspacesOtherEngine(t *testing.T) {
 	if e["PG_HOST"] != "shop-db-1" || e["PG_PASSWORD"] != "pw" {
 		t.Fatalf("its own PostgreSQL: %v", e)
 	}
+	if e["DEFAULT_ENGINE"] != "postgres" {
+		t.Fatalf("opens with %q", e["DEFAULT_ENGINE"])
+	}
 	// The first Redis by name; the stopped one and the second PostgreSQL left out.
 	if e["REDIS_HOST"] != "shop-cache-1" || e["REDIS_PASSWORD"] != "hunter2" || e["REDIS_PORT"] != "6379" {
 		t.Fatalf("its Redis: %v", e)
@@ -71,6 +74,10 @@ func TestRedisDataccGetsThePostgres(t *testing.T) {
 	e := envOf2(eng.specs[0])
 	if e["REDIS_HOST"] != "shop-db-1" || e["PG_HOST"] != "shop-db-1" || e["PG_USER"] != "shop" || e["PG_DATABASE"] != "shop" {
 		t.Fatalf("env %v", e)
+	}
+	// Both are connected: it opens with the Redis, the service that was opened.
+	if e["DEFAULT_ENGINE"] != "redis" {
+		t.Fatalf("opens with %q", e["DEFAULT_ENGINE"])
 	}
 	if len(s.Companions) != 1 {
 		t.Fatalf("companions %v", s.Companions)
