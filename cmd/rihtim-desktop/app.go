@@ -28,6 +28,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/lab"
 	"github.com/chtcngz/rihtim/internal/natsstudio"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
@@ -43,6 +44,7 @@ type App struct {
 	// The logins found that a NATS refused (NATSOpenFound).
 	natsRefusals explorer.Refusals
 	natsStudio   natsstudio.Manager
+	chaos        lab.Chaos
 	ctx          context.Context
 
 	mu       sync.Mutex
@@ -142,6 +144,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
 		a.natsStudio.Close("")
+		go a.chaos.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
 			go a.explorers.CloseAll()
@@ -188,6 +191,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	a.stopWatch()
+	a.chaos.Close()
 	// A stream deletion that is under way is finished or undone first.
 	a.natsStudio.Shutdown(5 * time.Second)
 	closeAllHostTerminals()
@@ -276,6 +280,8 @@ func (a *App) open(root string) error {
 	a.mu.Unlock()
 	if changed {
 		a.closeKafkaAgents()
+		a.chaos.Close()
+		lab.CleanChaos(s.Store.Dir())
 	}
 	saveSettings(settings)
 	_ = workspaces.Add("", s.Root, true)
@@ -1637,6 +1643,7 @@ func runningOf(ctx context.Context, d workspaces.Deletion) []string {
 // closeWorkspace closes the open workspace: its running tasks are stopped, and no workspace is
 // open after it.
 func (a *App) closeWorkspace() {
+	a.chaos.Close()
 	a.natsStudio.Close("")
 	a.mu.Lock()
 	for _, t := range a.tasks {
