@@ -49,7 +49,7 @@ func override(v any) tagged { return tagged{"!override", escapeDollars(v)} }
 
 // Override renders the override file of a compose workspace.
 func Override(c *config.Config, st state.State, gatewayHash, switchHash string) (string, []string, error) {
-	var warnings []string
+	warnings := SharedRouteWarnings(c, st)
 	enabled := map[string]bool{}
 	for _, s := range c.Services {
 		enabled[s.Name] = Enabled(s, st)

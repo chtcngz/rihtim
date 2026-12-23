@@ -889,7 +889,34 @@ func (c *Config) fromModel(m *composeModel, settings map[string]*ServiceSettings
 	if len(errs) > 0 {
 		return fmt.Errorf("%s:\n  %s", FileName, strings.Join(errs, "\n  "))
 	}
+	c.Notes = append(c.Notes, sharedRouteNotes(c.Services)...)
 	return nil
+}
+
+// sharedRouteNotes tell of the services whose Traefik routers have the same path prefix: the
+// gateway sends it to one of them at a time (generate.RouteOrder).
+func sharedRouteNotes(services Services) []string {
+	byRoute := map[string][]string{}
+	labels := map[string]bool{}
+	var order []string
+	for _, s := range services {
+		if s.Route == "" {
+			continue
+		}
+		if byRoute[s.Route] == nil {
+			order = append(order, s.Route)
+		}
+		byRoute[s.Route] = append(byRoute[s.Route], s.Name)
+		labels[s.Route] = labels[s.Route] || s.RouteOfLabels()
+	}
+	var notes []string
+	for _, r := range order {
+		if names := byRoute[r]; len(names) > 1 && labels[r] {
+			notes = append(notes, fmt.Sprintf("%s have the same route, %s: the gateway sends it to the one that is on (its profile, or the service itself). To run them together, give one of them another route in %s (services.<name>.route).",
+				strings.Join(names, ", "), r, FileName))
+		}
+	}
+	return notes
 }
 
 // GroupOfFile is a service's group by the file it is written in: core for the main file's, else

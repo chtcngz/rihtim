@@ -86,6 +86,71 @@ func Enabled(s *config.Service, st state.State) bool {
 	return s.IsEnabled()
 }
 
+// RouteOrder are the services with a route in the order they get it when several have the same one:
+// those that are on before those that are off, and a route rihtim.yaml gives before one of the
+// compose files' labels.
+func RouteOrder(c *config.Config, st state.State) []*config.Service {
+	var out []*config.Service
+	for _, s := range c.Services {
+		if s.Route != "" {
+			out = append(out, s)
+		}
+	}
+	rank := func(s *config.Service) int {
+		n := 0
+		if !Enabled(s, st) {
+			n += 2
+		}
+		if s.RouteOfLabels() {
+			n++
+		}
+		return n
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
+// RouteOwners is the service each route goes to, by route. A service that is off and has no port
+// on the developer's machine has nothing to send requests to: it owns its route only when no other
+// service can take it.
+func RouteOwners(c *config.Config, st state.State) map[string]string {
+	owners := map[string]string{}
+	order := RouteOrder(c, st)
+	for _, s := range order {
+		if owners[s.Route] == "" && (Enabled(s, st) || s.LocalPort != 0) {
+			owners[s.Route] = s.Name
+		}
+	}
+	for _, s := range order {
+		if owners[s.Route] == "" {
+			owners[s.Route] = s.Name
+		}
+	}
+	return owners
+}
+
+// SharedRouteWarnings name the services that are on at the same time with the same route (two
+// profiles of variants turned on together, say): only one of them gets it.
+func SharedRouteWarnings(c *config.Config, st state.State) []string {
+	on := map[string][]string{}
+	var routes []string
+	for _, s := range RouteOrder(c, st) {
+		if !Enabled(s, st) {
+			continue
+		}
+		if len(on[s.Route]) == 1 {
+			routes = append(routes, s.Route)
+		}
+		on[s.Route] = append(on[s.Route], s.Name)
+	}
+	var warnings []string
+	for _, r := range routes {
+		warnings = append(warnings, fmt.Sprintf("%s are on together with the same route, %s: the gateway sends it to %s only. Turn off the others (or their profile), or give them another route in %s",
+			strings.Join(on[r], ", "), r, on[r][0], config.FileName))
+	}
+	return warnings
+}
+
 // Write generates every file and returns warnings worth showing (a dependency on a service that is
 // off, say).
 // DockerSocket is the engine's socket on the host, mounted into the switch and Traefik as
@@ -482,15 +547,8 @@ func Caddyfile(c *config.Config, st state.State) string {
 		taken[s.Route] = true
 		routes = append(routes, route{s.Route, upstreams})
 	}
-	for _, s := range c.Services {
-		if Enabled(s, st) {
-			add(s, true)
-		}
-	}
-	for _, s := range c.Services {
-		if !Enabled(s, st) {
-			add(s, false)
-		}
+	for _, s := range RouteOrder(c, st) {
+		add(s, Enabled(s, st))
 	}
 	// The longest prefix first; the catch-all last.
 	sort.SliceStable(routes, func(i, j int) bool { return len(routes[i].path) > len(routes[j].path) })
