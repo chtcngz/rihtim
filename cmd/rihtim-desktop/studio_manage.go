@@ -29,7 +29,7 @@ func (a *App) studioScope(scope StudioScope) (*stack.Stack, *config.Config, erro
 	if active.Type != docker.ContextLocal || active.ID != scope.Context || s.Root != scope.Root {
 		return nil, nil, errors.New("open the original workspace on the local Docker engine")
 	}
-	cfg, err := config.Load(s.Root)
+	cfg, _, err := s.Load()
 	if err != nil {
 		return nil, nil, err
 	}

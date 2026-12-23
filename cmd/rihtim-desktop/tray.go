@@ -244,10 +244,14 @@ func (a *App) SetKeepInTray(on bool) {
 // --- the menu's actions ----------------------------------------------------------------------------
 
 // trayStart starts the stack, as Start all does: when ports it publishes are held by other
-// containers, the window comes and asks what to do.
+// containers, the window comes and asks what to do. A gateway that only moves to another port is told.
 func (a *App) trayStart() {
 	clashes, err := a.CheckStart()
-	if err == nil && len(clashes) == 0 {
+	moved := len(clashes) == 1 && clashes[0].Moves()
+	if err == nil && (len(clashes) == 0 || moved) {
+		if moved {
+			a.notify("tray-start", i18n.F("Port %d is in use", clashes[0].Port), i18n.F("The gateway starts on port %d instead.", clashes[0].Instead))
+		}
 		if _, err := a.Up(); err != nil {
 			a.notify("tray-start", i18n.T("Cannot start the stack"), firstLine(err.Error()))
 		}
