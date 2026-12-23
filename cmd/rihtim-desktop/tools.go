@@ -21,7 +21,7 @@ type PEMFile struct {
 
 // ChoosePEMFile asks for a certificate or key file and reads it (an empty path when cancelled).
 func (a *App) ChoosePEMFile(title string) (PEMFile, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: title,
 		Filters: []runtime.FileFilter{
 			{DisplayName: i18n.T("Certificates and keys (*.crt, *.pem, *.cer, *.key)"), Pattern: "*.crt;*.pem;*.cer;*.key"},

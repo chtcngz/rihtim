@@ -57,7 +57,7 @@ func (a *App) ReplaceFile(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	from, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("The file to put in its place")})
+	from, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("The file to put in its place")})
 	if err != nil || from == "" {
 		return false, err
 	}

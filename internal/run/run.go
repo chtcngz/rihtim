@@ -132,6 +132,7 @@ func Stream(ctx context.Context, dir string, out io.Writer, name string, args ..
 	cmd.Dir = dir
 	cmd.Stdout = out
 	cmd.Stderr = out
+	EndTree(cmd)
 	if err := cmd.Run(); err != nil {
 		return Error(name, args, err, "")
 	}

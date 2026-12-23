@@ -196,7 +196,7 @@ function pruneSections(what) {
   const out = [];
   const sec = (title, items, note) => out.push({ title, items, note, total: items.reduce((a, i) => a + (i.size || 0), 0) });
   const stoppedRows = () => pvStopped().map((c) => ({ name: c.service || c.name, sub: `${c.name}${c.project ? " · " + c.project : ""} · ${c.status}`, size: c.sizeRw || 0 }));
-  const imgRow = (im) => ({ name: im.dangling ? `<none> ${shortId(im.id)}` : imageName(im), sub: im.since, size: im.unique });
+  const imgRow = (im) => ({ name: im.dangling ? `<none> ${shortId(im.id)}` : imageName(im), sub: imageAge(im), size: im.unique });
   const cache = (dk.df || []).find((u) => u.type === "Build Cache");
   const cacheRow = () => cache && cache.reclaimable > 0 ? [{ name: __("Build cache"), sub: `${cache.count} entr${cache.count === 1 ? "y" : "ies"}`, size: cache.reclaimable }] : [];
   const stoppedIds = new Set(pvStopped().map((c) => c.id));
@@ -232,7 +232,7 @@ function paintPrunePreview() {
     el.className = "modal-back";
     document.body.appendChild(el);
   }
-  const secs = PV.failed ? [] : pruneSections(PV.what);
+  const secs = PV.failed ? [] : PV.loading ? null : pruneSections(PV.what);
   const count = secs ? secs.reduce((a, s) => a + s.items.length, 0) : 0;
   const total = secs ? secs.reduce((a, s) => a + s.total, 0) : 0;
   const body = PV.failed ? `<div class="note warn">${__("Could not list what would be removed: {0}", esc(PV.failed))}</div>`
@@ -268,18 +268,35 @@ function closePrunePreview(ok) {
   if (r) r(ok);
 }
 
+// pruneLists reads what a clean-up is about to remove again: a list from minutes ago would show one
+// thing and remove another. Resolves to why it could not, or "".
+async function pruneLists(what) {
+  const has = (...kinds) => kinds.includes(what);
+  try {
+    await Promise.all([
+      (async () => { dk.containers = (await api().DockerContainers()) || []; })(),
+      has("images", "images-all", "volumes", "system") && (async () => {
+        if (dk.objectsLoading) await dk.objectsLoad; // it began before the click
+        await dkLoadObjects();
+        if (dk.objectsError) throw dk.objectsError;
+      })(),
+      has("networks", "system") && (async () => { dk.networks = (await api().DockerNetworks()) || []; })(),
+      has("build-cache", "system") && (async () => { dk.df = (await api().DockerDiskUsage()) || []; })(),
+    ]);
+  } catch (e) { return String(e) || __("Docker did not answer"); }
+  return pruneSections(what) ? "" : __("Docker did not answer");
+}
+
 // confirmPrune shows what a clean-up removes and resolves to true when the developer goes ahead.
 function confirmPrune(what, title, text) {
   if (PV.resolve) closePrunePreview(false);
   return new Promise((resolve) => {
-    Object.assign(PV, { resolve, what, title, text, failed: "" });
+    Object.assign(PV, { resolve, what, title, text, failed: "", loading: true });
     paintPrunePreview();
-    const loads = [];
-    if (["images", "images-all", "volumes", "system"].includes(what) && !dk.objects) loads.push(dkLoadObjects());
-    if (["networks", "system"].includes(what) && !dk.networks) loads.push(dkLoadNetworks());
-    if (["build-cache", "system"].includes(what) && !dk.df) loads.push(dkLoadDf(true));
-    if (loads.length) Promise.all(loads).then(() => {
-      if (PV.what === what && !pruneSections(what)) PV.failed = dk.objectsError || dk.error || __("Docker did not answer");
+    pruneLists(what).then((failed) => {
+      if (PV.resolve !== resolve) return; // closed in the meantime
+      PV.failed = failed;
+      PV.loading = false;
       paintPrunePreview();
     });
   });

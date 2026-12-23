@@ -193,7 +193,7 @@ func (a *App) BackupArchives(volume string) []backup.BackupArtifact {
 
 // ChooseBackupArchive asks for a .tar.gz backup file to restore into volume ("" when cancelled).
 func (a *App) ChooseBackupArchive(volume string) (string, error) {
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:            i18n.F("Backup to restore into %s", volume),
 		DefaultDirectory: backup.DefaultBackupDir(),
 		Filters:          []runtime.FileFilter{{DisplayName: i18n.T("Volume backups (*.tar.gz)"), Pattern: "*.tar.gz;*.tgz"}},

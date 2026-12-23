@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -81,20 +79,20 @@ func (w *watcher) tick() {
 			w.beforeOutage = w.last
 		}
 		if w.failed++; w.failed >= 2 {
-			runtime.EventsEmit(w.app.ctx, "status:error", err.Error())
+			emit(w.app.ctx, "status:error", err.Error())
 		}
 		return
 	}
 	if w.failed >= 2 {
 		// Docker answers again: the banner goes.
-		runtime.EventsEmit(w.app.ctx, "status:ok")
+		emit(w.app.ctx, "status:ok")
 	}
 	w.failed = 0
-	runtime.EventsEmit(w.app.ctx, "status", services, s.Root)
+	emit(w.app.ctx, "status", services, s.Root)
 	if w.factsDue || time.Since(w.factsAt) >= factsEvery {
 		w.factsDue = false
 		w.factsAt = time.Now()
-		runtime.EventsEmit(w.app.ctx, "facts", s.Facts(ctx))
+		emit(w.app.ctx, "facts", s.Facts(ctx))
 	}
 	w.app.trayServices(s.Root, services)
 	current := map[string]stack.ServiceStatus{}
@@ -217,7 +215,7 @@ func (w *watcher) configChanged(s *stack.Stack) {
 	}
 	if stamp != w.stamp {
 		w.stamp = stamp
-		runtime.EventsEmit(w.app.ctx, "config:changed", stamp)
+		emit(w.app.ctx, "config:changed", stamp)
 	} else if !w.pending {
 		return
 	}

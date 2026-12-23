@@ -603,7 +603,12 @@ func (c *Client) ContainersFilteredAPI(ctx context.Context, withSize bool, filte
 		SizeRw     int64 `json:"SizeRw"`
 		SizeRootFs int64 `json:"SizeRootFs"`
 	}
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &raw); err != nil {
+	// The engine refuses the whole list when a container goes while it is read: it is asked again.
+	err := c.DoJSON(ctx, http.MethodGet, path, nil, &raw)
+	for try := 1; try < 4 && err != nil && strings.Contains(err.Error(), "No such container"); try++ {
+		err = c.DoJSON(ctx, http.MethodGet, path, nil, &raw)
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -986,10 +991,10 @@ func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 	for _, im := range raw.Images {
 		repo, tag := "<none>", "<none>"
 		if len(im.RepoTags) > 0 && im.RepoTags[0] != "<none>:<none>" {
-			r, t, ok := strings.Cut(im.RepoTags[0], ":")
-			repo = r
-			if ok {
-				tag = t
+			// The last colon: a registry's name can have one too (localhost:5000/web:1).
+			repo = im.RepoTags[0]
+			if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
+				repo, tag = repo[:i], repo[i+1:]
 			}
 		}
 		dangling := repo == "<none>" && tag == "<none>"
@@ -1019,6 +1024,9 @@ func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 			Containers: im.Containers,
 			Dangling:   dangling,
 		})
+		if len(im.RepoTags) > 1 {
+			obj.Images[len(obj.Images)-1].Tags = im.RepoTags
+		}
 	}
 	if raw.LayersSize > 0 {
 		imgTotal = raw.LayersSize
@@ -1028,9 +1036,10 @@ func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 	var ctrActive int
 	for _, ct := range raw.Containers {
 		ctrTotal += ct.SizeRw
-		if strings.EqualFold(ct.State, "running") {
+		switch strings.ToLower(ct.State) {
+		case "running", "paused", "restarting": // a clean-up leaves them
 			ctrActive++
-		} else {
+		default:
 			ctrReclaim += ct.SizeRw
 		}
 	}
