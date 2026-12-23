@@ -34,6 +34,7 @@ func TestWhere(t *testing.T) {
 		{"a restarting container keeps an unrouted, unswitched service's port", ServiceStatus{Enabled: true, LocalPort: 1, Listening: true, Container: &Container{State: "restarting"}}, WhereRestarting},
 		{"paused", ServiceStatus{Enabled: true, Container: &Container{State: "paused"}}, WherePaused},
 		{"paused port belongs to Docker", ServiceStatus{Enabled: true, LocalPort: 1, Listening: true, Container: &Container{State: "paused"}}, WherePaused},
+		{"its route goes to another service: its container keeps running", ServiceStatus{Enabled: true, LocalPort: 1, Route: "/api", RouteTo: "other", Listening: true, Container: running}, WhereDocker},
 		{"killed", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 137}}, WhereDown},
 	}
 	for _, c := range cases {

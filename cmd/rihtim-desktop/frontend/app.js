@@ -2502,7 +2502,8 @@ function traefikHTML(s) {
   const t = state.traefik, ws = state.workspace || {}, info = t.data;
   const routeInfo = (name) => (info && info.routes || []).find((r) => r.service === name);
   const routes = state.services.filter((x) => x.route);
-  const target = (x) => x.where === "host" ? `<span class="tag host">${__("your machine :")}${x.localPort}</span>`
+  const target = (x) => x.routeTo ? `<span class="tag" title="${__("Several services have this route; the gateway sends it to the first that is on")}">${__("goes to {0}", esc(x.routeTo))}</span>`
+    : x.where === "host" ? `<span class="tag host">${__("your machine :")}${x.localPort}</span>`
     : x.where === "docker" ? `<span class="tag on">${__("container")}</span>` : `<span class="tag">${esc(WHERE[x.where] || x.where)}</span>`;
   const routers = info && info.routers || [];
   const mws = info && info.middlewares || [];

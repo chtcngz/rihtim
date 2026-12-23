@@ -1557,6 +1557,8 @@ const I18N_TR = {
   "generated": "üretildi",
   "gets": "alır:",
   "give the port your process listens on": "sürecinizin dinlediği portu verin",
+  "goes to {0}": "{0} servisine gider",
+  "Several services have this route; the gateway sends it to the first that is on": "Bu route birden fazla serviste var; ağ geçidi açık olan ilkine gönderir",
   "given for this workspace": "bu çalışma alanı için verildi",
   "half of {0} GB": "{0} GB'ın yarısı",
   "has": "",

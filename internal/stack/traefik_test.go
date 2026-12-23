@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,4 +76,51 @@ services:
 	if generate.Enabled(c.Service("worker"), st) {
 		t.Fatal("expected worker to be disabled when 0 profiles are active")
 	}
+}
+
+// Services of the compose files with the same Traefik rule: the Traefik tab and Trace name the one
+// the gateway sends the route to, and turning it off hands the route to the next.
+func TestSharedRouteFollowsTheServiceThatIsOn(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root := t.TempDir()
+	compose := "services:\n"
+	for _, n := range []string{"user-service", "user-service-ter"} {
+		compose += "  " + n + ":\n    image: busybox:1\n    labels:\n" +
+			"      - traefik.http.routers." + n + ".rule=PathPrefix(`/api/user`)\n" +
+			"      - traefik.http.services." + n + ".loadbalancer.server.port=8080\n"
+	}
+	for name, body := range map[string]string{
+		"compose.yaml": compose,
+		"rihtim.yaml":  "project: shared\ncompose:\n  files: [compose.yaml]\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		c, st, err := s.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var info TraefikInfo
+		traefikFiles(c, st, &info)
+		if len(info.Routes) != 1 || info.Routes[0].Service != want {
+			t.Errorf("routes %+v, want one, to %s", info.Routes, want)
+		}
+		if tr, err := s.Trace(info, "/api/user/1"); err != nil || tr.Service != want {
+			t.Errorf("trace goes to %q (%v), want %s", tr.Service, err, want)
+		}
+	}
+	check("user-service")
+	if _, err := state.NewStore(root).Update(func(st *state.State) { st.Enabled = map[string]bool{"user-service": false} }); err != nil {
+		t.Fatal(err)
+	}
+	check("user-service-ter")
 }

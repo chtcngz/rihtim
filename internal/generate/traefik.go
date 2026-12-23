@@ -320,15 +320,8 @@ func routesOf(c *config.Config, st state.State) []route {
 		taken[s.Route] = true
 		routes = append(routes, r)
 	}
-	for _, s := range c.Services {
-		if Enabled(s, st) {
-			add(s, true)
-		}
-	}
-	for _, s := range c.Services {
-		if !Enabled(s, st) {
-			add(s, false)
-		}
+	for _, s := range RouteOrder(c, st) {
+		add(s, Enabled(s, st))
 	}
 	sort.SliceStable(routes, func(i, j int) bool { return len(routes[i].path) > len(routes[j].path) })
 	return routes
