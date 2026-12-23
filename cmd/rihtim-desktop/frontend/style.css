@@ -2163,3 +2163,43 @@ table.dk-table td.net-users { white-space: normal; overflow-wrap: anywhere; }
   .lab-op { grid-template-columns: calc(66px * var(--fs)) minmax(0, 1fr); }
   .lab-op small { grid-column: 2; }
 }
+
+/* The test as it is wired: client, fault, service. */
+.lab-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); gap: 52px; align-items: center; margin-bottom: 16px; --wire: var(--border-hi); }
+.lab-line.live { --wire: var(--amber); }
+.lab-stop { position: relative; display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); overflow-wrap: anywhere; }
+.lab-stop > h3 { margin: 0; }
+.lab-stop > select { width: 100%; min-width: 0; }
+.lab-stop + .lab-stop::before { content: ""; position: absolute; right: calc(100% + 1px); top: 50%; width: 52px; border-top: 2px solid var(--wire); }
+.lab-stop + .lab-stop::after { content: ""; position: absolute; right: calc(100% + 1px); top: calc(50% - 4px); border: 5px solid transparent; border-left: 8px solid var(--wire); border-right: 0; }
+.lab-line.cut .lab-stop:last-child::before { border-top-style: dashed; opacity: .5; }
+.lab-line.cut .lab-stop:last-child::after { opacity: .5; }
+.lab-fault { background: var(--raised); border-color: var(--border-hi); }
+.lab-line.live .lab-fault { border-color: var(--amber); }
+.lab-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.lab-switch label { position: relative; cursor: pointer; }
+.lab-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.lab-switch span { display: block; padding: 4px 8px; border-radius: 4px; color: var(--muted); text-align: center; }
+.lab-switch input:checked + span { background: var(--border-hi); color: var(--text); font-weight: 600; }
+.lab-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lab-dial { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+.lab-stop .lab-dial > span { flex: 1; min-width: 0; }
+.lab-dial > input { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+.lab-dial > i { font-style: normal; font-size: calc(12px * var(--fs)); }
+.lab-stop .lab-dial > i { width: 38px; }
+.lab-dial:has(input:disabled) { opacity: .45; }
+@container (max-width: 859px) {
+  .lab-line { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .lab-stop + .lab-stop::before { right: auto; left: 28px; top: auto; bottom: calc(100% + 1px); width: 0; height: 26px; border-top: 0; border-left: 2px solid var(--wire); }
+  .lab-stop + .lab-stop::after { right: auto; left: 24px; top: auto; bottom: calc(100% + 1px); border: 5px solid transparent; border-top: 8px solid var(--wire); border-bottom: 0; }
+  .lab-line.cut .lab-stop:last-child::before { border-left-style: dashed; }
+}
+
+.lab-session { margin-bottom: 14px; }
+.lab-session strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.lab-session dl { display: grid; grid-template-columns: fit-content(35%) minmax(0, 1fr); gap: 5px 14px; margin: 10px 0; }
+.lab-session dt { min-width: 0; overflow-wrap: anywhere; }
+.lab-session dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.lab-session .lab-row { margin-bottom: 0; }
+.lab-session .lab-row > .btn { margin-left: auto; }
+.lab-panel .lab-dial > input:invalid { border-color: var(--red); }

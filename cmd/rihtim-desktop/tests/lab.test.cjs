@@ -138,3 +138,32 @@ test("the compared side names the table's column", () => {
   ctx.labEnvView({ panel: {}, find: node, services: [svc], svc });
   assert.equal(nodes["th[data-side]"].textContent, "IDE");
 });
+
+test("a chaos test offers the clients that can use its address", () => {
+  const db = { Name: "db", Ports: [15432], Inner: [5432], Links: [] };
+  const api = { Name: "api", Ports: [], Inner: [], Links: [{ Target: "db", Source: "env: DB_URL" }] };
+  const web = { Name: "web", Ports: [], Inner: [80], Links: [{ Target: "db", Source: "depends_on" }] };
+  const values = (svc) => plain(ctx.labClients([db, api, web], svc)).map((c) => c[0]);
+  // depends_on alone tells of no variable to lead to the test.
+  assert.deepEqual(values(db), ["", "ide:api", "docker:api", "docker:web"]);
+  assert.deepEqual(values(web), ["docker:db", "docker:api"]);
+  assert.deepEqual(values(api), []);
+  for (const s of [{}, { Client: "api" }, { Client: "web", Docker: true }]) assert.ok(values(db).includes(ctx.labClientOf(s)));
+});
+
+test("a fault is checked as the Go side checks it", () => {
+  const f = { Seconds: 30, DelayMS: 0, KiB: 0, Disconnect: false }, problem = (x) => ctx.labFaultProblem({ ...f, ...x });
+  for (const ok of [{ DelayMS: 1 }, { KiB: 1048576 }, { Disconnect: true }, { Seconds: 300, DelayMS: 10000 }]) assert.equal(problem(ok), "");
+  for (const bad of [{}, { DelayMS: NaN }, { DelayMS: 10001 }, { KiB: 1.5 }, { KiB: -1 }, { Seconds: 0, Disconnect: true }, { Seconds: 301, DelayMS: 1 }]) assert.notEqual(problem(bad), "");
+});
+
+test("the session tells how to go back before the address closes, and escapes names", () => {
+  const s = { Service: "db", Client: "<b>", Address: "127.0.0.1:4000", Target: "127.0.0.1:15432", File: "/w/.rihtim/chaos/x.env", Until: "2026-01-01T00:00:00Z" };
+  const on = ctx.labSessionView(s), over = ctx.labSessionView({ ...s, Until: "" });
+  assert.match(on, /data-stop/);
+  assert.doesNotMatch(on, /data-close|<b>/);
+  assert.match(over, /data-close/);
+  assert.match(over, /bağlantılar normal geçiyor/);
+  assert.match(over, /Adresi kapatmadan önce/);
+  assert.match(ctx.labSessionView({ ...s, File: "", Docker: true }), /konteynerinin içinde/);
+});

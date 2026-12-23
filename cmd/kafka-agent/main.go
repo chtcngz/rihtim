@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/fault"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
@@ -80,6 +81,13 @@ func withSeeds(opts []kgo.Opt, known kadm.BrokerDetails) []kgo.Opt {
 }
 
 func main() {
+	// The same image carries the chaos tests' relay (internal/lab): it is on every engine it is needed on.
+	if len(os.Args) == 3 && os.Args[1] == "relay" {
+		if err := fault.Run(context.Background(), os.Stdin, os.Stdout, os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	opts, err := options()
 	if err != nil {
 		log.Fatal(err)

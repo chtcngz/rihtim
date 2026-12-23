@@ -5,6 +5,17 @@ import "regexp"
 // tr is every Turkish text of the Go side, keyed by its English.
 var tr = map[string]string{
 	// The workspace tools (internal/lab, lab.go).
+	"Port %d is not one of %s's container":                                                               "%d portu %s konteynerinin portlarından biri değil",
+	"%s and %s share no Docker network":                                                                  "%s ile %s ortak bir Docker ağında değil",
+	"The test's relay did not start: %s":                                                                 "Testin aracı bağlantısı başlamadı: %s",
+	"Check the numbers of the test":                                                                      "Testin sayılarını kontrol edin",
+	"A chaos test is running, stop it first":                                                             "Bir kaos testi sürüyor, önce onu durdurun",
+	"The address of another chaos test is open, close it first":                                          "Başka bir kaos testinin adresi açık, önce onu kapatın",
+	"%s is set in host_env, so the test cannot lead it elsewhere":                                        "%s host_env içinde tanımlı, bu yüzden test onu başka yere yönlendiremez",
+	"%s cannot be led to the test alone: it names several addresses, or no port":                         "%s teste yönlendirilemiyor: birden çok adres içeriyor ya da port belirtmiyor",
+	"No variable of %s names this port of %s":                                                            "%s servisinin hiçbir değişkeni %s servisinin bu portunu göstermiyor",
+	"The environment of %s cannot be written as an env file: a value has several lines or quotes":        "%s ortamı env dosyası olarak yazılamıyor: bir değer birden çok satır ya da tırnak içeriyor",
+	"Docker is not running":                                                                              "Docker çalışmıyor",
 	"%s is not a service of this workspace":                                                              "%s bu çalışma alanının servisi değil",
 	"The process writes no report to %s in its container":                                                "Süreç, konteynerindeki %s dosyasına rapor yazmıyor",
 	"%s was restarted meanwhile, try again":                                                              "%s bu sırada yeniden başlatıldı, tekrar deneyin",
