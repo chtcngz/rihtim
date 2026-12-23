@@ -4,22 +4,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
-const { spawnSync } = require("node:child_process");
+const { hasBrowser, runPage } = require("./browser-page.cjs");
 
-const browser = process.env.NATS_BROWSER || [
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].find(fs.existsSync) || "";
 const load = name => fs.readFileSync(path.join(__dirname, "../frontend", name), "utf8");
 
-test("NATS Studio uses the login found in the workspace", {skip: !fs.existsSync(browser)}, t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rihtim-nats-login-"));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 20, retryDelay: 100}));
-  const fixture = path.join(dir, "page.html");
-  fs.writeFileSync(fixture, `<!DOCTYPE html><meta charset="utf-8"><style>${load("style.css")}</style><main id="main"></main><script>
+test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, async t => {
+  const page = `<!DOCTYPE html><meta charset="utf-8"><style>${load("style.css")}</style><main id="main"></main><script>
     const state = {view:"nats"}, $ = q => document.querySelector(q), __ = x => x, esc = x => String(x).replaceAll("<","&lt;"), loadingNote = () => "Loading";
     const calls = [];
     let list = [{name:"other",port:4300,id:"n0"},{name:"shop / nats",port:4222,id:"n1",workspace:true}], answer = "auth", late = null;
@@ -74,12 +65,9 @@ test("NATS Studio uses the login found in the workspace", {skip: !fs.existsSync(
       list = [list[1]]; answer = "";
       f = await open(); f.requestSubmit(); await wait();
       expect($(".ns-top"), "connected");
-      document.body.textContent = "LOGIN_OK";
+      return "LOGIN_OK";
     }
-    check().catch(e => document.body.textContent = "LOGIN_ERROR " + e.stack);
-    </script>`);
-  const res = spawnSync(browser, ["--headless", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--user-data-dir=" + path.join(dir, "profile"), "--virtual-time-budget=8000", "--dump-dom", pathToFileURL(fixture).href],
-    {windowsHide: true, encoding: "utf8", timeout: 30000, maxBuffer: 4 << 20});
-  assert.equal(res.status, 0, res.error?.message || res.stderr.slice(-500));
-  assert.ok(res.stdout.includes("<body>LOGIN_OK</body>"), res.stdout.slice(-900));
+    check().catch(e => "LOGIN_ERROR " + e.stack).then(text => fetch("/", {method: "POST", body: text}));
+    </script>`;
+  assert.equal(await runPage(t, page), "LOGIN_OK");
 });
