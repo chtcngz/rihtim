@@ -63,7 +63,7 @@ jobs:
       # them looks as green as one that ran them: without the images this step fails.
       - name: Images of the live tests
         run: |
-          for image in traefik:v3.6 node:22-bookworm-slim docker:27-cli docker:29.1.4-dind jaegertracing/all-in-one:1.76.0; do
+          for image in traefik:v3.6 node:22-bookworm-slim docker:27-cli docker:29.1.4-dind jaegertracing/all-in-one:1.76.0 nats:2.11-alpine nats:2.15.4-alpine; do
             docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" && continue
             # Docker Hub refuses at times: Google's mirror of it has the official images.
             mirror="mirror.gcr.io/$(case "$image" in */*) echo "$image" ;; *) echo "library/$image" ;; esac)"

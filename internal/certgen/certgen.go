@@ -1,6 +1,6 @@
 // Package certgen issues a certificate (and its new RSA key) signed by a root CA the user gives as a
-// certificate and key in PEM. Everything is done with Go's own crypto: no openssl or other program is
-// run, so it works the same on Windows, macOS and Linux.
+// certificate and key in PEM, or makes such a root. Everything is done with Go's own crypto: no
+// openssl or other program is run, so it works the same on Windows, macOS and Linux.
 package certgen
 
 import (
@@ -83,22 +83,16 @@ func issue(req Request, now time.Time) (*Result, error) {
 	if cn == "" && len(sans) == 0 {
 		return nil, errors.New("give a CN or at least one SAN")
 	}
-	if req.Days <= 0 {
-		return nil, errors.New("validity must be at least 1 day")
+	if err := req.checkDays(); err != nil {
+		return nil, err
 	}
-	if req.Days > MaxDays {
-		return nil, fmt.Errorf("validity can be at most %d days", MaxDays)
+	subject, err := req.subject(cn)
+	if err != nil {
+		return nil, err
 	}
-	c := strings.ToUpper(strings.TrimSpace(req.Country))
-	if c != "" && len(c) != 2 {
-		return nil, errors.New("C (country) must be a two-letter code, such as TR")
-	}
-	bits := req.KeyBits
-	if bits == 0 {
-		bits = 2048
-	}
-	if bits != 2048 && bits != 3072 && bits != 4096 {
-		return nil, errors.New("key size must be 2048, 3072 or 4096")
+	bits, err := req.keyBits(2048)
+	if err != nil {
+		return nil, err
 	}
 
 	var warnings []string
@@ -108,23 +102,13 @@ func issue(req Request, now time.Time) (*Result, error) {
 		warnings = append(warnings, "No SAN given: the CN was added as a SAN, since browsers ignore the CN.")
 	}
 	tmpl := &x509.Certificate{
-		Subject:               pkix.Name{CommonName: cn},
+		Subject:               subject,
 		NotBefore:             now.Add(-time.Minute),
 		NotAfter:              now.AddDate(0, 0, req.Days),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
 	}
-	set := func(dst *[]string, v string) {
-		if v = strings.TrimSpace(v); v != "" {
-			*dst = []string{v}
-		}
-	}
-	set(&tmpl.Subject.Organization, req.Organization)
-	set(&tmpl.Subject.OrganizationalUnit, req.OrganizationalUnit)
-	set(&tmpl.Subject.Country, c)
-	set(&tmpl.Subject.Province, req.Province)
-	set(&tmpl.Subject.Locality, req.Locality)
 	for _, s := range sans {
 		if err := addSAN(tmpl, s); err != nil {
 			return nil, err
@@ -139,12 +123,111 @@ func issue(req Request, now time.Time) (*Result, error) {
 	if ca.NotAfter.Before(now) {
 		warnings = append(warnings, "The root certificate has expired.")
 	}
+	key, err := newKey(tmpl, bits)
+	if err != nil {
+		return nil, err
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return nil, fmt.Errorf("signing: %w", err)
+	}
+	res, err := result(der, key, sans, warnings)
+	if err == nil && req.Chain {
+		res.Cert += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}))
+	}
+	return res, err
+}
+
+// IssueRoot makes a new RSA key and a root CA for it, which signs itself: what Issue then signs with.
+// The request's CA, SANs and chain are not used. Nothing is installed: whoever is to trust it adds
+// the certificate to their own store.
+func IssueRoot(req Request) (*Result, error) {
+	return issueRoot(req, time.Now())
+}
+
+func issueRoot(req Request, now time.Time) (*Result, error) {
+	cn := strings.TrimSpace(req.CommonName)
+	if cn == "" {
+		return nil, errors.New("give the root a CN: the name it is known by in a trust store")
+	}
+	if err := req.checkDays(); err != nil {
+		return nil, err
+	}
+	subject, err := req.subject(cn)
+	if err != nil {
+		return nil, err
+	}
+	bits, err := req.keyBits(4096)
+	if err != nil {
+		return nil, err
+	}
+	tmpl := &x509.Certificate{
+		Subject:               subject,
+		NotBefore:             now.Add(-time.Minute),
+		NotAfter:              now.AddDate(0, 0, req.Days),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	key, err := newKey(tmpl, bits)
+	if err != nil {
+		return nil, err
+	}
+	tmpl.AuthorityKeyId = tmpl.SubjectKeyId
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, fmt.Errorf("signing: %w", err)
+	}
+	return result(der, key, nil, nil)
+}
+
+func (req Request) checkDays() error {
+	if req.Days <= 0 {
+		return errors.New("validity must be at least 1 day")
+	}
+	if req.Days > MaxDays {
+		return fmt.Errorf("validity can be at most %d days", MaxDays)
+	}
+	return nil
+}
+
+func (req Request) keyBits(def int) (int, error) {
+	switch req.KeyBits {
+	case 0:
+		return def, nil
+	case 2048, 3072, 4096:
+		return req.KeyBits, nil
+	}
+	return 0, errors.New("key size must be 2048, 3072 or 4096")
+}
+
+func (req Request) subject(cn string) (pkix.Name, error) {
+	n := pkix.Name{CommonName: cn}
+	c := strings.ToUpper(strings.TrimSpace(req.Country))
+	if c != "" && len(c) != 2 {
+		return n, errors.New("C (country) must be a two-letter code, such as TR")
+	}
+	set := func(dst *[]string, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			*dst = []string{v}
+		}
+	}
+	set(&n.Organization, req.Organization)
+	set(&n.OrganizationalUnit, req.OrganizationalUnit)
+	set(&n.Country, c)
+	set(&n.Province, req.Province)
+	set(&n.Locality, req.Locality)
+	return n, nil
+}
+
+// newKey makes the certificate's key, and gives the certificate its serial and the key's id.
+func newKey(tmpl *x509.Certificate, bits int) (*rsa.PrivateKey, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
 		return nil, err
 	}
 	tmpl.SerialNumber = serial.Add(serial, big.NewInt(1))
-
 	key, err := rsa.GenerateKey(rand.Reader, bits)
 	if err != nil {
 		return nil, err
@@ -152,29 +235,23 @@ func issue(req Request, now time.Time) (*Result, error) {
 	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	ski := sha1.Sum(pub)
 	tmpl.SubjectKeyId = ski[:]
+	return key, nil
+}
 
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
-	if err != nil {
-		return nil, fmt.Errorf("signing: %w", err)
-	}
-	leaf, err := x509.ParseCertificate(der)
+func result(der []byte, key *rsa.PrivateKey, sans, warnings []string) (*Result, error) {
+	c, err := x509.ParseCertificate(der)
 	if err != nil {
 		return nil, err
 	}
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	if req.Chain {
-		certPEM = append(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})...)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	fp := sha256.Sum256(der)
 	return &Result{
-		Cert:        string(certPEM),
-		Key:         string(keyPEM),
-		Subject:     leaf.Subject.String(),
-		Issuer:      leaf.Issuer.String(),
-		Serial:      strings.ToUpper(leaf.SerialNumber.Text(16)),
-		NotBefore:   leaf.NotBefore.Format(time.RFC3339),
-		NotAfter:    leaf.NotAfter.Format(time.RFC3339),
+		Cert:        string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		Key:         string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		Subject:     c.Subject.String(),
+		Issuer:      c.Issuer.String(),
+		Serial:      strings.ToUpper(c.SerialNumber.Text(16)),
+		NotBefore:   c.NotBefore.Format(time.RFC3339),
+		NotAfter:    c.NotAfter.Format(time.RFC3339),
 		SANs:        sans,
 		Fingerprint: colonHex(fp[:]),
 		Warnings:    warnings,

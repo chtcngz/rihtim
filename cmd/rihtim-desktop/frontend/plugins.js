@@ -217,6 +217,11 @@ function paintExtensions(main = $("#main")) {
           <div class="dim">${__("Inspect gateway traffic in the current Traefik workspace.")}</div>
           <div class="row ext-acts"><button class="btn primary" id="open-studio" ${state.workspace?.gatewayKind === "traefik" ? "" : "disabled"}>${__("Open")}</button></div>
         </div>
+        <div class="ext-card installed">
+          <div class="ext-top"><span class="ext-name">NATS Studio</span><span class="tag">${__("Built in")}</span></div>
+          <div class="dim">${__("Inspect and manage NATS directly from Rıhtım.")}</div>
+          <div class="row ext-acts"><button class="btn primary" data-view="nats" aria-label="${__("Open NATS Studio")}">${__("Open")}</button></div>
+        </div>
         ${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
   main.querySelector("#open-studio").onclick = openTrafficStudio;

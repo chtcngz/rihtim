@@ -62,6 +62,12 @@ func (a *App) IssueCertificate(req CertRequest) (*certgen.Result, error) {
 	return certgen.Issue(r)
 }
 
+// IssueRootCertificate makes a new root CA and its key. Neither is written anywhere nor trusted by
+// this computer: the user saves them.
+func (a *App) IssueRootCertificate(req certgen.Request) (*certgen.Result, error) {
+	return certgen.IssueRoot(req)
+}
+
 // RootSubject reads the subject of a root certificate, to fill the form with.
 func (a *App) RootSubject(cert string) (*certgen.Subject, error) {
 	return certgen.ReadSubject(cert)
