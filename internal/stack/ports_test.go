@@ -70,12 +70,8 @@ func TestHeldServices(t *testing.T) {
 // A paused container still holds its ports: the clash names it (it can be stopped from the app), not
 // "a program on this computer"; and the workspace's own paused container is no clash at all.
 func TestPortClashesPausedContainer(t *testing.T) {
-	l, err := net.Listen("tcp", "0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	port := l.Addr().(*net.TCPAddr).Port
+	port, release := holdPort(t)
+	defer release()
 	ports := map[int]string{port: "traefik"}
 
 	for _, state := range []string{"running", "restarting", "paused"} {
