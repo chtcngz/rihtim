@@ -230,11 +230,21 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 
 ## Workspace Tools
 
-**Tools → Workspace Tools** reads the open workspace. It adds no container and changes no setting.
+**Tools → Workspace Tools** reads the open workspace and changes no setting of it.
 
 - **Dependency Map** shows what each service uses. A solid line is a `depends_on`; a dashed one is read from an environment variable that names the service (its `container_name` and network aliases count too). **Observe connections** samples once the TCP connections the selected container has open to the other services; short ones can be missed. It needs a Linux container with `cat`, a single replica and a network of its own.
 - **Environments** compares a service's configuration with its IDE environment, its running container, or another service. Values are never shown, only whether they are the same. Variables that come from the image itself (`PATH`…) are left out. The warnings are hints: a `*_HOST` that is `localhost`, a port that is no number.
 - **API Explorer** lists the endpoints of a service's OpenAPI 3 or Swagger 2 document (JSON, at the usual addresses of springdoc, Swashbuckle, ASP.NET Core, FastAPI, NestJS, swaggo) and sends requests to its port on `127.0.0.1`. The first request to a port asks, and one that changes data asks every time. Redirects are not followed; a request waits up to 30 seconds and a response is text of at most 2 MiB. HTTPS needs a certificate this computer trusts for `127.0.0.1` or `localhost`. The token, headers and history stay in memory.
+- **Chaos Test** shows how a client bears a slow or lost connection to a service. See below.
+
+**Chaos Test.** The test opens an address of its own on `127.0.0.1` that leads to the service. For 1–300 seconds the connections through it wait before they open, are held to a bandwidth, or are cut. The service, its container, its settings and its other clients are not touched, so there is nothing to restore in it.
+
+- **When the time is over**, or with **Stop the test**, the same address passes everything on as usual, open connections too: a client that uses it has its service back without a restart. It stays open so that the test can be repeated, until **Close the address**, another workspace or the end of Rıhtım. A client still pointed at a closed address cannot connect until it gets the service's own address back.
+- **Client run in the IDE:** Rıhtım writes `.rihtim/chaos/<client>.env`, the client's IDE environment with its references to the service's port leading to the test. Start the client with it, then test as often as you like. The file goes when the address closes; one left by a crash goes when the workspace is opened again. A variable set in `host_env`, one that names several addresses and a host with no port cannot be led to the test.
+- **Client in a container:** the address is inside the client's container (`127.0.0.1` there), for a program you point at it, such as one started with `docker exec`. What the container's own process uses stays as it is. A small helper container shares the client's network for it and ends with Rıhtım, after a crash too. Both services need one running container and a common network, on a Docker engine of this computer.
+- **By hand:** point any program on this computer at the address.
+- A delay is felt by new connections only, so a client with a connection pool may not feel it; the bandwidth and the cut reach open connections. A client that learns other addresses from the service (Kafka's brokers, a Redis cluster) goes around the test. With TLS, the certificate must be valid for `127.0.0.1`.
+- Traefik Studio's **Delays and errors** is another tool: a rule on the gateway for one HTTP route, which everyone who uses the route feels.
 
 **Live process report.** Changes a process makes to its environment after it starts are seen only if it reports them: let it write `/run/rihtim/environment.json` in its container, at least every 30 seconds while you compare. Write to a temporary file and rename it, and leave secrets out.
 

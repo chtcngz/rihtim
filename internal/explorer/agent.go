@@ -96,9 +96,22 @@ var agentFiles embed.FS
 
 var agentRef = regexp.MustCompile(`^rihtim\.local/kafka-agent:[a-f0-9]{64}$`)
 
+// AgentImage makes sure the engine has the agent's image, and names it: the chaos tests' relay is in
+// it too (internal/lab).
+func (m *Manager) AgentImage(ctx context.Context) (string, error) {
+	eng, err := m.Engine()
+	if err != nil {
+		return "", err
+	}
+	lock := m.loadLock(agentImage)
+	lock.Lock()
+	defer lock.Unlock()
+	return m.ensureAgent(ctx, eng, func() {})
+}
+
 // ensureAgent makes sure the engine has this version's agent, and drops the ones earlier versions
 // of Rıhtım left (one still running, another Rıhtım's, is kept by the engine).
-func (m *Manager) ensureAgent(ctx context.Context, eng Engine, s *session) (string, error) {
+func (m *Manager) ensureAgent(ctx context.Context, eng Engine, loading func()) (string, error) {
 	ref, err := agentVersion(m.agent)
 	if err != nil {
 		return "", err
@@ -106,7 +119,7 @@ func (m *Manager) ensureAgent(ctx context.Context, eng Engine, s *session) (stri
 	if eng.ImageExists(ctx, ref) {
 		return ref, nil
 	}
-	m.setPhase(s, PhaseImage, "Loading Rıhtım Kafka…")
+	loading()
 	f, err := m.agent.Open(agentArchive)
 	if err != nil {
 		return "", err

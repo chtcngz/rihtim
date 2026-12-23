@@ -278,3 +278,22 @@ func TestToolImagesAreTheOnesToPrepare(t *testing.T) {
 		t.Fatalf("%+v %v", ups, err)
 	}
 }
+
+// The chaos tests ask for the image alone, with no session; it is loaded once.
+func TestAgentImage(t *testing.T) {
+	eng := &fakeEngine{loads: agentTag("b")}
+	m, err := NewManager(func() (Engine, error) { return eng, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.agent = agentFS(t, "manifest.json", agentTag("b"))
+	for range 2 {
+		if ref, err := m.AgentImage(t.Context()); err != nil || ref != agentTag("b") {
+			t.Fatal(ref, err)
+		}
+	}
+	m.Engine = func() (Engine, error) { return nil, errors.New("no engine") }
+	if _, err := m.AgentImage(t.Context()); err == nil {
+		t.Fatal("an image without an engine")
+	}
+}

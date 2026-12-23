@@ -494,21 +494,25 @@ func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider
 	return env, names
 }
 
+// loadLock lets one load of an image go at a time.
+func (m *Manager) loadLock(image string) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.loading[image] == nil {
+		m.loading[image] = &sync.Mutex{}
+	}
+	return m.loading[image]
+}
+
 // ensureImage makes sure the engine has the tool's image: loaded from its archive, as it is read,
 // the first time; pulled only where there is no archive (an engine that is online).
 func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvider, s *session) (string, error) {
 	image, archive := p.ImageSpec()
-	m.mu.Lock()
-	lock := m.loading[image]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		m.loading[image] = lock
-	}
-	m.mu.Unlock()
+	lock := m.loadLock(image)
 	lock.Lock()
 	defer lock.Unlock()
 	if image == agentImage {
-		return m.ensureAgent(ctx, eng, s)
+		return m.ensureAgent(ctx, eng, func() { m.setPhase(s, PhaseImage, "Loading Rıhtım Kafka…") })
 	}
 	if eng.ImageExists(ctx, image) {
 		return image, nil

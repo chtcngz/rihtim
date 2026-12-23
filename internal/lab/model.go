@@ -1,6 +1,7 @@
 // Package lab reads a workspace for the desktop app's Workspace Tools: what uses what, how a
-// service's environments differ, and the HTTP API it serves on this machine. It changes nothing;
-// what it tells of an environment never holds a value.
+// service's environments differ, the HTTP API it serves on this machine, and how a client bears a
+// slow or cut connection to it. It changes nothing of the workspace; what it tells of an
+// environment never holds a value.
 package lab
 
 import (
@@ -23,6 +24,7 @@ type Service struct {
 	Name    string
 	Enabled bool
 	Ports   []int // the TCP ports of this machine it is configured on
+	Inner   []int // the ports its container listens on
 	Links   []Link
 	Env     []Variable // its container's against the one for the IDE
 }
@@ -47,6 +49,7 @@ func Inspect(c *config.Config, st state.State) Model {
 			Name:    s.Name,
 			Enabled: generate.Enabled(s, st),
 			Ports:   localPorts(c, s),
+			Inner:   append([]int{}, ports[s.Name]...),
 			Links:   links(s, docker, hosts, ports),
 			Env:     comparePairs(hosts, docker, stack.IDEValues(c, st, s)),
 		})

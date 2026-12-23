@@ -11,8 +11,8 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// The Workspace Tools (frontend/lab.js): the map, the environments and the API explorer. Each call
-// names the workspace its view shows, and is refused once another one is open.
+// The Workspace Tools (frontend/lab.js): the map, the environments, the API explorer and the chaos
+// tests. Each call names the workspace its view shows, and is refused once another one is open.
 
 // LabTarget is a service, and one of its ports on this machine for the API explorer.
 type LabTarget struct {
@@ -118,3 +118,48 @@ func (a *App) LabCall(t LabTarget, r lab.Request) (lab.Response, error) {
 	}
 	return lab.Call(a.ctx, t.Port, r)
 }
+
+// LabChaosStart begins a chaos test (lab.Chaos): the connections made through the address it gives
+// are slow or cut for a while. client is the service that uses it, "" for one pointed there by hand;
+// inside, both are containers and the port is the container's.
+func (a *App) LabChaosStart(t LabTarget, client string, inside bool, f lab.Fault) (lab.ChaosSession, error) {
+	c, st, err := a.labLoad(t.Root)
+	if err != nil {
+		return lab.ChaosSession{}, err
+	}
+	if !inside {
+		if err := a.labPort(t); err != nil {
+			return lab.ChaosSession{}, err
+		}
+	}
+	s, err := a.current()
+	if err != nil {
+		return lab.ChaosSession{}, err
+	}
+	w := lab.Workspace{Config: c, State: st, StateDir: s.Store.Dir(), Image: a.relayImage}
+	res, err := a.chaos.Start(a.ctx, w, lab.Way{Root: t.Root, Service: t.Service, Port: t.Port, Client: client, Docker: inside}, f)
+	if err != nil {
+		return res, err
+	}
+	if err := a.labStill(t.Root); err != nil {
+		a.chaos.Close()
+		return lab.ChaosSession{}, err
+	}
+	return res, nil
+}
+
+func (a *App) relayImage(ctx context.Context) (string, error) {
+	if a.explorers == nil {
+		return "", errors.New(i18n.T("Docker is not running"))
+	}
+	return a.explorers.AgentImage(ctx)
+}
+
+// LabChaos is the chaos test's address open now, with the test under way.
+func (a *App) LabChaos() lab.ChaosSession { return a.chaos.Session() }
+
+// LabChaosStop ends the test; what goes through its address goes on as usual.
+func (a *App) LabChaosStop() (lab.ChaosSession, error) { return a.chaos.Stop() }
+
+// LabChaosClose closes the address.
+func (a *App) LabChaosClose() { a.chaos.Close() }
