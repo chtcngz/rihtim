@@ -79,6 +79,11 @@ func TestMakeBusyStack(t *testing.T) {
 	if v.Level == Warn || v.CanStart || v.CanStop || v.Stack != "shop: Start the stack…" {
 		t.Fatalf("busy %+v", v)
 	}
+	// A start can be ended before anything runs; a stop under way cannot be stopped.
+	v = Make(Input{Workspace: "shop", Read: true, Busy: "Start the stack", Starting: true})
+	if v.CanStart || !v.CanStop {
+		t.Fatalf("starting %+v", v)
+	}
 }
 
 func TestMakeDockerDown(t *testing.T) {

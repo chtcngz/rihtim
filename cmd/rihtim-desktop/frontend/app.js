@@ -150,6 +150,16 @@ const servicesSkeleton = () => `<div class="skel-list" aria-label="${__("Loading
 const gatewayName = () => (state.services.find((s) => s.gateway) || { name: "gateway" }).name;
 const busy = (name) => state.tasks.some((t) => t.running && (t.service === name || t.service === "*"));
 
+// What is being started in the open workspace: Stop ends it first instead of waiting for it (the
+// backend's yields). name: of that service, "*": anything.
+const startsUnderWay = (name = "*") => state.tasks.filter((t) => t.running && t.starts && t.root === ((state.workspace || {}).root || "")
+  && (name === "*" || t.service === name));
+// Stop is refused: a task holds the service (the stack) that Stop does not end.
+const stopBlocked = (name) => {
+  const ends = startsUnderWay(name);
+  return state.tasks.some((t) => t.running && (t.service === name || t.service === "*") && !ends.includes(t));
+};
+
 // Scopes busy spinners to the services an active task actually touches, leaving already-running
 // services calm during "Start the stack" and unaffected operations.
 function serviceBusy(s) {
@@ -437,9 +447,11 @@ function renderSidebar() {
   paintWatch(blocked);
   const restart = $("[data-action=restart-stack]");
   if (restart) restart.disabled = blocked || !state.services.some((s) => s.enabled);
-  down.disabled = blocked || !anyRunning;
+  // A start that hangs is ended with Stop, also before anything runs.
+  const starting = startsUnderWay().length > 0;
+  down.disabled = !ws || !!ws.error || stopBlocked("*") || !(anyRunning || starting);
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
-  down.title = anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
+  down.title = starting ? __("End the start and stop the stack, keeping its data") : anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
 }
 
 // The running docker compose watch, if any.
@@ -618,6 +630,9 @@ function serviceHeader(s) {
   const isBusy = busy(s.name);
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
+  // While the stack's start holds the service's buttons: a way out of it here too.
+  const held = startsUnderWay().find((t) => t.service === s.name || t.service === "*");
+  if (held) a.push(`<button class="btn danger" data-cancel="${esc(held.id)}" title="${esc(held.label || held.title)}">${IC.stop}${__("Cancel the start")}</button>`);
   if (s.where === "paused" && s.container?.id) {
     a.push(`<button class="btn primary" data-dk-act="unpause" data-id="${esc(s.container.id)}" ${isBusy ? "disabled" : ""}>${IC.play}${__("Resume")}</button>`);
   } else if (!s.generated) {
@@ -626,7 +641,7 @@ function serviceHeader(s) {
       for (const p of s.profiles || []) a.push(`<button class="btn" data-profile="${esc(p)}" ${busy("*") ? "disabled" : ""} title="${__("Every service of the profile")}">${__("Turn on profile {0}", esc(p))}</button>`);
     } else {
       const noContainerOps = isBusy || s.where === "host" || s.pinned;
-      if (running) a.push(`<button class="btn" data-op="stop" ${isBusy ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
+      if (running) a.push(`<button class="btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
       // Its own UI (datacc, Rıhtım Kafka) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
       if (running && typeof explorerButton === "function") {
         const dc = (typeof dk !== "undefined" && dk.containers || []).find((c) => c.id === s.container.id || c.id.startsWith(s.container.id));

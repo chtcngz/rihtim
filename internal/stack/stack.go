@@ -171,7 +171,7 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 			fmt.Fprintf(out, "Extensions taken off %s, so the stack can remove it\n", strings.Join(nets, ", "))
 		}
 	}
-	once := func(out io.Writer, env []string) error {
+	once := func(ctx context.Context, out io.Writer, env []string) error {
 		cmd := run.Command(ctx, "docker", full...)
 		cmd.Dir = s.Root
 		cmd.Stdout, cmd.Stderr = out, out
@@ -184,9 +184,11 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 		return nil
 	}
 	if len(args) > 0 && (args[0] == "up" || args[0] == "create" || args[0] == "start" || args[0] == "restart") {
-		return s.composeRetrying(ctx, c, out, once)
+		return s.composeRetrying(ctx, c, out, func(out io.Writer, env []string) error {
+			return withPatience(ctx, out, func(ctx context.Context, out io.Writer) error { return once(ctx, out, env) })
+		})
 	}
-	return once(out, nil)
+	return once(ctx, out, nil)
 }
 
 // CheckDocker tells whether Docker answers, in words a developer can act on.

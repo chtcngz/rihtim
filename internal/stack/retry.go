@@ -146,6 +146,10 @@ func (s *Stack) composeRetrying(ctx context.Context, c *config.Config, out io.Wr
 		if err == nil {
 			return nil
 		}
+		var stalled *stallError
+		if errors.As(err, &stalled) {
+			return err
+		}
 		text := tail.String() + "\n" + err.Error()
 		if MountDenied(text) {
 			return mountError(c, err)
