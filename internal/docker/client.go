@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -37,13 +38,14 @@ type Client struct {
 
 	sshMu     sync.Mutex
 	sshClient *ssh.Client
+	sshLogin  chan struct{} // held by the caller that is connecting
 
 	helperSweep sync.Once // log-size helpers left behind are removed once, see sweepHelpers
 }
 
 // NewClient constructs a Docker Engine API Client for the given context configuration.
 func NewClient(cfg DockerContext) *Client {
-	c := &Client{cfg: normalizeContext(cfg)}
+	c := &Client{cfg: normalizeContext(cfg), sshLogin: make(chan struct{}, 1)}
 	tr := &http.Transport{
 		MaxIdleConns: 16,
 		// Every request goes to one host: without this, Go keeps only 2 idle connections and the
@@ -222,8 +224,11 @@ func (c *Client) dialSSH(ctx context.Context, u *url.URL) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := sc.Dial("unix", remoteSock)
+	conn, err := c.openSSHStream(ctx, sc, remoteSock)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
 		// Stale pooled SSH client: drop and reconnect once.
 		c.sshMu.Lock()
 		if c.sshClient == sc {
@@ -235,12 +240,110 @@ func (c *Client) dialSSH(ctx context.Context, u *url.URL) (net.Conn, error) {
 		if err2 != nil {
 			return nil, err2
 		}
-		return sc.Dial("unix", remoteSock)
+		return c.openSSHStream(ctx, sc, remoteSock)
 	}
 	return conn, nil
 }
 
+const (
+	sshTimeout = 15 * time.Second // handshake, and opening a stream
+	sshProbe   = 3 * time.Second  // answer to a keepalive
+)
+
+// openSSHStream stops waiting when ctx ends. The connection is shared with other
+// streams, so it is only dropped when it no longer answers at all. That is asked
+// as soon as opening is slow: the HTTP transport goes on dialing after the request
+// that wanted it gave up, so ctx alone would end only at sshTimeout.
+func (c *Client) openSSHStream(ctx context.Context, sc *ssh.Client, sock string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
+	defer cancel()
+	slow := time.AfterFunc(sshProbe, func() { c.probeSSH(sc) })
+	defer slow.Stop()
+	conn, err := sc.DialContext(ctx, "unix", sock)
+	if err != nil {
+		if ctx.Err() != nil {
+			go c.probeSSH(sc)
+		}
+		return nil, err
+	}
+	pr, pw := io.Pipe()
+	go func() {
+		_, err := io.Copy(pw, conn)
+		pw.CloseWithError(err)
+	}()
+	return &sshStream{Conn: conn, r: pr}, nil
+}
+
+func (c *Client) probeSSH(sc *ssh.Client) {
+	stop := time.AfterFunc(sshProbe, func() { _ = sc.Close() })
+	_, _, err := sc.SendRequest("keepalive@openssh.com", true, nil)
+	if stop.Stop() && err == nil {
+		return
+	}
+	_ = sc.Close()
+	c.sshMu.Lock()
+	if c.sshClient == sc {
+		c.sshClient = nil
+	}
+	c.sshMu.Unlock()
+}
+
+// sshStream lets Close end a pending Read. An SSH channel alone waits for the
+// server to confirm the close, forever if the network is gone.
+type sshStream struct {
+	net.Conn
+	r *io.PipeReader
+}
+
+func (s *sshStream) Read(b []byte) (int, error) { return s.r.Read(b) }
+
+func (s *sshStream) Close() error {
+	_ = s.r.Close()
+	return s.Conn.Close()
+}
+
+// sshHostKeyAlgorithms asks the server for the kind of key known_hosts has. A
+// server offers several, and the library's default order would pick another one
+// and report it as changed. Certificates stay first, as in that order.
+func sshHostKeyAlgorithms(cb ssh.HostKeyCallback, addr string, remote net.Addr) []string {
+	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	if err != nil {
+		return nil
+	}
+	var ke *knownhosts.KeyError
+	if !errors.As(cb(addr, remote, probe), &ke) || len(ke.Want) == 0 {
+		return nil // unknown host: refused with any key
+	}
+	all := append(ssh.SupportedAlgorithms().HostKeys, ssh.InsecureAlgorithms().HostKeys...)
+	var certs, known, rest []string
+	for _, a := range all {
+		plain := a
+		if a == ssh.KeyAlgoRSASHA256 || a == ssh.KeyAlgoRSASHA512 {
+			plain = ssh.KeyAlgoRSA
+		}
+		switch {
+		case strings.Contains(a, "-cert-"):
+			certs = append(certs, a)
+		case slices.ContainsFunc(ke.Want, func(k knownhosts.KnownKey) bool { return k.Key.Type() == plain }):
+			known = append(known, a)
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return slices.Concat(certs, known, rest)
+}
+
+// ensureSSHClient returns the shared connection, made by one caller while the others wait: a screen
+// asks for many things at once, and a server turns away many logins at once (MaxStartups).
 func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, sshTimeout)
+	defer cancel()
+	select {
+	case c.sshLogin <- struct{}{}:
+		defer func() { <-c.sshLogin }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("ssh connect %s: %w", u.Host, ctx.Err())
+	}
 	c.sshMu.Lock()
 	if c.sshClient != nil {
 		sc := c.sshClient
@@ -286,7 +389,6 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 		User:            sshUser,
 		Auth:            auths,
 		HostKeyCallback: hostKeyCB,
-		Timeout:         15 * time.Second,
 	}
 
 	var d net.Dialer
@@ -294,7 +396,15 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 	if err != nil {
 		return nil, fmt.Errorf("ssh dial %s: %w", addr, err)
 	}
+	sshCfg.HostKeyAlgorithms = sshHostKeyAlgorithms(hostKeyCB, addr, rawConn.RemoteAddr())
+	stop := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, sshCfg)
+	if !stop() {
+		if err == nil {
+			_ = sshConn.Close()
+		}
+		err = ctx.Err() // not "use of closed network connection"
+	}
 	if err != nil {
 		_ = rawConn.Close()
 		return nil, fmt.Errorf("ssh handshake %s@%s: %w", sshUser, addr, err)
@@ -302,11 +412,6 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 	sc := ssh.NewClient(sshConn, chans, reqs)
 
 	c.sshMu.Lock()
-	if c.sshClient != nil {
-		c.sshMu.Unlock()
-		_ = sc.Close()
-		return c.sshClient, nil
-	}
 	c.sshClient = sc
 	c.sshMu.Unlock()
 	return sc, nil
