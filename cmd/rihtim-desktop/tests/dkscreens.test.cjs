@@ -473,3 +473,46 @@ test("a task that ends while the builds are read has them read once more", async
   await first;
   assert.equal(ctx.BD.builders.length, 2);
 });
+
+// --- a terminal in any image ----------------------------------------------------------------------------
+
+test("an image's terminal: its container waits, and what the image would have run is told", async () => {
+  const { ctx, calls, click } = screens({
+    DockerRun: () => ({ id: "c9" }),
+    DockerImageDefaults: () => ({ entrypoint: ["/app"], command: ["serve\u001b[2J"] }),
+  });
+  assert.ok(ctx.imageMenuHTML("reg.example.com:5000/team/app:1.0", false, "i1", "app").includes('data-mk-debug="reg.example.com:5000/team/app:1.0"'));
+  const opened = [];
+  ctx.openTerminal = async (...a) => opened.push(a);
+  await click({ mkDebug: "reg.example.com:5000/team/app:1.0" });
+  const spec = calls.find(([n]) => n === "DockerRun")[1];
+  assert.ok(spec.debug && /^debug-app-[0-9a-f]+$/.test(spec.name), spec.name);
+  assert.deepEqual(opened[0].slice(0, 2), ["c9", spec.name]);
+  // The image's control characters are not the terminal's.
+  assert.ok(opened[0][2].includes("/app serve [2J") && !opened[0][2].includes("\u001b[2J"));
+});
+
+test("an image that is pulled first: its terminal opens after the pull, not after one that failed", async () => {
+  let n = 0;
+  const { ctx, listeners, toasts } = screens({ DockerRun: () => ({ task: `t${++n}` }), DockerImageDefaults: () => { throw new Error("gone"); } });
+  listeners.DOMContentLoaded.forEach((cb) => cb());
+  const opened = [];
+  ctx.openTerminal = async (...a) => opened.push(a);
+  await ctx.runDebug({ image: "redis:7", name: "look" });
+  await ctx.runDebug({ image: "redis:8", name: "look2" });
+  assert.equal(opened.length, 0);
+  assert.equal(toasts.length, 2);
+  const done = async (t) => { listeners["event:task:done"].forEach((cb) => cb(t)); await new Promise((r) => setTimeout(r, 5)); };
+  await done({ id: "t2", title: "Run redis:8", error: "cancelled" });
+  assert.equal(opened.length, 0);
+  ctx.dk.containers = [container({ id: "c7", name: "look" })];
+  await done({ id: "t1", title: "Run redis:7" });
+  await done({ id: "t1", title: "Run redis:7" });
+  assert.deepEqual(opened.map((a) => a.slice(0, 2)), [["c7", "look"]]);
+});
+
+test("a terminal that does not open is said", async () => {
+  const { toasts, click } = screens({ DockerRun: () => { throw new Error("no space left"); } });
+  await click({ mkDebug: "redis:7" });
+  assert.ok(String(toasts[0][1]).includes("no space left") && toasts[0][2] === "error");
+});

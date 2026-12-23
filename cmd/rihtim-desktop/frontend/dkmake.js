@@ -215,7 +215,10 @@ async function runDebug(spec) {
 
 async function openDebugRun(container, name, image) {
   if (dk.modal) closeModalDk();
-  dkPoll();
+  await dkPoll();
+  // After a pull only its name is known; the terminal shows the id.
+  const made = (dk.containers || []).find((c) => c.name === container);
+  if (made) container = made.id;
   let own = "";
   try {
     const d = await api().DockerImageDefaults(image);

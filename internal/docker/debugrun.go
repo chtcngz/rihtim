@@ -26,7 +26,13 @@ const (
 	// toolsImage has a busybox that needs no library of the image it is put in.
 	toolsImage = "busybox:stable-musl"
 	toolsDir   = "/.rihtim/bin"
+
+	// waitSettle is how long a container is given to end, when what it waits with cannot run.
+	waitSettle = 300 * time.Millisecond
 )
+
+// errEnded is a container that was to wait and did not.
+var errEnded = errors.New("it does not stay up: neither its shell nor the tools for it can run on this engine")
 
 // waitScript waits with what the image has: sleep, tail, or the shell itself, reading an input that
 // never comes.
@@ -54,20 +60,17 @@ func (s RunSpec) waiting(tools bool) (map[string]any, error) {
 	return b, nil
 }
 
-// noShell tells that the engine did not find the first process in the image.
+// noShell tells that the engine could not start the image's shell: it is not there, or not for this
+// engine. The engine names what it could not start; an error about anything else is not about it.
 func noShell(err error) bool {
 	var refused *APIError
-	if !errors.As(err, &refused) {
-		return false
-	}
-	text := strings.ToLower(err.Error())
-	return strings.Contains(text, "no such file or directory") || strings.Contains(text, "not found") || strings.Contains(text, "not a directory")
+	return errors.As(err, &refused) && strings.Contains(refused.Error(), "/bin/sh")
 }
 
 // runWaiting makes and starts the spec's container without its program.
 func (c *Client) runWaiting(ctx context.Context, s RunSpec) (Created, error) {
 	made, err := c.startWaiting(ctx, s, false)
-	if err != nil && noShell(err) {
+	if err != nil && (noShell(err) || errors.Is(err, errEnded)) {
 		made, err = c.startWaiting(ctx, s, true)
 	}
 	return made, err
@@ -86,17 +89,24 @@ func (c *Client) startWaiting(ctx context.Context, s RunSpec, tools bool) (Creat
 	if err != nil {
 		return made, err
 	}
-	// A program of another architecture, or a shell that is not one, ends at once.
+	// A shell of another architecture, or one whose libraries are not there, ends at once.
 	select {
 	case <-ctx.Done():
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(waitSettle):
 	}
 	d, err := c.ContainerDetailsAPI(ctx, made.ID)
-	if err == nil && !d.Running {
-		c.removeMade(ctx, made.ID)
-		return Created{}, fmt.Errorf("%s does not stay up: its shell cannot run on this engine (another architecture?)", s.Image)
+	switch {
+	case ctx.Err() != nil:
+		err = ctx.Err()
+	case gone(err) || err == nil && !d.Running:
+		err = fmt.Errorf("%s: %w", s.Image, errEnded)
+	default:
+		return made, nil // it runs, or the engine did not say: the terminal will tell
 	}
-	return made, nil
+	if rmErr := c.removeMade(ctx, made.ID); rmErr != nil {
+		return Created{}, fmt.Errorf("%w (and its container could not be removed: %v)", err, rmErr)
+	}
+	return Created{}, err
 }
 
 // putTools copies busybox into a container that has not started yet.

@@ -44,6 +44,10 @@ func TestWaitingContainerThatFails(t *testing.T) {
 		"POST /containers/c1/start": {204, ""},
 		"GET /containers/c1/json":   {200, `{"Id":"c1","State":{"Running":false}}`},
 		"DELETE /containers/c1":     {204, ""},
+		// The tools are tried before giving up.
+		"GET /images/" + toolsImage + "/json": {200, `{}`},
+		"GET /containers/c1/archive":          {200, ""},
+		"PUT /containers/c1/archive":          {200, ""},
 	})
 	if _, err := RunContainer(context.Background(), RunSpec{Image: "app:1", Debug: true}); err == nil || !strings.Contains(err.Error(), "does not stay up") {
 		t.Errorf("err = %v", err)
@@ -133,7 +137,22 @@ func TestE2EDebugAnyImage(t *testing.T) {
 	if err != nil || c.DoJSON(ctx, "GET", "/info", nil, nil) != nil {
 		t.Skip("no Docker engine")
 	}
-	for image, label := range map[string]string{"alpine:3.20": debugOwn, "hello-world:latest": debugTools} {
+	// A shell that is there and cannot run (its library is not) is none either.
+	broken := fmt.Sprintf("rihtim-e2e-broken:%d", time.Now().UnixNano())
+	build := exec.Command("docker", "build", "-q", "-t", broken, "-")
+	build.Stdin = strings.NewReader("FROM alpine:3.20\nRUN rm /lib/ld-musl-*\nUSER 65532\n")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { exec.Command("docker", "rmi", "-f", broken).Run() })
+	for _, x := range []struct {
+		image, label string
+		autoRemove   bool
+	}{
+		{"alpine:3.20", debugOwn, false}, {"hello-world:latest", debugTools, false}, {"hello-world:latest", debugTools, true},
+		{broken, debugTools, false}, {broken, debugTools, true},
+	} {
+		image, label := x.image, x.label
 		if !c.ImageExists(ctx, image) {
 			if err := c.ImagePull(ctx, image, nil); err != nil {
 				t.Fatal(err)
@@ -141,7 +160,7 @@ func TestE2EDebugAnyImage(t *testing.T) {
 		}
 		name := fmt.Sprintf("rihtim-e2e-wait-%d", time.Now().UnixNano())
 		t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() })
-		made, err := RunContainer(ctx, RunSpec{Image: image, Name: name, Debug: true})
+		made, err := RunContainer(ctx, RunSpec{Image: image, Name: name, Debug: true, AutoRemove: x.autoRemove})
 		if err != nil {
 			t.Fatalf("%s: %v", image, err)
 		}
@@ -164,5 +183,52 @@ func TestE2EDebugAnyImage(t *testing.T) {
 			t.Errorf("%s: the shell does not answer", image)
 		}
 		s.Close()
+	}
+}
+
+// One removed when it stops is gone by the time it is looked at: that is not a container that waits.
+func TestWaitingContainerGoneAtOnce(t *testing.T) {
+	scripted(t, answers{
+		"POST /containers/create":   {201, `{"Id":"c1"}`},
+		"POST /containers/c1/start": {204, ""},
+	})
+	if made, err := RunContainer(context.Background(), RunSpec{Image: "app:1", Debug: true, AutoRemove: true}); err == nil {
+		t.Errorf("passed for one that waits: %+v", made)
+	}
+}
+
+// One cancelled while it starts is not left behind.
+func TestWaitingContainerCancelled(t *testing.T) {
+	got := scripted(t, answers{
+		"POST /containers/create":   {201, `{"Id":"c1"}`},
+		"POST /containers/c1/start": {204, ""},
+		"GET /containers/c1/json":   {200, `{"Id":"c1","State":{"Running":true}}`},
+		"DELETE /containers/c1":     {204, ""},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), waitSettle/2)
+	defer cancel()
+	if _, err := RunContainer(ctx, RunSpec{Image: "app:1", Debug: true}); err == nil {
+		t.Error("no error")
+	}
+	if last := (*got)[len(*got)-1]; last.method != "DELETE" {
+		t.Errorf("left behind: %+v", last)
+	}
+}
+
+func TestNoShell(t *testing.T) {
+	cases := map[string]bool{
+		`exec: "/bin/sh": stat /bin/sh: no such file or directory: unknown`: true,
+		"crun: executable file `/bin/sh` not found: No such file":           true,
+		"exec /bin/sh: exec format error":                                   true,
+		"network shop_default not found":                                    false,
+		"invalid mount config: /srv/site: no such file or directory":        false,
+	}
+	for text, want := range cases {
+		if got := noShell(&APIError{Status: 400, Message: text}); got != want {
+			t.Errorf("noShell(%q) = %v", text, got)
+		}
+	}
+	if noShell(fmt.Errorf("dial /bin/sh")) {
+		t.Error("not the engine's answer")
 	}
 }

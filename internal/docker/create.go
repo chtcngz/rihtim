@@ -368,11 +368,32 @@ func (c *Client) createStart(ctx context.Context, name string, body map[string]a
 	return Created{ID: made.ID, Warnings: made.Warnings}, nil
 }
 
-// removeMade removes a container that was just made, with its unnamed volumes.
+// removeMade removes a container that was just made, with its unnamed volumes, and returns once it is
+// gone: the engine may be removing it already (AutoRemove), and its name is taken until then.
 func (c *Client) removeMade(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	return c.DoJSON(ctx, http.MethodDelete, "/containers/"+id+"?force=1&v=1", nil, nil)
+	for {
+		err := c.DoJSON(ctx, http.MethodDelete, "/containers/"+id+"?force=1&v=1", nil, nil)
+		if gone(err) {
+			return nil
+		}
+		var refused *APIError
+		if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// gone tells that the engine does not have what was asked about.
+func gone(err error) bool {
+	var refused *APIError
+	return errors.As(err, &refused) && refused.Status == http.StatusNotFound
 }
 
 // HasImage tells whether the engine has the image. An engine that does not answer is an error, not a
