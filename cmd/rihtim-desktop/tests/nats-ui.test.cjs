@@ -298,7 +298,9 @@ test("NATS Studio browser navigation, permissions and exact preview", {skip: !fs
     }
     check().catch(e=>document.body.textContent="STUDIO_ERROR "+e.stack);
     </script>`);
-  const res=spawnSync(browser,["--headless","--no-first-run","--disable-background-networking","--disable-extensions","--user-data-dir="+path.join(dir,"profile"),"--virtual-time-budget=8000","--dump-dom",pathToFileURL(fixture).href],
+  // Ubuntu 24.04 (GitHub's runners) and root have no Chrome sandbox. The page is this test's own file.
+  const sandbox=process.platform==="linux"?["--no-sandbox"]:[];
+  const res=spawnSync(browser,[...sandbox,"--headless","--no-first-run","--disable-background-networking","--disable-extensions","--user-data-dir="+path.join(dir,"profile"),"--virtual-time-budget=8000","--dump-dom",pathToFileURL(fixture).href],
     {windowsHide:true,encoding:"utf8",timeout:30000,maxBuffer:4<<20});
   assert.equal(res.status,0,res.error?.message || res.stderr.slice(-500));
   assert.ok(res.stdout.includes("<body>STUDIO_OK</body>"),res.stdout.slice(-600));
