@@ -200,6 +200,7 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 
 `gateway.kind` supports `traefik` (default), `caddy` (legacy), or `none`:
 
+- `gateway.port` is the gateway's port on this computer (by default the one the project's Traefik publishes its `:80` on, otherwise 80). When it is held at a start, the gateway starts on the first free port from 8080 instead and Rıhtım warns you; it goes back at a later start of the whole stack, once the port is free. `rihtim.yaml` is not changed (the move is kept in `.rihtim/state.json`).
 - Rıhtım merges the project's static config with `gateway.static` and Rıhtım's providers into `.rihtim/generated/traefik/traefik.yml`.
 - If the project's Docker provider has no `constraints`, Rıhtım adds ``Label(`com.docker.compose.project`,`<project>`)`` to isolate it from other Compose projects.
 - The **switch** container polls each configured `local_port` every 2 seconds and updates the file-provider route live (no Traefik restart). When `switch: true`, it also stops the Docker container while your local process is running so consumer groups and background workers don't collide.

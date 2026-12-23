@@ -22,7 +22,7 @@ func (a *App) StudioReplay(root, project, contextID, method, path string) (int, 
 	if s.Root != root || a.contexts.ActiveID() != contextID {
 		return 0, errors.New("workspace or Docker context changed")
 	}
-	cfg, err := config.Load(root)
+	cfg, _, err := s.Load()
 	if err != nil || cfg.Project != project || cfg.Gateway.Kind != config.Traefik {
 		return 0, errors.New("Traefik workspace changed")
 	}

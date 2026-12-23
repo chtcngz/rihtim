@@ -35,13 +35,15 @@ var tr = map[string]string{
 	// Notifications.
 	"Rıhtım is still running": "Rıhtım hâlâ çalışıyor",
 	"It keeps watching the stack from the tray. Click its icon for the window; Quit Rıhtım is in its menu.": "Yığını sistem tepsisinden izlemeye devam ediyor. Pencere için simgesine tıklayın; Rıhtım'dan Çık menüsündedir.",
-	"Cannot start the stack": "Yığın başlatılamıyor",
-	"Cannot stop the stack":  "Yığın durdurulamıyor",
-	"%s failed":              "%s başarısız oldu",
-	"%s finished":            "%s bitti",
-	"Auto-prune freed %s":    "Otomatik temizlik %s boşalttı",
-	"Backup finished: %s":    "Yedekleme bitti: %s",
-	"%d volume(s) archived":  "%d birim arşivlendi",
+	"Cannot start the stack":                 "Yığın başlatılamıyor",
+	"Port %d is in use":                      "%d portu kullanımda",
+	"The gateway starts on port %d instead.": "Ağ geçidi bunun yerine %d portunda başlıyor.",
+	"Cannot stop the stack":                  "Yığın durdurulamıyor",
+	"%s failed":                              "%s başarısız oldu",
+	"%s finished":                            "%s bitti",
+	"Auto-prune freed %s":                    "Otomatik temizlik %s boşalttı",
+	"Backup finished: %s":                    "Yedekleme bitti: %s",
+	"%d volume(s) archived":                  "%d birim arşivlendi",
 
 	// File dialogs.
 	"A workspace: the folder with rihtim.yaml":                        "Bir çalışma alanı: rihtim.yaml içeren klasör",

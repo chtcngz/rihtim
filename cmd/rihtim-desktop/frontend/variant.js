@@ -134,6 +134,11 @@ document.addEventListener("keydown", (ev) => {
 async function startAll() {
   let clashes = [];
   try { clashes = (await api().CheckStart()) || []; } catch (e) { /* started as before */ }
+  // A program holds only the gateway's port: the gateway starts on another one, which is told, not asked.
+  if (clashes.length && clashes.every((c) => !c.containerId && c.instead)) {
+    toast(__("Port {0} is in use", clashes[0].port), __("A program on this computer holds it. The gateway starts on port {0} instead.", clashes[0].instead), "warn");
+    return stackTask("Up");
+  }
   if (!clashes.length) return stackTask("Up");
   const choice = await askPortClash(clashes);
   if (choice === "stop") return stackTask("UpStopping", [...new Set(clashes.map((c) => c.containerId).filter(Boolean))]);
@@ -155,6 +160,7 @@ function askPortClash(clashes) {
         <div class="sw-title"><span class="hi-icon">!</span><b>${__("{0} port{1} held", clashes.length, clashes.length > 1 ? "s" : "")}</b>
           <span class="dim">${__("· by {0}", holders.length ? holders.map(esc).join(", ") : __("other containers"))}</span></div>
         <p>${__("{0} publishes these ports; something else holds them. Its services that need them, and those that depend on them, cannot start until they are free. The others start.", me)}</p>
+        ${gatewayMoves(clashes)}
         <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", me)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
         </table>

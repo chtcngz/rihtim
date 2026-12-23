@@ -174,11 +174,8 @@ func (a *App) CheckStart() ([]PortClash, error) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	defer cancel()
-	project, ports, err := stack.HostPorts(s.Root)
-	if err != nil {
-		return nil, err
-	}
-	return portClashes(ctx, project, ports)
+	_, clashes, err := stack.StartClashes(ctx, s.Root)
+	return clashes, err
 }
 
 // UpStopping stops the containers given (those holding the ports), then starts the stack, as one task.
@@ -192,8 +189,4 @@ func (a *App) UpStopping(ids []string) (string, error) {
 		}
 		return s.Up(ctx, out)
 	})
-}
-
-func portClashes(ctx context.Context, project string, ports map[int]string) ([]PortClash, error) {
-	return stack.PortClashes(ctx, project, ports)
 }
