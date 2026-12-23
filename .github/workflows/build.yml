@@ -146,6 +146,8 @@ jobs:
         env:
           # Wails' file dialogs; its own CLI adds it.
           CGO_LDFLAGS: -framework UniformTypeIdentifiers
+          # The oldest macOS the app opens on, as Info.plist says. Without it that is the runner's own.
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           mkdir -p dist
           go run ./tools/kafkaimage
@@ -160,6 +162,11 @@ jobs:
           cp cmd/rihtim-desktop/icons/icon.icns "$app/Resources/icon.icns"
           sed "s/VERSION/${VERSION#v}/g" cmd/rihtim-desktop/icons/Info.plist > "$app/Info.plist"
           plutil -lint "$app/Info.plist"
+          # The linker signs the executable alone, which in a bundle counts as a broken signature: a
+          # downloaded app is then "damaged". An ad hoc one of the whole bundle is valid.
+          codesign --force --sign - dist/Rihtim.app
+          codesign --verify --strict --verbose=2 dist/Rihtim.app
+          vtool -show-build "$app/MacOS/rihtim-desktop" | tee /dev/stderr | grep -Eq "minos 12\.0$"
       - uses: actions/upload-artifact@v4
         if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
         with:
