@@ -352,7 +352,20 @@ type Objects struct {
 	BuildCache BuildCache `json:"buildCache"`
 }
 
+// GetObjects lists the engine's images and volumes; with none, the lists are empty and not nil (null
+// for the screens, which count them).
 func GetObjects(ctx context.Context) (Objects, error) {
+	o, err := getObjects(ctx)
+	if o.Images == nil {
+		o.Images = []Image{}
+	}
+	if o.Volumes == nil {
+		o.Volumes = []Volume{}
+	}
+	return o, err
+}
+
+func getObjects(ctx context.Context) (Objects, error) {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		if _, obj, err := cl.DiskUsageAPI(ctx); err == nil {
 			sort.SliceStable(obj.Images, func(i, j int) bool { return obj.Images[i].Size > obj.Images[j].Size })

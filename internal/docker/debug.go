@@ -81,17 +81,22 @@ func ContainerChanges(ctx context.Context, id string) (Changes, error) {
 	return out, nil
 }
 
+// ensureTool pulls a helper's image when it is not there, through the registries Rıhtım pulls from.
+func (c *Client) ensureTool(ctx context.Context, image string) error {
+	if c.ImageExists(ctx, image) {
+		return nil
+	}
+	if imageEnsurer != nil {
+		return imageEnsurer(ctx, c, image, "container and volume helpers")
+	}
+	return c.ImagePull(ctx, image, nil)
+}
+
 // runTool makes and starts a helper container that only waits to be used (InternalLabel: in no list,
 // removed at the next start when a crash left it), from toolImage, pulled when it is not there.
 func (c *Client) runTool(ctx context.Context, host map[string]any, workDir string) (string, error) {
-	if !c.ImageExists(ctx, toolImage) {
-		get := imageEnsurer // through the registries Rıhtım pulls from
-		if get == nil {
-			get = func(ctx context.Context, c *Client, image, _ string) error { return c.ImagePull(ctx, image, nil) }
-		}
-		if err := get(ctx, c, toolImage, "container and volume helpers"); err != nil {
-			return "", err
-		}
+	if err := c.ensureTool(ctx, toolImage); err != nil {
+		return "", err
 	}
 	host["AutoRemove"] = true
 	body := map[string]any{

@@ -154,6 +154,7 @@ function imageMenuHTML(ref, dangling, id, name) {
   const r = esc(ref);
   return [
     dkItem(`data-mk-run="${r}"`, IC.play, __("Run…")),
+    dkItem(`data-mk-debug="${r}"`, IC.terminal, __("Open a terminal in it (debug)"), { sub: __("Its program is not started: the container only waits") }),
     dkItem(`data-in-layers="${r}"`, IC.layers, __("Layers")),
     dkItem(`data-mk-tag="${r}"`, IC.tag, __("Give it another name…")),
     dkItem(`data-mk-push="${r}"`, IC.upload, __("Push…"), { off: dangling ? __("It has no name: give it one first") : "" }),
@@ -196,6 +197,38 @@ function offeredPort(inside) {
   return taken ? port + tail : `${port}:${port}${tail}`;
 }
 
+// Containers run to look into an image (RunSpec.debug): what waits for its pull, by task.
+const dkDebugRuns = new Map();
+
+// runDebug starts a container of the image that only waits, and opens a terminal in it.
+async function runDebug(spec) {
+  const base = spec.image.replace(/@.*$/, "").replace(/:[^:/]*$/, "").split("/").pop().replace(/[^A-Za-z0-9_.-]/g, "") || "image";
+  const name = spec.name || `debug-${base}-${Math.random().toString(16).slice(2, 8)}`;
+  const res = await api().DockerRun({ ...spec, name, debug: true });
+  if (res.task) {
+    dkDebugRuns.set(res.task, { name, image: spec.image });
+    toast(__("Pulling {0}", spec.image), __("Its terminal opens once it is here. Activity shows its progress."));
+    return;
+  }
+  await openDebugRun(res.id, name, spec.image);
+}
+
+async function openDebugRun(container, name, image) {
+  if (dk.modal) closeModalDk();
+  await dkPoll();
+  // After a pull only its name is known; the terminal shows the id.
+  const made = (dk.containers || []).find((c) => c.name === container);
+  if (made) container = made.id;
+  let own = "";
+  try {
+    const d = await api().DockerImageDefaults(image);
+    own = [...d.entrypoint, ...d.command].join(" ");
+  } catch (e) { /* the terminal without it */ }
+  // Shown, never sent to the shell; control characters of an image are not the terminal's.
+  own = own.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").slice(0, 500);
+  return openTerminal(container, name, `\x1b[2m${__("The image's program was not started.")}${own ? " " + __("It is: {0}", own) : ""}\r\n${__("Remove this container from the list when you are done.")}\x1b[0m\r\n`);
+}
+
 async function openRun(image) {
   let d = null;
   // Not here yet: it is pulled when it is run, and only then known.
@@ -221,10 +254,12 @@ async function openRun(image) {
       { key: "memoryMB", label: __("Memory limit (MB)"), more: true, kind: "number", placeholder: __("no limit") },
       { key: "cpus", label: __("CPU limit"), more: true, kind: "number", step: "any", placeholder: __("no limit") },
       { key: "tty", label: __("Keep a terminal open (-it)"), more: true, kind: "check", hint: __("For an image whose command is a shell: it would end at once otherwise.") },
+      { key: "debug", label: __("Only wait, and open a terminal (debug)"), kind: "check", hint: __("The image's program is not started. Works for images with no shell or sleep too.") },
       { key: "autoRemove", label: __("Remove it when it stops"), more: true, kind: "check" },
       { key: "privileged", label: __("Privileged"), more: true, kind: "check", hint: __("Full access to the engine's computer: only for an image you trust.") },
     ],
     submit: async (v) => {
+      if (v.debug) return runDebug(v);
       const res = await api().DockerRun(v);
       if (res.task) return toast(__("Pulling {0}", v.image), __("The container runs once it is here. Activity shows its progress."));
       toast(__("{0} runs", v.name || v.image), (res.warnings || []).join("\n"));
@@ -346,7 +381,7 @@ async function openPush(ref) {
 }
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-dk-more],[data-mk-run],[data-mk-image-menu],[data-mk-network-menu],[data-mk-volume-menu],[data-mk-tools],[data-mk-volume],[data-mk-network],[data-mk-connect-to],[data-mk-connect-from],[data-mk-disconnect],[data-mk-tag],[data-mk-push],[data-mk-at],[data-mk-save],[data-mk-load]");
+  const el = ev.target.closest("[data-dk-more],[data-mk-run],[data-mk-debug],[data-mk-image-menu],[data-mk-network-menu],[data-mk-volume-menu],[data-mk-tools],[data-mk-volume],[data-mk-network],[data-mk-connect-to],[data-mk-connect-from],[data-mk-disconnect],[data-mk-tag],[data-mk-push],[data-mk-at],[data-mk-save],[data-mk-load]");
   if (!el || el.disabled) return;
   const d = el.dataset;
   if (d.dkMore) {
@@ -361,6 +396,11 @@ document.addEventListener("click", async (ev) => {
   if (d.mkVolumeMenu) return dkMenu(el, volumeMenuHTML(d.mkVolumeMenu));
   if (d.mkTools) return dkMenu(el, toolsMenuHTML(d.mkTools));
   if (d.mkRun !== undefined) return openRun(d.mkRun);
+  if (d.mkDebug) {
+    try { await runDebug({ image: d.mkDebug }); }
+    catch (e) { toast(__("The terminal could not be opened"), String(e), "error"); }
+    return;
+  }
   if (d.mkVolume !== undefined) return openNewVolume();
   if (d.mkNetwork !== undefined) return openNewNetwork();
   if (d.mkConnectTo) return openConnect({ network: d.mkConnectTo });
@@ -381,6 +421,9 @@ document.addEventListener("click", async (ev) => {
 window.addEventListener("DOMContentLoaded", () => {
   window.runtime.EventsOn("task:done", (t) => {
     if (!t || !/^(Load|Run) /.test(t.title)) return;
+    const debug = dkDebugRuns.get(t.id);
+    dkDebugRuns.delete(t.id);
+    if (debug && !t.error) openDebugRun(debug.name, debug.name, debug.image);
     if (dk.objects) dkLoadObjects();
     dkPoll();
   });

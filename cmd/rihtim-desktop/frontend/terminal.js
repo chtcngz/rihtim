@@ -47,8 +47,9 @@ const T = { sessions: [], active: null, seq: 0, observer: null, picker: { open: 
 const activeSession = () => T.sessions.find((s) => s.key === T.active);
 
 // Opens a shell in a container and shows it in the Docker view's Terminal tab.
-async function openTerminal(container, name) {
+async function openTerminal(container, name, note = "") {
   const s = newSession(container, name, null);
+  if (note) s.term.write(note);
   T.active = s.key;
   dk.tab = "terminal";
   state.view = "docker";

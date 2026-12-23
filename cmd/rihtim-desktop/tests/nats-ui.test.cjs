@@ -241,6 +241,26 @@ test("NATS Studio browser navigation, permissions and exact preview", {skip: !ha
         r.setStart(th.firstChild,at);r.setEnd(th.firstChild,at+w.length);
         expect(r.getClientRects().length===1,"word broken: "+w);
       }
+      // The read time shares the line of the count or the filter, never the line of a message.
+      const many=[...Array(11)].map((_,i)=>row("S"+i));
+      for(const [name,inventory] of Object.entries({
+        empty:{status:"ok",streams:[]},incomplete:{status:"incomplete",streams:[]},
+        one:{status:"ok",streams:[row("ONE")]},filter:{status:"ok",streams:many},
+      }))for(const width of ["764px","1000px"]){
+        main.style.width=width;
+        bridge.NATSRun=async()=>({at:"2026-12-22T16:02:11Z",inventory});
+        renderNATS(main,true);await wait();
+        $(".ns-connect").requestSubmit();await wait();
+        const time=$(".ns-read .ns-dim").getBoundingClientRect(),text=document.createRange();
+        const first=$(".nats-result").firstElementChild;
+        expect(first.matches({empty:"p",incomplete:".error",one:".ns-count",filter:".ns-find"}[name]),name+" shows "+first.outerHTML);
+        // An input has no text to measure, a count is a short part of its line.
+        text.selectNodeContents(first.querySelector("span")||first);
+        for(const r of first.matches("input")?[first.getBoundingClientRect()]:text.getClientRects())
+          expect(r.right<=time.left||r.left>=time.right||r.bottom<=time.top||r.top>=time.bottom,name+" at "+width+" runs into the read time");
+        expect(["one","filter"].includes(name)===first.getBoundingClientRect().top<time.bottom,name+" at "+width+" is on the wrong line");
+      }
+      main.style.width="764px";
       // Details open over the page. The strip that stays in sight keeps its height.
       const strip=$(".ns-top").offsetHeight, about=$(".ns-about");
       about.open=true;

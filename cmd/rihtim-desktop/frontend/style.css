@@ -1460,9 +1460,10 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .ns-feedback pre { margin: 0; font-size: calc(12px * var(--fs)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ns-raw pre { margin-top: 10px; background: var(--panel-2); border-radius: var(--radius); padding: 14px; max-height: 52vh; overflow: auto; }
 .ns-raw .ns-cut { margin-top: 10px; }
-/* A list needs no title of its own: its count and the read time share a line. */
-.ns-feedback:has(> .nats-result) > * { grid-area: 1 / 1; }
-.ns-feedback:has(> .nats-result) > .ns-read { z-index: 1; width: auto; justify-self: end; align-self: start; line-height: 28px; }
+/* A list needs no title of its own: its count or filter and the read time share a line. A message
+   in place of the list would run into the time. */
+.ns-feedback:has(> .nats-result :is(.ns-count, .ns-find)) > * { grid-area: 1 / 1; }
+.ns-feedback:has(> .nats-result :is(.ns-count, .ns-find)) > .ns-read { z-index: 1; width: auto; justify-self: end; align-self: start; line-height: 28px; }
 .ns-read { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
 .ns-gauges { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 4px 0 6px; }
 .ns-gauges div { min-width: 0; }
