@@ -44,6 +44,9 @@ type fakeEngine struct {
 	listed  []docker.Container
 	filters []map[string][]string
 	others  map[string]docker.ContainerDetails
+	// files: "container:/path" -> its text; exec: what a command in a container prints (nil: it has none).
+	files map[string]string
+	exec  func(id string, cmd, env []string) string
 	// images: the ones the engine has beside hasImg; loads: the one an archive holds ("": no load);
 	// untagged: the ones removed.
 	images   []string
@@ -56,6 +59,20 @@ func (f *fakeEngine) ContainersFilteredAPI(_ context.Context, _ bool, filters ma
 	defer f.mu.Unlock()
 	f.filters = append(f.filters, filters)
 	return f.listed, nil
+}
+
+func (f *fakeEngine) ReadTextAPI(_ context.Context, id, path string, _ int64) (string, error) {
+	if text, ok := f.files[id+":"+path]; ok {
+		return text, nil
+	}
+	return "", errors.New("no such file")
+}
+
+func (f *fakeEngine) ExecOutputAPI(_ context.Context, id string, cmd, env []string) (string, error) {
+	if f.exec == nil {
+		return "", errors.New("no such program")
+	}
+	return f.exec(id, cmd, env), nil
 }
 
 func (f *fakeEngine) ContainerDetailsAPI(_ context.Context, id string) (docker.ContainerDetails, error) {

@@ -40,8 +40,10 @@ import (
 // id; their output and end arrive as events (task:output, task:done).
 type App struct {
 	natsReading atomic.Bool
-	natsStudio  natsstudio.Manager
-	ctx         context.Context
+	// The logins found that a NATS refused (NATSOpenFound).
+	natsRefusals explorer.Refusals
+	natsStudio   natsstudio.Manager
+	ctx          context.Context
 
 	mu       sync.Mutex
 	stack    *stack.Stack

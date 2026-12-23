@@ -49,6 +49,10 @@ type Engine interface {
 	// RegistryDigest is the tag's digest in its registry now, asked by the engine (its network and
 	// credentials), without pulling anything.
 	RegistryDigest(ctx context.Context, ref string) (string, error)
+	// ReadTextAPI is a text file of a container, of at most max bytes.
+	ReadTextAPI(ctx context.Context, id, path string, max int64) (string, error)
+	// ExecOutputAPI is what a command run in a container prints.
+	ExecOutputAPI(ctx context.Context, id string, cmd, env []string) (string, error)
 	// ImageTag names the image src as ref too.
 	ImageTag(ctx context.Context, src, ref string) error
 }
@@ -95,6 +99,7 @@ type session struct {
 	jar      http.CookieJar
 	auth     [2]string // header, token (TokenAuther): added to each request to the tool
 	proxy    http.Handler
+	starts   int // of the tool, by prepare alone: one for each login tried
 }
 
 // Manager opens and closes the explorers, runs the proxy they are shown through, and cleans up the
@@ -117,6 +122,7 @@ type Manager struct {
 	agent     fs.FS  // holds Rıhtım Kafka's image (agentArchive)
 	token     []byte // 32 random bytes, made at start: the proxy's secret
 	tokenHex  string
+	refusals  Refusals
 
 	mu       sync.Mutex
 	sessions map[string]*session // by id
@@ -270,38 +276,74 @@ func (m *Manager) startSession(eng Engine, p ExplorerProvider, target Target, ne
 	return info, nil
 }
 
-// prepare loads the tool's image where the engine has not got it, starts the tool on the target's
-// network and waits for it to answer.
+// prepare starts the tool, and says how it went. A Kafka that asks for a login is given the ones its
+// workspace holds, one after another; the developer is asked where none is let in.
 func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s *session, target Target, network string) {
-	fail := func(err error) {
-		if ctx.Err() != nil {
-			return // closed meanwhile
+	err := m.start(ctx, eng, p, s, target, network)
+	var asked *LoginNeeded
+	if k, ok := p.(kafkaProvider); ok && errors.As(err, &asked) {
+		for _, c := range m.kafkaLogins(ctx, eng, k, target, asked) {
+			m.dropHelper(s)
+			err = m.start(ctx, eng, k.withCredential(c), s, target, network)
+			var refused *LoginNeeded
+			if !errors.As(err, &refused) {
+				break
+			}
+			m.refusals.Add(target.ID, c)
+			// What the service said first tells more than a guess's refusal.
+			err = asked
 		}
-		m.mu.Lock()
-		helper := s.helper
-		s.helper = ""
-		var need *LoginNeeded
-		if errors.As(err, &need) {
-			// Not an error: the panel asks for the login.
-			s.info.Phase, s.info.Error, s.info.Text, s.info.Mechanisms = PhaseLogin, "", need.Reason, need.Mechanisms
-		} else {
-			s.info.Phase, s.info.Error, s.info.Text = PhaseError, err.Error(), "The UI could not be opened"
-		}
-		m.mu.Unlock()
-		if helper != "" {
-			eng.RemoveHelper(context.Background(), helper)
-		}
-		m.emit(s)
 	}
+	if err == nil || ctx.Err() != nil {
+		return // ready, or closed meanwhile
+	}
+	m.dropHelper(s)
+	m.mu.Lock()
+	if errors.As(err, &asked) {
+		// Not an error: the panel asks for the login.
+		s.info.Phase, s.info.Error, s.info.Text, s.info.Mechanisms = PhaseLogin, "", asked.Reason, asked.Mechanisms
+	} else {
+		s.info.Phase, s.info.Error, s.info.Text = PhaseError, err.Error(), "The UI could not be opened"
+	}
+	m.mu.Unlock()
+	m.emit(s)
+}
+
+// dropHelper removes the session's tool container, where it has one.
+func (m *Manager) dropHelper(s *session) {
+	m.mu.Lock()
+	helper := s.helper
+	s.helper = ""
+	m.mu.Unlock()
+	if helper != "" {
+		s.eng.RemoveHelper(context.Background(), helper)
+	}
+}
+
+// kafkaLogins are the logins to try on a Kafka that asks for one; none where the developer typed the
+// login or the address.
+func (m *Manager) kafkaLogins(ctx context.Context, eng Engine, p kafkaProvider, target Target, asked *LoginNeeded) []Credential {
+	if l := p.login; l != nil && (l.Username != "" || l.Bootstrap != "" || l.TLSPort != "") {
+		return nil
+	}
+	var tried []Credential
+	if a, err := kafkaListenerAccess(target, nil); err == nil && a.username != "" {
+		tried = append(tried, Credential{User: a.username, Password: a.password, Mechanism: a.mechanism})
+	}
+	return m.refusals.Without(target.ID, LoadWorkspace(ctx, eng, target).KafkaLogins(asked.Mechanisms, tried...))
+}
+
+// start loads the tool's image where the engine has not got it, starts the tool on the target's
+// network and waits for it to answer.
+func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *session, target Target, network string) error {
 	image, err := m.ensureImage(ctx, eng, p, s)
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
+	target = m.withLogin(ctx, eng, p.Type(), target)
 	cfg, err := p.BuildContainerConfig(target, network)
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
 	env := append([]string{}, cfg.Env...)
 	if c, ok := p.(Companioner); ok {
@@ -318,8 +360,13 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		s.auth = [2]string{header, token}
 	}
 	m.setPhase(s, PhaseStarting, "Starting "+toolName(p)+"…")
+	name := "rihtim-explorer-" + p.Type() + "-" + s.info.ID
+	if s.starts++; s.starts > 1 {
+		// The engine may still be removing the container of the login tried before, under its name.
+		name += "-" + strconv.Itoa(s.starts)
+	}
 	spec := docker.HelperSpec{
-		Name:    "rihtim-explorer-" + p.Type() + "-" + s.info.ID,
+		Name:    name,
 		Image:   image,
 		Env:     env,
 		Cmd:     cfg.Cmd,
@@ -340,8 +387,7 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	}
 	helper, err := eng.RunHelper(ctx, spec)
 	if err != nil {
-		fail(fmt.Errorf("start %s: %w", toolName(p), err))
-		return
+		return fmt.Errorf("start %s: %w", toolName(p), err)
 	}
 	logs := &logTail{}
 	if rc, err := eng.HelperLogs(ctx, helper); err == nil {
@@ -366,31 +412,28 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	m.mu.Unlock()
 	if closed {
 		eng.RemoveHelper(context.Background(), helper)
-		return
+		return ctx.Err()
 	}
 	hostPort, err := eng.HelperHostPort(ctx, helper, p.InternalPort())
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
 	upstream := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(hostPort)}
 	m.setPhase(s, PhaseWaiting, "Waiting for "+toolName(p)+" to answer…")
 	toolBase := upstream.String()
 	if err := waitReady(ctx, eng, helper, toolBase+"/", 2*time.Minute); err != nil {
-		fail(explain(fmt.Errorf("%s did not answer: %w", toolName(p), err)))
-		return
+		return explain(fmt.Errorf("%s did not answer: %w", toolName(p), err))
 	}
 	if v, ok := p.(Verifier); ok {
 		m.setPhase(s, PhaseWaiting, "Connecting to "+target.Name+"…")
 		if err := v.Verify(ctx, toolBase, s.auth); err != nil {
-			fail(explain(err))
-			return
+			return explain(err)
 		}
 	}
 	m.mu.Lock()
 	if ctx.Err() != nil {
 		m.mu.Unlock()
-		return
+		return ctx.Err()
 	}
 	s.upstream = upstream
 	s.proxy = newReverseProxy(s)
@@ -398,6 +441,7 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	s.info.URL = fmt.Sprintf("http://127.0.0.1:%d%s/?%s=%s", m.proxy.port, s.basePath, tokenParam, m.tokenHex)
 	m.mu.Unlock()
 	m.emit(s)
+	return nil
 }
 
 // companions are the connections of the target's workspace's other services the tool opens too:
@@ -439,7 +483,7 @@ func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider
 		if DetectType(m.providers, details) != kind {
 			continue
 		}
-		more, ok := c.CompanionEnv(kind, details, network)
+		more, ok := c.CompanionEnv(kind, m.withLogin(ctx, eng, kind, details), network)
 		if !ok {
 			continue
 		}
