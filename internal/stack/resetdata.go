@@ -213,7 +213,7 @@ func (s *Stack) composeConfig(ctx context.Context, c *config.Config, st state.St
 	defer cancel()
 	cmd := run.Command(ctx, "docker", args...)
 	cmd.Dir = s.Root
-	cmd.Env = composeEnv(c)
+	cmd.Env = composeEnv(ctx, c)
 	data, err := cmd.Output()
 	if err != nil {
 		return nil, run.Error("docker compose", []string{"config"}, err, stderrOf(err))

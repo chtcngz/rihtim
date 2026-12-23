@@ -74,7 +74,7 @@ func (s *Stack) composeOutput(ctx context.Context, c *config.Config, args ...str
 	}
 	cmd := run.Command(ctx, "docker", full...)
 	cmd.Dir = s.Root
-	cmd.Env = composeEnv(c)
+	cmd.Env = composeEnv(ctx, c)
 	b, err := cmd.Output()
 	if err != nil {
 		return "", false

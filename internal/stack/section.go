@@ -104,7 +104,7 @@ func (s *Stack) YAML(name string) (ServiceYAML, error) {
 		}
 		cmd := run.Command(ctx, "docker", args...)
 		cmd.Dir = c.Root
-		cmd.Env = composeEnv(c)
+		cmd.Env = composeEnv(ctx, c)
 		data, err := cmd.Output()
 		if err == nil {
 			out.Compose, _ = config.Section(data, "services", name)

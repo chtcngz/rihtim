@@ -26,19 +26,49 @@ func SetExtraEnv(fn func() []string) {
 }
 
 // DockerEnv returns os.Environ() merged with any active Docker context environment variables.
-func DockerEnv() []string {
-	extraEnvMu.RLock()
-	fn := extraEnvFn
-	extraEnvMu.RUnlock()
+func DockerEnv() []string { return DockerEnvOf(context.Background()) }
+
+// DockerEnvOf is DockerEnv for ctx: the engine pinned in it, else the active context's.
+func DockerEnvOf(ctx context.Context) []string {
+	extra := extraEnv(ctx)
 	base := os.Environ()
-	if fn == nil {
-		return base
-	}
-	extra := fn()
 	if len(extra) == 0 {
 		return base
 	}
 	return mergeEnv(base, extra)
+}
+
+func extraEnv(ctx context.Context) []string {
+	if pinned, ok := ctx.Value(pinnedKey{}).([]string); ok {
+		return pinned
+	}
+	return activeEnv()
+}
+
+func activeEnv() []string {
+	extraEnvMu.RLock()
+	fn := extraEnvFn
+	extraEnvMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn()
+}
+
+type pinnedKey struct{}
+
+// WithDocker makes every docker command run with ctx use the engine env names (none: the local
+// one), even when the app is switched to another Docker context meanwhile.
+func WithDocker(ctx context.Context, env []string) context.Context {
+	return context.WithValue(ctx, pinnedKey{}, env)
+}
+
+// PinDocker is WithDocker for the engine active now; a ctx pinned already stays as it is.
+func PinDocker(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(pinnedKey{}).([]string); ok {
+		return ctx
+	}
+	return WithDocker(ctx, activeEnv())
 }
 
 func mergeEnv(base, extra []string) []string {
@@ -75,11 +105,8 @@ func mergeEnv(base, extra []string) []string {
 func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if name == "docker" {
-		extraEnvMu.RLock()
-		hasExtra := extraEnvFn != nil
-		extraEnvMu.RUnlock()
-		if hasExtra {
-			cmd.Env = DockerEnv()
+		if extra := extraEnv(ctx); len(extra) > 0 {
+			cmd.Env = mergeEnv(os.Environ(), extra)
 		}
 	}
 	hideWindow(cmd)

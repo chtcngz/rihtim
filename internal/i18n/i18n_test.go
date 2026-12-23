@@ -80,7 +80,9 @@ func TestFrontendDictionary(t *testing.T) {
 	}
 	dict := map[string]string{}
 	entry := regexp.MustCompile(`(?m)^  ("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),$`)
-	for _, m := range entry.FindAllStringSubmatch(string(data), -1) {
+	// Windows checkouts may use CRLF. Match the same logical lines on each platform.
+	lines := strings.ReplaceAll(string(data), "\r\n", "\n")
+	for _, m := range entry.FindAllStringSubmatch(lines, -1) {
 		var k, v string
 		if json.Unmarshal([]byte(m[1]), &k) != nil || json.Unmarshal([]byte(m[2]), &v) != nil {
 			t.Fatalf("not JSON: %s", m[0])

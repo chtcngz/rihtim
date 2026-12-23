@@ -206,6 +206,37 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 - When `dashboard_port` is set, Rıhtım exposes a dedicated `rihtim-api` entrypoint (`:18080`, bound to `127.0.0.1` only) without modifying the project's `api.insecure` setting.
 - Configure per-route `router:` options (`entrypoints`, `tls`, `middlewares`) when using HTTPS or custom middleware chains.
 
+### Traefik Studio
+
+**Extensions → Traefik Studio → Open** shows the traffic of the workspace's Traefik gateway and manages extra routes on it. Routes, captures, traces and sending requests need the local Docker engine.
+
+**Traffic.** Studio reads the gateway's JSON access log from its container output. Turn on **Routes & tools → Log requests** (or set `gateway.static.accessLog.format: json`, without `filePath`). It starts with the last 200 lines, reads on every 2 seconds and keeps 5,000 requests; percentiles, error rates and the map cover only those. Very heavy traffic and log rotation can leave gaps, and not every gap can be detected. Query strings are dropped. When a service does not answer in time, Traefik logs `504` as the origin status too: it is not an answer of the service. A request retried by the `retry` middleware is one row with its last attempt; the failed attempts are not shown, and Traefik's own retry count is not reliable (v3.6 logs `0`). **Keep paths on this device** stores the history unencrypted in the app's local storage.
+
+**Routes.** A route matches a path prefix and optionally a host, method and header, and the higher priority wins. The window names the modes by what they do; in the YAML and in `studio.json` they are:
+
+| Mode | What it does |
+|---|---|
+| `docker` / `ide` | **Docker container**, **This computer (IDE)**: the service's container, or always `local_port` on this computer. |
+| `split` | **Split between two services**: sends the given percentage to a second service. |
+| `mirror` | **Copy to a second service**: copies the given percentage of `GET` or `HEAD` requests to a second service; its answers are discarded. |
+| `mock` / `chaos` | **Fixed answer (mock)**, **Delays and errors**: answers with a fixed response, or delays requests and fails a percentage of them, for 1–3600 seconds. |
+| `inspect` | **Record bodies**: keeps JSON bodies up to 16 KiB per direction, 50 records, for five minutes in memory. Fields with well-known secret names are masked; other personal data is not. |
+
+- **The switch works as without Studio.** When a service with `switch: true` opens its `local_port` on this computer, its container stops, and comes back when the port closes. Routes to its container (every mode except **This computer** and mock) go to this computer meanwhile, as the service's own route does. A service that should run in both places needs `switch: false`.
+- `rihtim down` (**Stop** in the app) and a reset take the routes off, so that a forgotten one does not go on after the next start. **History** keeps them: **Load as draft** and **Apply** put them back. The access log and tracing settings stay. An older Rıhtım drops the routes from the gateway when it starts the workspace.
+- The time of a timed route starts when you press **Apply**, before the containers are ready: very short ones may be over by then. The route's title says until when it works, or that its time is over: requests then go where they went before. **Restart the timers** (or applying a change) starts the time again.
+- Closing Rıhtım does not end a timed route: a mock, chaos or inspect route stays on the gateway until its time is over (an hour at most). To end it sooner, remove the route or untick **On** and press **Apply** before closing.
+- With **Allow CORS from** and a method, the route also answers that method's preflight. A route that matches a header does not: browsers do not send the header's value in a preflight.
+- TLS on `localhost` names uses a self-signed certificate valid for 90 days. Rıhtım never adds it to a trust store, so browsers warn.
+- Traefik v2.11, v3.6 and v3.8 are tested. Jaeger tracing needs v3. Traefik v3.0 cannot talk to Docker 29, so middlewares from labels (`@docker`) do not work with it there; the other routes do.
+- With `gateway.dashboard_port` set, applying checks the routes in Traefik and restores the previous settings if they are not live. On an engine where many containers start and stop, Traefik can take long to see middlewares from labels (`@docker`), so routes with one are waited for up to 30 seconds instead of 12. If a correct change is still taken back, apply again when it is calmer, or define the middleware in a file. Without it nothing is verified, and the app says so.
+- When a rule no longer fits `rihtim.yaml` (its service was renamed or removed), the workspace starts without that rule and says so; fix it in Studio and apply. Applying a rule that does not fit is refused.
+- Settings and the last 10 revisions are plain text in `.rihtim/studio.json`. Do not put real secrets in header values or mock bodies.
+
+**Requests.** Repeating a logged request sends its method and path only, without the original query, headers or body. The request builder sends what you write; collections keep only method, host and path.
+
+**Traces.** **OTLP → Jaeger** starts a Jaeger container on a free `127.0.0.1` port. The gateway's own spans appear at once; services appear only if they are instrumented themselves.
+
 ---
 
 ## Rıhtım's Generated Override
