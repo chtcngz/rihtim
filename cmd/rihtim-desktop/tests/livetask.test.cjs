@@ -87,6 +87,15 @@ test("a service that takes too long is pointed out, by how long it usually takes
   assert.match(view(m, {}, { now: 125000, usual: { db: 40000 } }).sub, /^It usually takes 40s\./);
 });
 
+test("a service that ran already does not teach how long it takes", () => {
+  const m = L.liveNew("");
+  L.livePlan(m, plan);
+  L.liveFeed(m, steps("shop-db-1 Running", "shop-db-1 Waiting"), 1000);
+  L.liveFeed(m, steps("shop-db-1 Healthy"), 1500);
+  assert.equal(m.rows.get("db").k, "Healthy");
+  assert.deepEqual(plain(m.ready), {});
+});
+
 test("a finished start: what runs, what finished its job, what still opens", () => {
   const m = started(1000);
   L.liveFeed(m, steps("shop-db-1 Healthy", "shop-mig-1 Starting", "shop-mig-1 Started", "shop-mig-1 Waiting", "shop-mig-1 Exited", "my_api Starting", "my_api Started"), 4000);

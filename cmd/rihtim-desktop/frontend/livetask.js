@@ -91,11 +91,13 @@ function liveContainer(m, name, container, k, text, now) {
   if (!r) m.rows.set(name, (r = { name, k: "" }));
   r.container = container;
   if (k === "Starting" || k === "Restarting" || k === "Stopping") { r.from = now; r.to = null; }
+  if (k === "Starting") r.fresh = true;
   if (k === "Waiting" && !r.from) r.from = now;
   if (["Started", "Restarted", "Healthy", "Exited", "Stopped", "Removed", "Error"].includes(k)) r.to = now;
   // docker says it for a service left out as well, whose own state is the news.
   if (k === "not started") k = "";
-  if ((k === "Healthy" || k === "Exited") && r.from && now) m.ready[name] = now - r.from;
+  // One that ran already is ready at once: that is not how long it takes.
+  if ((k === "Healthy" || k === "Exited") && r.fresh && r.from && now) m.ready[name] = now - r.from;
   // One that waited and is not healthy is an error; what waits for it only did not start.
   r.k = k;
   if (k === "Error") r.text = text.trim();
