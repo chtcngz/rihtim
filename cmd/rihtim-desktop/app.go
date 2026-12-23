@@ -554,8 +554,14 @@ type task struct {
 	Running bool      `json:"running"`
 	// Announced when it ends: a build takes long enough to look away.
 	Notify bool `json:"notify"`
+	// The workspace it works on ("": none), and whether it starts containers there: Stop ends such
+	// a task first instead of waiting for it.
+	Root   string `json:"root"`
+	Starts bool   `json:"starts"`
 
 	cancel context.CancelFunc
+	ended  chan struct{} // closed when it is over
+	quiet  bool          // ended by Stop: its end is no failure to tell about
 	out    *eventWriter
 }
 
@@ -593,43 +599,93 @@ func (a *App) CancelTask(id string) {
 }
 
 func (a *App) start(title, service string, notify bool, op func(ctx context.Context, s *stack.Stack, out *eventWriter) error) (string, error) {
+	return a.startOn(title, service, notify, false, op)
+}
+
+// startOn is start; ending: what is being started under it (the service, or with "*" anything of
+// the workspace) is cancelled first, where start would be refused. A start that hangs must not
+// keep the developer from stopping it.
+func (a *App) startOn(title, service string, notify, ending bool, op func(ctx context.Context, s *stack.Stack, out *eventWriter) error) (string, error) {
 	s, err := a.current()
 	if err != nil {
 		return "", err
 	}
-	return a.startTask(title, service, notify, func(ctx context.Context, out *eventWriter) error { return op(ctx, s, out) })
+	t := &task{Title: title, Service: service, Notify: notify, Root: s.Root, Starts: startsContainers(title)}
+	return a.launch(t, ending, func(ctx context.Context, out *eventWriter) error { return op(ctx, s, out) })
+}
+
+// startsContainers: the workspace's task only starts containers, so ending it halfway loses nothing.
+// One that deletes data (Reset …) is not among them.
+func startsContainers(title string) bool {
+	for _, verb := range []string{"Start ", "Restart ", "Recreate ", "Update ", "Turn on "} {
+		if strings.HasPrefix(title, verb) {
+			return true
+		}
+	}
+	return false
+}
+
+// yields: t starts containers of the open workspace, and Stop may end it. a.mu is held.
+func (a *App) yields(t *task) bool {
+	return t.Running && t.Starts && a.stack != nil && t.Root == a.stack.Root
 }
 
 // startTask runs an operation that needs no workspace (the Docker screens') as a task.
 func (a *App) startTask(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) (string, error) {
+	return a.launch(&task{Title: title, Service: service, Notify: notify}, false, op)
+}
+
+// launch runs t as a task; ending: as startOn's.
+func (a *App) launch(t *task, ending bool, op func(ctx context.Context, out *eventWriter) error) (string, error) {
+	service := t.Service
 	a.mu.Lock()
 	if a.snaps.holds != "" {
 		defer a.mu.Unlock()
 		return "", errors.New(i18n.T(a.snaps.holds))
 	}
-	for _, t := range a.tasks {
-		if t.Running && service != "" && (t.Service == service || t.Service == "*") {
+	var before []*task // cancelled, and waited for
+	for _, r := range a.tasks {
+		if !r.Running || service == "" {
+			continue
+		}
+		if ending && a.yields(r) && (r.Service == service || service == "*") {
+			before = append(before, r)
+		} else if r.Service == service || r.Service == "*" {
 			a.mu.Unlock()
-			return "", fmt.Errorf("%s is busy: %s", service, t.Title)
+			return "", fmt.Errorf("%s is busy: %s", service, r.Title)
 		}
 	}
-	return a.launch(title, service, notify, op), nil
+	for _, r := range before {
+		// Ended on purpose: no alert about it.
+		r.Notify, r.quiet = false, true
+		r.cancel()
+	}
+	return a.begin(t, before, op), nil
 }
 
-// launch starts a task that may start; a.mu is held, and let go of.
-func (a *App) launch(title, service string, notify bool, op func(ctx context.Context, out *eventWriter) error) string {
+// begin starts t, which may start, once those before it have ended; a.mu is held, and let go of.
+func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *eventWriter) error) string {
 	a.nextID++
 	id := fmt.Sprintf("t%d", a.nextID)
 	ctx, cancel := context.WithCancel(a.ctx)
-	t := &task{ID: id, Title: title, Label: i18n.Task(title), Service: service, Started: time.Now(), Running: true, Notify: notify, cancel: cancel}
+	t.ID, t.Label, t.Started, t.Running = id, i18n.Task(t.Title), time.Now(), true
+	t.cancel, t.ended = cancel, make(chan struct{})
 	t.out = newEventWriter(a.ctx, "task:output", id, 4<<20)
 	a.tasks[id] = t
+	started := *t
 	a.mu.Unlock()
 
-	emit(a.ctx, "task:start", *t)
+	emit(a.ctx, "task:start", started)
 	a.trayRefresh()
 	go func() {
-		err := op(ctx, t.out)
+		for _, r := range before {
+			fmt.Fprintln(t.out, i18n.F("Ending first: %s", i18n.Task(r.Title)))
+			<-r.ended
+		}
+		err := ctx.Err()
+		if err == nil {
+			err = op(ctx, t.out)
+		}
 		cancelled := ctx.Err() != nil
 		t.out.Close()
 		cancel()
@@ -642,6 +698,7 @@ func (a *App) launch(title, service string, notify bool, op func(ctx context.Con
 				t.Error = "cancelled"
 			}
 		}
+		close(t.ended)
 		done := *t
 		// Keep running jobs and the latest 50 completed jobs per session.
 		var completed []task
@@ -660,7 +717,7 @@ func (a *App) launch(title, service string, notify bool, op func(ctx context.Con
 		emit(a.ctx, "task:done", done)
 		a.trayRefresh()
 		a.auditTask(done)
-		if done.Notify || done.Error != "" {
+		if done.Notify || done.Error != "" && !done.quiet {
 			body := "Done in " + done.Ended.Sub(done.Started).Round(time.Second).String()
 			if done.Error != "" {
 				body = firstLine(done.Error)
@@ -787,7 +844,7 @@ func (a *App) Up() (string, error) {
 }
 
 func (a *App) Down() (string, error) {
-	return a.start("Stop the stack", "*", false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+	return a.startOn("Stop the stack", "*", false, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.Down(ctx, out)
 	})
 }
@@ -926,7 +983,7 @@ func (a *App) Start(name string) (string, error) {
 }
 
 func (a *App) Stop(name string) (string, error) {
-	return a.start("Stop "+name, name, false, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
+	return a.startOn("Stop "+name, name, false, true, func(ctx context.Context, s *stack.Stack, out *eventWriter) error {
 		return s.Stop(ctx, out, name)
 	})
 }

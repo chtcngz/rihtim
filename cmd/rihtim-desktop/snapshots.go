@@ -93,7 +93,7 @@ func (a *App) startSnapshot(title, holds string, op func(ctx context.Context, ou
 		}
 	}
 	a.snaps = snapshotWork{task: fmt.Sprintf("t%d", a.nextID+1), title: title, holds: holds}
-	return a.launch(title, service, true, func(ctx context.Context, out *eventWriter) error {
+	return a.begin(&task{Title: title, Service: service, Notify: true}, nil, func(ctx context.Context, out *eventWriter) error {
 		err := op(ctx, out)
 		if err != nil {
 			fmt.Fprintln(out, err)

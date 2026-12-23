@@ -1658,6 +1658,8 @@ const I18N_TR = {
   "Stop its container while it runs on my machine": "Makinemde çalışırken konteynerini durdur",
   "Stop stack": "Yığını durdur",
   "Stop the containers using these volumes during the backup, then start them again": "Yedekleme sırasında bu birimleri kullanan konteynerleri durdur, sonra yeniden başlat",
+  "End the start and stop the stack, keeping its data": "Başlatmayı bitirir ve yığını durdurur, verileri korunur",
+  "Cancel the start": "Başlatmayı iptal et",
   "Stop the stack": "Yığını durdur",
   "Stop the stack and delete its volumes: the database is installed afresh on the next start": "Yığını durdurur ve birimlerini siler: veritabanı sonraki başlatmada sıfırdan kurulur",
   "Stop the stack, keeping its data": "Yığını durdurur, verileri korunur",

@@ -119,27 +119,35 @@ func (a *App) trayRefresh() {
 	if icon == nil {
 		return
 	}
-	busy := a.stackTask()
+	busy, starting := a.stackTask()
 	f := &a.tray.feed
 	f.mu.Lock()
 	in := tray.Input{
 		DockerError: f.dockerErr, Context: f.context, Containers: f.containers,
-		Workspace: f.name, Services: f.services, Read: f.read, Busy: busy,
+		Workspace: f.name, Services: f.services, Read: f.read, Busy: busy, Starting: starting,
 	}
 	f.mu.Unlock()
 	icon.show(tray.Make(in), a.keepInTray())
 }
 
-// stackTask is the title of a task of the whole stack that runs: its start, its stop.
-func (a *App) stackTask() string {
+// stackTask is the title of a task of the whole stack that runs: its start, its stop. starting:
+// Down would end what is being started rather than be refused.
+func (a *App) stackTask() (title string, starting bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, t := range a.tasks {
-		if t.Running && t.Service == "*" {
-			return t.Title
+		if !t.Running {
+			continue
 		}
+		if t.Service == "*" {
+			title = t.Title
+			if !a.yields(t) {
+				return title, false
+			}
+		}
+		starting = starting || a.yields(t)
 	}
-	return ""
+	return title, starting
 }
 
 func workspaceName(root string) string {
