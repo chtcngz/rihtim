@@ -207,12 +207,14 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 
 | Mode | What it does |
 |---|---|
-| `docker` / `ide` | **Docker container**, **This computer (IDE)**: always the container, or always `local_port` on this computer. **Keep Docker alongside IDE** leaves the container running: Kafka consumers and scheduled jobs then run twice. |
+| `docker` / `ide` | **Docker container**, **This computer (IDE)**: the service's container, or always `local_port` on this computer. |
 | `split` | **Split between two services**: sends the given percentage to a second service. |
 | `mirror` | **Copy to a second service**: copies the given percentage of `GET` or `HEAD` requests to a second service; its answers are discarded. |
 | `mock` / `chaos` | **Fixed answer (mock)**, **Delays and errors**: answers with a fixed response, or delays requests and fails a percentage of them, for 1–3600 seconds. |
 | `inspect` | **Record bodies**: keeps JSON bodies up to 16 KiB per direction, 50 records, for five minutes in memory. Fields with well-known secret names are masked; other personal data is not. |
 
+- **The switch works as without Studio.** When a service with `switch: true` opens its `local_port` on this computer, its container stops, and comes back when the port closes. Routes to its container (every mode except **This computer** and mock) go to this computer meanwhile, as the service's own route does. A service that should run in both places needs `switch: false`.
+- `rihtim down` (**Stop** in the app) and a reset take the routes off, so that a forgotten one does not go on after the next start. **History** keeps them: **Load as draft** and **Apply** put them back. The access log and tracing settings stay. An older Rıhtım drops the routes from the gateway when it starts the workspace.
 - The time of a timed route starts when you press **Apply**, before the containers are ready: very short ones may be over by then. The route's title says until when it works, or that its time is over: requests then go where they went before. **Restart the timers** (or applying a change) starts the time again.
 - Closing Rıhtım does not end a timed route: a mock, chaos or inspect route stays on the gateway until its time is over (an hour at most). To end it sooner, remove the route or untick **On** and press **Apply** before closing.
 - With **Allow CORS from** and a method, the route also answers that method's preflight. A route that matches a header does not: browsers do not send the header's value in a preflight.

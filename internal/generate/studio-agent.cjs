@@ -2,6 +2,7 @@
 // Private Compose service. Only the gateway-facing ports are on the workspace
 // network. The inspection endpoint is available to docker exec on loopback.
 const http = require("node:http");
+const net = require("node:net");
 const { Transform } = require("node:stream");
 const records = [];
 const limit = 16384;
@@ -40,22 +41,42 @@ function forward(headers) {
   return copy;
 }
 
-function serve({Rule:r,Upstream,Expires},req,res) {
+// The switch stops the service's container while it runs on the developer's machine: the request
+// goes there then. Asked at most once a second for each address.
+const seen=new Map();
+function runsAt(url) {
+  if(!url) return Promise.resolve(false);
+  const last=seen.get(url);
+  if(last && Date.now()-last.at<1000) return last.up;
+  const {hostname,port}=new URL(url);
+  const up=new Promise(done=>{
+    const s=net.connect({host:hostname,port:Number(port)});
+    const end=ok=>{s.destroy(); done(ok);};
+    s.setTimeout(1000,()=>end(false));
+    s.on("connect",()=>end(true)).on("error",()=>end(false));
+  });
+  seen.set(url,{at:Date.now(),up});
+  return up;
+}
+
+function serve({Rule:r,Upstream,Local,Expires},req,res) {
   const active=Date.now()<Expires*1000;
   const fail=active && r.Mode==="chaos" && Math.random()*100<r.Percent;
-  function handle() {
+  async function handle() {
     if(res.destroyed) return;
     if(r.Mode==="mock" || fail) {
       req.resume();
       res.writeHead(active?r.Status:410,{"Content-Type":"application/json","Cache-Control":"no-store"});
       return res.end(active?r.Body:'{"error":"mock expired"}');
     }
+    const target=await runsAt(Local)?Local:Upstream;
+    if(res.destroyed) return;
     const inspect=active && r.Mode==="inspect";
     const headers=forward(req.headers);
     if(inspect) delete headers["accept-encoding"];
     const event={at:new Date().toISOString(),route:r.Name,method:req.method,path:req.url.split("?")[0].slice(0,2048),
       headers:select(req.headers),body:null,response:null};
-    const upstream=http.request(Upstream,{method:req.method,path:req.url,headers,timeout:60000},reply=>{
+    const upstream=http.request(target,{method:req.method,path:req.url,headers,timeout:60000},reply=>{
       res.writeHead(reply.statusCode,forward(reply.headers));
       reply.on("error",()=>res.destroy());
       if(!inspect) return reply.pipe(res);
@@ -90,4 +111,4 @@ if (require.main===module) {
     while(records.length && Date.parse(records.at(-1).at)<cutoff) records.pop();
   },10000).unref();
 }
-module.exports={serve,cleanBody,records};
+module.exports={serve,runsAt,cleanBody,records};

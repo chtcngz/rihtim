@@ -53,3 +53,26 @@ test("agent forwards the real payload, redacts both sides, expires and stops inj
   route.Rule.Mode="mock";
   assert.equal((await fetch(agent)).status,410);
 });
+
+test("agent sends requests to this computer while the service runs there, else to the container",async t=>{
+  const servers=[];
+  t.after(()=>servers.forEach(s=>{s.close();s.closeAllConnections();}));
+  const server=async(name,port=0)=>{const s=http.createServer((q,r)=>r.end(name)).listen(port,"127.0.0.1");servers.push(s);await new Promise(r=>s.once("listening",r));return s;};
+  const at=s=>"http://127.0.0.1:"+s.address().port;
+  const container=await server("container");
+  let ide=await server("IDE");
+  const route={Rule:{Name:"r",Mode:"inspect"},Upstream:at(container),Local:at(ide),Expires:Date.now()/1000+60};
+  const front=http.createServer((q,r)=>serve(route,q,r)).listen(0,"127.0.0.1");servers.push(front);
+  await new Promise(r=>front.once("listening",r));
+  const ask=async()=>(await fetch(at(front),{method:"POST",body:"x"})).text();
+  assert.equal(await ask(),"IDE");
+  const port=ide.address().port;
+  ide.close();ide.closeAllConnections();
+  await new Promise(r=>setTimeout(r,1100));
+  assert.equal(await ask(),"container");
+  ide=await server("IDE",port);
+  await new Promise(r=>setTimeout(r,1100));
+  assert.equal(await ask(),"IDE");
+  delete route.Local;
+  assert.equal(await ask(),"container");
+});

@@ -576,7 +576,18 @@ func (s *Stack) Down(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return s.compose(ctx, c, st, out, "down", "--remove-orphans")
+	return s.down(ctx, c, st, out)
+}
+
+// down is docker compose down; the rules of Traefik Studio go with the stack.
+func (s *Stack) down(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	// Not in the middle of applying them.
+	studioMu.Lock()
+	defer studioMu.Unlock()
+	if err := s.compose(ctx, c, st, out, append([]string{"down", "--remove-orphans"}, args...)...); err != nil {
+		return err
+	}
+	return s.clearStudio(ctx, c, st, out)
 }
 
 // installFresh: before a new workspace's first container, the volumes its compose project has
@@ -619,7 +630,7 @@ func (s *Stack) Reset(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return s.compose(ctx, c, st, out, "down", "-v", "--remove-orphans")
+	return s.down(ctx, c, st, out, "-v")
 }
 
 // --- building and updating ---------------------------------------------------------------------

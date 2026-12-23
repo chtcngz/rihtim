@@ -18,7 +18,7 @@ func TestStudioCompile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rule := StudioRule{Name: "debug", Host: "demo.localhost", Path: "/api", Header: "X-Debug", Value: "yes", Mode: "ide", Target: "api", Priority: 101, Parallel: true, Rate: 10, TLS: true, Strip: true, Chain: "auth@file"}
+	rule := StudioRule{Name: "debug", Host: "demo.localhost", Path: "/api", Header: "X-Debug", Value: "yes", Mode: "ide", Target: "api", Priority: 101, Rate: 10, TLS: true, Strip: true, Chain: "auth@file"}
 	out, err := StudioCompile(c, plan, StudioPolicy{Rules: []StudioRule{rule}})
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func TestStudioCompile(t *testing.T) {
 	if len(out.Warnings) == 0 {
 		t.Fatal("missing overlap warning")
 	}
-	for _, s := range []string{"# parallel api", "http://host.docker.internal:8090", "Header(", "auth@file", "stripPrefix", "rateLimit", "studio.crt"} {
+	for _, s := range []string{"http://host.docker.internal:8090", "Header(", "auth@file", "stripPrefix", "rateLimit", "studio.crt"} {
 		if !strings.Contains(out.Dynamic, s) {
 			t.Errorf("missing %s in %s", s, out.Dynamic)
 		}

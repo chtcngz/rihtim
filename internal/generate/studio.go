@@ -29,6 +29,9 @@ import (
 const StudioAgent = "rihtim-studio-agent"
 const StudioTrace = "rihtim-studio-jaeger"
 
+// studioRoutesFile is where the switch reads the rules (StudioPlan.Routes), in its state directory.
+const studioRoutesFile = "studio"
+
 //go:embed studio-agent.cjs
 var agentSource string
 
@@ -38,7 +41,7 @@ type StudioRule struct {
 	Name, Host, Path, Method, Header, Value         string
 	Target, Mode, Secondary, Entry, Origin, Chain   string
 	Priority, Percent, Rate, Delay, Status, Seconds int
-	Strip, TLS, Disabled, Parallel                  bool
+	Strip, TLS, Disabled                            bool
 	Body                                            string
 }
 
@@ -53,6 +56,15 @@ type StudioStore struct {
 	Revision int64
 	Current  StudioPolicy
 	History  []StudioPolicy
+}
+
+// Next is the store with policy in effect and what was before in its history, the last ten.
+func (s StudioStore) Next(policy StudioPolicy) StudioStore {
+	revision := max(time.Now().UnixMilli(), s.Revision+1)
+	// Kept with the policy, so that the history can say when it was applied.
+	policy.RevisionID = revision
+	history := append([]StudioPolicy{s.Current}, s.History...)
+	return StudioStore{Revision: revision, Current: policy, History: history[:min(len(history), 10)]}
 }
 
 func StudioPath(c *config.Config) string { return filepath.Join(c.HomeDir(), state.Dir, "studio.json") }
@@ -91,10 +103,15 @@ type studioEndpoint struct {
 	Rule     StudioRule
 	Port     int
 	Upstream string
-	Expires  int64
+	// Where the switch sends the service's requests while it runs on the developer's machine.
+	Local   string `json:",omitempty"`
+	Expires int64
 }
 type StudioPlan struct {
-	Dynamic  string
+	// The rules as Traefik's dynamic configuration, to be read.
+	Dynamic string
+	// The same for the switch, which writes them among the gateway's routes (studioRoutes).
+	Routes   string
 	Agents   []studioEndpoint
 	Warnings []string
 	Domains  []string
@@ -131,7 +148,7 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 	routers, services, mw := studioMap{}, studioMap{}, studioMap{}
 	doc := studioMap{"http": studioMap{"routers": routers, "services": services, "middlewares": mw}}
 	keys := map[string]bool{}
-	parallel := map[string]bool{}
+	follow := map[string]bool{}
 	seen := map[string]bool{}
 	type matcher struct {
 		entry string
@@ -273,20 +290,15 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 				return o, fmt.Errorf("%s: select an HTTP service with a port", name)
 			}
 			upstream = fmt.Sprintf("http://%s:%d", target.Name, target.Port)
-			if r.Parallel && r.Mode == "ide" {
-				parallel[target.Name] = true
-			}
 		}
 		switch r.Mode {
 		case "docker":
+			follow[target.Name] = true
 		case "ide":
 			if target.LocalPort < 1 {
 				return o, fmt.Errorf("%s: missing local_port", name)
 			}
-			upstream = fmt.Sprintf("http://host.docker.internal:%d", target.LocalPort)
-			if target.Switch && !r.Parallel {
-				o.Warnings = append(o.Warnings, name+": switch may stop Docker when IDE starts")
-			}
+			upstream = hostURL(target)
 		case "split", "mirror":
 			alt := c.Service(r.Secondary)
 			if alt == nil || alt.Port < 1 || alt == target || alt.Name == c.GatewayName() || r.Percent < 1 || r.Percent > 99 {
@@ -294,6 +306,7 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 			}
 			services[name+"-a"] = studioLB(upstream)
 			services[name+"-b"] = studioLB(fmt.Sprintf("http://%s:%d", alt.Name, alt.Port))
+			follow[target.Name], follow[alt.Name] = true, true
 			if r.Mode == "split" {
 				services[name] = studioMap{"weighted": studioMap{"services": []studioMap{{"name": name + "-a", "weight": 100 - r.Percent}, {"name": name + "-b", "weight": r.Percent}}}}
 			} else {
@@ -311,7 +324,11 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 				return o, fmt.Errorf("%s: invalid HTTP status", name)
 			}
 			port := 8100 + i
-			o.Agents = append(o.Agents, studioEndpoint{Rule: r, Port: port, Upstream: upstream, Expires: p.RevisionID/1000 + int64(r.Seconds)})
+			local := ""
+			if r.Mode != "mock" && target.Switch {
+				local = hostURL(target)
+			}
+			o.Agents = append(o.Agents, studioEndpoint{Rule: r, Port: port, Upstream: upstream, Local: local, Expires: p.RevisionID/1000 + int64(r.Seconds)})
 			upstream = fmt.Sprintf("http://%s:%d", StudioAgent, port)
 		default:
 			return o, fmt.Errorf("%s: unknown mode", name)
@@ -329,40 +346,83 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 		sort.Strings(o.Domains)
 		doc["tls"] = studioMap{"certificates": []studioMap{{"certFile": traefikStaticDir + "/studio.crt", "keyFile": traefikStaticDir + "/studio.key"}}}
 	}
-	// Encode temporary routers on individual lines. The switch can retire them
-	// even after the desktop exits, without parsing arbitrary user YAML.
-	var timed strings.Builder
-	for _, agent := range o.Agents {
-		key := "studio-" + agent.Rule.Name
-		raw, err := json.Marshal(routers[key])
-		if err != nil {
-			return o, err
-		}
-		fmt.Fprintf(&timed, "        %s: %s # until %d\n", key, raw, agent.Expires)
-		delete(routers, key)
-	}
 	b, err := yaml.Marshal(doc)
 	if err != nil {
 		return o, err
 	}
+	o.Dynamic = string(b)
+	o.Routes, err = studioRoutes(c, doc, o.Agents, follow)
+	return o, err
+}
+
+func hostURL(s *config.Service) string {
+	return fmt.Sprintf("http://host.docker.internal:%d", s.LocalPort)
+}
+
+// studioRoutes is doc for the switch (sync in switch.sh), a line an entry, so that a shell can work
+// on it: "router <name>: <JSON>", "middleware ...", "service ..." and "tls <JSON>". A timed router
+// ends with "# until <Unix time>": the switch retires it even when the app is closed.
+// "follow <container's URL> <local port>" names a service the switch stops while it runs on the
+// developer's machine: its URL is this machine then, as on the routes of rihtim.yaml.
+func studioRoutes(c *config.Config, doc studioMap, timed []studioEndpoint, follow map[string]bool) (string, error) {
+	var out strings.Builder
 	for _, s := range c.Services {
-		if parallel[s.Name] {
-			o.Dynamic += "# parallel " + s.Name + "\n"
+		if follow[s.Name] && s.Switch {
+			fmt.Fprintf(&out, "follow http://%s:%d %d\n", s.Name, s.Port, s.LocalPort)
 		}
 	}
-	text := string(b)
-	if timed.Len() > 0 {
-		marker := "    routers:\n"
-		if len(routers) == 0 {
-			marker = "    routers: {}\n"
-		}
-		if !strings.Contains(text, marker) {
-			return o, errors.New("cannot encode timed routers")
-		}
-		text = strings.Replace(text, marker, "    routers:\n"+timed.String(), 1)
+	until := map[string]int64{}
+	for _, agent := range timed {
+		until["studio-"+agent.Rule.Name] = agent.Expires
 	}
-	o.Dynamic += text
-	return o, nil
+	for _, kind := range []string{"router", "middleware", "service"} {
+		entries := childMap(doc["http"].(studioMap), kind+"s")
+		names := make([]string, 0, len(entries))
+		for name := range entries {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			raw, err := json.Marshal(entries[name])
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&out, "%s %s: %s", kind, name, raw)
+			if end := until[name]; kind == "router" && end > 0 {
+				fmt.Fprintf(&out, " # until %d", end)
+			}
+			out.WriteString("\n")
+		}
+	}
+	if tls := doc["tls"]; tls != nil {
+		raw, err := json.Marshal(tls)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&out, "tls %s\n", raw)
+	}
+	return out.String(), nil
+}
+
+// StudioOffWarnings name the services rules send requests to that are off (a variant of another
+// profile, say): there is no container to answer.
+func StudioOffWarnings(c *config.Config, st state.State, p StudioPolicy) []string {
+	var warnings []string
+	for _, r := range p.Rules {
+		if r.Disabled || r.Mode == "mock" || r.Mode == "ide" {
+			continue
+		}
+		names := []string{r.Target}
+		if r.Mode == "split" || r.Mode == "mirror" {
+			names = append(names, r.Secondary)
+		}
+		for _, name := range names {
+			if s := c.Service(name); s != nil && !Enabled(s, st) {
+				warnings = append(warnings, fmt.Sprintf("%s: %s is off, so requests sent to it are not answered", r.Name, name))
+			}
+		}
+	}
+	return warnings
 }
 
 func studioLB(upstream string) studioMap {
@@ -373,7 +433,7 @@ func (p TraefikPlan) studioServices(c *config.Config, services studioMap) {
 	if len(p.Studio.Agents) > 0 {
 		dir := filepath.Join(FilesOf(c.HomeDir()).Dir, "studio")
 		b, _ := json.Marshal(p.Studio.Agents)
-		services[StudioAgent] = studioMap{"image": "node:22-bookworm-slim", "command": []string{"node", "/app/agent.cjs"}, "volumes": []any{bind(dir, "/app")}, "user": "1000:1000", "read_only": true, "cap_drop": []string{"ALL"}, "labels": studioMap{"dev.config": hash(agentSource + string(b)), "traefik.enable": "false", "rihtim.studio": "true"}}
+		services[StudioAgent] = studioMap{"image": "node:22-bookworm-slim", "command": []string{"node", "/app/agent.cjs"}, "volumes": []any{bind(dir, "/app")}, "user": "1000:1000", "read_only": true, "extra_hosts": withHostGateway(nil), "cap_drop": []string{"ALL"}, "labels": studioMap{"dev.config": hash(agentSource + string(b)), "traefik.enable": "false", "rihtim.studio": "true"}}
 	}
 	if p.Policy.Trace {
 		services[StudioTrace] = studioMap{"image": "jaegertracing/all-in-one:1.76.0", "ports": []string{"127.0.0.1::16686"}, "environment": studioMap{"COLLECTOR_OTLP_ENABLED": "true", "MEMORY_MAX_TRACES": "2000"}, "labels": studioMap{"traefik.enable": "false", "rihtim.studio": "true"}}
@@ -492,9 +552,9 @@ func writeStudio(c *config.Config, plan TraefikPlan, written map[string]string) 
 		written[filepath.Join(dir, "agent.cjs")] = agentSource
 		written[filepath.Join(dir, "rules.json")] = string(b)
 	}
-	path := filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir, "studio.yml")
-	if plan.Studio.Dynamic != "" {
-		written[path] = plan.Studio.Dynamic
+	path := filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir, studioRoutesFile)
+	if plan.Studio.Routes != "" {
+		written[path] = plan.Studio.Routes
 	} else if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

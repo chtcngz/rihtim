@@ -4,7 +4,7 @@ const studioMethods = ["GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"];
 
 // Each mode: its name, and what to know before picking it.
 const studioModes = {
-  docker: [__("Docker container"), __("Always the service's container, also while it runs on this computer.")],
+  docker: [__("Docker container"), __("The service's container. While the switch has it stopped because the service runs on this computer, requests go there.")],
   ide: [__("This computer (IDE)"), __("Always the service's local port on this computer.")],
   split: [__("Split between two services"), __("Each request goes to one of the two.")],
   mirror: [__("Copy to a second service"), __("The first service answers. The second gets a copy and its answer is dropped. GET or HEAD only.")],
@@ -14,7 +14,7 @@ const studioModes = {
 };
 const studioFields = {
   Secondary:["split","mirror"], Percent:["split","mirror","chaos"], Seconds:["mock","chaos","inspect"],
-  Delay:["chaos"], Status:["mock","chaos"], Body:["mock","chaos"], Parallel:["ide"],
+  Delay:["chaos"], Status:["mock","chaos"], Body:["mock","chaos"],
   Target:["docker","ide","split","mirror","inspect","chaos"],
 };
 const studioPercent = {split:__("Sent to the second service (%)"), mirror:__("Copied to the second service (%)"), chaos:__("Requests that fail (%)")};
@@ -71,10 +71,8 @@ function studioRuleForm(rule, settings, index) {
       ${select("Mode",__("Routing mode"),Object.entries(studioModes).map(([k,[label]])=>[k,label]))}${select("Target",__("Service"),targets)}
       ${select("Secondary",__("Second service"),targets)}${number("Percent",__("Percent"),0,100)}
       ${number("Seconds",__("Active for (seconds)"),1,3600)}${number("Delay",__("Delay (ms)"),0,30000)}${number("Status",__("Status code"),200,599)}
-      ${check("Parallel",__("Keep Docker alongside IDE"))}
     </div>
     <p class="studio-hint" data-mode-hint></p>
-    <p class="studio-hint warn-text" data-parallel-hint>${__("Both run at once: Kafka consumers and scheduled jobs do their work twice.")}</p>
     <label>${__("Response body")}<textarea name="Body" rows="3">
 ${esc(rule.Body||"")}</textarea></label>
     <details class="studio-more" ${changes?"open":""}><summary>${__("Path, TLS, CORS, limits and middlewares")}</summary>
@@ -203,7 +201,6 @@ async function openStudioTools(parent,scope,tab,selected,done) {
       const update=()=>{
         for (const [key,modes] of Object.entries(studioFields)) input(key).closest("label").hidden=!modes.includes(mode.value);
         box.querySelector("[data-mode-hint]").textContent=studioModes[mode.value][1];
-        box.querySelector("[data-parallel-hint]").hidden=mode.value!=="ide"||!input("Parallel").checked;
         input("Percent").previousElementSibling.textContent=studioPercent[mode.value]||__("Percent");
       };
       mode.onchange=()=>{
@@ -212,7 +209,6 @@ async function openStudioTools(parent,scope,tab,selected,done) {
         update();
         mark();
       };
-      input("Parallel").onchange=()=>{update();mark();};
       update();
     }
     mark();
@@ -235,7 +231,7 @@ async function openStudioTools(parent,scope,tab,selected,done) {
         const preview=await api().StudioPreview(scope,policy);
         if(seq!==version)return;
         const warnings=(preview.Warnings||[]).join("\n");
-        const conflicts=warnings?__("Overlapping routes; the higher priority wins:")+"\n"+warnings:"";
+        const conflicts=warnings?__("Worth checking (where routes overlap, the higher priority wins):")+"\n"+warnings:"";
         if(!commit){
           note(conflicts);
           find("[data-yaml]").textContent=preview.Dynamic||__("No routes yet");

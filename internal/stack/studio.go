@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -57,7 +59,7 @@ type StudioSettings struct {
 
 func (s *Stack) StudioSettings() (StudioSettings, error) {
 	var out StudioSettings
-	c, _, err := s.Load()
+	c, st, err := s.Load()
 	if err != nil {
 		return out, err
 	}
@@ -87,6 +89,7 @@ func (s *Stack) StudioSettings() (StudioSettings, error) {
 	out.Dashboard = c.Gateway.DashboardPort > 0
 	out.Warnings = append(out.Warnings, plan.Warnings...)
 	out.Warnings = append(out.Warnings, plan.Studio.Warnings...)
+	out.Warnings = append(out.Warnings, generate.StudioOffWarnings(c, st, plan.Policy)...)
 	for _, svc := range c.Services {
 		if svc.Port > 0 && svc.Name != c.GatewayName() {
 			out.Targets = append(out.Targets, svc.Name)
@@ -241,13 +244,7 @@ func (s *Stack) SaveStudio(ctx context.Context, revision int64, policy generate.
 	if containerOf(ctx, c.Project, c.GatewayName()) == "" {
 		return errors.New("start the gateway before applying Studio")
 	}
-	revision = max(time.Now().UnixMilli(), old.Revision+1)
-	// Kept with the policy, so that the history can say when it was applied.
-	policy.RevisionID = revision
-	next := generate.StudioStore{Revision: revision, Current: policy, History: append([]generate.StudioPolicy{old.Current}, old.History...)}
-	if len(next.History) > 10 {
-		next.History = next.History[:10]
-	}
+	next := old.Next(policy)
 	if err = s.applyStudio(ctx, c, st, next); err != nil {
 		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second+studioPatience(old.Current))
 		defer cancel()
@@ -260,6 +257,42 @@ func (s *Stack) SaveStudio(ctx context.Context, revision int64, policy generate.
 	}
 	if err = removeStudioHelpers(ctx, c, old.Current, policy); err != nil {
 		return fmt.Errorf("settings applied, but an unused Studio helper was not removed; reopen Studio: %w", err)
+	}
+	return nil
+}
+
+// clearStudio takes the rules off a stack that is down: one left on would go on sending requests
+// elsewhere after the next start. The routes' volume goes with them, since it holds them as they
+// were last written; the switch fills a new one. The rules stay in Studio's history. The access log
+// and tracing, which send nothing elsewhere, stay on.
+func (s *Stack) clearStudio(ctx context.Context, c *config.Config, st state.State, out io.Writer) error {
+	if c.Gateway.Kind != config.Traefik {
+		return nil
+	}
+	store, err := generate.ReadStudio(c)
+	if err != nil || len(store.Current.Rules) == 0 {
+		// A file that cannot be read has no rule in effect either (prepareStudio says so).
+		return nil
+	}
+	n := len(store.Current.Rules)
+	next := store.Current
+	next.Rules = nil
+	store = store.Next(next)
+	if err := writeStudioStore(c, store); err != nil {
+		return fmt.Errorf("Traefik Studio's routes are still on: %w", err)
+	}
+	if _, err := generate.Write(c, st); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Traefik Studio: %d routes taken off; its History has them\n", n)
+	volumes, err := run.Output(ctx, "", "docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project="+c.Project, "--filter", "label=com.docker.compose.volume="+generate.RoutesVolume)
+	if err != nil {
+		return err
+	}
+	for _, v := range strings.Fields(volumes) {
+		if err := docker.RemoveVolume(ctx, v); err != nil {
+			fmt.Fprintf(out, "warning: %s is kept until the next start: %v\n", v, err)
+		}
 	}
 	return nil
 }

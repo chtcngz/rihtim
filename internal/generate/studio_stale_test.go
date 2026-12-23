@@ -33,7 +33,7 @@ func TestStaleStudioRuleDoesNotStopTheWorkspace(t *testing.T) {
 	if text := strings.Join(warnings, "\n"); !strings.Contains(text, "gone") {
 		t.Errorf("the left out rule is not named: %q", text)
 	}
-	data, err := os.ReadFile(filepath.Join(root, state.Dir, state.SwitchDir, "studio.yml"))
+	data, err := os.ReadFile(filepath.Join(root, state.Dir, state.SwitchDir, studioRoutesFile))
 	if err != nil || !strings.Contains(string(data), "studio-kept") || strings.Contains(string(data), "studio-gone") {
 		t.Errorf("%v: %s", err, data)
 	}

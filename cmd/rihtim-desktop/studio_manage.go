@@ -48,7 +48,11 @@ func (a *App) StudioManagement(scope StudioScope) (stack.StudioSettings, error) 
 }
 
 func (a *App) StudioPreview(scope StudioScope, policy generate.StudioPolicy) (stack.StudioSettings, error) {
-	_, c, err := a.studioScope(scope)
+	s, _, err := a.studioScope(scope)
+	if err != nil {
+		return stack.StudioSettings{}, err
+	}
+	c, st, err := s.Load()
 	if err != nil {
 		return stack.StudioSettings{}, err
 	}
@@ -58,7 +62,7 @@ func (a *App) StudioPreview(scope StudioScope, policy generate.StudioPolicy) (st
 	}
 	policy.RevisionID = time.Now().UnixMilli()
 	preview, err := generate.StudioCompile(c, plan, policy)
-	return stack.StudioSettings{Dynamic: preview.Dynamic, Warnings: preview.Warnings}, err
+	return stack.StudioSettings{Dynamic: preview.Dynamic, Warnings: append(preview.Warnings, generate.StudioOffWarnings(c, st, policy)...)}, err
 }
 
 func (a *App) StudioApply(scope StudioScope, revision int64, policy generate.StudioPolicy) error {

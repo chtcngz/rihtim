@@ -20,8 +20,8 @@ import (
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
-// What Studio shows against what really happened, on a whole workspace: the acceptance list of
-// docs/traefik-studio-concerns.md that needs a gateway, a switch and a service on the host.
+// What Studio shows against what really happened, on a whole workspace: with a gateway, a switch
+// and a service on the host.
 func TestStudioAccuracyLive(t *testing.T) {
 	for _, image := range []string{"node:22-bookworm-slim", "docker:27-cli", "traefik:v3.6"} {
 		if exec.Command("docker", "image", "inspect", image).Run() != nil {

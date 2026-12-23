@@ -22,7 +22,8 @@
 # each route of rihtim.yaml goes to the developer's machine while its port there is open, to its
 # container otherwise. Traefik watches /routes (a volume it shares with this container) and takes a
 # change at once. The project's own dynamic configuration (GATEWAY_USER_DYNAMIC) is copied next to
-# them: Traefik has one file provider.
+# them: Traefik has one file provider. Traefik Studio's rules (/state/studio) are written into the
+# same file as the routes: a switch that does not know them (an older rihtim) writes it without them.
 set -u
 
 HOST="${SWITCH_HOST:-host.docker.internal}"
@@ -129,9 +130,7 @@ BT='`'
 # container; a service that is off has only the former.
 upstream_of() {
   up="$1" port="$2"
-  if [ "$up" != "-" ] && parallel_service "$name"; then
-    echo "$up"
-  elif [ "$port" != 0 ] && listening "$port"; then
+  if [ "$port" != 0 ] && listening "$port"; then
     echo "http://$HOST:$port"
   elif [ "$up" != "-" ]; then
     echo "$up"
@@ -145,15 +144,35 @@ yaml_list() {
   printf '"%s"' "$(printf '%s' "$1" | sed 's/;/", "/g')"
 }
 
+# Traefik Studio's rules as they are now (internal/generate/studio.go, studioRoutes): without the
+# timed routers whose time is over, and a service that runs on the developer's machine reached there.
+STUDIO="$WORK/studio"
+read_studio() {
+  : > "$STUDIO"
+  [ -s /state/studio ] || return 0
+  awk -v now="$(date +%s)" '/ # until [0-9]+$/ && $NF+0 <= now { next } { print }' /state/studio > "$STUDIO.all"
+  : > "$STUDIO.sed"
+  while read -r kind url port; do
+    [ "$kind" = follow ] && listening "$port" && echo "s|\"url\":\"$url\"|\"url\":\"http://$HOST:$port\"|g" >> "$STUDIO.sed"
+  done < "$STUDIO.all"
+  sed -f "$STUDIO.sed" "$STUDIO.all" > "$STUDIO"
+}
+
+# The rules' routers, middlewares or services, for that section of the routes.
+studio_entries() {
+  sed -n "s/^$1 /    /p" "$STUDIO"
+}
+
 write_routes() {
   [ "${GATEWAY_KIND:-}" = traefik ] || return 0
   [ -d "$ROUTES_DIR" ] || return 0
   ep="${GATEWAY_ENTRYPOINT:-web}"
   tmp="$WORK/routes.yml"
+  read_studio
   {
     echo "# Written by the rihtim switch: where each route of rihtim.yaml goes right now."
     echo "http:"
-    if [ -n "${GATEWAY_ROUTES:-}" ] || [ -n "${GATEWAY_API:-}" ]; then
+    if [ -n "${GATEWAY_ROUTES:-}" ] || [ -n "${GATEWAY_API:-}" ] || grep -q '^router ' "$STUDIO"; then
       echo "  routers:"
       if [ -n "${GATEWAY_API:-}" ]; then
         # rihtim's way to Traefik's API and dashboard (the Traefik tab), on an entry point of its own.
@@ -192,6 +211,7 @@ EOT
             ;;
         esac
       done
+      studio_entries router
       first=yes
       for r in ${GATEWAY_ROUTES:-}; do
         IFS=, read -r name path strip up port eps tls mws <<EOT
@@ -204,9 +224,13 @@ EOT
         echo "      stripPrefix:"
         echo "        prefixes: [\"$path\"]"
       done
-      if [ -n "${GATEWAY_ROUTES:-}" ]; then
+      if grep -q '^middleware ' "$STUDIO"; then
+        [ "$first" = yes ] && echo "  middlewares:"
+        studio_entries middleware
+      fi
+      if [ -n "${GATEWAY_ROUTES:-}" ] || grep -q '^service ' "$STUDIO"; then
         echo "  services:"
-        for r in $GATEWAY_ROUTES; do
+        for r in ${GATEWAY_ROUTES:-}; do
           IFS=, read -r name path strip up port eps tls mws <<EOT
 $r
 EOT
@@ -215,10 +239,12 @@ EOT
           echo "        servers:"
           echo "          - url: \"$(upstream_of "$up" "$port")\""
         done
+        studio_entries service
       fi
     else
       echo "  routers: {}"
     fi
+    sed -n 's/^tls /tls: /p' "$STUDIO"
   } > "$tmp"
   if ! cmp -s "$tmp" "$ROUTES_DIR/rihtim.yml"; then
     cp "$tmp" "$ROUTES_DIR/.rihtim.yml.new" && mv "$ROUTES_DIR/.rihtim.yml.new" "$ROUTES_DIR/rihtim.yml"
@@ -250,32 +276,7 @@ for entry in ${SWITCH_SERVICES:-}; do
   echo "$started" > "$WORK/${entry%%=*}.seen"
 done
 
-parallel_service() {
-  [ -f /state/studio.yml ] && grep -Fxq "# parallel $1" /state/studio.yml
-}
-
-sync_studio() {
-  [ "${GATEWAY_KIND:-}" = traefik ] && [ -d "$ROUTES_DIR" ] || return 0
-  dest="$ROUTES_DIR/rihtim-studio.yml"
-  if [ -f /state/studio.yml ]; then
-    # A timed router occupies a single generated line. When the last one
-    # expires, omit the empty routers key so other providers keep working.
-    awk -v now="$(date +%s)" '
-      /^    routers:$/ { pending=1; next }
-      /^        studio-[a-z0-9-]+: .* # until [0-9]+$/ && $NF+0 <= now { next }
-      pending { if (/^        /) print "    routers:"; pending=0 }
-      { print }
-    ' /state/studio.yml > "$WORK/studio.yml" || return 1
-    cmp -s "$WORK/studio.yml" "$dest" || {
-      cp "$WORK/studio.yml" "$dest.new" && mv "$dest.new" "$dest"
-    }
-  elif [ -f "$dest" ]; then
-    rm -f "$dest"
-  fi
-}
-
 while true; do
-  sync_studio
   sync_user_dynamic
   write_routes
   now="$(date +%s)"
@@ -293,7 +294,7 @@ while true; do
     esac
     seen="$(cat "$WORK/$service.seen")"
 
-    if ! parallel_service "$service" && listening "$port"; then
+    if listening "$port"; then
       echo "$now" > "$WORK/$service.seen"
       [ "$up" = yes ] && act "$service" "$id" stop "a process on the host listens on port $port"
     elif pinned "$service"; then

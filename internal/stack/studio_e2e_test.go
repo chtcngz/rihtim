@@ -51,10 +51,14 @@ services:
   api:
     image: node:22-bookworm-slim
     port: 3000
-    local_port: %d
     route: /base
     compose:
       command: ["node","-e","require('http').createServer((q,s)=>{s.setHeader('content-type','application/json');s.end(JSON.stringify({path:q.url,secret:'redact'}))}).listen(3000)"]
+  laptop:
+    image: node:22-bookworm-slim
+    port: 3000
+    local_port: %d
+    switch: false
   other:
     image: node:22-bookworm-slim
     port: 3000
@@ -97,7 +101,7 @@ services:
 		p.Rules = append(p.Rules, r)
 	}
 	p.Rules = append(p.Rules,
-		generate.StudioRule{Name: "debug", Path: "/base", Priority: 2000, Header: "X-Debug", Value: "yes", Target: "api", Mode: "ide", Parallel: true},
+		generate.StudioRule{Name: "debug", Path: "/base", Priority: 2000, Header: "X-Debug", Value: "yes", Target: "laptop", Mode: "ide"},
 		generate.StudioRule{Name: "secure", Path: "/tls", Priority: 1000, Host: "test.localhost", Target: "api", Mode: "docker", TLS: true},
 		generate.StudioRule{Name: "short", Path: "/short", Priority: 1000, Mode: "mock", Seconds: 14, Status: 202},
 	)
