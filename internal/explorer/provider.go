@@ -72,9 +72,19 @@ type Companioner interface {
 // Login is a login the developer typed, where the service's own settings hold none (or a wrong
 // one).
 type Login struct {
-	Mechanism string `json:"mechanism,omitempty"` // Kafka: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
-	Username  string `json:"username"`
-	Password  string `json:"password"`
+	Network          string `json:"network,omitempty"`
+	Manage           bool   `json:"manage,omitempty"`
+	Bootstrap        string `json:"bootstrap,omitempty"`
+	TLSPort          string `json:"tlsPort,omitempty"`
+	CA               string `json:"ca,omitempty"`
+	Cert             string `json:"cert,omitempty"`
+	Key              string `json:"key,omitempty"`
+	Registry         string `json:"registry,omitempty"`
+	RegistryUser     string `json:"registryUser,omitempty"`
+	RegistryPassword string `json:"registryPassword,omitempty"`
+	Mechanism        string `json:"mechanism,omitempty"` // Kafka: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
+	Username         string `json:"username"`
+	Password         string `json:"password"`
 }
 
 // LoginNeeded: the tool cannot connect without a login the developer gives (the panel asks for

@@ -3,6 +3,7 @@
 !examples/compose-sample/.env
 .rihtim/
 .dev/
+/tools/kafka-agent.tar.gz
 # Binaries built here (go build -o bin/...).
 bin/
 *.syso
