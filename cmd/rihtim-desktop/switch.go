@@ -62,7 +62,7 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 			for _, ct := range containers {
 				if ct.Project == chk.CurrentProject {
 					chk.CurrentTotal++
-					if ct.State == "running" || ct.State == "restarting" {
+					if ct.HoldsPorts() {
 						chk.CurrentRunning++
 					}
 				}

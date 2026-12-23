@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 )
 
 func TestComposePorts(t *testing.T) {
@@ -63,5 +64,24 @@ func TestHeldServices(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
+	}
+}
+
+// A paused container still holds its ports: the clash names it (it can be stopped from the app), not
+// "a program on this computer"; and the workspace's own paused container is no clash at all.
+func TestPortClashesPausedContainer(t *testing.T) {
+	port, release := holdPort(t)
+	defer release()
+	ports := map[int]string{port: "traefik"}
+
+	for _, state := range []string{"running", "restarting", "paused"} {
+		containers := []docker.Container{{ID: "c1", Name: "shop-traefik-1", State: state, Project: "shop", Ports: []docker.Port{{Public: port, Private: 80}}}}
+		if got := portClashes(containers, "shop", ports); len(got) != 0 {
+			t.Errorf("%s, own container: got %v, want no clash", state, got)
+		}
+		want := []PortClash{{Port: port, Service: "traefik", Container: "shop-traefik-1", ContainerID: "c1", Project: "shop"}}
+		if got := portClashes(containers, "other", ports); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s, another project's container: got %v, want %v", state, got, want)
+		}
 	}
 }

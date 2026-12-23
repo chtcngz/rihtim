@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -300,6 +302,26 @@ func (s *Stack) removeOff(ctx context.Context, c *config.Config, st state.State)
 	if len(ids) > 0 {
 		_, _ = run.Output(ctx, "", "docker", append([]string{"rm", "-f"}, ids...)...)
 	}
+}
+
+// unpause resumes the paused containers of names: docker compose up fails on one ("cannot start a
+// paused container").
+func (s *Stack) unpause(ctx context.Context, c *config.Config, out io.Writer, names []string) error {
+	cs, err := containers(ctx, c.Project)
+	if err != nil {
+		return nil // left to docker compose, which says why
+	}
+	for _, name := range names {
+		ct := cs[name]
+		if ct == nil || ct.State != "paused" {
+			continue
+		}
+		fmt.Fprintf(out, "%s was paused: resuming it\n", name)
+		if err := docker.ContainerAction(ctx, "unpause", ct.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Running tells whether a service's container runs.
