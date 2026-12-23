@@ -509,6 +509,19 @@ func ReadFile(ctx context.Context, id, p string, max int64) (CFile, error) {
 	if err != nil {
 		return CFile{}, err
 	}
+	return e.readFile(ctx, id, p, max)
+}
+
+// ReadTextAPI is a text file of a container on this client's engine, of at most max bytes.
+func (c *Client) ReadTextAPI(ctx context.Context, id, p string, max int64) (string, error) {
+	f, err := c.engine().readFile(ctx, id, p, max)
+	if err == nil && !f.Text {
+		err = fmt.Errorf("%s is no text of at most %d bytes", f.Path, max)
+	}
+	return f.Content, err
+}
+
+func (e *engine) readFile(ctx context.Context, id, p string, max int64) (CFile, error) {
 	p, st, err := e.resolve(ctx, id, CPath(p))
 	if err != nil {
 		return CFile{}, err
@@ -727,8 +740,8 @@ func RemovePath(ctx context.Context, id, p string) error {
 
 // execOutput runs cmd in container id as user (empty: the container's) and returns its output, its
 // errors and its exit code. err is that it could not be run (the container does not run, say).
-func (e *engine) execOutput(ctx context.Context, id string, cmd []string, user string) ([]byte, []byte, int, error) {
-	create := map[string]any{"AttachStdout": true, "AttachStderr": true, "Tty": false, "Cmd": cmd, "Env": []string{"LC_ALL=C.UTF-8"}}
+func (e *engine) execOutput(ctx context.Context, id string, cmd []string, user string, env ...string) ([]byte, []byte, int, error) {
+	create := map[string]any{"AttachStdout": true, "AttachStderr": true, "Tty": false, "Cmd": cmd, "Env": append([]string{"LC_ALL=C.UTF-8"}, env...)}
 	if user != "" {
 		create["User"] = user
 	}
@@ -774,6 +787,13 @@ func (e *engine) execOutput(ctx context.Context, id string, cmd []string, user s
 		return nil, nil, -1, err
 	}
 	return stdout.Bytes(), stderr.Bytes(), st.ExitCode, nil
+}
+
+// ExecOutputAPI runs cmd in a container of this client's engine and returns what it printed, its
+// errors included. A secret goes in env: the command line is told in the engine's events.
+func (c *Client) ExecOutputAPI(ctx context.Context, id string, cmd, env []string) (string, error) {
+	out, errs, _, err := c.engine().execOutput(ctx, id, cmd, "", env...)
+	return string(out) + string(errs), err
 }
 
 // demuxTo splits Docker's framed stream into its output and its errors, each up to max bytes.

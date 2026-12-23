@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/natsstudio"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -14,6 +16,9 @@ import (
 type NATSCandidate struct {
 	Name string `json:"name"`
 	Port int    `json:"port"`
+	// ID names the container to NATSOpenFound; Workspace: it is the open workspace's.
+	ID        string `json:"id"`
+	Workspace bool   `json:"workspace"`
 }
 
 func (a *App) NATSCandidates() []NATSCandidate {
@@ -21,10 +26,23 @@ func (a *App) NATSCandidates() []NATSCandidate {
 	if cl == nil || a.contexts.Active().Type != docker.ContextLocal || cl.HostAddress() != "localhost" {
 		return nil
 	}
-	return natsCandidates(a.collector.Latest().Containers)
+	return natsCandidates(a.collector.Latest().Containers, a.projectName())
 }
 
-func natsCandidates(containers []docker.Container) []NATSCandidate {
+// projectName is the compose project of the open workspace; "" with none.
+func (a *App) projectName() string {
+	s, err := a.current()
+	if err != nil {
+		return ""
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return ""
+	}
+	return c.Project
+}
+
+func natsCandidates(containers []docker.Container, project string) []NATSCandidate {
 	var list []NATSCandidate
 	seen := map[int]bool{}
 	for _, c := range containers {
@@ -36,7 +54,7 @@ func natsCandidates(containers []docker.Container) []NATSCandidate {
 				continue
 			}
 			seen[p.Public] = true
-			list = append(list, NATSCandidate{strings.Trim(c.Project+" / "+c.Name, " /"), p.Public})
+			list = append(list, NATSCandidate{strings.Trim(c.Project+" / "+c.Name, " /"), p.Public, c.ID, project != "" && c.Project == project})
 		}
 	}
 	return list
@@ -44,6 +62,49 @@ func natsCandidates(containers []docker.Container) []NATSCandidate {
 
 func (a *App) NATSOpen(p natsstudio.Profile) (natsstudio.Connection, error) {
 	return a.natsStudio.Open(a.ctx, p)
+}
+
+// NATSOpenFound connects to a container's published port with the login its workspace holds. The
+// engine is asked now whether the port is that container's, so that no login goes anywhere else.
+// "auth": none of them works, and the developer has to type one.
+func (a *App) NATSOpenFound(containerID string, p natsstudio.Profile) (natsstudio.Connection, error) {
+	var zero natsstudio.Connection
+	cl := a.contexts.ActiveClient()
+	if cl == nil || containerID == "" || p.Host != "127.0.0.1" || a.contexts.Active().Type != docker.ContextLocal || cl.HostAddress() != "localhost" {
+		return zero, errors.New("changed")
+	}
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	now, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"id": {containerID}})
+	if err != nil {
+		return zero, errors.New("connection")
+	}
+	if !slices.ContainsFunc(natsCandidates(now, ""), func(c NATSCandidate) bool { return c.ID == containerID && c.Port == p.Port }) {
+		return zero, errors.New("changed")
+	}
+	t, err := cl.ContainerDetailsAPI(ctx, containerID)
+	if err != nil {
+		return zero, errors.New("connection")
+	}
+	return natsOpenFound(p, containerID, explorer.LoadWorkspace(ctx, cl, t).NATSLogins(), &a.natsRefusals,
+		func(p natsstudio.Profile) (natsstudio.Connection, error) { return a.natsStudio.Open(a.ctx, p) })
+}
+
+// natsOpenFound tries the logins found, then none: a server with a no_auth_user lets anyone in, with
+// less to see. Only a refused login goes on to the next.
+func natsOpenFound(p natsstudio.Profile, containerID string, logins []explorer.Credential, refusals *explorer.Refusals, open func(natsstudio.Profile) (natsstudio.Connection, error)) (natsstudio.Connection, error) {
+	p.Creds = ""
+	for _, l := range append(refusals.Without(containerID, logins), explorer.Credential{}) {
+		p.User, p.Password, p.Token, p.CredsText = l.User, l.Password, l.Token, l.Creds
+		c, err := open(p)
+		if err == nil || err.Error() != "auth" {
+			return c, err
+		}
+		if l != (explorer.Credential{}) {
+			refusals.Add(containerID, l)
+		}
+	}
+	return natsstudio.Connection{}, errors.New("auth")
 }
 
 func (a *App) NATSClose(id string) {
