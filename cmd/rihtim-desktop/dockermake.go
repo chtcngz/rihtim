@@ -251,7 +251,7 @@ func (a *App) DockerSaveImage(ref string) (string, error) {
 	}
 	return a.startTask("Save "+ref, "", true, func(ctx context.Context, out *eventWriter) error {
 		fmt.Fprintf(out, "Saving %s to %s\n", ref, to)
-		if err := docker.SaveImages(ctx, []string{ref}, to, told(out)); err != nil {
+		if err := docker.SaveImages(ctx, []string{ref}, to, docker.CompressionFor(to, docker.Plain), told(out)); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "Saved")
@@ -274,7 +274,7 @@ func told(out io.Writer) func(int64) {
 func (a *App) DockerLoadImages() (string, error) {
 	from, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.T("Load images from an archive"),
-		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar, *.tar.gz, *.tgz)"), Pattern: "*.tar;*.tar.gz;*.tgz"}},
+		Filters: archiveFilters(),
 	})
 	if err != nil || from == "" {
 		return "", err

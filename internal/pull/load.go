@@ -1,12 +1,13 @@
 package pull
 
 import (
-	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/chtcngz/rihtim/internal/docker"
 )
 
 // LoadEngine loads image archives (docker load) and names images.
@@ -15,7 +16,7 @@ type LoadEngine interface {
 	ImageTag(ctx context.Context, src, ref string) error
 }
 
-// LoadFile loads an archive (docker save's .tar, or .tar.gz unpacked on the way) and names what it
+// LoadFile loads an archive (docker save's, unpacked on the way where it is compressed) and names what it
 // held as the image: the image itself, the same image from another registry
 // (nexus.corp:8082/postgres:16 for postgres:16), or another tag of it (a newer version).
 func LoadFile(ctx context.Context, eng LoadEngine, image, path string) (string, error) {
@@ -24,15 +25,11 @@ func LoadFile(ctx context.Context, eng LoadEngine, image, path string) (string, 
 		return "", err
 	}
 	defer f.Close()
-	var r io.Reader = f
-	if strings.HasSuffix(path, ".gz") || strings.HasSuffix(path, ".tgz") {
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return "", err
-		}
-		defer gz.Close()
-		r = gz
+	r, err := docker.OpenArchive(f)
+	if err != nil {
+		return "", err
 	}
+	defer r.Close()
 	loaded, err := eng.ImageLoad(ctx, r)
 	if err != nil {
 		return "", err

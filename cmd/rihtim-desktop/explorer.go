@@ -145,7 +145,7 @@ func (a *App) CheckExplorerImageUpdates() ([]explorer.ToolUpdate, error) {
 	return a.explorers.CheckUpdates(ctx)
 }
 
-// LoadExplorerImageFile asks for an image archive (docker save's .tar or .tar.gz) and loads it as
+// LoadExplorerImageFile asks for an image archive (docker save's, compressed or not) and loads it as
 // the tool's image. "" where the developer chose none.
 func (a *App) LoadExplorerImageFile(image string) (string, error) {
 	if a.explorers == nil {
@@ -153,7 +153,7 @@ func (a *App) LoadExplorerImageFile(image string) (string, error) {
 	}
 	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.F("The image archive of %s", image),
-		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+		Filters: archiveFilters(),
 	})
 	if err != nil || path == "" {
 		return "", err

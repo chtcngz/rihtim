@@ -27,7 +27,7 @@ func TestEngineRefusals(t *testing.T) {
 		"close":      func() error { return RemoveTool(ctx, "c") },
 		"tag":        func() error { return TagImage(ctx, "a", "b") },
 		"history":    func() error { _, err := ImageHistory(ctx, "a"); return err },
-		"save":       func() error { return SaveImages(ctx, []string{"a"}, filepath.Join(t.TempDir(), "x"), nil) },
+		"save":       func() error { return SaveImages(ctx, []string{"a"}, filepath.Join(t.TempDir(), "x"), Plain, nil) },
 	}
 	refusal := map[string]struct {
 		status int
@@ -145,10 +145,10 @@ func TestImageArchiveEdges(t *testing.T) {
 	useBody := "short"
 	scripted(t, answers{"GET /images/get": {200, useBody}})
 	dir := t.TempDir()
-	says(t, "none", SaveImages(ctx, nil, filepath.Join(dir, "x"), nil), "no image")
-	says(t, "bad name", SaveImages(ctx, []string{"-x"}, filepath.Join(dir, "x"), nil), "")
-	says(t, "not whole", SaveImages(ctx, []string{"a"}, filepath.Join(dir, "x"), nil), "not whole")
-	if SaveImages(ctx, []string{"a"}, filepath.Join(dir, "no", "x"), nil) == nil {
+	says(t, "none", SaveImages(ctx, nil, filepath.Join(dir, "x"), Plain, nil), "no image")
+	says(t, "bad name", SaveImages(ctx, []string{"-x"}, filepath.Join(dir, "x"), Plain, nil), "")
+	says(t, "not whole", SaveImages(ctx, []string{"a"}, filepath.Join(dir, "x"), Plain, nil), "not whole")
+	if SaveImages(ctx, []string{"a"}, filepath.Join(dir, "no", "x"), Plain, nil) == nil {
 		t.Error("saved into a folder that is not there")
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {

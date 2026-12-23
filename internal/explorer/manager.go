@@ -1,7 +1,6 @@
 package explorer
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -577,7 +576,7 @@ func (m *Manager) resolveLoadedOn(eng Engine, image, path string, loaded []strin
 	return "", fmt.Errorf("%s holds %v, not %s", path, loaded, image)
 }
 
-// loadArchive streams an archive to the engine: a .tar.gz is unpacked on the way (gzip stream), so
+// loadArchive streams an archive to the engine: a compressed one is unpacked on the way, so
 // that neither the archive nor the image is ever held in memory.
 func loadArchive(ctx context.Context, eng Engine, path string) ([]string, error) {
 	f, err := os.Open(path)
@@ -585,15 +584,11 @@ func loadArchive(ctx context.Context, eng Engine, path string) ([]string, error)
 		return nil, err
 	}
 	defer f.Close()
-	var r io.Reader = f
-	if strings.HasSuffix(path, ".gz") || strings.HasSuffix(path, ".tgz") {
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return nil, err
-		}
-		defer gz.Close()
-		r = gz
+	r, err := docker.OpenArchive(f)
+	if err != nil {
+		return nil, err
 	}
+	defer r.Close()
 	return eng.ImageLoad(ctx, r)
 }
 

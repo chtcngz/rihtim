@@ -2,7 +2,6 @@ package docker
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,19 +107,18 @@ func instruction(s string) string {
 }
 
 // SaveImages is Client.SaveImages on the engine in use.
-func SaveImages(ctx context.Context, refs []string, to string, progress func(int64)) error {
+func SaveImages(ctx context.Context, refs []string, to string, as Compression, progress func(int64)) error {
 	c, err := engineClient(ctx)
 	if err != nil {
 		return err
 	}
-	return c.SaveImages(ctx, refs, to, progress)
+	return c.SaveImages(ctx, refs, to, as, progress)
 }
 
-// SaveImages writes images, with their names and layers, into one archive (docker save), gzip'd where
-// the file's name says so (.gz, .tgz). It is written beside the file and takes its name once whole: a
-// save that fails leaves what was there. progress is told the bytes the engine sent so far, about
-// twice a second.
-func (c *Client) SaveImages(ctx context.Context, refs []string, to string, progress func(int64)) error {
+// SaveImages writes images, with their names and layers, into one archive (docker save),
+// compressed as told. It is written beside the file and takes its name once whole: a save that fails
+// leaves what was there. progress is told the bytes the engine sent so far, about twice a second.
+func (c *Client) SaveImages(ctx context.Context, refs []string, to string, as Compression, progress func(int64)) error {
 	if len(refs) == 0 {
 		return errors.New("no image to save")
 	}
@@ -141,19 +139,16 @@ func (c *Client) SaveImages(ctx context.Context, refs []string, to string, progr
 		return err
 	}
 	defer os.Remove(f.Name()) // nothing there any more once it is renamed
-	var w io.Writer = f
-	var gz *gzip.Writer
-	if name := strings.ToLower(to); strings.HasSuffix(name, ".gz") || strings.HasSuffix(name, ".tgz") {
-		gz = gzip.NewWriter(f)
-		w = gz
-	}
 	var end tail
-	_, err = io.Copy(io.MultiWriter(w, &end), &tellingReader{r: resp.Body, tell: progress})
+	w, err := as.compressor(f)
+	if err == nil {
+		_, err = io.Copy(io.MultiWriter(w, &end), &tellingReader{r: resp.Body, tell: progress})
+		if cerr := w.Close(); err == nil {
+			err = cerr
+		}
+	}
 	if err == nil {
 		err = wholeArchive(end)
-	}
-	if gz != nil && err == nil {
-		err = gz.Close()
 	}
 	if err == nil {
 		err = f.Sync()
@@ -211,7 +206,7 @@ func LoadImages(ctx context.Context, from string, progress func(int64)) ([]strin
 	return c.LoadImages(ctx, from, progress)
 }
 
-// LoadImages loads an archive of docker save (gzip-compressed or not: the engine tells them apart)
+// LoadImages loads an archive of docker save (OpenArchive: compressed or not)
 // and returns the images in it. progress is told the bytes of the file read so far.
 func (c *Client) LoadImages(ctx context.Context, from string, progress func(int64)) ([]string, error) {
 	f, err := os.Open(from)
@@ -219,7 +214,12 @@ func (c *Client) LoadImages(ctx context.Context, from string, progress func(int6
 		return nil, err
 	}
 	defer f.Close()
-	return c.ImageLoad(ctx, &tellingReader{r: f, tell: progress})
+	r, err := OpenArchive(&tellingReader{r: f, tell: progress})
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return c.ImageLoad(ctx, r)
 }
 
 // tellingReader tells how much went through it.

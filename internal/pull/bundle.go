@@ -9,20 +9,20 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 )
 
-// An offline bundle: every image a workspace runs, in one archive (docker save's tar, gzip'd), to
+// An offline bundle: every image a workspace runs, in one archive (docker save's tar, compressed), to
 // carry to a computer that cannot pull them.
 
 // BundleEngine saves images to an archive and loads them from one (docker.Client).
 type BundleEngine interface {
 	ImageExists(ctx context.Context, ref string) bool
 	ImageTag(ctx context.Context, src, ref string) error
-	SaveImages(ctx context.Context, refs []string, to string, progress func(int64)) error
+	SaveImages(ctx context.Context, refs []string, to string, as docker.Compression, progress func(int64)) error
 	LoadImages(ctx context.Context, from string, progress func(int64)) ([]string, error)
 }
 
-// SaveBundle writes the images the engine has to path (.tar.gz: gzip'd), and says which it left
+// SaveBundle writes the images the engine has to path, compressed as told, and says which it left
 // out because the engine does not have them. A save that fails leaves the file that was there.
-func SaveBundle(ctx context.Context, eng BundleEngine, images []string, path string, progress func(int64)) (saved, missing []string, err error) {
+func SaveBundle(ctx context.Context, eng BundleEngine, images []string, path string, as docker.Compression, progress func(int64)) (saved, missing []string, err error) {
 	for _, image := range images {
 		if eng.ImageExists(ctx, image) {
 			saved = append(saved, image)
@@ -37,7 +37,7 @@ func SaveBundle(ctx context.Context, eng BundleEngine, images []string, path str
 	if len(saved) == 0 {
 		return nil, missing, fmt.Errorf("the engine has none of the images: %s", strings.Join(missing, ", "))
 	}
-	if err := eng.SaveImages(ctx, saved, path, progress); err != nil {
+	if err := eng.SaveImages(ctx, saved, path, as, progress); err != nil {
 		return nil, missing, err
 	}
 	return saved, missing, nil

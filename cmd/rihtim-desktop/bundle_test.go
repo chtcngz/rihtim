@@ -14,7 +14,7 @@ import (
 // Without Docker the bundle tasks say so rather than writing an empty archive.
 func TestBundleWithoutDocker(t *testing.T) {
 	a := &App{}
-	if err := a.exportImages(context.Background(), []string{"x:1"}, filepath.Join(t.TempDir(), "a.tar.gz"), &bytes.Buffer{}); err == nil {
+	if err := a.exportImages(context.Background(), []string{"x:1"}, filepath.Join(t.TempDir(), "a.tar.gz"), docker.Gzip, &bytes.Buffer{}); err == nil {
 		t.Fatal("export: no error")
 	}
 	if err := a.importImages(context.Background(), []string{"x:1"}, "a.tar.gz", &bytes.Buffer{}); err == nil {
@@ -38,9 +38,9 @@ func TestBundleTasksE2E(t *testing.T) {
 	}
 	a := &App{contexts: m}
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "shop-images.tar.gz")
+	path := filepath.Join(t.TempDir(), "shop-images.tar.zst")
 	var out bytes.Buffer
-	if err := a.exportImages(ctx, []string{image, "rihtim-none:1"}, path, &out); err != nil {
+	if err := a.exportImages(ctx, []string{image, "rihtim-none:1"}, path, docker.Zstd, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Saved "+image) || !strings.Contains(out.String(), "Left out (not on this engine: start or pull the workspace first): rihtim-none:1") {
@@ -56,5 +56,12 @@ func TestBundleTasksE2E(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Loaded "+image) || m.ActiveClient().ImageExists(ctx, image) == false {
 		t.Fatalf("import said:\n%s", out.String())
+	}
+}
+
+// Only the two offered are taken; the window is not asked for a file otherwise.
+func TestExportUnknownCompression(t *testing.T) {
+	if _, err := (&App{}).ExportWorkspaceImages("rar"); err == nil || !strings.Contains(err.Error(), "rar") {
+		t.Fatalf("err = %v", err)
 	}
 }

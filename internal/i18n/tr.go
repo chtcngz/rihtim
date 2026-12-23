@@ -45,10 +45,11 @@ var tr = map[string]string{
 	"Another workspace was opened meanwhile":                                                             "Bu sırada başka bir çalışma alanı açıldı",
 	"Port %d is not %s's alone in this workspace's settings. Refresh the screen":                         "Bu çalışma alanının ayarlarında %d portu yalnızca %s servisine ait değil. Ekranı yenileyin",
 	// Service UI images (explorer.go).
-	"The image archive of %s":                 "%s imajının arşivi",
-	"Image archives (*.tar.gz, *.tgz, *.tar)": "İmaj arşivleri (*.tar.gz, *.tgz, *.tar)",
-	"Export the workspace's images":           "Çalışma alanının imajlarını dışa aktar",
-	"The images archive to import":            "İçe alınacak imaj arşivi",
+	"The image archive of %s":       "%s imajının arşivi",
+	"Image archives (%s)":           "İmaj arşivleri (%s)",
+	"Image archive (%s)":            "İmaj arşivi (%s)",
+	"Export the workspace's images": "Çalışma alanının imajlarını dışa aktar",
+	"The images archive to import":  "İçe alınacak imaj arşivi",
 	// The tray (internal/tray and the app's menu).
 	"%s is not answering":       "%s yanıt vermiyor",
 	"%s: no container runs":     "%s: çalışan konteyner yok",
@@ -147,13 +148,12 @@ var tr = map[string]string{
 	"Stop for the switch":                                    "Geçiş için durdur",
 	"Extensions: follow the workspace":                       "Eklentiler: çalışma alanını takip et",
 	// What the Docker screens do (dockermake.go).
-	"Save the image as":                       "İmajı farklı kaydet",
-	"Image archives (*.tar)":                  "İmaj arşivleri (*.tar)",
-	"Image archives (*.tar, *.tar.gz, *.tgz)": "İmaj arşivleri (*.tar, *.tar.gz, *.tgz)",
-	"Load images from an archive":             "Bir arşivden imaj yükle",
-	"Watch the source files":                  "Kaynak dosyaları izle",
-	"Move Docker's disk image":                "Docker'ın disk imajını taşı",
-	"Change Docker's shared folders":          "Docker'ın paylaşılan klasörlerini değiştir",
+	"Save the image as":              "İmajı farklı kaydet",
+	"Image archives (*.tar)":         "İmaj arşivleri (*.tar)",
+	"Load images from an archive":    "Bir arşivden imaj yükle",
+	"Watch the source files":         "Kaynak dosyaları izle",
+	"Move Docker's disk image":       "Docker'ın disk imajını taşı",
+	"Change Docker's shared folders": "Docker'ın paylaşılan klasörlerini değiştir",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most

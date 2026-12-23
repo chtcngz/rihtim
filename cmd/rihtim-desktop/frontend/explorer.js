@@ -610,7 +610,7 @@ function xpImagesHTML() {
       <div class="mono small">${esc(t.image)}</div>${archive}${progress}
       <div class="row">${b ? `<span class="spinner"></span><span class="dim">${b === "pull" ? __("Downloading…") : b === "load" ? __("Loading…") : __("Removing…")}</span>` : `
         <button class="btn${u && u.newer ? " primary" : ""}" data-xp-pull="${esc(t.image)}" title="${esc(__("docker pull {0}: needs internet", t.image))}">${IC.download}${pullLabel}</button>
-        <button class="btn" data-xp-loadfile="${esc(t.image)}" title="${__("Load docker save's archive (.tar.gz or .tar) of it, offline")}">${IC.upload}${__("Load from file…")}</button>
+        <button class="btn" data-xp-loadfile="${esc(t.image)}" title="${__("Load docker save's archive (.tar, .tar.gz or .tar.zst) of it, offline")}">${IC.upload}${__("Load from file…")}</button>
         ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div></div>`;
   }).join("");
   return `<div class="scroll"><div class="xp-imgs">

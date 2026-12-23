@@ -90,8 +90,9 @@ test("why a pull runs is said in the interface's words", () => {
 
 test("the Export menu offers the offline bundle both ways", () => {
   const html = context.h3.bundleMenuHTML();
-  assert.match(html, /data-action="export-images"/);
+  assert.match(html, /data-action="export-images" data-compression="gzip"/);
+  assert.match(html, /data-action="export-images" data-compression="zstd"/);
   assert.match(html, /data-action="import-images"/);
-  assert.match(html, /Export images…/);
+  assert.match(html, /Export images \(gzip\)…[^]*Export images \(zstd\)…/);
   assert.match(html, /Import images…/);
 });

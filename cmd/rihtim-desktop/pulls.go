@@ -105,7 +105,7 @@ func pullLog(out io.Writer) func(pull.Status) {
 	}
 }
 
-// LoadImageArchive asks for an archive (docker save's .tar or .tar.gz) and loads it as the image,
+// LoadImageArchive asks for an archive (docker save's, compressed or not) and loads it as the image,
 // for an engine that cannot pull it (offline). "" where the developer chose none.
 func (a *App) LoadImageArchive(image string) (string, error) {
 	cl := a.contexts.ActiveClient()
@@ -114,7 +114,7 @@ func (a *App) LoadImageArchive(image string) (string, error) {
 	}
 	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.F("The image archive of %s", image),
-		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+		Filters: archiveFilters(),
 	})
 	if err != nil || path == "" {
 		return "", err
@@ -166,8 +166,18 @@ func (a *App) PullPlan(image string) (pull.Plan, error) {
 }
 
 // ExportWorkspaceImages writes every image the open workspace runs into one archive the developer
-// picks (.tar.gz), for a computer that cannot pull them. It answers the task's id ("": none chosen).
-func (a *App) ExportWorkspaceImages() (string, error) {
+// picks, for a computer that cannot pull them; compression is gzip or zstd (a name that says
+// otherwise, .tar say, wins). It answers the task's id ("": none chosen).
+func (a *App) ExportWorkspaceImages(compression string) (string, error) {
+	as, ext := docker.Compression(compression), ".tar.gz"
+	filter := runtime.FileFilter{DisplayName: i18n.F("Image archive (%s)", "*.tar.gz"), Pattern: "*.tar.gz;*.tgz"}
+	switch as {
+	case docker.Gzip:
+	case docker.Zstd:
+		ext, filter = ".tar.zst", runtime.FileFilter{DisplayName: i18n.F("Image archive (%s)", "*.tar.zst"), Pattern: "*.tar.zst;*.tzst"}
+	default:
+		return "", fmt.Errorf("unknown compression %q", compression)
+	}
 	s, err := a.current()
 	if err != nil {
 		return "", err
@@ -182,24 +192,24 @@ func (a *App) ExportWorkspaceImages() (string, error) {
 	}
 	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           i18n.T("Export the workspace's images"),
-		DefaultFilename: c.Project + "-images.tar.gz",
-		Filters:         []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+		DefaultFilename: c.Project + "-images" + ext,
+		Filters:         []runtime.FileFilter{filter},
 	})
 	if err != nil || path == "" {
 		return "", err
 	}
 	return a.startTask("Export the images of "+c.Project, "", true, func(ctx context.Context, out *eventWriter) error {
-		return a.exportImages(ctx, images, path, out)
+		return a.exportImages(ctx, images, path, docker.CompressionFor(path, as), out)
 	})
 }
 
-func (a *App) exportImages(ctx context.Context, images []string, path string, out io.Writer) error {
+func (a *App) exportImages(ctx context.Context, images []string, path string, as docker.Compression, out io.Writer) error {
 	cl := a.activeClient()
 	if cl == nil {
 		return errors.New("Docker is not reachable")
 	}
 	fmt.Fprintf(out, "Writing %d images to %s\n", len(images), path)
-	saved, missing, err := pull.SaveBundle(ctx, cl, images, path, told(out))
+	saved, missing, err := pull.SaveBundle(ctx, cl, images, path, as, told(out))
 	for _, m := range missing {
 		fmt.Fprintf(out, "Left out (not on this engine: start or pull the workspace first): %s\n", m)
 	}
@@ -232,7 +242,7 @@ func (a *App) ImportWorkspaceImages() (string, error) {
 	}
 	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:   i18n.T("The images archive to import"),
-		Filters: []runtime.FileFilter{{DisplayName: i18n.T("Image archives (*.tar.gz, *.tgz, *.tar)"), Pattern: "*.tar.gz;*.tgz;*.tar"}},
+		Filters: archiveFilters(),
 	})
 	if err != nil || path == "" {
 		return "", err
@@ -276,4 +286,13 @@ func (a *App) activeClient() *docker.Client {
 		return nil
 	}
 	return a.contexts.ActiveClient()
+}
+
+// archiveFilters are the image archives an open dialog shows; what one is compressed with is told by
+// what is in it (docker.OpenArchive).
+func archiveFilters() []runtime.FileFilter {
+	return []runtime.FileFilter{{
+		DisplayName: i18n.F("Image archives (%s)", "*.tar, *.tar.gz, *.tgz, *.tar.zst, *.tzst"),
+		Pattern:     "*.tar;*.tar.gz;*.tgz;*.tar.zst;*.tzst;*.zst",
+	}}
 }

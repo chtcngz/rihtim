@@ -21,7 +21,7 @@ type bundleEngine struct {
 }
 
 func (e *bundleEngine) ImageExists(_ context.Context, ref string) bool { return e.has[ref] }
-func (e *bundleEngine) SaveImages(_ context.Context, refs []string, _ string, _ func(int64)) error {
+func (e *bundleEngine) SaveImages(_ context.Context, refs []string, _ string, _ docker.Compression, _ func(int64)) error {
 	e.saved = refs
 	return e.err
 }
@@ -34,7 +34,7 @@ func TestSaveBundle(t *testing.T) {
 	ctx := context.Background()
 	eng := &bundleEngine{has: map[string]bool{"postgres:16": true, "redis:7": true}}
 	images := []string{"postgres:16", "shop/api:local", "redis:7"}
-	saved, missing, err := SaveBundle(ctx, eng, images, "x.tar.gz", nil)
+	saved, missing, err := SaveBundle(ctx, eng, images, "x.tar.gz", docker.Gzip, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,17 +42,17 @@ func TestSaveBundle(t *testing.T) {
 		t.Fatalf("saved %v (asked for %v) missing %v", saved, eng.saved, missing)
 	}
 	eng.saved = nil
-	if _, _, err := SaveBundle(ctx, eng, []string{"nothing:1"}, "x.tar", nil); err == nil || eng.saved != nil {
+	if _, _, err := SaveBundle(ctx, eng, []string{"nothing:1"}, "x.tar", docker.Gzip, nil); err == nil || eng.saved != nil {
 		t.Fatalf("none to save: err %v, saved %v", err, eng.saved)
 	}
 	eng.err = errors.New("disk full")
-	if saved, _, err := SaveBundle(ctx, eng, images, "x.tar", nil); err != eng.err || saved != nil {
+	if saved, _, err := SaveBundle(ctx, eng, images, "x.tar", docker.Gzip, nil); err != eng.err || saved != nil {
 		t.Fatalf("a failed save: %v %v", saved, err)
 	}
 	// A cancelled export is not an engine without the images.
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, missing, err := SaveBundle(stopped, eng, images, "x.tar", nil); !errors.Is(err, context.Canceled) || missing != nil {
+	if _, missing, err := SaveBundle(stopped, eng, images, "x.tar", docker.Gzip, nil); !errors.Is(err, context.Canceled) || missing != nil {
 		t.Fatalf("cancelled: missing %v, err %v", missing, err)
 	}
 }
@@ -116,27 +116,28 @@ func TestBundleRoundTripE2E(t *testing.T) {
 			t.Skipf("cannot pull %s here: %s", image, out)
 		}
 	}
-	path := filepath.Join(t.TempDir(), "images.tar.gz")
-	if _, _, err := SaveBundle(ctx, cl, []string{image}, path, nil); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("docker", "rmi", "-f", image).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	got, err := LoadBundle(ctx, cl, []string{image}, path, nil)
-	if err != nil || got.Found[image] != image || !cl.ImageExists(ctx, image) {
-		t.Fatalf("%+v %v", got, err)
-	}
-	// Half of an archive is an error, not a bundle that lacks images.
-	whole, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	half := filepath.Join(t.TempDir(), "half.tar.gz")
-	if err := os.WriteFile(half, whole[:len(whole)/2], 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := LoadBundle(ctx, cl, []string{image}, half, nil); err == nil {
-		t.Fatalf("half an archive passed for a whole one: %+v", got)
+	for _, as := range []docker.Compression{docker.Gzip, docker.Zstd, docker.Plain} {
+		path := filepath.Join(t.TempDir(), "images") // its name says nothing of what it is
+		if _, _, err := SaveBundle(ctx, cl, []string{image}, path, as, nil); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("docker", "rmi", "-f", image).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		got, err := LoadBundle(ctx, cl, []string{image}, path, nil)
+		if err != nil || got.Found[image] != image || !cl.ImageExists(ctx, image) {
+			t.Fatalf("%q: %+v %v", as, got, err)
+		}
+		// Half of an archive is an error, not a bundle that lacks images.
+		whole, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, whole[:len(whole)/2], 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadBundle(ctx, cl, []string{image}, path, nil); err == nil {
+			t.Fatalf("%q: half an archive passed for a whole one: %+v", as, got)
+		}
 	}
 }
