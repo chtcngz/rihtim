@@ -26,7 +26,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 ## Install
 
-Download prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, and **Linux** from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest).
+Download prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, and **Linux** from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest). The macOS file may be added to a new release a little later than the others.
 
 Or install the CLI directly with Go 1.26+:
 
