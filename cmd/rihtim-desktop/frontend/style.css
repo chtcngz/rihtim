@@ -1475,7 +1475,7 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .nats-result .ns-find { width: min(280px, 100%); margin-bottom: 10px; }
 .ns-count { align-items: center; min-height: 28px; color: var(--muted); }
 .nats-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.nats-panel :is(th, td) { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.nats-panel :is(th, td) { padding: 7px 5px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .nats-panel :is(th, td):first-child { text-align: left; padding-left: 0; }
 .nats-panel th { color: var(--muted); font-weight: 500; white-space: normal; overflow-wrap: normal; vertical-align: bottom; }
 .nats-panel tbody tr:hover { background: var(--line-hover); }
