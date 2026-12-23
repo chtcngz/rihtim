@@ -119,7 +119,7 @@ func (s *session) read(ctx context.Context, c Command) (Result, error) {
 		r.Finished = stamp()
 		return Result{Inventory: &r}, nil
 	case "identity":
-		d, e := s.request(ctx, "$SYS.REQ.USER.INFO", body)
+		d, e := s.identity(ctx)
 		if e != nil {
 			return Result{}, e
 		}

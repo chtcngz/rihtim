@@ -13,6 +13,7 @@ Linux üzerinde NATS 2.11, 2.12 ve 2.15.4 ile çalıştırıldı. Aşağıdaki 2
 | Çok konulu stream | 1 milyon konuda her liste yazanları yaklaşık 0,5 saniye bekletiyordu | 200.000 konunun üstünde tam liste istenmez | `TestCrowdedStreamIsSpared` |
 | Büyük stream yedeği | Sunucu bütün stream’i okuduktan sonra sınır aşılıyordu | 256 MiB üstü baştan reddedilir | `TestSnapshotOfLargeStreamIsNotStarted` |
 | Kararsız testler | Sunucu hazır olmadan bağlanılıyordu | Sunucunun selamı beklenir | `awaitServer` |
+| Leaf node arkasında hesap | Karşı taraftaki sunucu önce yanıtlarsa hesap “Bilinmiyor” kalıyor, yazma ara ara kapanıyordu | Bağlı sunucunun yanıtı beklenir | `TestAccountFromTheConnectedServer`, `TestSameNameInTwoDomains` |
 | Sızıntı | Elle ölçülüyordu | Her test koşusunda goroutine ve bellek denetlenir | `TestNothingIsLeftBehind` |
 | Uzak Docker context | Yalnızca kodda görülmüştü | Port önerilmediği test edilir | `TestNATSCandidatesOnlyOfThisComputer` |
 

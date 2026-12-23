@@ -61,7 +61,7 @@ func data(c Command) ([]byte, error) {
 
 func (s *session) prepare(ctx context.Context, c Command) (Result, error) {
 	if !s.Write || s.Account == "" {
-		return Result{}, errors.New("denied")
+		return Result{}, refused
 	}
 	proof, e := s.proof(ctx, c)
 	if e != nil {

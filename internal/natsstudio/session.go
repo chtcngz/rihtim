@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nats-io/nats.go"
 	js "github.com/nats-io/nats.go/jetstream"
@@ -205,7 +206,7 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	}
 	s.Connection = Connection{ID: rand.Text(), Address: addr, Domain: p.Domain, ServerID: nc.ConnectedServerId(), Cluster: nc.ConnectedClusterName(), Version: nc.ConnectedServerVersion(), Name: nc.ConnectedServerName(), Write: p.Write}
 	probe, stop := context.WithTimeout(parent, 800*time.Millisecond)
-	if raw, e := s.request(probe, "$SYS.REQ.USER.INFO", struct{}{}); e == nil {
+	if raw, e := s.identity(probe); e == nil {
 		var who struct {
 			Server struct{ ID string }
 			Data   struct{ Account string }
@@ -225,6 +226,33 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	s.ctx, s.cancel = context.WithCancel(parent)
 	m.current = s
 	return s.Connection, nil
+}
+
+// identity asks who this connection is. Behind a leaf node the servers on both
+// sides answer, in any order, so wait for the one connected to.
+func (s *session) identity(ctx context.Context) (json.RawMessage, error) {
+	inbox := nats.NewInbox()
+	sub, e := s.nc.SubscribeSync(inbox)
+	if e != nil {
+		return nil, e
+	}
+	defer sub.Unsubscribe()
+	if e = s.nc.PublishRequest("$SYS.REQ.USER.INFO", inbox, []byte("{}")); e != nil {
+		return nil, e
+	}
+	for {
+		m, e := sub.NextMsgWithContext(ctx)
+		if e != nil {
+			return nil, e
+		}
+		if len(m.Data) == 0 && m.Header.Get("Status") == "503" {
+			return nil, nats.ErrNoResponders
+		}
+		var who struct{ Server struct{ ID string } }
+		if utf8.Valid(m.Data) && json.Unmarshal(m.Data, &who) == nil && who.Server.ID == s.ServerID {
+			return m.Data, nil
+		}
+	}
 }
 
 func (m *Manager) Run(id string, c Command) (Result, error) {
