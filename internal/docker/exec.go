@@ -3,6 +3,7 @@ package docker
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -195,6 +196,8 @@ type Session struct {
 	e         *engine
 	execID    string
 	container string
+	shell     string // the container's shell, and the PATH it needs (shellIn)
+	paths     string
 	// mark is the value of RIHTIM_SESSION in the shell's environment, which its children inherit:
 	// Close finds the processes the session left by it.
 	mark string
@@ -236,10 +239,15 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 		}
 	}
 	mark := sessionMark()
+	shell, paths := e.shellIn(ctx, url.PathEscape(container))
+	env := []string{"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", sessionEnv + "=" + mark}
+	if paths != "" {
+		env = append(env, "PATH="+paths)
+	}
 	create := map[string]any{
 		"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Tty": true,
-		"Cmd":         []string{"/bin/sh", "-c", script},
-		"Env":         []string{"TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8", sessionEnv + "=" + mark},
+		"Cmd":         []string{shell, "-c", script},
+		"Env":         env,
 		"ConsoleSize": []int{max(o.Rows, 1), max(o.Cols, 1)},
 	}
 	if o.User != "" {
@@ -285,7 +293,7 @@ func Exec(ctx context.Context, container string, o ExecOptions) (*Session, error
 		conn.Close()
 		return nil, fmt.Errorf("starting the shell: %s %s", resp.Status, strings.TrimSpace(string(data)))
 	}
-	s := &Session{e: e, execID: created.ID, container: container, mark: mark, conn: conn, r: br}
+	s := &Session{e: e, execID: created.ID, container: container, shell: shell, paths: paths, mark: mark, conn: conn, r: br}
 	if o.Cols > 0 && o.Rows > 0 {
 		_ = s.Resize(o.Cols, o.Rows)
 	}
@@ -370,8 +378,11 @@ func (s *Session) hangUp() {
 		ID string `json:"Id"`
 	}
 	create := map[string]any{
-		"Cmd":  []string{"/bin/sh", "-c", hangUpScript, "hangup", s.mark},
+		"Cmd":  []string{cmp.Or(s.shell, "/bin/sh"), "-c", hangUpScript, "hangup", s.mark},
 		"User": "0",
+	}
+	if s.paths != "" {
+		create["Env"] = []string{"PATH=" + s.paths}
 	}
 	if err := s.e.post(ctx, "/containers/"+url.PathEscape(s.container)+"/exec", create, &created); err != nil {
 		return
