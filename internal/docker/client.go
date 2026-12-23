@@ -1209,7 +1209,15 @@ func (c *Client) ContainerActionAPI(ctx context.Context, action, id string) erro
 
 // ContainerLogsAPI retrieves the last tail lines of logs with timestamps via Engine API.
 func (c *Client) ContainerLogsAPI(ctx context.Context, id string, tail int) (string, error) {
+	return c.ContainerLogsSince(ctx, id, tail, time.Time{})
+}
+
+// ContainerLogsSince includes the boundary so that entries sharing a timestamp survive polling.
+func (c *Client) ContainerLogsSince(ctx context.Context, id string, tail int, since time.Time) (string, error) {
 	path := fmt.Sprintf("/containers/%s/logs?stdout=1&stderr=1&timestamps=1&tail=%d", url.PathEscape(id), tail)
+	if !since.IsZero() {
+		path += fmt.Sprintf("&since=%d.%09d", since.Unix(), since.Nanosecond())
+	}
 	resp, err := c.DoRaw(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return "", err

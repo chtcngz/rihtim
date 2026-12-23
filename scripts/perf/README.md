@@ -1,5 +1,11 @@
 # Performance, stress and correctness tests
 
+### Traefik Studio on Windows
+
+Run `node scripts/perf/studio.mjs` from the repository root with Node 22+, Go, PowerShell 7 (`pwsh`), WebView2 and Docker Desktop available. The local Docker engine needs the `traefik:v3.6` image. This standalone test uses two temporary loopback gateways, a separate profile and a Go build overlay that drives the real desktop UI. It does not need the general performance setup. It compares 4,000 requests with Studio closed and open, then sends another 1,600 to check retention. See [the verification notes](../../docs/traefik-studio-concerns.md) for interpretation.
+
+`node scripts/perf/studio-ui.mjs` (same needs, and the `node:22-bookworm-slim`, `docker:27-cli` and `jaegertracing/all-in-one:1.76.0` images) is not a load test: it works Studio's management window as a person does, on a temporary workspace.
+
 Test tooling only: nothing here is part of the app, and nothing here changes the app's code.
 
 | File | What it does |

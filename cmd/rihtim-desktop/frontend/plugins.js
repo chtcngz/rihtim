@@ -22,6 +22,8 @@ const extProbeTimers = {};
 let extLoadVersion = 0;
 
 function resetExtensionWorkspace() {
+  $("#studio-tools")?.close();
+  $("#traffic-studio")?.close();
   extLoadVersion++;
   EXT.list = null;
   EXT.ws = {};
@@ -215,8 +217,14 @@ function paintExtensions(main = $("#main")) {
           <p class="note">${__("Inspect and manage NATS directly from Rıhtım.")}</p>
           <div><button class="btn" data-view="nats">${__("Open NATS Studio")}</button></div>
         </section>
+        <div class="ext-card installed">
+          <div class="ext-top"><span class="ext-name">Traefik Studio</span><span class="tag">${__("Built in")}</span></div>
+          <div class="dim">${__("Inspect gateway traffic in the current Traefik workspace.")}</div>
+          <div class="row ext-acts"><button class="btn primary" id="open-studio" ${state.workspace?.gatewayKind === "traefik" ? "" : "disabled"}>${__("Open")}</button></div>
+        </div>
         ${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
+  main.querySelector("#open-studio").onclick = openTrafficStudio;
   const sc = main.querySelector(".scroll");
   if (sc) sc.scrollTop = top;
   if (index >= 0) {

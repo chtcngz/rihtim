@@ -119,6 +119,9 @@ func Write(c *config.Config, st state.State) ([]string, error) {
 			return nil, err
 		}
 		written[files.Traefik] = static
+		if err := writeStudio(c, plan, written); err != nil {
+			return nil, err
+		}
 		gatewayHash = hash(static)
 	}
 	var compose string
@@ -253,6 +256,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 		}
 		warnings = append(warnings, plan.Warnings...)
 		services["gateway"] = traefikService(c, plan, gatewayHash)
+		plan.studioServices(c, services)
 		volumes[RoutesVolume] = map[string]any{}
 		switchEnv["GATEWAY_KIND"] = config.Traefik
 		switchEnv["GATEWAY_ENTRYPOINT"] = plan.EntryPoint
@@ -288,7 +292,10 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 			}
 		}
 		sort.Strings(networks[1:])
-		for _, name := range []string{"gateway", "switch"} {
+		for _, name := range []string{"gateway", "switch", StudioAgent, StudioTrace} {
+			if (name == StudioAgent || name == StudioTrace) && c.Service(name) != nil {
+				continue
+			}
 			if svc, ok := services[name].(map[string]any); ok {
 				svc["networks"] = networks
 			}
