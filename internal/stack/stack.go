@@ -146,11 +146,11 @@ func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, arg
 }
 
 // composeEnv is a compose command's environment.
-func composeEnv(c *config.Config) []string {
+func composeEnv(ctx context.Context, c *config.Config) []string {
 	if c.IsCompose() {
-		return config.ComposeEnv()
+		return config.ComposeEnvOf(ctx)
 	}
-	return run.DockerEnv()
+	return run.DockerEnvOf(ctx)
 }
 
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
@@ -175,7 +175,7 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 		cmd.Dir = s.Root
 		cmd.Stdout, cmd.Stderr = out, out
 		// Builds print line by line, readable in a log view.
-		cmd.Env = append(append(composeEnv(c), "BUILDKIT_PROGRESS=plain"), env...)
+		cmd.Env = append(append(composeEnv(ctx, c), "BUILDKIT_PROGRESS=plain"), env...)
 		run.EndTree(cmd)
 		if err := cmd.Run(); err != nil {
 			return run.Error("docker compose", args, err, "")
@@ -282,6 +282,11 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		return err
 	}
 	here := generated(c)
+	if c.Gateway.Kind == config.Traefik {
+		if plan, err := generate.PlanTraefik(c); err == nil {
+			here = append(here, plan.Policy.Helpers()...)
+		}
+	}
 	var there []string
 	for _, svc := range targets {
 		if IsLocal(svc, st) {
@@ -572,7 +577,18 @@ func (s *Stack) Down(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return s.compose(ctx, c, st, out, "down", "--remove-orphans")
+	return s.down(ctx, c, st, out)
+}
+
+// down is docker compose down; the rules of Traefik Studio go with the stack.
+func (s *Stack) down(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	// Not in the middle of applying them.
+	studioMu.Lock()
+	defer studioMu.Unlock()
+	if err := s.compose(ctx, c, st, out, append([]string{"down", "--remove-orphans"}, args...)...); err != nil {
+		return err
+	}
+	return s.clearStudio(ctx, c, st, out)
 }
 
 // installFresh: before a new workspace's first container, the volumes its compose project has
@@ -615,7 +631,7 @@ func (s *Stack) Reset(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return s.compose(ctx, c, st, out, "down", "-v", "--remove-orphans")
+	return s.down(ctx, c, st, out, "-v")
 }
 
 // --- building and updating ---------------------------------------------------------------------
