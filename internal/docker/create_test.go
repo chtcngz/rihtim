@@ -231,3 +231,12 @@ func TestNetworks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An engine with no image and no volume has empty lists, not none: the screens count them.
+func TestObjectsOfAnEmptyEngine(t *testing.T) {
+	scripted(t, answers{"GET /system/df": {200, `{"Images":null,"Volumes":null,"BuildCache":null}`}, "GET /images/json": {200, `[]`}})
+	o, err := GetObjects(context.Background())
+	if err != nil || o.Images == nil || o.Volumes == nil {
+		t.Errorf("%#v %v", o, err)
+	}
+}
