@@ -1,12 +1,12 @@
 // Tools › Workspace Tools: what the open workspace's services use (the map), how a service's
-// environments differ, and the HTTP API it serves on this machine. The Go side (lab.go) reads the
+// environments differ, the HTTP API it serves on this machine, and chaos tests. The Go side (lab.go) reads the
 // workspace anew on each call; a value of an environment never comes here.
 "use strict";
 
 // The user's place, kept when the view is painted again; el is the API explorer as it was left, so
 // that a look at another screen does not lose the request being written.
 const LAB = { root: "", tab: "map", service: "", el: null };
-const LAB_TABS = [["map", __("Dependency Map")], ["env", __("Environments")], ["api", __("API Explorer")]];
+const LAB_TABS = [["map", __("Dependency Map")], ["env", __("Environments")], ["api", __("API Explorer")], ["chaos", __("Chaos Test")]];
 const LAB_READS = ["GET", "HEAD", "OPTIONS"];
 
 // The words the Go side compares with (internal/lab/environment.go).
@@ -414,6 +414,172 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
   };
 }
 
+// --- chaos tests ---------------------------------------------------------------------------------
+
+// Who can be the client of svc's test, as the value of the picker, its label and where it runs: anything
+// pointed there by hand, a service run in the IDE that names svc in its environment, a container.
+function labClients(services, svc) {
+  const out = [];
+  if (svc.Ports.length) out.push(["", __("Any program, by hand"), ""]);
+  for (const s of services) {
+    if (s === svc) continue;
+    if (svc.Ports.length && s.Links.some((l) => l.Target === svc.Name && l.Source.startsWith("env: "))) out.push(["ide:" + s.Name, s.Name, __("Run in the IDE")]);
+  }
+  for (const s of services) if (s !== svc && svc.Inner.length) out.push(["docker:" + s.Name, s.Name, __("Inside its container")]);
+  return out;
+}
+
+function labClientOf(s) { return (s.Client ? (s.Docker ? "docker:" : "ide:") + s.Client : ""); }
+
+// Why the fault cannot be tested, "" when it can (internal/fault: Fault.Valid).
+function labFaultProblem(f) {
+  const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  if (!whole(f.Seconds, 1, 300)) return __("The duration is 1 to 300 seconds.");
+  if (f.Disconnect) return "";
+  if (!whole(f.DelayMS, 0, 10000)) return __("The delay is 0 to 10000 ms.");
+  if (!whole(f.KiB, 0, 1048576)) return __("The bandwidth is 0 to 1048576 KiB/s.");
+  return f.DelayMS || f.KiB ? "" : __("Give a delay or a bandwidth, or choose Cut off.");
+}
+
+const LAB_SCENARIOS = "rihtim.chaos";
+function labScenarios() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LAB_SCENARIOS) || "[]");
+    return Array.isArray(list) ? list.filter((v) => v && typeof v.name === "string" && !labFaultProblem(v)) : [];
+  } catch (e) { return []; }
+}
+
+function labSessionView(s) {
+  const row = (name, value) => `<dt>${name}</dt><dd><span class="mono selectable">${esc(value)}</span> <button class="btn small-btn" data-pull-copy="${esc(value)}">${__("Copy")}</button></dd>`;
+  const how = s.File ? __("Start {0} in the IDE with this env file. Before you close the address, start it again with its usual settings.", esc(s.Client))
+    : s.Docker ? __("The address works only inside the container of {0}: point a program there at it. The connections {0} already uses are not touched.", esc(s.Client))
+      : __("Point the client at this address. Before you close it, point the client back at the service.");
+  return `<div class="note ${s.Until ? "warn" : "info"} lab-session"><div class="lab-row">
+      <span class="tag ${s.Until ? "warnt" : "on"}">${s.Until ? __("Test running") : __("No fault: connections pass as usual")}</span><strong data-left></strong>
+      ${s.Until ? `<button class="btn danger" data-stop>${__("Stop the test")}</button>` : `<button class="btn" data-close>${__("Close the address")}</button>`}</div>
+    <dl>${row(__("Address"), s.Address)}${s.File ? row(__("Env file"), s.File) : ""}<dt>${__("Leads to")}</dt><dd class="mono">${esc(s.Service)} · ${esc(s.Target)}</dd></dl>${how}</div>`;
+}
+
+function labChaosView({ panel, find, run, say, live, target, svc, services, draw, select, port }) {
+  const clients = labClients(services, svc);
+  panel.innerHTML = `<p>${__("Shows how a client bears a slow or lost connection. The test opens an address of its own that leads to the service; only a client that uses it is affected, the service and its settings are not changed. When the time is over, or Rıhtım closes, the fault is gone.")}</p>
+    <div data-session></div>
+    <div class="lab-line">
+      <div class="lab-stop"><h3>${__("Client")}</h3><select data-client aria-label="${__("Client")}"></select></div>
+      <div class="lab-stop lab-fault" role="group" aria-label="${__("Fault")}"><h3>${__("Fault")}</h3>
+        <div class="lab-switch"><label><input type="radio" name="lab-fault" data-slow checked><span>${__("Slow down")}</span></label><label><input type="radio" name="lab-fault" data-cut><span>${__("Cut off")}</span></label></div>
+        <label class="lab-dial"><span>${__("Delay of a new connection")}</span><input type="number" data-delay min="0" max="10000" value="500"><i>ms</i></label>
+        <label class="lab-dial"><span>${__("Bandwidth of each connection (0: no limit)")}</span><input type="number" data-kib min="0" max="1048576" value="0"><i>KiB/s</i></label></div>
+      <div class="lab-stop"><h3>${__("Service")}</h3><strong>${esc(svc.Name)}</strong>
+        <label class="lab-field" data-innerbox><span>${__("Container port")}</span><select data-inner>${svc.Inner.map((p) => `<option>${p}</option>`).join("")}</select></label></div></div>
+    <div class="lab-row"><label class="lab-dial"><span>${__("Duration")}</span><input type="number" data-seconds min="1" max="300" value="30"><i>${__("s")}</i></label>
+      <button class="btn primary" data-start>${__("Start the test")}</button><small data-why></small></div>
+    <details><summary>${__("Saved scenarios")}</summary><div class="lab-row"><select data-saved aria-label="${__("Saved scenarios")}"></select><button class="btn small-btn danger" data-remove>${__("Delete")}</button>
+      <input type="text" data-name maxlength="60" placeholder="${__("Scenario name")}" aria-label="${__("Scenario name")}"><button class="btn small-btn" data-save>${__("Save these settings")}</button></div></details>
+    <p>${__("For the answers of an HTTP route (errors for a share of the requests), use Traefik Studio: its rule is on the gateway, for everyone who uses the route.")}</p>`;
+  const client = find("[data-client]"), inner = find("[data-inner]"), start = find("[data-start]"), cut = find("[data-cut]"), slow = find("[data-slow]");
+  const delay = find("[data-delay]"), kib = find("[data-kib]"), seconds = find("[data-seconds]"), line = find(".lab-line");
+  for (const [value, label, where] of clients) client.add(new Option(where ? label + " · " + where : label, value));
+  const inside = () => client.value.startsWith("docker:");
+  const number = (input) => (input.value.trim() === "" ? NaN : Number(input.value));
+  const fault = () => ({ Seconds: number(seconds), DelayMS: cut.checked ? 0 : number(delay), KiB: cut.checked ? 0 : number(kib), Disconnect: cut.checked });
+  const fill = (f) => { seconds.value = f.Seconds; (f.Disconnect ? cut : slow).checked = true; if (!f.Disconnect) { delay.value = f.DelayMS; kib.value = f.KiB; } };
+  let session = {};
+
+  function sync() {
+    const open = !!session.Address, on = !!session.Until;
+    find("[data-innerbox]").hidden = !inside();
+    if (port) { port.closest("label").hidden = inside(); port.disabled = open; }
+    find("[data-svc]").disabled = client.disabled = inner.disabled = open;
+    cut.disabled = slow.disabled = seconds.disabled = on;
+    delay.disabled = kib.disabled = on || cut.checked;
+    line.classList.toggle("cut", cut.checked);
+    line.classList.toggle("live", on);
+    const why = clients.length ? labFaultProblem(fault()) : __("This service has no TCP port. Choose another one.");
+    find("[data-why]").textContent = why;
+    start.disabled = on || !!why;
+    start.textContent = open ? __("Test again") : __("Start the test");
+  }
+
+  // The session is Go's: painted when it is another one, or in another state.
+  function show(s) {
+    if (!live()) return;
+    if (s.Address && s.Service !== svc.Name) {
+      const i = services.findIndex((x) => x.Name === s.Service);
+      if (i >= 0) { select(i); draw(true); return; }
+    }
+    const same = s.Address === session.Address && s.Until === session.Until, first = s.Address && !session.Address;
+    session = s;
+    if (same) return;
+    if (first) {
+      client.value = labClientOf(s);
+      if (s.Docker) inner.value = String(s.Port); else if (port) port.value = String(s.Port);
+      fill(s.Fault);
+    }
+    find("[data-session]").innerHTML = s.Address ? labSessionView(s) : "";
+    const act = (q, fn) => { const b = find(q); if (b) b.onclick = () => run(fn); };
+    act("[data-stop]", async () => { show(await api().LabChaosStop()); return __("The test was stopped, connections pass as usual."); });
+    act("[data-close]", async () => { await api().LabChaosClose(); show({}); return __("The address is closed."); });
+    sync();
+  }
+  // Go tells how it is: a test ends by itself, and so does an address whose container is gone.
+  let asked = 0;
+  async function tick() {
+    if (!live()) return;
+    const left = session.Until ? Date.parse(session.Until) - Date.now() : 0, box = find("[data-left]");
+    if (box) box.textContent = left > 0 ? __("{0} s left", Math.ceil(left / 1000)) : "";
+    if (session.Address && (session.Until && left <= 0 || Date.now() - asked > 3000)) {
+      asked = Date.now();
+      try {
+        const was = session, now = await api().LabChaos();
+        if (session === was && live()) {
+          show(now);
+          if (was.Until && !now.Until && now.Address) say(__("The test is over, connections pass as usual."));
+          else if (!now.Address) say(__("The address closed: a container it needs stopped or changed."));
+        }
+      } catch (e) { /* asked again */ }
+    }
+    if (live()) setTimeout(tick, 500);
+  }
+
+  panel.oninput = sync;
+  panel.onchange = sync;
+  start.onclick = () => run(async () => {
+    const t = target();
+    if (inside()) t.Port = Number(inner.value);
+    show(await api().LabChaosStart(t, client.value.replace(/^[a-z]+:/, ""), inside(), fault()));
+  });
+
+  const saved = find("[data-saved]"), name = find("[data-name]");
+  let list = labScenarios();
+  function listSaved(chosen = "") {
+    saved.replaceChildren(new Option(list.length ? __("Choose a scenario") : __("None saved yet"), ""), ...list.map((v) => new Option(v.name, v.name)));
+    saved.value = chosen;
+    saved.disabled = !list.length;
+    find("[data-remove]").disabled = !chosen;
+  }
+  const keep = (next, chosen) => {
+    try { localStorage.setItem(LAB_SCENARIOS, JSON.stringify(next)); } catch (e) { say(labError(e), "error"); return; }
+    list = next;
+    listSaved(chosen);
+  };
+  saved.onchange = () => {
+    const v = list.find((x) => x.name === saved.value);
+    find("[data-remove]").disabled = !v;
+    if (v && !session.Until) { name.value = v.name; fill(v); sync(); }
+  };
+  find("[data-save]").onclick = () => {
+    const f = fault(), label = name.value.trim(), problem = label ? labFaultProblem(f) : __("Give the scenario a name.");
+    if (problem) { say(problem, "error"); return; }
+    keep([{ name: label, ...f }, ...list.filter((v) => v.name !== label)].slice(0, 25), label);
+    say(__("Scenario saved."));
+  };
+  find("[data-remove]").onclick = () => keep(list.filter((v) => v.name !== saved.value), "");
+  listSaved();
+  sync();
+  api().LabChaos().then((s) => { show(s); tick(); }, (e) => { if (live()) say(labError(e), "error"); });
+}
+
 // --- the screen ----------------------------------------------------------------------------------
 
 function labCurrent(el, root) {
@@ -452,7 +618,7 @@ async function renderLab(body, fresh) {
         <button class="btn small-btn" data-refresh>${__("Refresh")}</button></div>
       <div class="lab-row lab-strip"><strong title="${esc(root)}">${esc(model.Project)}</strong>
         ${svc ? `<label class="lab-pick">${__("Service")} <select data-svc>${services.map((s, i) => `<option value="${i}" ${i === index ? "selected" : ""}>${esc(s.Name)}${s.Enabled ? "" : " · " + __("off")}</option>`).join("")}</select></label>` : ""}
-        ${svc && tab === "api" && svc.Ports.length ? `<label class="lab-pick">${__("Port on this machine")} <select data-port>${svc.Ports.map((p) => `<option value="${p}">127.0.0.1:${p}</option>`).join("")}</select></label>` : ""}
+        ${svc && (tab === "api" || tab === "chaos") && svc.Ports.length ? `<label class="lab-pick">${__("Port on this machine")} <select data-port>${svc.Ports.map((p) => `<option value="${p}">127.0.0.1:${p}</option>`).join("")}</select></label>` : ""}
         <span class="lab-slot"></span></div>
       <div class="lab-message note" role="status" hidden></div>
       <section role="tabpanel" aria-labelledby="lab-tab-${tab}"></section>`;
@@ -500,7 +666,7 @@ async function renderLab(body, fresh) {
       return say;
     }
     const target = () => ({ Root: root, Service: svc.Name, Port: Number((port && port.value) || 0) });
-    ({ map: labMapView, env: labEnvView, api: labApiView })[tab]({ panel, find, run, say, live, target, svc, services, draw, select, port });
+    ({ map: labMapView, env: labEnvView, api: labApiView, chaos: labChaosView })[tab]({ panel, find, run, say, live, target, svc, services, draw, select, port });
     const box = find(".lab-canvas");
     if (at && box) [box.scrollLeft, box.scrollTop] = at;
     return say;
