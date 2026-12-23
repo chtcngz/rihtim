@@ -98,17 +98,20 @@ func (a *App) startSnapshot(title, holds string, op func(ctx context.Context, ou
 		if err != nil {
 			fmt.Fprintln(out, err)
 		}
-		a.mu.Lock()
-		quit := a.snaps.quit
-		a.snaps.task, a.snaps.holds, a.snaps.quit = "", "", false
-		a.mu.Unlock()
-		// Not with a restore left halfway: the window stays, to tell.
-		var pending *snapshot.PendingError
-		if quit && !errors.As(err, &pending) {
-			go a.trayQuit()
-		}
 		return err
 	}), nil
+}
+
+// snapshotEnded lets go of the app once the task id is over, also one cancelled before it began, and
+// tells whether to quit now: not with a restore left halfway, the window stays to tell. a.mu is held.
+func (a *App) snapshotEnded(id string, err error) (quit bool) {
+	if a.snaps.task != id {
+		return false
+	}
+	var pending *snapshot.PendingError
+	quit = a.snaps.quit && !errors.As(err, &pending)
+	a.snaps.task, a.snaps.holds, a.snaps.quit = "", "", false
+	return quit
 }
 
 // keepOpen refuses to quit under a snapshot operation, and has the window say why.

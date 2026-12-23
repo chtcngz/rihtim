@@ -116,8 +116,9 @@ func TestQuitWaitsForASnapshot(t *testing.T) {
 	if a.beforeClose(a.ctx) {
 		t.Fatal("nothing runs, and it stays")
 	}
-	undone, back := false, make(chan bool)
+	undone, began, back := false, make(chan bool), make(chan bool)
 	id, err := a.startSnapshot(titleRestore, holdsRestore, func(ctx context.Context, _ *eventWriter) error {
+		close(began)
 		<-ctx.Done()
 		<-back
 		undone = true
@@ -131,6 +132,7 @@ func TestQuitWaitsForASnapshot(t *testing.T) {
 		t.Fatal("it quits under a restore")
 	}
 	wait(wakes, "window")
+	<-began
 	a.StopSnapshotAndQuit()
 	select {
 	case <-quits:
@@ -145,13 +147,16 @@ func TestQuitWaitsForASnapshot(t *testing.T) {
 	}
 
 	// A restore left halfway keeps the window, to tell.
+	began = make(chan bool)
 	id, err = a.startSnapshot(titleRestore, holdsRestore, func(ctx context.Context, _ *eventWriter) error {
+		close(began)
 		<-ctx.Done()
 		return errors.Join(ctx.Err(), &snapshot.PendingError{})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	<-began
 	a.StopSnapshotAndQuit()
 	finish(t, a, id)
 	// A recovery is not cancelled: the app quits at its end.

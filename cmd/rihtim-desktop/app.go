@@ -690,6 +690,7 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		t.out.Close()
 		cancel()
 		a.mu.Lock()
+		quit := a.snapshotEnded(t.ID, err)
 		t.Running = false
 		t.Ended = time.Now()
 		if err != nil {
@@ -715,6 +716,9 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		}
 		a.mu.Unlock()
 		emit(a.ctx, "task:done", done)
+		if quit {
+			go a.trayQuit()
+		}
 		a.trayRefresh()
 		a.auditTask(done)
 		if done.Notify || done.Error != "" && !done.quiet {
