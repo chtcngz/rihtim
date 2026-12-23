@@ -35,6 +35,8 @@ type Input struct {
 	Read      bool
 	// The title of a task of the whole stack that runs (its start, its stop).
 	Busy string
+	// Something is being started that Stop all ends first.
+	Starting bool
 }
 
 // View is what the tray shows.
@@ -142,7 +144,7 @@ func Make(in Input) View {
 		v.Level = Running
 	}
 	v.CanStart = open && in.Read && in.Busy == "" && in.DockerError == "" && !sum.AllUp
-	v.CanStop = open && in.Busy == "" && in.DockerError == "" && sum.AnyRunning
+	v.CanStop = open && in.DockerError == "" && (in.Starting || in.Busy == "" && sum.AnyRunning)
 
 	tip := v.Stack
 	if in.DockerError != "" || !open {

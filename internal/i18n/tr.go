@@ -105,6 +105,19 @@ var tr = map[string]string{
 	"A web UI for Kafka. Topics, messages, consumer groups and schemas.":                     "Kafka için bir web arayüzü. Topic'ler, mesajlar, tüketici grupları ve şemalar.",
 	"Redis's own web UI. Browse and edit keys, run commands, watch memory and slow queries.": "Redis'in kendi web arayüzü. Anahtarlara göz atın ve düzenleyin, komut çalıştırın, belleği ve yavaş sorguları izleyin.",
 
+	// A start that waits for a container.
+	"Waited %s and stopped: %s": "%s beklendi ve başlatma durduruldu: %s",
+	"What depends on it was not started; what runs goes on running. Look at its log, then press Start all again, or stop the stack.": "Ona bağlı servisler başlatılmadı, çalışanlar çalışmaya devam ediyor. Loguna bakın, sonra Tümünü başlat'a yeniden basın ya da yığını durdurun.",
+	"Still waiting: %s. The start stops by itself if nothing moves for %s; Stop ends it now.":                                        "Hâlâ bekleniyor: %s. Hiçbir ilerleme olmazsa başlatma %s sonunda kendiliğinden durur; Durdur hemen bitirir.",
+	"%d s":                                 "%d sn",
+	"%d min":                               "%d dk",
+	"it has not finished yet":              "henüz bitmedi",
+	"Docker does not answer about it":      "Docker onun için yanıt vermiyor",
+	"it keeps restarting, %d times so far": "sürekli yeniden başlıyor, şu ana kadar %d kez",
+	"Docker has not started it":            "Docker onu başlatmadı",
+	"its healthcheck does not pass yet":    "sağlık denetimi henüz geçmiyor",
+	"Ending first: %s":                     "Önce bitiriliyor: %s",
+
 	// Tasks with no name in them.
 	"Start the stack":                                        "Yığını başlat",
 	"Stop the stack":                                         "Yığını durdur",
