@@ -12,8 +12,11 @@ func emit(ctx context.Context, name string, data ...any) {
 	if ctx == nil || ctx.Value("events") == nil {
 		return
 	}
-	runtime.EventsEmit(ctx, name, data...)
+	eventsEmit(ctx, name, data...)
 }
+
+// Listened to in tests.
+var eventsEmit = runtime.EventsEmit
 
 // The file dialogs. Answered in tests.
 var (

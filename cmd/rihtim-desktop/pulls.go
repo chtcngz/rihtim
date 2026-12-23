@@ -50,6 +50,10 @@ func (a *App) wirePulls() {
 		}
 		return a.ensureImage(ctx, image, reason, out)
 	}
+	stack.HasImage = func(ctx context.Context, image string) bool {
+		cl := a.contexts.ActiveClient()
+		return cl != nil && cl.ImageExists(ctx, image)
+	}
 	// Update checks ask the registry a pull would go to, with its login.
 	docker.SetDigestAsker(func(ctx context.Context, ref string) (string, string, error) {
 		cl := a.contexts.ActiveClient()

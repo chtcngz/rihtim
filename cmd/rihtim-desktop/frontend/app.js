@@ -1759,6 +1759,12 @@ function renderActivity(main) {
   const isAudit = state.activityTab === "audit";
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
+  // The task shown stays in place, with where it is scrolled to, when tasks start or end.
+  const shown = !isAudit && t && main.querySelector("#live-task");
+  if (shown && shown.dataset.task === t.id) {
+    main.querySelector("[data-act-tab=tasks] .tab-count").textContent = state.tasks.length;
+    return livePaint();
+  }
   main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
     <div class="tabs">
       <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
@@ -1771,20 +1777,9 @@ function renderActivity(main) {
       <button class="btn danger small-btn" data-audit-clear title="${__("Clear persistent audit history")}">${__("Clear")}</button>
     </div>
     <div class="scroll" id="audit-body">${auditTableHTML()}</div>` : `
-    <div class="split">
-      <div class="task-list">${state.tasks.length ? state.tasks.map((x) => `
-        <button class="task ${x.id === state.selectedTask ? "selected" : ""}" data-task="${x.id}">
-          <div class="t"><span class="${x.running ? "run" : x.error ? "fail" : "ok"}">${x.running ? "●" : x.error ? "✗" : "✓"}</span>${esc(x.label || x.title)}</div>
-          <div class="when">${esc(ago(x.started))}${x.error ? " · " + esc(x.error.split("\n")[0]) : ""}</div>
-        </button>`).join("") : `<div class="note" style="margin:8px">${__("Nothing yet.")}</div>`}</div>
-      <div class="task-output">${t ? `
-        <div class="row"><b>${esc(t.label || t.title)}</b><span class="spacer" style="flex:1"></span>
-        <button class="btn" data-save-output="${t.id}" title="${__("Save the first 4 MiB of output")}">${__("Save output…")}</button>
-        ${t.running ? `<button class="btn danger" data-cancel="${t.id}">${__("Cancel")}</button>` : ""}</div>
-        <pre class="output" id="task-output"></pre>` : ""}</div>
-    </div>`}`;
+    ${liveTab(t)}`}`;
   if (isAudit) loadAudit();
-  else if (t) paintTaskOutput(t);
+  else if (t) { livePaint(); liveLoad(t); }
 }
 
 function paintTaskOutput(t) {
@@ -3221,8 +3216,8 @@ function taskTail(id) {
 
 function onTaskOutput({ id, text }) {
   state.taskOutput[id] = ((state.taskOutput[id] || "") + text).slice(-LIVE_OUTPUT - 1);
+  liveOutput(id, text);
   if (state.hidden) return;
-  if (state.view === "activity" && state.selectedTask === id) paintTaskOutput(state.tasks.find((t) => t.id === id));
   if (state.view === "service" && state.tab === "build" && lastTaskOf(state.selected)?.id === id) renderBuildOutput();
   if (typeof jobbarOutput === "function") jobbarOutput();
 }
@@ -3230,15 +3225,17 @@ function onTaskOutput({ id, text }) {
 function onTaskDone(t) {
   const i = state.tasks.findIndex((x) => x.id === t.id);
   if (i >= 0) state.tasks[i] = t;
+  liveDone(t);
   // Match the backend history limit, keeping running tasks regardless of age.
   let completed = 0;
   state.tasks = state.tasks.filter(job => {
     if (job.running || ++completed <= 50) return true;
     delete state.taskOutput[job.id];
+    liveForget(job.id);
     if (state.selectedTask === job.id) state.selectedTask = null;
     return false;
   });
-  if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), t.error.split("\n")[0], "error");
+  if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), liveWhy(t), "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   rerenderForTasks();
   // A start can move the gateway to another port: its links follow.
@@ -3874,7 +3871,7 @@ async function boot() {
     if (!state.hidden) return;
     state.hidden = false;
     if (state.view === "service" && state.tab === "logs") renderTab();
-    if (state.view === "activity") paintTaskOutput(state.tasks.find(t => t.id === state.selectedTask));
+    livePaint();
     if (typeof paintJobbar === "function") paintJobbar();
     refreshStats();
   });
