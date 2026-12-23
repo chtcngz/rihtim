@@ -189,7 +189,32 @@ function extHealthProblems(x) {
   return bad.map((h) => `<div class="note warn small">${__("⚠ {0} cannot reach <span class=\"mono\">{1}</span>: {2}", esc(x.name), esc(h.name), esc(h.error || __("no answer")))}</div>`).join("");
 }
 
+// The running Redis and Kafka containers the built-in browsers open, the workspace's first.
+async function loadServiceCandidates() {
+  const get = async (kind) => { try { return (await api().ServiceCandidates(kind)) || []; } catch (e) { return []; } };
+  const [redis, kafka] = await Promise.all([get("redis"), get("kafka")]);
+  EXT.services = { redis, kafka };
+  if (state.view === "extensions" && EXT.list) paintExtensions();
+}
+
+// A built-in browser's card: a button for each container it can open, and one for an address.
+function serviceCard(kind, name, text, connect) {
+  const list = (EXT.services || {})[kind] || [];
+  const open = (c, i) => `<button class="btn ${i === 0 && c.workspace ? "primary" : ""}" ${kind === "redis"
+    ? `data-redis-view="${esc(c.id)}" data-redis-engine="${esc(c.engine)}"` : `data-xp-open="${esc(c.id)}" data-xp-native="1"`}
+    title="${esc(c.workspace ? __("In the open workspace") : __("Another running container"))}">${__("Open {0}", esc(c.name))}</button>`;
+  const few = list.slice(0, 6), more = list.slice(6);
+  return `<div class="ext-card installed" data-ext-service="${kind}">
+          <div class="ext-top"><span class="ext-name">${name}</span><span class="tag">${__("Built in")}</span></div>
+          <div class="dim">${text}</div>
+          ${list.length ? `<div class="row ext-acts">${few.map(open).join("")}</div>` : `<div class="small dim">${EXT.services ? __("No running container of it was found.") : __("Looking for running containers…")}</div>`}
+          ${more.length ? `<details><summary>${__("{0} more", more.length)}</summary><div class="row ext-acts">${more.map((c) => open(c, 1)).join("")}</div></details>` : ""}
+          <div class="row ext-acts"><button class="btn" ${connect}>${__("Connect by address…")}</button></div>
+        </div>`;
+}
+
 async function renderExtensions(main) {
+  loadServiceCandidates();
   if (!EXT.list) {
     main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Extensions")}</h1></div></div><div class="scroll">${loadingNote()}</div>`;
     await loadExtensions();
@@ -222,6 +247,8 @@ function paintExtensions(main = $("#main")) {
           <div class="dim">${__("Inspect gateway traffic in the current Traefik workspace.")}</div>
           <div class="row ext-acts"><button class="btn primary" id="open-studio" ${state.workspace?.gatewayKind === "traefik" ? "" : "disabled"}>${__("Open")}</button></div>
         </div>
+        ${serviceCard("redis", "Redis", __("Browse and change the keys of a Redis. Its login is found in the workspace; you are asked only when it is not there."), "data-redis-connect")}
+        ${serviceCard("kafka", "Rıhtım Kafka", __("Topics, messages and consumer groups of a Kafka. Its login is found in the workspace; you are asked only when it is not there."), "data-xp-external")}
         ${(EXT.list || []).map(extCard).join("")}</div>
     </div>`;
   main.querySelector("#open-studio").onclick = openTrafficStudio;
@@ -414,6 +441,7 @@ function extSettings(x) {
 function extFind(id) { return (EXT.list || []).find((x) => x.id === id); }
 
 async function extRefresh() {
+  loadServiceCandidates();
   await loadExtensions();
   paintExtensions();
 }

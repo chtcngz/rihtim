@@ -38,6 +38,7 @@ type RunSpec struct {
 	AutoRemove bool     `json:"autoRemove"`
 	TTY        bool     `json:"tty"` // -it: for an image whose command is a shell
 	Privileged bool     `json:"privileged"`
+	Debug      bool     `json:"debug"` // the image's program is not started: the container waits for a terminal
 }
 
 // Created is a container made: its id, and what the engine warned about.
@@ -328,9 +329,18 @@ func RunContainer(ctx context.Context, s RunSpec) (Created, error) {
 	if err != nil {
 		return Created{}, err
 	}
+	if s.Debug {
+		return c.runWaiting(ctx, s)
+	}
+	return c.createStart(ctx, s.Name, body, nil)
+}
+
+// createStart makes a container and starts it; before, where given, prepares it in between. One that
+// does not start is removed.
+func (c *Client) createStart(ctx context.Context, name string, body map[string]any, before func(id string) error) (Created, error) {
 	p := "/containers/create"
-	if s.Name != "" {
-		p += "?name=" + url.QueryEscape(s.Name)
+	if name != "" {
+		p += "?name=" + url.QueryEscape(name)
 	}
 	var made struct {
 		ID       string `json:"Id"`
@@ -339,10 +349,15 @@ func RunContainer(ctx context.Context, s RunSpec) (Created, error) {
 	if err := c.DoJSON(ctx, http.MethodPost, p, body, &made); err != nil {
 		return Created{}, err
 	}
-	if err := c.DoJSON(ctx, http.MethodPost, "/containers/"+made.ID+"/start", nil, nil); err != nil {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		defer cancel()
-		if rmErr := c.DoJSON(rctx, http.MethodDelete, "/containers/"+made.ID+"?force=1&v=1", nil, nil); rmErr != nil {
+	var err error
+	if before != nil {
+		err = before(made.ID)
+	}
+	if err == nil {
+		err = c.DoJSON(ctx, http.MethodPost, "/containers/"+made.ID+"/start", nil, nil)
+	}
+	if err != nil {
+		if rmErr := c.removeMade(ctx, made.ID); rmErr != nil {
 			return Created{}, fmt.Errorf("%w (and the container made for it could not be removed: %v)", err, rmErr)
 		}
 		return Created{}, err
@@ -351,6 +366,13 @@ func RunContainer(ctx context.Context, s RunSpec) (Created, error) {
 		made.Warnings = []string{}
 	}
 	return Created{ID: made.ID, Warnings: made.Warnings}, nil
+}
+
+// removeMade removes a container that was just made, with its unnamed volumes.
+func (c *Client) removeMade(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	return c.DoJSON(ctx, http.MethodDelete, "/containers/"+id+"?force=1&v=1", nil, nil)
 }
 
 // HasImage tells whether the engine has the image. An engine that does not answer is an error, not a

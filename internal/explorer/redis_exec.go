@@ -20,6 +20,10 @@ func redisExec(ctx context.Context, cl *docker.Client, t Target, cmd []string, p
 	if !containerIDPattern.MatchString(t.ID) || !t.Running || !redisImages[imageBase(t.Image)] || t.NetworkMode == "host" || strings.HasPrefix(t.NetworkMode, "container:") {
 		return errors.New("Unsupported Redis container.")
 	}
+	password := redisPassword(t)
+	if t.Auth != nil && t.Auth.User != "" && len(cmd) > 0 {
+		cmd = append([]string{cmd[0], "--user", t.Auth.User}, cmd[1:]...)
+	}
 	n := strconv.Itoa(len(payload))
 	args := []string{"/bin/sh", "-c", `head -c "$0" | exec "$@"`, n}
 	subscribe := len(cmd) > 0 && cmd[len(cmd)-1] == "SUBSCRIBE"
@@ -39,8 +43,8 @@ wait "$pid"`, "redis-sub"}
 		args = append(args, n)
 	}
 	create := map[string]any{"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Cmd": args}
-	if pw := redisPassword(t); pw != "" {
-		create["Env"] = []string{"REDISCLI_AUTH=" + pw}
+	if password != "" {
+		create["Env"] = []string{"REDISCLI_AUTH=" + password}
 	}
 	var ex struct{ ID string }
 	if err := cl.DoJSON(ctx, http.MethodPost, "/containers/"+t.ID+"/exec", create, &ex); err != nil || !containerIDPattern.MatchString(ex.ID) {

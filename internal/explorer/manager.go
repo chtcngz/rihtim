@@ -93,6 +93,11 @@ type session struct {
 	strip    bool      // the tool serves at its root: the base path is taken off its requests
 	auth     [2]string // header, token (TokenAuther): added to each request to the tool
 	proxy    http.Handler
+	// The workspace's logins still to try (nextLogin), and the first answer that asked for one:
+	// only prepare's goroutine uses them.
+	searched bool
+	logins   []Credential
+	need     *LoginNeeded
 }
 
 // Manager opens and closes the explorers, runs the proxy they are shown through, and cleans up the
@@ -269,6 +274,43 @@ func (m *Manager) startSession(eng Engine, p ExplorerProvider, target Target, ne
 	return info, nil
 }
 
+// nextLogin is the provider with the next login the workspace holds for a Kafka that asks for one;
+// nil where the developer has to type it: none is left, or one was typed already.
+func (m *Manager) nextLogin(ctx context.Context, eng Engine, p ExplorerProvider, s *session, target Target, err error) ExplorerProvider {
+	var need *LoginNeeded
+	taker, ok := p.(LoginTaker)
+	if !ok || p.Type() != "kafka" || !errors.As(err, &need) {
+		return nil
+	}
+	base := Login{}
+	switch k := p.(type) {
+	case kafkaProvider:
+		if k.login != nil {
+			base = *k.login
+		}
+	case agentProvider:
+		if k.login != nil {
+			base = *k.login
+		}
+	}
+	if !s.searched {
+		s.searched = true
+		if base.Username == "" && base.Bootstrap == "" && base.TLSPort == "" {
+			s.logins = LoadWorkspace(ctx, eng, target).KafkaLogins()
+		}
+	}
+	if len(s.logins) == 0 {
+		return nil
+	}
+	if s.need == nil {
+		s.need = need
+	}
+	c := s.logins[0]
+	s.logins = s.logins[1:]
+	base.Username, base.Password, base.Mechanism = c.User, c.Password, c.Mechanism
+	return taker.WithLogin(base)
+}
+
 // prepare loads the tool's image where the engine has not got it, starts the tool on the target's
 // network and waits for it to answer.
 func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s *session, target Target, network string) {
@@ -276,11 +318,27 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		if ctx.Err() != nil {
 			return // closed meanwhile
 		}
+		if next := m.nextLogin(ctx, eng, p, s, target, err); next != nil {
+			m.mu.Lock()
+			helper := s.helper
+			s.helper = ""
+			m.mu.Unlock()
+			if helper != "" {
+				eng.RemoveHelper(context.Background(), helper)
+			}
+			m.prepare(ctx, eng, next, s, target, network)
+			return
+		}
 		m.mu.Lock()
 		helper := s.helper
 		s.helper = ""
 		var need *LoginNeeded
 		if errors.As(err, &need) {
+			// The first answer tells what the service itself says; a guess's refusal does not.
+			if s.need == nil {
+				s.need = need
+			}
+			need = s.need
 			// Not an error: the panel asks for the login.
 			s.info.Phase, s.info.Error, s.info.Text, s.info.Mechanisms = PhaseLogin, "", need.Reason, need.Mechanisms
 		} else {
@@ -296,6 +354,11 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 	if err != nil {
 		fail(err)
 		return
+	}
+	if cl, ok := eng.(*docker.Client); ok && p.Type() == "redis" && target.Auth == nil {
+		if auth, err := FindRedisLogin(ctx, cl, target); err == nil {
+			target.Auth = auth
+		}
 	}
 	cfg, err := p.BuildContainerConfig(target, network)
 	if err != nil {

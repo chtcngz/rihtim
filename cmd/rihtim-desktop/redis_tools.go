@@ -26,6 +26,7 @@ func (a *App) redisToolTarget(token string) (*redisView, explorer.Target, error)
 		if e != nil || !t.Running || t.ID != v.Container {
 			return nil, target, errRedisTarget
 		}
+		t.Auth = v.auth
 		target = t
 	}
 	return v, target, nil

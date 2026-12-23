@@ -90,6 +90,7 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 - **Container Filesystem (`📁`):** Browse files (sortable/filterable, breadcrumb bar with `Ctrl+L` and `Alt+↑`), edit text files in place (`Ctrl+S`, preserving owner/permissions), download binaries or folders (`.tar`), upload files, create files/folders, and delete items. Shows storage backing (writable layer, volume, bind mount, or tmpfs). Works on stopped containers and distroless images via the Engine archive API (deletion requires a running container with a shell).
 - **Local `.localhost` Domains:** Every running HTTP container automatically gets `<service>.<project>.localhost` and `<container>.localhost` via Rıhtım's built-in `127.0.0.1:7080` proxy (no `hosts` file edits; preserves `Host` headers and WebSockets). On native Linux (non-rootless, non-VM), unpublished ports are also reachable. Customize with labels `rihtim.domain.port=8080` and `rihtim.domain=shop`, or change/disable the proxy port in **Settings**. Visit `http://localhost:7080/` to list all active links.
 - **Run a container:** **Run…** (on the Containers tab, an image's row or a search result) asks for the image, name, ports, variables, mounts, network, restart policy and, under *More options*, command, entrypoint, user, limits and flags. Ports are filled in from the image; an image that is not there is pulled first, as a task.
+- **Open a terminal in any image:** An image's `⋯` menu → **Open a terminal in it (debug)**, or **Only wait, and open a terminal** in the **Run…** form (with ports, variables and mounts). The image's program is not started. The container waits with the image's own shell, or with busybox put into that container alone when the image has none. It stays in the list until you remove it.
 - **Container `⋯` menu:** Restart, pause, kill, files, **processes**, **changed files** (what differs from the image), **debug shell** (a helper container with tools beside one whose image has no shell; its files are under `/proc/1/root`), connect to a network, inspect and remove.
 - **Images / Volumes / Networks:** Inspect sizes, usage, re-pull, remove, and prune unused resources. Images: layers, another name (tag), push, save to and load from a `.tar`. Volumes: create one, or browse the files of any volume, used or not (`📁`, through a helper container that goes when the dialog closes). Networks: create one, connect and disconnect containers.
 - **Toolbars and rows:** each tab's toolbar has the button that makes something and, last, a `⋯` with what is seldom done or removes many at once (backup schedules, load from a file, remove unused). A row's last button is its own `⋯`, with **Inspect** and the rest.
@@ -118,6 +119,8 @@ Open **Extensions → NATS Studio**. The panel uses an in-process Go client. It 
 - For a remote host, use TLS. Use the server's DNS name matching its certificate. The CA, client certificate, key and credentials fields accept local file paths. Choose the sign-in method first. Only the fields on screen are sent. Select **TLS handshake first** only for servers that require that handshake mode.
 - Saved endpoints include the host, port, domain and TLS switches. They exclude credentials, file paths and write access. The default API prefix is `$JS.API`. A domain selects `$JS.<domain>.API`.
 - Start with read-only access. Limit the NATS user's server permissions independently. Studio requires an account from `$SYS.REQ.USER.INFO` and **Allow changes in this session** before allowing a write. The server tab requests individual node reports over `$SYS`. Many require a separate system account. No monitoring HTTP port is opened.
+
+- For a container found in Docker, **Found in the workspace** looks for its login: see [Logins found in the workspace](#logins-found-in-the-workspace). The workspace's own server is chosen for you. You type a login only when none works.
 
 ### Inspect
 
@@ -165,12 +168,12 @@ The **Extensions** page installs shared tools in an independent `rihtim-common` 
 
 ### Built-in Redis browser
 
-Open a running Redis service in your workspace or Docker container inspector and select **Browse Redis**. For an external server, select **Redis** in the sidebar. Choose a DB, enter a Redis MATCH pattern such as `user:*`, and select **Scan**. **Folders** groups loaded names by colon. **Scan more** continues even if the previous page had no matches. The DB total includes keys outside your filter. Results can change between pages. Narrow the filter at 2,000 keys or 2 MiB of encoded key names.
+Open a running Redis service in your workspace or Docker container inspector and select **Browse Redis**. **Extensions → Redis** lists every running Redis container, and **Connect by address…** opens an external server. Choose a DB, enter a Redis MATCH pattern such as `user:*`, and select **Scan**. **Folders** groups loaded names by colon. **Scan more** continues even if the previous page had no matches. The DB total includes keys outside your filter. Results can change between pages. Narrow the filter at 2,000 keys or 2 MiB of encoded key names.
 
 - Read strings, hashes, lists, sets, sorted sets and streams. Use Base64 for the original bytes or JSON for an indented view of a complete JSON string. TTL shows milliseconds at the time of the read.
 - Create a string or edit a complete UTF-8 text value up to 64 KiB. Updating preserves the original expiration time. You can also set a positive TTL in milliseconds, remove the expiry or delete one eligible string. Check the project, service, DB and key in the confirmation dialog. If the outcome is unknown, refresh the key before deciding whether to retry. Invisible characters in key names are shown as `\u` codes.
 - **New key** can create a collection with its first entry. **Write entry** adds a hash field, sorted-set member or set member, appends to a stream, or sets a zero-based list index. A name that already exists is refused. Use **Edit** in its row to change a hash value or a score. The own expiry of a hash field (Redis 7.4, Valkey 9) is kept. Leave the list index blank to append. Stream entries are immutable. Remove an entry by its stream ID. The editor refuses ambiguous middle duplicates in lists. Changes require a complete collection snapshot, at most 4,096 entries and 1 MiB. Deleting the last member may remove the key.
-- Docker Exec works on local sockets and verified SSH or TLS engines. It requires a standalone Redis 7 or 8, or Valkey 7.2 to 9 (Redis 6 has no `EVAL_RO`), the default user, `/bin/sh`, `head`, `redis-cli` and permission to run the embedded scripts. No published port or helper container is required. Keep using datacc or RedisInsight for unsupported setups. The built-in browser leaves existing extensions running.
+- Docker Exec works on local sockets and verified SSH or TLS engines. It requires a standalone Redis 7 or 8, or Valkey 7.2 to 9 (Redis 6 has no `EVAL_RO`), `/bin/sh`, `head`, `redis-cli` and permission to run the embedded scripts. No published port or helper container is required. Keep using datacc or RedisInsight for unsupported setups. The built-in browser leaves existing extensions running.
 - Direct connections use an address such as `localhost:6379`. Use TLS for remote connections. TLS verifies the server name and chain. You can provide a private CA and a client certificate and key. Credentials are session only. For Cluster, select a primary after discovery. Each scan covers the selected node in DB 0. For Sentinel, enter the master name and Sentinel credentials separately. Verify the announced address before connecting. Reconnect after failover.
 - **Statistics** shows server, CPU, memory and keyspace counters. **Slow log** shows up to 50 entries with arguments omitted. **Memory** samples matching keys, groups memory usage by type and lists the largest 100. Automatic sampling stops at 5,000 keys, 100 pages or the key-name byte limit. **Console** lists supported read commands. Use the editor for confirmed changes.
 - **Pub/Sub** receives messages on one channel and retains the most recent 50 in the window. Publishing requires confirmation. Channels span all DBs. Closing the dialog unsubscribes. The Docker CLI subscription requires `timeout` and ends after five minutes. Subscribe again to continue.
@@ -182,6 +185,19 @@ Open a running Redis service in your workspace or Docker container inspector and
 - Automatically updates when switching workspaces while preserving manually added servers.
 
 ---
+
+## Root certificates
+
+**Tools → Certificate Generator → Create a root…** makes a CA of your own (RSA, 10 years by default) and uses it at once to sign certificates. Save it with **Save root to folder…**: until then it exists only in memory. Rıhtım does not add it to a trust store.
+
+## Logins found in the workspace
+
+The Redis browser, NATS Studio and the Kafka browsers look for a server's login before asking you:
+
+1. The server's own container: its command line, environment (`…_FILE` included) and configuration file (`redis.conf` and ACL files, the NATS `--config` file with its includes, a Kafka JAAS file).
+2. The other services of the same Compose project: an address that holds the login (`redis://:password@redis:6379`), settings beside the server's address (`CACHE_HOST` with `CACHE_PASSWORD`), or a Kafka client's SASL settings.
+
+Each login is tried on the server, and the first that works is used. Files are read from the containers, never from this computer. A login found is not shown, saved or sent anywhere else. Hashed passwords (Redis `#…`, NATS bcrypt), NATS NKeys and logins generated when a container starts cannot be found: enter those yourself.
 
 ## Rıhtım Kafka
 

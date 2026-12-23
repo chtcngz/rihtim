@@ -54,7 +54,12 @@ type ContainerDetails struct {
 	ExposedPort []int // the container's own ports (tcp)
 	NetworkMode string
 	Networks    map[string]NetworkEndpoint
+	// Auth is the login found for the service in it (internal/explorer); nil: not looked for.
+	Auth *ServiceLogin
 }
+
+// ServiceLogin is a login to the service a container runs; an empty one is none.
+type ServiceLogin struct{ User, Password string }
 
 // NetworkEndpoint is a container on a network: its address and the names it answers to there.
 type NetworkEndpoint struct {

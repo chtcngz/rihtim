@@ -1,8 +1,12 @@
 package explorer
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
 )
@@ -110,5 +114,58 @@ func TestKafkaHasNoCompanions(t *testing.T) {
 	}
 	if _, ok := any(postgresProvider{}).(Companioner); !ok {
 		t.Fatal("datacc takes none")
+	}
+}
+
+// A Kafka whose settings hold no login is opened with the one its clients use: each is tried, and
+// the developer is asked only where none works.
+func TestKafkaTriesTheWorkspacesLogins(t *testing.T) {
+	const jaas = `org.apache.kafka.common.security.plain.PlainLoginModule required username="app" password="%s";`
+	run := func(right string, login *Login) (SessionInfo, *fakeEngine) {
+		m, eng := newTestManager(t)
+		_, eng.target = sibling("k", "kafka", "apache/kafka:3.9.0", map[string]string{
+			"KAFKA_ADVERTISED_LISTENERS": "CLIENT://kafka:9092", "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:SASL_PLAINTEXT",
+			"KAFKA_SASL_ENABLED_MECHANISMS": "PLAIN"})
+		a, ad := sibling("a", "app", "app", map[string]string{"BROKERS": "kafka:9092", "J": strings.Replace(jaas, "%s", "old", 1)})
+		b, bd := sibling("b", "billing", "app", map[string]string{"BROKERS": "kafka:9092", "J": strings.Replace(jaas, "%s", "right", 1)})
+		eng.listed, eng.others = []docker.Container{a, b}, map[string]docker.ContainerDetails{"a": ad, "b": bd}
+		tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			eng.mu.Lock()
+			env := envOf2(eng.specs[len(eng.specs)-1])
+			eng.mu.Unlock()
+			if strings.HasSuffix(r.URL.Path, "/api/brokers") && env["KAFKA_SASL_PASSWORD"] != right {
+				http.Error(w, "SASL authentication failed", http.StatusInternalServerError)
+			}
+		}))
+		t.Cleanup(tool.Close)
+		eng.tool = tool
+		done := make(chan SessionInfo, 8)
+		m.OnStatus = func(s SessionInfo) {
+			if s.Phase == PhaseReady || s.Phase == PhaseError || s.Phase == PhaseLogin {
+				done <- s
+			}
+		}
+		if _, err := m.Open(context.Background(), "k", login); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case s := <-done:
+			return s, eng
+		case <-time.After(20 * time.Second):
+			t.Fatal("timeout")
+		}
+		return SessionInfo{}, nil
+	}
+	s, eng := run("right", nil)
+	if s.Phase != PhaseReady || len(eng.specs) != 2 || len(eng.removed) != 1 {
+		t.Errorf("found: %+v, %d started, %v removed", s, len(eng.specs), eng.removed)
+	}
+	s, eng = run("nobody's", nil)
+	if s.Phase != PhaseLogin || !strings.Contains(s.Text, "settings hold none") || len(s.Mechanisms) != 1 || len(eng.running) != 0 {
+		t.Errorf("none works: %+v, running %v", s, eng.running)
+	}
+	// A login typed is the only one tried.
+	if s, eng = run("right", &Login{Username: "me", Password: "mine"}); s.Phase != PhaseLogin || len(eng.specs) != 1 {
+		t.Errorf("typed: %+v, %d started", s, len(eng.specs))
 	}
 }

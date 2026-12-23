@@ -31,6 +31,7 @@ type RedisSession struct {
 type redisView struct {
 	RedisSession
 	stack     *stack.Stack
+	auth      *docker.ServiceLogin // found in the workspace, or typed; never sent to the view
 	client    *docker.Client
 	direct    *explorer.RedisDirect
 	subCancel context.CancelFunc
@@ -52,7 +53,13 @@ type redisGrant struct {
 var errRedisTarget = errors.New("Redis target changed. Reopen the service.")
 
 func (a *App) OpenRedisView(root, id, service string) (RedisSession, error) {
-	return a.openRedisDocker(root, id, service, "")
+	return a.openRedisDocker(root, id, service, "", nil)
+}
+
+// OpenRedisLogin opens a container's Redis with the login typed, where the workspace holds none
+// that works (explorer.ErrRedisLogin). engineID is empty for a service of the open workspace.
+func (a *App) OpenRedisLogin(root, id, service, engineID, user, password string) (RedisSession, error) {
+	return a.openRedisDocker(root, id, service, engineID, &docker.ServiceLogin{User: user, Password: password})
 }
 
 // Docker's container inspector works without an open Compose workspace.
@@ -61,10 +68,10 @@ func (a *App) OpenRedisContainer(engineID, id string) (RedisSession, error) {
 	if engineID == "" {
 		return RedisSession{}, errRedisTarget
 	}
-	return a.openRedisDocker("", id, "", engineID)
+	return a.openRedisDocker("", id, "", engineID, nil)
 }
 
-func (a *App) openRedisDocker(root, id, service, engineID string) (RedisSession, error) {
+func (a *App) openRedisDocker(root, id, service, engineID string, login *docker.ServiceLogin) (RedisSession, error) {
 	var zero RedisSession
 	s, err := a.current()
 	if len(id) < 12 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" ||
@@ -78,7 +85,7 @@ func (a *App) openRedisDocker(root, id, service, engineID string) (RedisSession,
 	if engineID != "" && engineID != cl.Context().ID {
 		return zero, errRedisTarget
 	}
-	ctx, cancel := a.withTimeout(8 * time.Second)
+	ctx, cancel := a.withTimeout(20 * time.Second)
 	defer cancel()
 	t, err := cl.ContainerDetailsAPI(ctx, id)
 	if err != nil || !t.Running || !strings.HasPrefix(t.ID, id) {
@@ -96,6 +103,14 @@ func (a *App) openRedisDocker(root, id, service, engineID string) (RedisSession,
 			project = "Docker"
 		}
 	}
+	if login != nil {
+		err = explorer.CheckRedisLogin(ctx, cl, t, *login)
+	} else {
+		login, err = explorer.FindRedisLogin(ctx, cl, t)
+	}
+	if err != nil {
+		return zero, err
+	}
 	var b [16]byte
 	if _, err = rand.Read(b[:]); err != nil {
 		return zero, err
@@ -110,7 +125,7 @@ func (a *App) openRedisDocker(root, id, service, engineID string) (RedisSession,
 		a.redis.cancel()
 	}
 	lifetime, stop := context.WithCancel(a.ctx)
-	a.redis = &redisView{RedisSession: info, stack: s, client: cl, ctx: lifetime, cancel: stop, db: -1}
+	a.redis = &redisView{RedisSession: info, stack: s, auth: login, client: cl, ctx: lifetime, cancel: stop, db: -1}
 	return info, nil
 }
 
@@ -226,6 +241,7 @@ func (a *App) RedisRead(token string, q explorer.RedisQuery) (explorer.RedisPage
 		if e != nil || t.ID != v.Container || !t.Running {
 			return zero, errRedisTarget
 		}
+		t.Auth = v.auth
 		page, err = explorer.ReadRedis(ctx, v.client, t, q)
 	}
 	if err != nil {
@@ -324,6 +340,7 @@ func (a *App) changeRedis(token, ticket string, c explorer.RedisChange, confirm 
 		if e != nil || !t.Running || t.ID != v.Container || !a.redisCurrent(v) {
 			return false, errRedisTarget
 		}
+		t.Auth = v.auth
 		err = explorer.ApplyRedis(ctx, v.client, t, g.snapshot, c)
 	}
 	status := "ok"

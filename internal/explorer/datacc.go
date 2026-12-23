@@ -142,8 +142,11 @@ func redisArgs(t Target) string {
 }
 
 // redisPassword is --requirepass of its command line (a $VARIABLE read from its environment), or
-// REDIS_PASSWORD; "" where it has none.
+// REDIS_PASSWORD; "" where it has none. A login already found for it (FindRedisLogin) comes first.
 func redisPassword(t Target) string {
+	if t.Auth != nil {
+		return t.Auth.Password
+	}
 	if m := redisPassArg.FindStringSubmatch(redisArgs(t)); m != nil {
 		return expand(t, strings.Trim(m[1], `"'`))
 	}

@@ -473,16 +473,65 @@ async function openRedisView(id, service, endpoint = null, engine = "") {
   more.onclick = () => scan(false);
   v.rescan = () => scan(true);
   get("form").onsubmit = async e => { e.preventDefault(); if (v.session && await scan(true)) note.textContent = ""; };
-  try {
-    if (endpoint) v.session = await api().OpenRedisEndpoint(endpoint);
-    else if (engine) v.session = await api().OpenRedisContainer(engine,id);
-    else v.session = await api().OpenRedisView(state.workspace.root,id,service);
-    endpoint = null;
+  const root = endpoint || engine ? "" : state.workspace.root;
+  function opened(session) {
+    v.session = session;
     if (v.session.project.startsWith("cluster")) get('[type="number"]').disabled=true;
     if (redisView !== v) return api().CloseRedisView(v.session.token);
     get("form button").disabled = false;
     scan(true);
-  } catch (e) { failed(count, e); }
+  }
+  // Only where the workspace holds no login that works. It is kept for this session alone.
+  function askLogin() {
+    count.textContent = "";
+    const form = redisLoginForm();
+    count.after(form);
+    const f = form.elements, button = form.querySelector("button"), out = form.querySelector("output");
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      out.textContent = __("Connecting…");
+      out.classList.remove("rv-error");
+      try {
+        const session = await api().OpenRedisLogin(root,id,service || "",engine,f.username.value.trim(),f.password.value);
+        form.remove();
+        count.textContent = __("Loading…");
+        opened(session);
+      } catch (err) {
+        if (redisView !== v) return;
+        if (redisNeedsLogin(err)) out.textContent = __("The Redis refused this login.");
+        else out.textContent = __(String(err));
+        out.classList.add("rv-error");
+      } finally { button.disabled = false; }
+    };
+    f.password.focus();
+  }
+  try {
+    let session;
+    if (endpoint) session = await api().OpenRedisEndpoint(endpoint);
+    else if (engine) session = await api().OpenRedisContainer(engine,id);
+    else session = await api().OpenRedisView(root,id,service);
+    endpoint = null;
+    opened(session);
+  } catch (e) {
+    if (redisView === v && !endpoint && redisNeedsLogin(e)) askLogin();
+    else failed(count, e);
+  }
+}
+
+function redisNeedsLogin(e) { return /Redis asks for a login\./.test(String(e)); }
+
+function redisLoginForm() {
+  const form = document.createElement("form");
+  form.className = "rv-login";
+  form.autocomplete = "off";
+  form.innerHTML = `<p>${__("This Redis asks for a login, and none that works was found in the workspace. Enter it here.")}</p>
+    <label>${__("Username")}<input name="username" placeholder="default" spellcheck="false"></label>
+    <label>${__("Password")}<input name="password" type="password" autocomplete="new-password"></label>
+    <button class="btn primary">${__("Connect")}</button><output role="alert"></output>
+    <small>${__("Credentials are kept only for this session.")}</small>`;
+  return form;
 }
 
 document.addEventListener("click", e => {

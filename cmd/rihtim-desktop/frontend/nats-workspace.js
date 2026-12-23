@@ -142,7 +142,8 @@ function natsWorkspace(root) {
       ${ask("domain",__("JetStream domain (optional)"))}</div>
     <div class="ns-row"><label data-ns-field="login">${__("Sign in with")}<select name="login">
         <option value="">${__("Nothing (anonymous)")}</option><option value="user">${__("User and password")}</option>
-        <option value="token">${__("Token")}</option><option value="creds">${__("Credentials file")}</option></select></label>
+        <option value="token">${__("Token")}</option><option value="creds">${__("Credentials file")}</option>
+        <option value="found" hidden disabled>${__("Found in the workspace")}</option></select></label>
       ${ask("user",__("User"))}${ask("password",__("Password"),"","password")}
       ${ask("token",__("Token"),"","password")}${ask("creds",__("Path of the .creds file"))}</div>
     <div class="ns-row">${check("tls",__("Use TLS"))}${check("first",__("TLS handshake first"))}</div>
@@ -184,14 +185,23 @@ function natsWorkspace(root) {
     field(key).addEventListener("input", () => {
       for (const secret of secrets) field(secret).value="";
       field("write").checked=false;
+      if (key==="host"||key==="port") pick(null);
       ends.querySelectorAll(".on").forEach(b=>b.classList.remove("on"));
       sync();
     });
   }
   field("login").onchange=()=>{for(const k of ["user","password","token","creds"])field(k).value="";sync();};
-  let candidates = [];
-  function choices(chosen) {
-    const chip=(id,label,title)=>`<button type="button" class="chip ${id===chosen?"on":""}" data-ns-end="${id}" title="${esc(title)}">${esc(label)}</button>`;
+  let candidates = [], chosen = null;
+  // A container's login is looked for in its workspace (NATSOpenFound): it never comes here.
+  function pick(candidate) {
+    chosen = candidate;
+    const found = field("login").querySelector('[value="found"]');
+    found.hidden = found.disabled = !candidate;
+    if (candidate) field("login").value = "found";
+    else if (field("login").value === "found") field("login").value = "";
+  }
+  function choices(on) {
+    const chip=(id,label,title)=>`<button type="button" class="chip ${id===on?"on":""}" data-ns-end="${id}" title="${esc(title)}">${esc(label)}</button>`;
     ends.innerHTML=(candidates.length?`<div class="ns-end"><span class="ns-label">${__("Found in Docker")}</span><div>`+candidates.map((p,i)=>chip("d"+i,`${p.name} :${p.port}`,"127.0.0.1:"+p.port)).join("")+"</div></div>":"")+
       (profiles.length?`<div class="ns-end"><span class="ns-label">${__("Saved endpoints")}</span><div>`+profiles.map((p,i)=>{
         const name=`${p.host}:${p.port}${p.domain?" / "+p.domain:""}${p.tls?" TLS":""}`;
@@ -208,13 +218,23 @@ function natsWorkspace(root) {
     form.reset();
     for (const k of ["host","port","domain"]) field(k).value = p[k] || "";
     for (const k of ["tls","first"]) field(k).checked = !!p[k];
+    pick(key[0]==="d"&&candidates[i].id?candidates[i]:null);
     sync();
     choices(key);
     form.querySelector('[type="submit"]').focus();
   };
   choices();
   sync();
-  api().NATSCandidates().then(list => { if (current()) { candidates = list || []; choices(); } }).catch(() => {});
+  let touched = false;
+  form.addEventListener("input", () => { touched = true; }, { once: true });
+  api().NATSCandidates().then(list => {
+    if (!current()) return;
+    candidates = list || [];
+    choices();
+    // The workspace's own server, where there is one, is ready to connect to.
+    const own = candidates.filter(c => c.workspace);
+    if (own.length === 1 && !touched && !model.busy && !model.conn) ends.querySelector(`[data-ns-end="d${candidates.indexOf(own[0])}"]`).click();
+  }).catch(() => {});
   function save(list,chosen) {
     try { localStorage.setItem(profileKey, JSON.stringify(list)); profiles = list; choices(chosen); }
     catch { problem(__("Could not save endpoint.")); }
@@ -229,14 +249,14 @@ function natsWorkspace(root) {
   form.onsubmit = async ev => {
     ev.preventDefault();
     if (model.busy) return;
-    const p=profile();
+    const p=profile(), found=field("login").value==="found"?chosen:null;
     if (!p.tls && !loopback(p.host)) { sync(); field("tls").focus(); return; }
     model.busy=true;
     form.hidden=true;
     root.classList.add("ns-connected");
     content.innerHTML=loadingNote(__("Connecting…"));
     try {
-      const conn=await api().NATSOpen(p);
+      const conn=found?await api().NATSOpenFound(found.id,p):await api().NATSOpen(p);
       if (!current()) { await api().NATSClose(conn.id); return; }
       model.conn=conn;
       form.reset();
@@ -245,7 +265,12 @@ function natsWorkspace(root) {
       if (current()) {
         form.hidden=false;
         root.classList.remove("ns-connected");
-        problem(natsProblem(e));
+        if (found && nsCode(e)==="auth") {
+          field("login").value="user";
+          sync();
+          problem(__("No login that works was found in the workspace. Enter it here."));
+          field("user").focus();
+        } else problem(natsProblem(e));
       }
     } finally { if (!model.conn) model.busy=false; }
   };
