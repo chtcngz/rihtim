@@ -1,6 +1,7 @@
 // The Docker screen's Search tab: images in Docker Hub and in other registries (Nexus, Harbor, a
 // registry:2…), signed in to or not, their tags, and signing in and out. Each registry is asked apart
-// and answers when it does. Uses docker.js's dk and dkmake.js's forms; its buttons carry data-sr-*.
+// and answers when it does. The account button in the screen's head, on every tab, shows the same
+// logins. Uses docker.js's dk and dkmake.js's forms; its buttons carry data-sr-*.
 "use strict";
 
 const SR = {
@@ -11,6 +12,7 @@ const SR = {
   tags: {},       // ref -> {open, loading, error, list, more, pick}
   all: {},        // host -> true: all of its images are shown, not the first SR_FIRST
   seq: 0,
+  at: 0,          // when regs was read
 };
 
 // A registry's images shown at first: Docker Hub's hundred would bury the others'.
@@ -38,10 +40,45 @@ async function srLoad() {
   let signed = [];
   try { signed = (await api().DockerRegistries()) || []; } catch (e) { toast(__("Could not read the registries"), String(e), "error"); }
   SR.regs = srMerge(signed, srAdded());
+  SR.at = Date.now();
+  paintAccount();
   paintSearch();
 }
 
 const srName = (r) => (r.hub ? "Docker Hub" : r.host);
+
+// --- the account in the screen's head ------------------------------------------------------------------
+
+// Read again when it is this old: docker login in a terminal changes it too, and reading asks the
+// credential store, a program of its own.
+const ACCOUNT_AGE = 30000;
+
+function accountLoad() {
+  paintAccount();
+  if (!SR.regs || Date.now() - SR.at > ACCOUNT_AGE) return srLoad();
+}
+
+function paintAccount() {
+  const slot = $("#dk-account");
+  if (slot) slot.innerHTML = accountHTML();
+}
+
+// The Docker Hub user, else another registry's; the others as a count.
+function accountHTML() {
+  const signed = (SR.regs || []).filter((r) => r.signedIn), first = signed[0];
+  const text = !SR.regs ? "…" : !first ? __("Sign in") : esc(first.user || srName(first));
+  const title = first ? signed.map((r) => `${srName(r)}: ${r.user || __("signed in")}`).join("\n") : __("Sign in to Docker Hub or another registry");
+  return `<button class="btn dk-account" data-sr-account aria-haspopup="menu" title="${esc(title)}" ${SR.regs ? "" : "disabled"}>${IC.user}<span class="dk-account-name">${text}</span>${signed.length > 1 ? `<span class="dim small">+${signed.length - 1}</span>` : ""}</button>`;
+}
+
+function accountMenuHTML() {
+  return `${SR.regs.map((r) => {
+    const host = esc(r.host);
+    return `<div class="dk-account-reg"><b>${esc(srName(r))}</b><span class="small dim selectable">${r.signedIn ? esc(r.user || __("signed in")) : __("not signed in")}</span></div>
+      ${dkItem(`data-sr-login="${host}"`, IC.user, r.signedIn ? __("Change account…") : __("Sign in…"))}
+      ${r.signedIn ? dkItem(`data-sr-logout="${host}"`, IC.signout, __("Sign out"), { danger: true }) : ""}<div class="pop-sep"></div>`;
+  }).join("")}${dkItem("data-sr-add", IC.plus, __("Add a registry…"))}`;
+}
 
 // The tab: its bar once, so that what is typed stays; the registries and the results by themselves.
 function paintSearch() {
@@ -166,7 +203,8 @@ function openLogin(host) {
     fields: [
       ...(host ? [] : [{ key: "server", label: __("Address"), placeholder: "nexus.example.com:8082" }]),
       { key: "user", label: __("User name") },
-      { key: "password", label: hub ? __("Access token") : __("Password or token"), kind: "password" },
+      { key: "password", label: hub ? __("Access token") : __("Password or token"), kind: "password",
+        hint: hub ? `${__("An account opened with Google or GitHub, or one with two-step verification, needs a token.")} <button type="button" class="link small" data-open="https://app.docker.com/settings/personal-access-tokens">${__("Make a token")} ${IC.external}</button>` : "" },
     ],
     submit: async (v) => {
       const server = host || srClean(v.server);
@@ -198,17 +236,19 @@ document.addEventListener("change", (ev) => {
 });
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-sr-add],[data-sr-login],[data-sr-logout],[data-sr-forget],[data-sr-tags],[data-sr-tag],[data-sr-pull],[data-sr-run],[data-sr-all]");
+  const el = ev.target.closest("[data-sr-account],[data-sr-add],[data-sr-login],[data-sr-logout],[data-sr-forget],[data-sr-tags],[data-sr-tag],[data-sr-pull],[data-sr-run],[data-sr-all]");
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.srAccount !== undefined) return dkMenu(el, accountMenuHTML());
   if (d.srAdd !== undefined) return openLogin("");
   if (d.srAll) { SR.all[d.srAll] = true; return paintSearch(); }
   if (d.srLogin) return openLogin(d.srLogin);
   if (d.srLogout) {
-    if (!(await askConfirm(__("Sign out of {0}?", d.srLogout), __("Docker forgets the login, for every program on this computer."), { ok: __("Sign out"), danger: true }))) return;
+    const name = d.srLogout === "docker.io" ? "Docker Hub" : d.srLogout;
+    if (!(await askConfirm(__("Sign out of {0}?", name), __("Docker forgets the login, for every program on this computer."), { ok: __("Sign out"), danger: true }))) return;
     // It stays on the list, as one not signed in to.
     if (d.srLogout !== "docker.io" && !srAdded().some((a) => srHost(a) === d.srLogout)) srRemember([...srAdded(), d.srLogout]);
-    await dkAction("DockerLogout", d.srLogout);
+    if (await dkAction("DockerLogout", d.srLogout)) toast(__("Signed out"), name);
     return srLoad();
   }
   if (d.srForget) { srRemember(srAdded().filter((a) => srHost(a) !== d.srForget)); delete SR.results[d.srForget]; return srLoad(); }

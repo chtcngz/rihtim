@@ -2077,6 +2077,8 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .mk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sr-bar { margin-bottom: 12px; }
 .sr-bar input { flex: 1; min-width: 200px; height: 32px; }
+.dk-account-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-account-reg { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 5px 9px 2px; }
 .sr-regs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
 .sr-reg { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
 .sr-reg.off { opacity: .55; }

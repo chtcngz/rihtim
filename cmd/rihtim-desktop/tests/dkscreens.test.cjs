@@ -342,6 +342,64 @@ test("signing out keeps the registry on the list", async () => {
   assert.deepEqual(JSON.parse(store["rihtim.registries"]), ["nexus:8082"]);
 });
 
+// --- the account in the screen's head ----------------------------------------------------------------------------
+
+test("the head shows who docker is signed in as, on every tab", async () => {
+  const { ctx, elements } = screens({ DockerRegistries: () => [{ host: "docker.io", user: "seyd", hub: true }, { host: "nexus:8082", user: "ali" }] });
+  const slot = elements["#dk-account"] = { innerHTML: "" };
+  ctx.dk.tab = "images";
+  ctx.accountLoad();
+  assert.ok(slot.innerHTML.includes("disabled"), "nothing is offered before it is known");
+  await ctx.srLoad();
+  assert.match(slot.innerHTML, /data-sr-account[^>]*>.*seyd.*\+1/s);
+});
+
+test("the account button: another registry's user without a Docker Hub one, Sign in with none", () => {
+  const { ctx } = screens();
+  const label = (signed) => { ctx.SR.regs = ctx.srMerge(signed, []); return ctx.accountHTML(); };
+  assert.match(label([{ host: "nexus:8082", user: "ali" }]), /ali/);
+  assert.match(label([{ host: "tok.corp", user: "" }]), /tok\.corp/);
+  assert.match(label([]), /Sign in/);
+  assert.ok(label([{ host: "x", user: "<b>" }]).includes("&lt;b>"));
+});
+
+test("the account menu signs out, changes the account and signs in", async () => {
+  const { ctx, click } = screens({ DockerRegistries: () => [{ host: "docker.io", user: "seyd", hub: true }] });
+  let html = "";
+  ctx.dkMenu = (_, h) => { html = h; };
+  ctx.SR.regs = ctx.srMerge([{ host: "docker.io", user: "seyd", hub: true }], ["nexus:8082"]);
+  await click({ srAccount: "" });
+  assert.ok(html.includes("seyd") && html.includes('data-sr-logout="docker.io"') && html.includes('data-sr-login="docker.io"'));
+  assert.ok(html.includes('data-sr-login="nexus:8082"') && !html.includes('data-sr-logout="nexus:8082"') && html.includes("data-sr-add"));
+});
+
+test("signing out names Docker Hub, says so when done, and not when docker refused", async () => {
+  const { ctx, toasts, calls, click } = screens({ DockerRegistries: () => [] });
+  let asked = "";
+  ctx.askConfirm = async (t) => { asked = t; return true; };
+  await click({ srLogout: "docker.io" });
+  assert.equal(asked, "Sign out of Docker Hub?");
+  assert.deepEqual(plain(toasts), [["Signed out", "Docker Hub"]]);
+  ctx.dkAction = async () => false;
+  await click({ srLogout: "docker.io" });
+  assert.equal(toasts.length, 1);
+  ctx.askConfirm = async () => false;
+  const n = calls.length;
+  await click({ srLogout: "docker.io" });
+  assert.equal(calls.length, n);
+});
+
+test("the logins are read again only when they are old", async () => {
+  const { ctx, calls } = screens({ DockerRegistries: () => [] });
+  const reads = () => calls.filter((c) => c[0] === "DockerRegistries").length;
+  await ctx.accountLoad();
+  await ctx.accountLoad();
+  assert.equal(reads(), 1);
+  ctx.SR.at = 0;
+  await ctx.accountLoad();
+  assert.equal(reads(), 2);
+});
+
 // --- builds -------------------------------------------------------------------------------------------------------
 
 test("how long a build took", () => {
