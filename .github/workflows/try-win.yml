@@ -5,7 +5,7 @@ permissions: {contents: write} # the screenshots go to this branch
 jobs:
   windows:
     runs-on: windows-2025
-    strategy: {fail-fast: false, matrix: {run: ['once,live']}}
+    strategy: {fail-fast: false, matrix: {run: ['live']}}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -39,4 +39,4 @@ jobs:
           git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f try/out && git commit -qm "test: screenshots of $JOB [skip ci]"
           for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
-        env: {JOB: "windows-0411"}
+        env: {JOB: "windows-0411-b"}

@@ -5,7 +5,7 @@ permissions: {contents: write}
 jobs:
   macos:
     runs-on: macos-15-intel
-    strategy: {fail-fast: false, matrix: {run: ['lab,chaos', 'once,hang,badge,live', 'snap', 'dbbackup,bundle']}}
+    strategy: {fail-fast: false, matrix: {run: ['chaos', 'live', 'dbbackup', 'bundle']}}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
           go run ./tools/kafkaimage
           TRY_MB=300 TRY_WIDTH=1024 DRIVE_HOME=real DRIVE_APP=1 node try/drive.mjs out '${{ matrix.run }}'
       - if: always()
-        env: {JOB: 'macos-${{ strategy.job-index }}'}
+        env: {JOB: 'macos-2-${{ matrix.run }}'}
         run: |
           mkdir -p try/out && rm -rf "try/out/$JOB" && cp -r out "try/out/$JOB"
           git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com

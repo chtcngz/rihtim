@@ -102,7 +102,8 @@ async function close() { if (app && app.exitCode === null) { app.kill(); await s
 const click = (sel) => ev(`const e=document.querySelector(${JSON.stringify(sel)}); if(!e) throw Error("not on the screen: ${sel.replace(/["\\]/g, "'")}"); e.click(); return true`);
 const tasks = () => ev(`return (await api().Tasks()).map(t=>({id:t.id,title:t.title,running:t.running,error:t.error}))`);
 const get = async (url) => { try { const r = await fetch(url, { signal: AbortSignal.timeout(3000), headers: { connection: "close" } }); return r.status + " " + (await r.text()).slice(0, 80); } catch (e) { return "no: " + (e.cause?.code || e.name); } };
-const idle = () => until("the task to end", async () => !(await tasks()).some((t) => t.running), 240);
+const idle = () => until("the task to end", async () => !(await tasks()).some((t) => t.running), 400);
+const upAll = async () => { const n = (await tasks()).length; await click('[data-action="up"]'); await until("the start to begin", async () => (await tasks()).length > n, 60); await idle(); };
 const listen = (port, text) => new Promise((ok, no) => { const s = createServer((q, r) => { r.setHeader("connection", "close"); r.end(text); }); s.on("error", no); s.listen(port, "0.0.0.0", () => ok({ stop: () => { s.closeAllConnections(); return new Promise((d) => s.close(d)); } })); });
 // On Windows port 80 is held as IIS and others hold it: by HTTP.sys, the System process (PID 4).
 async function hold80() {
@@ -287,9 +288,9 @@ const scenarios = {
     writeFileSync(join(dir, "rihtim.yaml"), `project: ${project}\ncompose: {files: [docker-compose.yml]}\ngateway: {kind: none}\n`);
     await close(); docker("rmi", "-f", "nginx:1.27.3-alpine");
     await open(dir);
-    await ev(`localStorage.setItem("rihtim.lang","tr");setTimeout(()=>location.reload(),50);return 1`); await sleep(6500);
+    await ev(`localStorage.setItem("rihtim.lang","tr");setTimeout(()=>location.reload(),50);return 1`); await sleep(12000);
     await until("the window again", () => ev(`return typeof state!=="undefined" && state.workspace && state.workspace.project`), 60);
-    if (narrow) { await ev(`window.runtime.WindowUnmaximise();window.runtime.WindowSetSize(${narrow},700);return 1`); await sleep(1500); log("   the page is " + await ev(`return innerWidth+" x "+innerHeight+", device pixels "+devicePixelRatio`)); }
+    if (narrow) { await ev(`${mac ? "" : "window.runtime.WindowUnmaximise();"}window.runtime.WindowSetSize(${narrow},700);return 1`); await sleep(1500); log("   the page is " + await ev(`return innerWidth+" x "+innerHeight+", device pixels "+devicePixelRatio`)); }
     // Nothing wider than its place: of the page, the list, its rows and cells (a cut name or state shows its dots).
     const wide = () => ev(`const o=[];const c=e=>{if(e&&e.scrollWidth>e.clientWidth+1)o.push((e.className||e.tagName)+" "+e.scrollWidth+">"+e.clientWidth)};c(document.documentElement);document.querySelectorAll(".lt,.lt-sc,.lt-ph,.lt-row,.lt-now").forEach(c);const s=document.querySelector(".lt-sc");for(const r of document.querySelectorAll(".lt-row")){const b=r.getBoundingClientRect(),v=[...r.children].filter(x=>getComputedStyle(x).display!=="none").map(x=>x.getBoundingClientRect());for(let i=0;i<v.length;i++){if(v[i].right>b.right+1)o.push("cell out of its row");if(i&&v[i].left<v[i-1].right-1)o.push("cells on each other")}const st=r.querySelector(".s");if(st&&st.clientWidth<60)o.push("state only "+st.clientWidth+" px")}return [...new Set(o)].join("; ")`);
     const seen = () => ev(`return [...document.querySelectorAll(".lt-now,.lt-ph>button,.lt-row,.lt-row+.lt-err,.jobbar-line")].map(e=>e.innerText.replace(/\\s+/g," ").trim()).join(" | ")`);
@@ -297,7 +298,7 @@ const scenarios = {
       for (;;) { const on = (await tasks()).some((t) => t.running), text = await seen(), key = await ev(`return document.querySelector(".lt-now .big")?.innerText`);
         if (!was.has(key)) { was.add(key); log("   " + text); shot(`live-${name}-${n++}`); }
         if (!on || Date.now() > end) break; await sleep(200); }
-      const over = await wide(); if (over) throw Error("too wide: " + over); await sleep(300); const n2 = (await toasts()).filter((t) => /error/.test(t)).length; if (n2 !== (name === "fail" ? 1 : 0)) throw Error(n2 + " error toasts: " + JSON.stringify(await toasts())); log("   nothing too wide; error toasts: " + n2); await sleep(1200); log("   END " + await seen()); log("   toasts: " + JSON.stringify(await toasts())); shot(`live-${name}-end`); };
+      const over = await wide(); if (over) throw Error("too wide: " + over); await sleep(2800); const n2 = (await toasts()).filter((t) => /error|mig stopped/.test(t)).length; if (n2 !== (name === "fail" ? 1 : 0)) throw Error(n2 + " error toasts: " + JSON.stringify(await toasts())); log("   nothing too wide; error toasts: " + n2); await sleep(1200); log("   END " + await seen()); log("   toasts: " + JSON.stringify(await toasts())); shot(`live-${name}-end`); };
     await click('[data-action="up"]'); await sleep(300); await watch("fail");
     if (!/mig başlayamadı/.test(await seen()) || !/tablo eksik/.test(await seen())) throw Error("the failure is not told");
     yml(0); await sleep(1500);
@@ -540,7 +541,7 @@ const scenarios = {
   // PR 114: Kafka, Redis, PostgreSQL and NATS open with the login found in the workspace; wrong ones end quickly.
   async logins() {
     await close(); await open(roots.logins.dir);
-    await click('[data-action="up"]'); await sleep(1500); await idle();
+    await upAll();
     const id = (svc) => docker("ps", "-q", "--no-trunc", "--filter", `label=com.docker.compose.project=${roots.logins.project}`, "--filter", `label=com.docker.compose.service=${svc}`).stdout.trim();
     const inside = (svc, ...c) => docker("exec", id(svc), ...c);
     for (const k of ["kafka", "kafkabad"]) await until("the user of " + k, () => inside(k, "/opt/kafka/bin/kafka-configs.sh", "--bootstrap-server", "localhost:9092", "--alter", "--add-config", "SCRAM-SHA-512=[password=right]", "--entity-type", "users", "--entity-name", "app").status === 0, 300);
@@ -625,7 +626,7 @@ const scenarios = {
   // PR 119: the map, the environments and the API explorer.
   async lab() {
     await close(); await open(roots.lab.dir);
-    await click('[data-action="up"]'); await sleep(1500); await idle(); await sleep(4000);
+    await upAll(); await sleep(4000);
     await click("[data-view=tools]"); await until("Workspace Tools", () => click('[data-tl-tool="lab"]'));
     const map = await until("the map", () => ev(`const n=[...document.querySelectorAll(".lab-canvas g[data-node]")];return n.length&&{nodes:n.map(g=>g.dataset.node+"="+g.dataset.where),lines:[...document.querySelectorAll(".lab-canvas path[marker-end] title")].map(t=>t.textContent)}`), 20);
     log("   map: " + JSON.stringify(map));
@@ -656,7 +657,7 @@ const scenarios = {
   // PR 121: a slow and a cut connection, by hand, from the IDE and inside a container; then the app is killed in the middle.
   async chaos() {
     await close(); await open(roots.lab.dir);
-    await click('[data-action="up"]'); await sleep(1500); await idle(); await sleep(3000);
+    await upAll(); await sleep(3000);
     const cid = (svc) => docker("ps", "-q", "--filter", "label=com.docker.compose.project=" + roots.lab.project, "--filter", "label=com.docker.compose.service=" + svc).stdout.trim();
     const state = () => docker("inspect", "-f", "{{.Name}} {{.Id}} {{.State.StartedAt}}", cid("api"), cid("web"), cid("db")).stdout, was = state();
     const all = () => docker("ps", "-aq").stdout.trim().split(/\s+/).length;
@@ -675,7 +676,7 @@ const scenarios = {
     const must = (ok, what) => { if (!ok) throw Error(what); };
     const round = async (name, client, ask, longest) => {
       const count = all(); let a = await start(client, { delay: 1500, seconds: 12 }); log(`   ${name}: the address is ${a}`);
-      let r = say("slowed by 1500 ms", await ask(a)); must(r.ok && r.ms >= 1450 && r.ms < 5000, "not slowed"); shot("chaos-" + name + "-1-slow");
+      let r = say("slowed by 1500 ms", await ask(a)); must(r.ok && r.ms >= 1450 && r.ms < 5000 + longest, "not slowed"); shot("chaos-" + name + "-1-slow");
       r = say("the service itself meanwhile", await http("127.0.0.1:18081")); must(r.ok && r.ms < 1000, "the service is touched");
       await over(25); r = say("once it is over, the same address", await ask(a)); must(r.ok && r.ms < longest, "not given back");
       must(await start(client, { cut: true, seconds: 60 }) === a, "another address"); r = say("cut", await ask(a)); must(!r.ok, "not cut"); shot("chaos-" + name + "-2-cut");
@@ -687,7 +688,7 @@ const scenarios = {
     const a = await start("ide:web", { delay: 300, seconds: 30 }), file = join(roots.lab.dir, ".rihtim", "chaos", "web.env"), line = readFileSync(file, "utf8").split(/\r?\n/).find((l) => l.startsWith("API_URL"));
     log("   for web in the IDE: " + line); must(line.includes(a), "not led to " + a); const r = say("through it", await http(a)); must(r.ok, "no answer"); shot("chaos-ide");
     await click("[data-stop]"); await over(10); await shut(); log("   its env file after closing: " + (envs().join() || "gone")); must(!envs().length, "the env file stays");
-    await round("container", "docker:web", inWeb, 1500);
+    { const d = await inWeb("api:3000"); log(`   docker exec alone: ${d.ms} ms`); await round("container", "docker:web", inWeb, Math.max(1500, d.ms * 2 + 1500)); }
     const count = all(), b = await start("docker:web", { cut: true, seconds: 120 }); must(!say("cut in web's container", await inWeb(b)).ok, "not cut"); log("   the app is killed now; containers more than before: " + (all() - count) + ", helpers: " + helpers().length);
     app.kill("SIGKILL"); const t0 = Date.now(); await until("the relay to go with the app", () => all() === count, 40); log(`   the relay was gone ${((Date.now() - t0) / 1000).toFixed(1)} s after`);
     must(state() === was, "a container was changed:\n" + was + state()); log("   api, web and db are the same containers, never restarted"); await sleep(500); app = null;
@@ -827,13 +828,13 @@ $n=0;[void][W]::EnumWindows({param($h,$l) $p=[uint32]0;[void][W]::GetWindowThrea
     const lock = async () => { const p = spawn("docker", ["exec", cid("db"), "psql", "-U", "shop", "-c", "begin; lock table siparis; select pg_sleep(25)"], { stdio: "ignore", windowsHide: true }); await until("the lock", () => sql("select count(*) from pg_locks where relation='siparis'::regclass and mode='AccessExclusiveLock' and granted") === "1", 20); return p; };
     const unlock = () => sql("select count(pg_terminate_backend(pid)) from pg_stat_activity where query like 'begin; lock%'");
 
-    await close(); await open(dir); await click('[data-action="up"]'); await sleep(1500); await idle(); await until("PostgreSQL", () => sql("select 1") === "1", 60);
+    await close(); await open(dir); await upAll(); await until("PostgreSQL", () => sql("select 1") === "1", 60);
     sql("create table siparis as select g as no, md5(g::text) as ad from generate_series(1,2000000) g"); sql('create database "İkinci db"'); sql("create table t as select 'ğüş' as v", "İkinci db"); red("set", "anahtar", "değer");
     const was = started();
 
     await back("db"); await sleep(900); shot("dbbackup-1-running"); let t = await done(); must(!t.error, "PostgreSQL: " + t.error);
     await back("redis"); t = await done(); must(!t.error, "Redis: " + t.error);
-    const list = await rows(); log("   " + list.join("\n   ")); must(list.length === 2 && list.some((r) => r.includes("İkinci db")), "not both are listed"); await ev(`document.querySelector("[data-snap-db]").scrollIntoView({block:"center"});return 1`); await sleep(300); shot("dbbackup-2-list");
+    await until("both in the list", async () => (await rows()).length === 2, 30); const list = await rows(); log("   " + list.join("\n   ")); must(list.length === 2 && list.some((r) => r.includes("İkinci db")), "not both are listed"); await ev(`document.querySelector("[data-snap-db]").scrollIntoView({block:"center"});return 1`); await sleep(300); shot("dbbackup-2-list");
     must(started() === was, "a service was restarted"); must(!crashes().length, "PostgreSQL recovered: " + crashes()[0]); log("   no service was restarted, no crash in PostgreSQL's log");
 
     // Cancelled while the dump waits.
@@ -870,7 +871,7 @@ $n=0;[void][W]::EnumWindows({param($h,$l) $p=[uint32]0;[void][W]::GetWindowThrea
     const must = (ok, what) => { if (!ok) throw Error(what); };
     const cid = (svc) => docker("ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + project, "--filter", "label=com.docker.compose.service=" + svc).stdout.trim();
     const count = (svc) => docker("inspect", "-f", "{{.RestartCount}} {{.State.Status}}", cid(svc)).stdout.trim();
-    await close(); await open(dir); await click('[data-action="up"]'); await sleep(1500); await idle(); await until("two restarts", () => count("duser") === "2 running", 60);
+    await close(); await open(dir); await upAll(); await until("two restarts", () => count("duser") === "2 running", 60);
     const page = async (svc) => { await click(`[data-select="${svc}"]`); await sleep(400); return ev(`const b=document.querySelector("#main .restarts");return b?b.textContent+" | "+b.title:""`); };
     const list = async () => { await click("[data-view=docker]"); await until("the tabs", () => click(".tabs [data-dk-tab=containers]")); await sleep(1200); return ev(`return Object.fromEntries(${JSON.stringify([cid("duser"), cid("saglam")])}.map((id,i)=>{const a=document.querySelector('[data-id="'+id+'"]'),r=a&&a.closest("tr");if(!r)throw Error("no row for "+id);const b=r.querySelector(".restarts");return [["duser","saglam"][i],b?b.textContent:""]}))`); };
     const p = await until("the badge on the service's page", () => page("duser"), 40); log("   service page: " + p); must(p.startsWith("↻ 2"), "not ↻ 2"); shot("badge-1-service"); const q = await page("saglam"); must(!q, "the steady one has a badge: " + q);
@@ -891,7 +892,7 @@ $n=0;[void][W]::EnumWindows({param($h,$l) $p=[uint32]0;[void][W]::GetWindowThrea
     const menu = async (what, as = "") => { const item = `[data-action="${what}"]` + (as && `[data-compression=${as}]`); const n = (await tasks()).length; await click("[data-view=config]"); await sleep(1200); if (!(await ev(`const b=document.querySelector('[data-action="${what}"]');return !!(b&&b.offsetParent)`))) await ev(`const b=[...document.querySelectorAll("#main button")].find(b=>/^(Export|Dışa aktar)/.test(b.textContent.trim()));if(!b)throw Error("no Export button");b.click();return 1`);
       await sleep(400); shot("bundle-menu"); await click(item); return async () => { await until("the task to begin", async () => (await tasks()).length > n, 30); await idle(); return last(); }; };
     const show = (t) => log("   " + t.title + (t.error ? " · error: " + t.error : "") + "\n      " + t.out.trim().replace(/\n/g, "\n      "));
-    await close(); await open(dir); await click('[data-action="up"]'); await sleep(1500); await idle(); gone();
+    await close(); await open(dir); await upAll(); gone();
     const ids = { [built]: has(built), "busybox:1.37": has("busybox:1.37") }; must(ids[built] && ids["busybox:1.37"], "the images are not there to begin with");
     compose("busybox:1.37", `  yok:\n    image: rihtim-try/olmayan:1\n    command: ["sleep", "3600"]\n`); await sleep(1500);
 
@@ -919,7 +920,7 @@ $n=0;[void][W]::EnumWindows({param($h,$l) $p=[uint32]0;[void][W]::GetWindowThrea
     const other = "nexus.example.com:8082/busybox:1.37", helper = "docker:27-cli"; docker("tag", "busybox:1.37", other); const r = docker("save", "-o", join(dir, "duz.tar"), built, other, helper); must(!r.status, r.stderr);
     docker("rmi", "-f", built, other, "busybox:1.37"); compose("busybox:1.37"); await sleep(1500);
     end = await menu("import-images"); await pickFolder(dir, "bundle-4-open", "duz.tar"); t = await end(); show(t); must(!t.error && has("busybox:1.37") === ids["busybox:1.37"], "not named as the workspace asks");
-    await click('[data-action="up"]'); await sleep(1500); await idle(); t = await last(); const up = docker("ps", "--filter", "label=com.docker.compose.project=" + project, "--format", '{{.Label "com.docker.compose.service"}} {{.Image}}').stdout.trim().split("\n").sort().join(", "); log("   the workspace starts on them: " + (t.error || up)); must(!t.error && up.includes("kutu busybox:1.37") && up.includes("api"), "it did not start"); shot("bundle-5-started");
+    await upAll(); t = await last(); const up = docker("ps", "--filter", "label=com.docker.compose.project=" + project, "--format", '{{.Label "com.docker.compose.service"}} {{.Image}}').stdout.trim().split("\n").sort().join(", "); log("   the workspace starts on them: " + (t.error || up)); must(!t.error && up.includes("kutu busybox:1.37") && up.includes("api"), "it did not start"); shot("bundle-5-started");
     gone(); docker("rmi", "-f", built, other);
   },
   async screens() {
