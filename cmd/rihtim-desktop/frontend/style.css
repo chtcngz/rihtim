@@ -151,7 +151,8 @@
   --gray: #7d8a99;
   --radius: 14px;
   --mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
-  --sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* "Segoe UI Variable" alone is no family name to the browser on Windows: it needs Text. */
+  --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   /* The text size (appearance.js): every font size is one at 13px times --fs; the editors' lines too. */
   --fs: 1;
   --ed-font: 12px;
@@ -2289,7 +2290,11 @@ textarea { border-radius: 11px; }
 .split-btn > .btn:first-child { border-radius: 9px 0 0 9px; }
 .split-btn > .btn.split-caret { border-radius: 0 9px 9px 0; }
 .btn.primary:disabled { opacity: 1; background: var(--raised); color: var(--faint); border-color: var(--border); box-shadow: none; }
-.stack-actions .btn.primary:disabled { background: rgba(61, 220, 132, .1); color: var(--green); border-color: transparent; }
+/* All running: a calm state, not a call to act, so it is softer than --green, and of regular
+   weight (Windows has no 500: it draws the next one, semibold). */
+.stack-actions .btn.primary:disabled { background: rgba(61, 220, 132, .07); color: color-mix(in srgb, var(--green) 55%, var(--muted)); border-color: transparent; font-weight: 400; }
+/* Stop: only its square is red, as on the title bar; a red button is for what cannot be undone. */
+.btn:not(.on) > .ic-stop { color: var(--red-soft-text); }
 
 /* Tabs are one pill group, as tall as the underlined row was. */
 .tabs { align-self: flex-start; max-width: calc(100% - 48px); margin: 0 24px 6px; padding: 2px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel-2); }

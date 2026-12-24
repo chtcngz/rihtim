@@ -2,7 +2,7 @@
    passes its theme in the address; these are the same colors without it.
    Accent means "here" or "on" and nothing else. */
 :root{color-scheme:dark;--bg:#0b0f14;--panel:#0f141b;--card:#131a23;--line:#222c38;--line2:#2c3846;--text:#e7edf3;--dim:#9aa7b7;--accent:#a3d65c;--raised:#18212c;--warn:#f5b93d;--err:#ff8f8f;--ok:#3ddc84;--danger:#cf3040;--scroll:#2c3846;--fs:1;
---sans:Inter,"Segoe UI Variable","Segoe UI",Inter,system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"SF Mono",Menlo,monospace}
+--sans:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"SF Mono",Menlo,monospace}
 :root[data-theme=light]{color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}
 @media(prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
