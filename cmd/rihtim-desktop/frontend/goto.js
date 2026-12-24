@@ -318,6 +318,7 @@ function gtFilesPaint() {
 // --- Ctrl+K: a service -------------------------------------------------------------------------------------
 
 function gtServices() {
+  if (typeof enOn === "function" && enOn()) return enJump();
   const g = gtShell("services", `<div class="gt-head"><span class="gt-title">${__("Services")}</span><span class="gt-sub">${kmShort("nav.services")}</span></div>
     <input type="text" class="gt-q" placeholder="${__("Service name, image or profile")}" spellcheck="false" autocomplete="off">
     <div class="gt-list"></div>`);
@@ -721,33 +722,33 @@ const GT_TABS = [["all", __("All")], ["services", __("Services")], ["files", __(
 const gtEvery = { tab: "all", q: "" };
 
 // gtActions: what the app does, by name: its screens, the stack's buttons, the popups, the open
-// service's tabs.
+// service's tabs. ws: only with a workspace open.
 function gtActions() {
   const click = (sel) => () => { const el = document.querySelector(sel); if (el && !el.disabled) el.click(); };
   const out = [
-    { label: __("Start all"), hint: __("every service that is on"), run: click('[data-action="up"]') },
-    { label: __("Update all"), hint: __("rebuild and pull, then restart"), run: click('[data-action="update-all"]') },
-    { label: __("Restart the stack…"), hint: __("optionally deleting its data"), run: click('[data-action="restart-stack"]') },
-    { label: __("Stop the stack"), hint: __("keeping its data"), run: click('[data-action="down"]') },
+    { ws: true, label: __("Start all"), hint: __("every service that is on"), run: click('[data-action="up"]') },
+    { ws: true, label: __("Update all"), hint: __("rebuild and pull, then restart"), run: click('[data-action="update-all"]') },
+    { ws: true, label: __("Restart the stack…"), hint: __("optionally deleting its data"), run: click('[data-action="restart-stack"]') },
+    { ws: true, label: __("Stop the stack"), hint: __("keeping its data"), run: click('[data-action="down"]') },
     { label: __("Docker"), hint: __("screen: containers, images, volumes, disk"), run: click('[data-view="docker"]') },
     { label: __("Extensions"), hint: "screen", run: click('[data-view="extensions"]') },
     { label: __("Tools"), hint: __("screen: certificate generator"), run: () => { state.view = "tools"; render(); } },
     { label: __("Certificate Generator"), hint: __("Tools: a certificate and key signed by your root CA"), run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
-    { label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer, chaos test, snapshots"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },
+    { ws: true, label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer, chaos test, snapshots"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },
     { label: __("Activity"), hint: __("screen: tasks and audit log"), run: click('[data-view="activity"]') },
     { label: __("Workspace Terminal"), hint: `${__("local shell in active workspace")}${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
     { label: __("Open External Terminal"), hint: __("launch system terminal window in active workspace"), run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },
-    { label: __("Configuration"), hint: __("screen: rihtim.yaml and .env"), run: click('[data-view="config"]') },
+    { ws: true, label: __("Configuration"), hint: __("screen: rihtim.yaml and .env"), run: click('[data-view="config"]') },
     { label: __("Workspaces"), hint: __("screen: manage and import workspaces"), run: () => { state.view = "workspaces"; render(); } },
     { label: __("Switch workspace"), hint: kmShort("nav.workspaces"), run: () => { if (typeof toggleWsMenu === "function") toggleWsMenu(true); } },
     { label: __("App Settings"), hint: `${__("General, Appearance, Keymap")}${kmShort("view.settings") ? " · " + kmShort("view.settings") : ""}`, run: () => { state.view = "settings"; render(); } },
     { label: __("Appearance (Theme & Text Size)"), hint: __("App Settings › Appearance"), run: () => { if (typeof PF === "object") PF.tab = "appearance"; state.view = "settings"; render(); } },
     { label: __("Keymap"), hint: __("App Settings › Keymap: change the shortcuts"), run: () => { if (typeof PF === "object") PF.tab = "keymap"; state.view = "settings"; render(); } },
-    { label: __("Find in Files"), hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
-    { label: __("Replace in Files"), hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
-    { label: __("Go to File"), hint: kmShort("nav.gotoFile"), run: () => gtFiles() },
-    { label: __("Recent Files"), hint: kmShort("nav.recentFiles"), run: () => gtRecentOpen() },
-    { label: __("Go to Service"), hint: kmShort("nav.services"), run: () => gtServices() },
+    { ws: true, label: __("Find in Files"), hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
+    { ws: true, label: __("Replace in Files"), hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
+    { ws: true, label: __("Go to File"), hint: kmShort("nav.gotoFile"), run: () => gtFiles() },
+    { ws: true, label: __("Recent Files"), hint: kmShort("nav.recentFiles"), run: () => gtRecentOpen() },
+    { ws: true, label: __("Go to Service"), hint: kmShort("nav.services"), run: () => gtServices() },
   ];
   const s = svc(state.selected);
   if (s) {
@@ -927,6 +928,7 @@ function gtPick() {
   const g = gt;
   const row = g && g.rows[g.sel];
   if (!row) return;
+  if (row.run) { gtClose(); return row.run(); }
   if (g.kind === "find") { gtRemember(); return gtOpen(row.x, { line: row.m.line, col: row.m.col, len: row.m.len }); }
   if (g.kind === "all") {
     if (row.type === "service") return gtService(row.s.name);
@@ -960,8 +962,9 @@ window.addEventListener("keydown", (ev) => {
   const kinds = { "nav.searchEverywhere": "all", "nav.findInFiles": "find", "nav.replaceInFiles": "replace", "nav.gotoFile": "files", "nav.recentFiles": "recent", "nav.services": "services" };
   const id = Object.keys(kinds).find((k) => kmIs(ev, k));
   const kind = id && kinds[id];
+  const none = typeof enOn === "function" && enOn();
   if (kind === "all") {
-    if (!(gt && gt.kind === "all") && !document.querySelector(".modal-back:not(.gt-back)") && gtUsable()) gtAllOpen();
+    if (!(gt && gt.kind === "all") && !document.querySelector(".modal-back:not(.gt-back)") && (gtUsable() || none)) none ? enJump() : gtAllOpen();
     return;
   }
   if (kind) {
@@ -972,7 +975,7 @@ window.addEventListener("keydown", (ev) => {
     if (!other && !term) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
-      if (!gtUsable()) return toast(__("No workspace"), __("Open a workspace first: the search goes through its files."));
+      if (!gtUsable() && !(none && kind === "services")) return toast(__("No workspace"), __("Open a workspace first: the search goes through its files."));
       if (gt && gt.key === kind) return kind === "recent" ? gtEditedOnly() : undefined; // as in IntelliJ: the key again keeps it open (Ctrl+E: edited only)
       if (kind === "files") return gtFiles();
       if (kind === "services") return gtServices();

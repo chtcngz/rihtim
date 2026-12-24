@@ -80,6 +80,21 @@ One-shot init containers that exit with code `0` display as **Completed** and do
 
 ---
 
+## Without a Workspace
+
+A workspace is not needed to work with what already runs in Docker. With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
+
+- **Sidebar:** Containers under their Compose project, the ones started with `docker run` under **Standalone containers**. A project with nothing running starts folded. The box above filters by name, image, project and network; `Enter` opens the first match. Hover a container or a project to start or stop it, right-click a container for its other actions.
+- **A container's page:** Logs, Terminal, Overview, Env, Mounts, Ports & networks and Labels, with its CPU, memory, networks and ports above them. PostgreSQL, Redis, Kafka and NATS open in their panels from here too. When Docker Compose makes the container again, the page follows it.
+- **A project's page:** Click its name: its containers, and their logs together.
+- **`Ctrl+K` / double `Shift`:** Finds containers, projects and what can be done to them: `web stop`, `db terminal`, a port number.
+- **Networks:** Shown beside the project, and a filter in the **Containers** toolbar. Containers are not grouped by network, since one can be in several.
+- **⚓ Make it a workspace:** On a Compose project's page and row. Opens the new workspace form filled in with the project's own folder, name and the Compose files it runs with. Nothing stops meanwhile: the workspace takes over the running containers. The first **Start all** makes them again behind the gateway; named volumes, so their data, stay. For a project started inside WSL while Rıhtım runs in Windows, or on another computer's engine, the folder has to be picked by hand.
+
+The gateway, IDE switching, Workspace Tools, snapshots and the live database backup belong to a workspace.
+
+---
+
 ## Docker Engine View
 
 The **Docker** section in the bottom-left manages the entire Docker Engine independently of workspaces:

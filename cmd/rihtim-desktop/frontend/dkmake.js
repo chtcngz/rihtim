@@ -90,7 +90,8 @@ function dkFormValues(form, fields) {
 
 // dkMenu opens html (pop-items) under a button; any click, Escape or scroll closes it. The items' own
 // handlers run by their data- attributes, as any button's.
-function dkMenu(button, html) {
+// at: {x, y} of a right click, else under the button.
+function dkMenu(button, html, at) {
   const old = $("#mk-menu");
   if (old) {
     const same = old._owner === button;
@@ -103,8 +104,8 @@ function dkMenu(button, html) {
   el.setAttribute("role", "menu");
   el.innerHTML = html;
   document.body.appendChild(el);
-  const r = button.getBoundingClientRect(), p = el.getBoundingClientRect();
-  el.style.left = `${Math.max(8, Math.min(r.right - p.width, window.innerWidth - p.width - 8))}px`;
+  const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : button.getBoundingClientRect(), p = el.getBoundingClientRect();
+  el.style.left = `${Math.max(8, Math.min(at ? at.x : r.right - p.width, window.innerWidth - p.width - 8))}px`;
   el.style.top = `${r.bottom + 4 + p.height > window.innerHeight - 8 ? Math.max(8, r.top - p.height - 4) : r.bottom + 4}px`;
   const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); button.focus(); } };
   const onScroll = (ev) => { if (!el.contains(ev.target)) close(); };
@@ -328,7 +329,7 @@ async function dkAfterNetwork() {
   // The details dialog repaints when what it shows changes; its networks did.
   const host = $("#dk-modal");
   if (host) delete host.dataset.sig;
-  if (dk.detail) loadDetail();
+  if (dk.detail || (typeof EN === "object" && EN.detail)) loadDetail();
 }
 
 async function disconnectNetwork(network, container, name) {

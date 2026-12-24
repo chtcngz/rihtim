@@ -589,7 +589,8 @@ function labCurrent(el, root) {
 async function renderLab(body, fresh) {
   const root = state.workspace && state.workspace.root;
   if (!root) {
-    body.innerHTML = `<div class="scroll lab-panel"><div class="note">${__("Open a workspace first.")}</div></div>`;
+    body.innerHTML = `<div class="scroll lab-panel"><div class="note">${__("These tools read a workspace's own files: its services, their links and settings. Make one from a compose project, a running one too: it keeps running.")}</div>
+      <button class="btn primary" data-action="new-workspace">${__("＋ New workspace…")}</button></div>`;
     return;
   }
   if (LAB.root !== root) Object.assign(LAB, { root, service: "", el: null });
