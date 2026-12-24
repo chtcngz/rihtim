@@ -179,7 +179,7 @@ function toolsMenuHTML(tab) {
     containers: () => prune("containers", __("Remove stopped"), __("Remove every stopped container")),
     images: () => dkItem("data-mk-load", IC.upload, __("Load…"), { sub: __("Load the images of an archive (docker save)") }) + sep
       + prune("images", __("Remove dangling"), __("Untagged layers left behind by builds and pulls"), false)
-      + prune("images-all", __("Remove unused"), __("Every image no container uses, stopped ones included")),
+      + prune("images-all", __("Remove unused…"), __("Pick among the images no container uses")),
     volumes: () => dkItem("data-bk-open", IC.clock, __("Backup schedules…"), { sub: __("Configure automated local or S3 volume backups") }) + sep
       + prune("volumes", __("Remove unused"), __("Every volume no container uses: its data is lost")),
     networks: () => prune("networks", __("Remove unused"), __("Every network no container uses")),

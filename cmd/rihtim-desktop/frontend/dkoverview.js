@@ -178,7 +178,9 @@ function quickLinksHTML() {
 
 // --- clean-up preview ----------------------------------------------------------------------------------
 
-const PV = { resolve: null, what: "", title: "", text: "", failed: "" };
+// picked: the IDs ticked, where the developer chooses what goes (images-all).
+const PV = { resolve: null, what: "", title: "", text: "", failed: "", picked: new Set() };
+const pvPicks = (what) => what === "images-all";
 
 function pvUsersOf(net) {
   return (dk.containers || []).filter((c) => (c.networks || []).includes(net.name));
@@ -186,6 +188,31 @@ function pvUsersOf(net) {
 
 function pvStopped() {
   return (dk.containers || []).filter((c) => !["running", "paused", "restarting"].includes(c.state));
+}
+
+// unusedImages: the images no container uses, once each: those left without any name, and the rest. One
+// pulled by digest has no tag, yet it is not a leftover: it was asked for by that name.
+function unusedImages() {
+  const byId = new Map();
+  for (const im of dk.objects.images) {
+    if (im.containers > 0) continue;
+    const names = im.dangling ? (im.digests || []).map((d) => d.replace(/(@sha256:.{12}).*/, "$1…")) : im.tags || [imageName(im)];
+    const row = byId.get(im.id);
+    if (row) row.names.push(...names); // docker's CLI has a row for each name
+    else byId.set(im.id, { id: im.id, names, sub: imageAge(im), size: im.unique });
+  }
+  const rows = [...byId.values()].map((r) => ({ ...r, name: r.names.join(", ") || `<none> ${shortId(r.id)}` }));
+  return { nameless: rows.filter((r) => !r.names.length), named: rows.filter((r) => r.names.length) };
+}
+
+// pruneLeaves: what counts as freeable and this clean-up does not touch, so the two figures add up.
+function pruneLeaves(what) {
+  if (what !== "system" || !dk.df) return "";
+  const free = (type) => (dk.df.find((u) => u.type === type) || {}).reclaimable || 0;
+  const dangling = dk.objects ? dk.objects.images.filter((im) => im.dangling && !im.containers).reduce((a, im) => a + im.unique, 0) : 0;
+  const images = Math.max(0, free("Images") - dangling), volumes = free("Local Volumes");
+  const left = [images && __("other unused images ({0})", bytes(images)), volumes && __("unused volumes ({0})", bytes(volumes))].filter(Boolean);
+  return left.length ? __("Not removed here: {0}. They have their own button in the Disk use table.", left.join(", ")) : "";
 }
 
 // pruneSections: what Docker would remove now, by kind. null while a list is still loading.
@@ -208,7 +235,12 @@ function pruneSections(what) {
   switch (what) {
     case "containers": sec(__("Stopped containers"), stoppedRows()); break;
     case "images": sec(__("Dangling images"), dk.objects.images.filter((im) => im.dangling && !im.containers).map(imgRow)); break;
-    case "images-all": sec(__("Images no container uses"), dk.objects.images.filter((im) => !im.containers).map(imgRow)); break;
+    case "images-all": {
+      const { nameless, named } = unusedImages();
+      sec(__("Dangling images"), nameless);
+      sec(__("Images no container uses"), named, __("Without internet they may not come back."));
+      break;
+    }
     case "volumes": sec(__("Volumes no container uses"), dk.objects.volumes.filter((v) => !v.links).map((v) => ({
       name: v.anonymous ? `${shortId(v.name)}${__("… (anonymous)")}` : v.name, sub: v.project || v.driver, size: v.size })), __("Their data is lost for good.")); break;
     case "networks": sec(__("Networks no container uses"), netRows(false)); break;
@@ -233,30 +265,38 @@ function paintPrunePreview() {
     document.body.appendChild(el);
   }
   const secs = PV.failed ? [] : PV.loading ? null : pruneSections(PV.what);
-  const count = secs ? secs.reduce((a, s) => a + s.items.length, 0) : 0;
-  const total = secs ? secs.reduce((a, s) => a + s.total, 0) : 0;
+  const pick = pvPicks(PV.what);
+  const there = secs ? secs.reduce((a, s) => a + s.items.length, 0) : 0;
+  const goes = secs ? secs.flatMap((s) => s.items).filter((i) => !pick || PV.picked.has(i.id)) : [];
+  const count = goes.length, total = goes.reduce((a, i) => a + (i.size || 0), 0);
+  const leaves = secs && !PV.failed ? pruneLeaves(PV.what) : "";
   const body = PV.failed ? `<div class="note warn">${__("Could not list what would be removed: {0}", esc(PV.failed))}</div>`
     : !secs ? `<div class="note">${__("Listing what would be removed…")}</div>`
-    : !count ? `<div class="note">${__("Nothing to remove right now.")}</div>`
-    : secs.filter((s) => s.items.length).map((s) => `<div class="pv-sec">
-        <div class="pv-head"><b>${esc(s.title)}</b><span class="dim small">${s.items.length}${s.total ? ` · ${bytes(s.total)}` : ""}</span>
+    : !there ? `<div class="note">${__("Nothing to remove right now.")}</div>`
+    : secs.map((s, n) => !s.items.length ? "" : `<div class="pv-sec">
+        <div class="pv-head">${pick ? `<label class="check"><input type="checkbox" data-pv-all="${n}" ${s.items.every((i) => PV.picked.has(i.id)) ? "checked" : ""}><b>${esc(s.title)}</b></label>` : `<b>${esc(s.title)}</b>`}<span class="dim small">${s.items.length}${s.total ? ` · ${bytes(s.total)}` : ""}</span>
           ${s.note ? `<span class="warn-text small">${esc(s.note)}</span>` : ""}</div>
-        <div class="pv-list">${s.items.slice(0, 300).map((i) => `<div class="pv-row">
-          <span class="mono selectable">${esc(i.name)}</span><span class="small dim pv-sub">${esc(i.sub || "")}</span>
-          <span class="mono small">${i.size ? bytes(i.size) : ""}</span></div>`).join("")}
-          ${s.items.length > 300 ? `<div class="dim small">${__("+{0} more", s.items.length - 300)}</div>` : ""}</div>
+        <div class="pv-list">${s.items.slice(0, pick ? undefined : 300).map((i) => `<${pick ? "label" : "div"} class="pv-row${pick ? " pick" : ""}">
+          ${pick ? `<input type="checkbox" data-pv-pick="${esc(i.id)}" ${PV.picked.has(i.id) ? "checked" : ""}>` : ""}<span class="mono selectable">${esc(i.name)}</span><span class="small dim pv-sub">${esc(i.sub || "")}</span>
+          <span class="mono small">${i.size ? bytes(i.size) : ""}</span></${pick ? "label" : "div"}>`).join("")}
+          ${!pick && s.items.length > 300 ? `<div class="dim small">${__("+{0} more", s.items.length - 300)}</div>` : ""}</div>
       </div>`).join("");
-  const hadFocus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.pv : "";
+  const at = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset : {};
+  const hadFocus = at.pvPick ? `[data-pv-pick="${at.pvPick}"]` : at.pvAll ? `[data-pv-all="${at.pvAll}"]` : `[data-pv="${at.pv || "cancel"}"]`;
+  const scrolled = [...el.querySelectorAll(".pv-list")].map((l) => l.scrollTop);
   el.innerHTML = `<div class="modal pv-modal">
     <h2>${esc(PV.title)}</h2>
     <p class="dim small">${esc(PV.text)}</p>
     ${body}
-    ${count ? `<p class="dim small" style="margin:10px 0 0">${__("Docker decides when it runs: a container that stops or starts in the meantime changes the list.")}</p>` : ""}
+    ${pick && there ? `<p class="dim small" style="margin:10px 0 0">${__("Only the ticked images go. Layers they share are not in the sizes, so more can be freed; those of images built here can stay in the build cache until it is cleared.")}</p>` : ""}
+    ${leaves ? `<p class="dim small" style="margin:10px 0 0">${esc(leaves)}</p>` : ""}
+    ${count && !pick ? `<p class="dim small" style="margin:10px 0 0">${__("Docker decides when it runs: a container that stops or starts in the meantime changes the list.")}</p>` : ""}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-pv="cancel">${__("Cancel")}</button><span class="spacer" style="flex:1"></span>
-      <button class="btn danger-solid" data-pv="go" ${PV.failed || (secs && count) ? "" : "disabled"}>${PV.failed ? __("Clean up anyway") : secs && count ? `${__("Remove {0} item", count)}${count === 1 ? "" : "s"}${total ? ` ${__("· free {0}", bytes(total))}` : ""}` : __("Remove")}</button></div>
+      <button class="btn danger-solid" data-pv="go" ${(PV.failed && !pick) || (secs && count) ? "" : "disabled"}>${PV.failed && !pick ? __("Clean up anyway") : secs && count ? `${count === 1 ? __("Remove 1 item") : __("Remove {0} items", count)}${total ? ` ${__("· free {0}", bytes(total))}` : ""}` : __("Remove")}</button></div>
   </div>`;
   // Cancel has the focus: Enter alone deletes nothing.
-  const f = el.querySelector(`[data-pv="${hadFocus || "cancel"}"]`);
+  [...el.querySelectorAll(".pv-list")].forEach((l, i) => { l.scrollTop = scrolled[i] || 0; });
+  const f = el.querySelector(hadFocus);
   if (f && !f.disabled) f.focus(); else el.querySelector('[data-pv="cancel"]').focus();
 }
 
@@ -265,7 +305,14 @@ function closePrunePreview(ok) {
   PV.resolve = null;
   const el = $("#pv-modal");
   if (el) el.remove();
-  if (r) r(ok);
+  if (r) r(ok && pvPicks(PV.what) ? [...PV.picked] : ok);
+}
+
+// pvTick ticks an image, or all of a section's, or takes the ticks back.
+function pvTick(d, on) {
+  const ids = d.pvPick ? [d.pvPick] : pruneSections(PV.what)[+d.pvAll].items.map((i) => i.id);
+  for (const id of ids) { if (on) PV.picked.add(id); else PV.picked.delete(id); }
+  paintPrunePreview();
 }
 
 // pruneLists reads what a clean-up is about to remove again: a list from minutes ago would show one
@@ -287,16 +334,18 @@ async function pruneLists(what) {
   return pruneSections(what) ? "" : __("Docker did not answer");
 }
 
-// confirmPrune shows what a clean-up removes and resolves to true when the developer goes ahead.
+// confirmPrune shows what a clean-up removes and resolves to true when the developer goes ahead, or to
+// the IDs ticked where they choose (pvPicks). Only leftovers without a name come ticked.
 function confirmPrune(what, title, text) {
   if (PV.resolve) closePrunePreview(false);
   return new Promise((resolve) => {
-    Object.assign(PV, { resolve, what, title, text, failed: "", loading: true });
+    Object.assign(PV, { resolve, what, title, text, failed: "", loading: true, picked: new Set() });
     paintPrunePreview();
     pruneLists(what).then((failed) => {
       if (PV.resolve !== resolve) return; // closed in the meantime
       PV.failed = failed;
       PV.loading = false;
+      if (!failed && pvPicks(what)) PV.picked = new Set(unusedImages().nameless.map((i) => i.id));
       paintPrunePreview();
     });
   });
@@ -320,6 +369,11 @@ document.addEventListener("click", (ev) => {
   else if (d.qlCollapse !== undefined) al.qlCollapsed = !al.qlCollapsed;
   else if (d.qlStopped !== undefined) { al.qlShowStopped = !al.qlShowStopped; al.qlCollapsed = false; }
   paintDocker();
+});
+
+document.addEventListener("change", (ev) => {
+  const d = ev.target.dataset || {};
+  if (PV.resolve && (d.pvPick || d.pvAll)) pvTick(d, ev.target.checked);
 });
 
 document.addEventListener("keydown", (ev) => {
