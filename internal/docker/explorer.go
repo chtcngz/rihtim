@@ -163,13 +163,7 @@ func (c *Client) ImageLoad(ctx context.Context, archive io.Reader) ([]string, er
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		var msg struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
-			return nil, errors.New(msg.Message)
-		}
-		return nil, fmt.Errorf("docker API POST /images/load: %s", resp.Status)
+		return nil, errors.New(refusal(http.MethodPost, "/images/load", resp, data))
 	}
 	var loaded []string
 	dec := json.NewDecoder(resp.Body)

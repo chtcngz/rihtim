@@ -1,0 +1,48 @@
+# Rıhtım workspace of the compose project next to it (docker-compose.yml): PostgreSQL, Redis and
+# Kafka full of data. Open it in the desktop app, start it, then press "Open UI" on postgres, redis
+# or kafka.
+project: data-playground
+compose:
+  files:
+    - docker-compose.yml
+
+services:
+  traefik:
+    group: gateway
+    description: The gateway on localhost:8180; dashboard on localhost:8190
+
+  postgres:
+    group: data
+    description: A shop with 20,000 customers and 60,000 orders; shop / shop
+  redis:
+    group: data
+    description: Thousands of keys of every type, in databases 0 and 1
+  kafka:
+    group: data
+    description: Six topics with 60,000 messages, three consumer groups
+
+  redis-seed:
+    group: jobs
+    description: Fills Redis once, then exits
+  kafka-seed:
+    group: jobs
+    description: Creates the topics and fills them once, then exits
+
+  live-orders:
+    group: workers
+    description: An order a second into PostgreSQL
+  live-redis:
+    group: workers
+    description: Counters, sessions, a leaderboard and a stream in Redis
+  live-events:
+    group: workers
+    description: Orders, payments and page views into Kafka
+  fulfilment:
+    group: workers
+    description: Reads orders and keeps up
+  analytics:
+    group: workers
+    description: Reads page views and keeps up
+  billing:
+    group: workers
+    description: Reads payments too slowly, its lag grows

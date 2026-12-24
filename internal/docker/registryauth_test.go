@@ -270,3 +270,25 @@ func TestHelperImageGoesThroughTheEnsurer(t *testing.T) {
 		t.Fatalf("an image the engine has: %v %v", err, got)
 	}
 }
+
+// A pull that is refused tells why, also where the answer is not the engine's JSON (Docker Desktop's
+// proxy answers in plain text).
+func TestRefusedPullTellsWhy(t *testing.T) {
+	withConfig(t, `{}`, nil)
+	for body, want := range map[string]string{
+		`{"message":"pull access denied"}`:  "pull postgres:16: pull access denied",
+		"registry access\nis not allowed\n": "400 Bad Request: registry access is not allowed",
+		`{"error":"blocked by policy"}`:     `400 Bad Request: {"error":"blocked by policy"}`,
+		"400 Bad Request":                   "tag=16: 400 Bad Request",
+		"":                                  "tag=16: 400 Bad Request",
+	} {
+		useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, body)
+		}))
+		err := DefaultManager().ActiveClient().ImagePull(context.Background(), "postgres:16", nil)
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%q: %v, want …%s", body, err, want)
+		}
+	}
+}
