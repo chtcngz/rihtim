@@ -35,7 +35,9 @@ jobs:
           go build -trimpath -tags desktop,production -ldflags "-s -w -X main.version=ccaps-deneme -H windowsgui" -o ../Rihtim-ccaps-deneme.exe ./cmd/rihtim-desktop
       - name: The window
         shell: bash
-        run: cd try && npm i --no-save --silent playwright-core@1.49 && node win.cjs "$(cygpath -w "$PWD/../../Rihtim-ccaps-deneme.exe")"
+        run: |
+          reg add 'HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' //v '*' //t REG_SZ //d '--remote-debugging-port=9333' //f
+          cd try && npm i --no-save --silent playwright-core@1.49 && node win.cjs "$(cygpath -w "$PWD/../../Rihtim-ccaps-deneme.exe")"
       - name: Keep the screenshots on this branch
         if: always()
         shell: bash
