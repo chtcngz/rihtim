@@ -24,11 +24,16 @@
 .en-logbar { display: flex; align-items: center; gap: 8px; padding: 8px 24px 0; }
 .en-logbar .spacer { flex: 1; }
 
+/* The log's tools stay on one row: the filter gives way first. */
+.en-body .toolbar .log-search-box { flex: 1 1 150px; max-width: 420px; }
+.en-body .toolbar .log-search-box input { width: 100%; min-width: 0; }
+.en-body .toolbar .spacer { flex: 0 1 auto; margin-left: auto; }
+
 .en-nets { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .en-net { padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: calc(11px * var(--fs))/1.6 var(--mono); cursor: pointer; }
 .en-net:hover, .en-net.on { color: var(--text); border-color: var(--accent); }
 .grp .en-nets { margin-left: 10px; }
 
 .en-empty { max-width: 520px; margin: 12vh auto 0; padding: 0 20px; text-align: center; }
-.en-empty h2 { margin: 0 0 8px; font-size: calc(17px * var(--fs)); }
+.en-empty h2 { justify-content: center; margin: 0 0 8px; font-size: calc(17px * var(--fs)); }
 .en-empty .row { justify-content: center; margin-top: 16px; }
