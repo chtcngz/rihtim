@@ -157,3 +157,38 @@ func TestUpPullsThroughTheServiceE2E(t *testing.T) {
 		t.Fatal("not pulled")
 	}
 }
+
+// A workspace's images for an offline bundle: its services that are on (pulled or built here), and
+// the switch's; a service off by its profile is left out.
+func TestStackImages(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("docker-compose.yml", "services:\n  db:\n    image: postgres:16\n  api:\n    build: .\n  kafka:\n    image: apache/kafka:3.9.0\n    profiles: [infra]\n")
+	write("Dockerfile", "FROM alpine:3.20\n")
+	write("rihtim.yaml", "project: shop\ncompose:\n  files: [docker-compose.yml]\n")
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := s.Images()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(images, ",")
+	if !strings.Contains(got, "postgres:16") || strings.Contains(got, "kafka") {
+		t.Fatalf("images %s", got)
+	}
+	var built bool
+	for _, im := range images {
+		if strings.Contains(im, "api") {
+			built = true
+		}
+	}
+	if !built {
+		t.Fatalf("the built api is missing: %s", got)
+	}
+}

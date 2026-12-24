@@ -1856,6 +1856,7 @@ async function renderConfig(main) {
               <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
               <span class="ps">${__("Plain docker compose project that runs without Rıhtım")}</span>
             </button>
+            ${bundleMenuHTML()}
           </div>
         </div>
         <button class="btn danger" data-action="reset" title="${__("Stop the stack and delete its volumes: the database is installed afresh on the next start")}">${IC.trash}${__("Delete data…")}</button></div>
@@ -3516,6 +3517,11 @@ document.addEventListener("click", async (ev) => {
       } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }
+    case "export-images":
+    case "import-images":
+      state.cfgExportOpen = false;
+      paintCfgExport();
+      return d.action === "export-images" ? stackTask("ExportWorkspaceImages", d.compression) : stackTask("ImportWorkspaceImages");
     case "restart-stack": return openRestartModal({ stack: true });
     case "watch": { const on = watchTask(); return on ? api().CancelTask(on.id) : stackTask("Watch"); }
     case "reset":

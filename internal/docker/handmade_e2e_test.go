@@ -119,7 +119,7 @@ func TestE2EHandmade(t *testing.T) {
 		t.Errorf("history %+v %v", layers, err)
 	}
 	file := filepath.Join(t.TempDir(), "a.tar")
-	must("save", SaveImages(ctx, []string{tag}, file, nil))
+	must("save", SaveImages(ctx, []string{tag}, file, Plain, nil))
 	must("untag", RemoveImage(ctx, tag, false))
 	if ok, _ := HasImage(ctx, tag); ok {
 		t.Fatal("the tag is still there")

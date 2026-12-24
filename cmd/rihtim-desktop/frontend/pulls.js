@@ -110,6 +110,23 @@ function pullProgressHTML(reason) {
   return `<div class="bk-progress"><div class="bk-prog-line small dim"><span class="mono">${esc(p.image)}</span> · ${esc(line)}${esc(of)}</div>${pct !== null ? `<div class="bk-prog-bar"><div style="width:${pct}%"></div></div>` : ""}</div>`;
 }
 
+// The Configuration screen's Export menu items for the offline bundle: every image the workspace
+// runs into one archive, and back on a computer that cannot pull them.
+function bundleMenuHTML() {
+  return `<button class="pop-item" data-action="export-images" data-compression="gzip">
+      <span class="pt">${IC.download}${__("Export images (gzip)…")}</span>
+      <span class="ps">${__("Every image the workspace runs in one .tar.gz, for a computer that cannot pull them. Every Docker opens it")}</span>
+    </button>
+    <button class="pop-item" data-action="export-images" data-compression="zstd">
+      <span class="pt">${IC.download}${__("Export images (zstd)…")}</span>
+      <span class="ps">${__("The same in one .tar.zst: often smaller and quicker to open. Without Rıhtım, docker load needs Docker 23.0 or later")}</span>
+    </button>
+    <button class="pop-item" data-action="import-images">
+      <span class="pt">${IC.upload}${__("Import images…")}</span>
+      <span class="ps">${__("Load such an archive here: its images are named as the workspace asks for them. How it is compressed is recognised")}</span>
+    </button>`;
+}
+
 // docker save's command for the image, to run on a computer that can pull it.
 function pullSaveCommand(image) {
   const file = String(image).replace(/^.*\//, "").replace(/[:@]/g, "-") + ".tar.gz";

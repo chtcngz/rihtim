@@ -2390,7 +2390,7 @@ const I18N_TR = {
   "Removing…": "Kaldırılıyor…",
   "docker pull {0}: needs internet": "docker pull {0}: internet gerekir",
   "Download": "İndir",
-  "Load docker save's archive (.tar.gz or .tar) of it, offline": "docker save ile alınmış arşivini (.tar.gz veya .tar) çevrimdışı yükle",
+  "Load docker save's archive (.tar, .tar.gz or .tar.zst) of it, offline": "docker save ile alınmış arşivini (.tar, .tar.gz veya .tar.zst) çevrimdışı yükle",
   "Load from file…": "Dosyadan yükle…",
   "Remove it from Docker; it is loaded again when next needed": "Docker'dan kaldır; bir sonraki gerekişinde yeniden yüklenir",
   "The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.": "Rıhtım'ın PostgreSQL ve Redis'i açtığı araçların imajları (Arayüzü aç). Bunları burada önceden hazırlayın: indirin ya da internetsiz bir bilgisayarda dosyadan yükleyin.",
@@ -2969,6 +2969,14 @@ const I18N_TR = {
   "{0} services start after the images.": "İmajlardan sonra {0} servis başlatılacak.",
   "{0} services, next": "{0} servis, sırada",
   "{0} started": "{0} servis başladı",
+
+  // Offline bundle of images (Configuration > Export)
+  "Export images (gzip)…": "İmajları dışa aktar (gzip)…",
+  "Every image the workspace runs in one .tar.gz, for a computer that cannot pull them. Every Docker opens it": "Çalışma alanının çalıştırdığı tüm imajlar tek bir .tar.gz içinde, imaj çekemeyen bir bilgisayar için. Her Docker sürümü açar",
+  "Export images (zstd)…": "İmajları dışa aktar (zstd)…",
+  "The same in one .tar.zst: often smaller and quicker to open. Without Rıhtım, docker load needs Docker 23.0 or later": "Aynısı tek bir .tar.zst içinde: çoğu zaman daha küçük ve daha hızlı açılır. Rıhtım olmadan docker load için Docker 23.0 veya üstü gerekir",
+  "Import images…": "İmajları içe al…",
+  "Load such an archive here: its images are named as the workspace asks for them. How it is compressed is recognised": "Böyle bir arşivi buraya yükle: imajları çalışma alanının beklediği adlarla etiketlenir. Sıkıştırma yöntemi kendiliğinden tanınır",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

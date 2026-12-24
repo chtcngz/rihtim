@@ -106,10 +106,19 @@ func instruction(s string) string {
 	return s
 }
 
-// SaveImages writes images, with their names and layers, into one archive (docker save). It is
-// written beside the file and takes its name once whole: a save that fails leaves what was there.
-// progress is told the bytes written so far, about twice a second.
-func SaveImages(ctx context.Context, refs []string, to string, progress func(int64)) error {
+// SaveImages is Client.SaveImages on the engine in use.
+func SaveImages(ctx context.Context, refs []string, to string, as Compression, progress func(int64)) error {
+	c, err := engineClient(ctx)
+	if err != nil {
+		return err
+	}
+	return c.SaveImages(ctx, refs, to, as, progress)
+}
+
+// SaveImages writes images, with their names and layers, into one archive (docker save),
+// compressed as told. It is written beside the file and takes its name once whole: a save that fails
+// leaves what was there. progress is told the bytes the engine sent so far, about twice a second.
+func (c *Client) SaveImages(ctx context.Context, refs []string, to string, as Compression, progress func(int64)) error {
 	if len(refs) == 0 {
 		return errors.New("no image to save")
 	}
@@ -119,10 +128,6 @@ func SaveImages(ctx context.Context, refs []string, to string, progress func(int
 			return err
 		}
 		q.Add("names", r)
-	}
-	c, err := engineClient(ctx)
-	if err != nil {
-		return err
 	}
 	resp, err := c.DoRaw(ctx, http.MethodGet, "/images/get?"+q.Encode(), nil)
 	if err != nil {
@@ -134,9 +139,16 @@ func SaveImages(ctx context.Context, refs []string, to string, progress func(int
 		return err
 	}
 	defer os.Remove(f.Name()) // nothing there any more once it is renamed
-	n, err := io.Copy(f, &tellingReader{r: resp.Body, tell: progress})
+	var end tail
+	w, err := as.compressor(f)
 	if err == nil {
-		err = wholeArchive(f, n)
+		_, err = io.Copy(io.MultiWriter(w, &end), &tellingReader{r: resp.Body, tell: progress})
+		if cerr := w.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err == nil {
+		err = wholeArchive(end)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -150,40 +162,64 @@ func SaveImages(ctx context.Context, refs []string, to string, progress func(int
 	return os.Rename(f.Name(), to)
 }
 
-// wholeArchive checks the end of a saved archive of n bytes. The engine answers 200 before it reads
+// tail keeps the last bytes written to it.
+type tail []byte
+
+const tailSize = 8 << 10
+
+func (t *tail) Write(p []byte) (int, error) {
+	if len(p) >= tailSize {
+		*t = append((*t)[:0], p[len(p)-tailSize:]...)
+		return len(p), nil
+	}
+	if over := len(*t) + len(p) - tailSize; over > 0 {
+		*t = append((*t)[:0], (*t)[over:]...)
+	}
+	*t = append(*t, p...)
+	return len(p), nil
+}
+
+// wholeArchive checks the end of a saved archive. The engine answers 200 before it reads
 // the layers: when it fails later it writes the error, as JSON, where the archive's end belongs, and
 // the answer ends as a good one does. A tar ends with 1024 zero bytes.
-func wholeArchive(f io.ReaderAt, n int64) error {
-	tail := make([]byte, min(n, 8<<10))
-	if _, err := f.ReadAt(tail, n-int64(len(tail))); err != nil && err != io.EOF {
-		return err
-	}
-	if len(tail) >= 1024 && len(bytes.Trim(tail[len(tail)-1024:], "\x00")) == 0 {
+func wholeArchive(end []byte) error {
+	if len(end) >= 1024 && len(bytes.Trim(end[len(end)-1024:], "\x00")) == 0 {
 		return nil
 	}
-	if i := bytes.LastIndex(tail, []byte(`{"errorDetail"`)); i >= 0 {
+	if i := bytes.LastIndex(end, []byte(`{"errorDetail"`)); i >= 0 {
 		var msg struct {
 			Error string `json:"error"`
 		}
-		if json.NewDecoder(bytes.NewReader(tail[i:])).Decode(&msg) == nil && msg.Error != "" {
+		if json.NewDecoder(bytes.NewReader(end[i:])).Decode(&msg) == nil && msg.Error != "" {
 			return errors.New(msg.Error)
 		}
 	}
 	return errors.New("the archive the engine sent is not whole")
 }
 
-// LoadImages loads an archive of docker save (gzip-compressed or not) and returns the images in it.
+// LoadImages is Client.LoadImages on the engine in use.
 func LoadImages(ctx context.Context, from string, progress func(int64)) ([]string, error) {
+	c, err := engineClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.LoadImages(ctx, from, progress)
+}
+
+// LoadImages loads an archive of docker save (OpenArchive: compressed or not)
+// and returns the images in it. progress is told the bytes of the file read so far.
+func (c *Client) LoadImages(ctx context.Context, from string, progress func(int64)) ([]string, error) {
 	f, err := os.Open(from)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	c, err := engineClient(ctx)
+	r, err := OpenArchive(&tellingReader{r: f, tell: progress})
 	if err != nil {
 		return nil, err
 	}
-	return c.ImageLoad(ctx, &tellingReader{r: f, tell: progress})
+	defer r.Close()
+	return c.ImageLoad(ctx, r)
 }
 
 // tellingReader tells how much went through it.

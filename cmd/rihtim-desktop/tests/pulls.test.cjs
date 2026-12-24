@@ -12,7 +12,7 @@ const context = vm.createContext({
   esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
   IC: { upload: "", download: "" },
 });
-vm.runInContext(part + "\nthis.h = { PULLS, pullTrack, pullProgressHTML, pullSaveCommand, pullErrorHTML };\nthis.h2 = { pullReasonText, pullsListed, pullsTotal, jobbarPullsHTML, pullsPanelHTML };", context);
+vm.runInContext(part + "\nthis.h = { PULLS, pullTrack, pullProgressHTML, pullSaveCommand, pullErrorHTML };\nthis.h3 = { bundleMenuHTML };\nthis.h2 = { pullReasonText, pullsListed, pullsTotal, jobbarPullsHTML, pullsPanelHTML };", context);
 const { PULLS, pullTrack, pullProgressHTML, pullSaveCommand, pullErrorHTML } = context.h;
 
 const R = "extension AKHQ";
@@ -86,4 +86,13 @@ test("why a pull runs is said in the interface's words", () => {
   assert.equal(r("log sizes"), "Log sizes");
   assert.equal(r("tool"), "Service UI");
   assert.equal(r("something else"), "something else");
+});
+
+test("the Export menu offers the offline bundle both ways", () => {
+  const html = context.h3.bundleMenuHTML();
+  assert.match(html, /data-action="export-images" data-compression="gzip"/);
+  assert.match(html, /data-action="export-images" data-compression="zstd"/);
+  assert.match(html, /data-action="import-images"/);
+  assert.match(html, /Export images \(gzip\)…[^]*Export images \(zstd\)…/);
+  assert.match(html, /Import images…/);
 });
