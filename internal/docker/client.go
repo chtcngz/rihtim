@@ -122,7 +122,9 @@ func (c *Client) CLIEnv() []string {
 	if h == "" {
 		return nil
 	}
-	var env []string
+	// The TLS settings of the developer's own DOCKER_HOST are not this engine's: with them, the CLI
+	// would speak TLS to an engine that does not.
+	env := []string{"DOCKER_TLS=", "DOCKER_TLS_VERIFY=", "DOCKER_CERT_PATH="}
 	if strings.HasPrefix(strings.ToLower(h), "tcp+tls://") {
 		env = append(env, "DOCKER_HOST=tcp://"+strings.TrimPrefix(strings.TrimPrefix(h, "tcp+tls://"), "TCP+TLS://"))
 	} else {
@@ -159,7 +161,7 @@ func (c *Client) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	case "npipe":
 		return dialPipe(ctx, strings.ReplaceAll(u.Path, "/", `\`))
 	case "tcp", "http":
-		if c.cfg.Type == ContextTCPTLS || c.cfg.TLSCAPath != "" || c.cfg.TLSCertPath != "" {
+		if t := c.tlsFiles(); c.cfg.Type == ContextTCPTLS || t.on {
 			return c.dialTLS(ctx, u.Host)
 		}
 		return d.DialContext(ctx, "tcp", u.Host)
@@ -184,24 +186,61 @@ func (c *Client) dialTLS(ctx context.Context, addr string) (net.Conn, error) {
 	return dialer.DialContext(ctx, "tcp", addr)
 }
 
+// tlsFiles are the certificates an engine is reached with.
+type tlsFiles struct {
+	on, verify    bool
+	ca, cert, key string
+}
+
+// tlsFiles are the context's own. A DOCKER_HOST's are the ones the docker CLI reads: DOCKER_TLS_VERIFY
+// or DOCKER_TLS turns TLS on, and the files are in DOCKER_CERT_PATH, else next to config.json.
+func (c *Client) tlsFiles() tlsFiles {
+	if (c.cfg.Type != ContextLocal && c.cfg.Type != "") || strings.TrimSpace(os.Getenv("DOCKER_HOST")) == "" {
+		return tlsFiles{
+			on:     c.cfg.TLSCAPath != "" || c.cfg.TLSCertPath != "",
+			verify: c.cfg.TLSVerify,
+			ca:     c.cfg.TLSCAPath, cert: c.cfg.TLSCertPath, key: c.cfg.TLSKeyPath,
+		}
+	}
+	t := tlsFiles{verify: os.Getenv("DOCKER_TLS_VERIFY") != ""}
+	dir := strings.TrimSpace(os.Getenv("DOCKER_CERT_PATH"))
+	t.on = t.verify || os.Getenv("DOCKER_TLS") != "" || dir != ""
+	if !t.on {
+		return t
+	}
+	if dir == "" {
+		dir = filepath.Dir(configPath())
+	}
+	file := func(name string) string {
+		p := filepath.Join(dir, name)
+		if _, err := os.Stat(p); err != nil {
+			return ""
+		}
+		return p
+	}
+	t.ca, t.cert, t.key = file("ca.pem"), file("cert.pem"), file("key.pem")
+	return t
+}
+
 func (c *Client) buildTLSConfig() (*tls.Config, error) {
+	t := c.tlsFiles()
 	cfg := &tls.Config{
 		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: !c.cfg.TLSVerify,
+		InsecureSkipVerify: !t.verify,
 	}
-	if c.cfg.TLSCAPath != "" {
-		pemData, err := os.ReadFile(expandHome(c.cfg.TLSCAPath))
+	if t.ca != "" {
+		pemData, err := os.ReadFile(expandHome(t.ca))
 		if err != nil {
-			return nil, fmt.Errorf("read TLS CA %q: %w", c.cfg.TLSCAPath, err)
+			return nil, fmt.Errorf("read TLS CA %q: %w", t.ca, err)
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pemData) {
-			return nil, fmt.Errorf("invalid TLS CA PEM in %q", c.cfg.TLSCAPath)
+			return nil, fmt.Errorf("invalid TLS CA PEM in %q", t.ca)
 		}
 		cfg.RootCAs = pool
 	}
-	if c.cfg.TLSCertPath != "" && c.cfg.TLSKeyPath != "" {
-		cert, err := tls.LoadX509KeyPair(expandHome(c.cfg.TLSCertPath), expandHome(c.cfg.TLSKeyPath))
+	if t.cert != "" && t.key != "" {
+		cert, err := tls.LoadX509KeyPair(expandHome(t.cert), expandHome(t.key))
 		if err != nil {
 			return nil, fmt.Errorf("load TLS client keypair: %w", err)
 		}
