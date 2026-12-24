@@ -169,8 +169,8 @@ const HT_THEMES = [
     barDark: "#131a23", lineDark: "#222c38",
     barLight: "#ffffff", lineLight: "#e3e8ef",
     dark: {
-      background: "#0f141b", foreground: "#c8ccd4", cursor: "#b8f25c", cursorAccent: "#0f141b",
-      selectionBackground: "rgba(184, 242, 92, .24)", selectionInactiveBackground: "rgba(184, 242, 92, .13)",
+      background: "#0f141b", foreground: "#c8ccd4", cursor: "#a3d65c", cursorAccent: "#0f141b",
+      selectionBackground: "rgba(163, 214, 92, .24)", selectionInactiveBackground: "rgba(163, 214, 92, .13)",
       black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
       brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
     },

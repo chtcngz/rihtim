@@ -141,7 +141,7 @@
   --text: #e7edf3;
   --muted: #9aa7b7;
   --faint: #8190a5;
-  --accent: #b8f25c;
+  --accent: #a3d65c;
   --green: #3ddc84;
   --blue: #5aa9ff;
   --amber: #f5b93d;
@@ -161,8 +161,8 @@
   --border-hi: #2c3846;
   --scroll: #2c3846;
   --on-accent: #11200a;
-  --accent-hi: #c9f97a;
-  --accent-soft: #c9f97a;
+  --accent-hi: #b4e36f;
+  --accent-soft: #b4e36f;
   --purple: #c49bff;
   --muted-2: #a5b1c0;
   --warn-text: #e9cf9b;
@@ -211,7 +211,7 @@
   --term-bg: #0f141b;
   --term-line: #222c38;
   /* The accent and the glow behind the window, as numbers for rgba(). */
-  --accent-rgb: 184, 242, 92;
+  --accent-rgb: 163, 214, 92;
   --lift: 0 10px 30px rgba(0, 0, 0, .2);
 }
 
