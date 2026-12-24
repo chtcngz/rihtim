@@ -44,9 +44,11 @@ type App struct {
 	natsReading atomic.Bool
 	// The logins found that a NATS refused (NATSOpenFound).
 	natsRefusals explorer.Refusals
-	natsStudio   natsstudio.Manager
-	chaos        lab.Chaos
-	ctx          context.Context
+	// The tasks at work, until all that follows a task's end is done too (the activity log written).
+	working    sync.WaitGroup
+	natsStudio natsstudio.Manager
+	chaos      lab.Chaos
+	ctx        context.Context
 
 	mu       sync.Mutex
 	stack    *stack.Stack
@@ -686,7 +688,9 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 
 	emit(a.ctx, "task:start", started)
 	a.trayRefresh()
+	a.working.Add(1)
 	go func() {
+		defer a.working.Done()
 		for _, r := range before {
 			fmt.Fprintln(t.out, i18n.F("Ending first: %s", i18n.Task(r.Title)))
 			<-r.ended

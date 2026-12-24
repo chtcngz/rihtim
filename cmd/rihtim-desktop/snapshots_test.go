@@ -32,9 +32,11 @@ func snapshotApp(t *testing.T, project string) (*App, string) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	return &App{ctx: ctx, stack: s, tasks: map[string]*task{}, contexts: docker.NewContextManager(filepath.Join(home, "contexts.json")),
-		audit: audit.NewLogger(filepath.Join(home, "audit.jsonl"))}, s.Root
+	a := &App{ctx: ctx, stack: s, tasks: map[string]*task{}, contexts: docker.NewContextManager(filepath.Join(home, "contexts.json")),
+		audit: audit.NewLogger(filepath.Join(home, "audit.jsonl"))}
+	// A task still writes to the activity log once it is over: not into a folder being deleted.
+	t.Cleanup(func() { cancel(); a.working.Wait() })
+	return a, s.Root
 }
 
 func writeIn(t *testing.T, root, name, text string) {
