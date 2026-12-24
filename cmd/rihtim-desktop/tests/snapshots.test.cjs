@@ -146,6 +146,65 @@ test("the titles are the Go side's", () => {
   for (const title of screen().ctx.SNAP_TITLES) assert.ok(go.includes(JSON.stringify(title)), title);
 });
 
+const backup = (more) => ({ ID: "20261224-100000.000-db", Created: "2026-12-24T10:00:00Z", Service: "db<i>", Container: "shop-db-1", Kind: "postgres",
+  Files: [{ Name: "1-a.dump", Database: "a<b>", Bytes: 4 }, { Name: "2-b.dump", Database: "b", Bytes: 6 }], Restore: ['docker cp "/x" c:/tmp/1', "docker exec <c>"], ...more });
+
+test("a running database has a backup of its own, told apart from a snapshot", () => {
+  const { ctx } = screen();
+  const none = ctx.snapHTML(view());
+  assert.match(none, /çalışan bir PostgreSQL ya da Redis yok/);
+  assert.doesNotMatch(none, /data-snap-backup|Veritabanı yedekleri/);
+  const dbs = [{ ID: "c1", Name: "shop-db-1", Service: "db", Kind: "postgres" }, { ID: "c2", Name: "shop-r-1", Service: "r", Kind: "redis" }, { ID: "c3", Name: "shop-r-2", Service: "r", Kind: "redis" }];
+  ctx.SNAP.db = "c2";
+  const html = ctx.snapHTML(view({ Databases: dbs, Backups: [backup(), { ID: "broken", Broken: true }] }));
+  assert.match(html, /hiçbir servisi durdurmadan/);
+  assert.match(html, /value="c1" >db · PostgreSQL/);
+  assert.match(html, /value="c2" selected>r \(shop-r-1\) · Redis/);
+  assert.match(html, /Veritabanları: a&lt;b>, b · diskte 10 B|Veritabanları: a&lt;b>, b · 10 B/);
+  const broken = html.slice(html.indexOf('data-backup="broken"'));
+  assert.match(broken, /data-backup-do="delete"/);
+  assert.doesNotMatch(broken, /data-backup-do="how"/);
+  assert.doesNotMatch(html, /db<i>|a<b>|undefined|NaN/);
+  assert.match(ctx.snapHTML(view({ Databases: dbs, Interrupted: "2026-12-23T10:00:00Z" })), /data-snap-backup disabled/);
+  const running = ctx.snapHTML(view({ Databases: dbs, Backups: [backup()], Task: "t1", Title: "Back up a running database" }));
+  assert.match(running, /Servisler çalışmaya devam eder/);
+  assert.match(running, /data-backup-do="delete" disabled/);
+  assert.doesNotMatch(running, /data-snap-backup/);
+  assert.match(ctx.snapProgress({ Phase: "dump", Volume: "db / a", Done: 5, Total: 0 }), /db \/ a yedekleniyor[^]*5 B/);
+});
+
+test("how a backup is loaded is told with commands to copy", async () => {
+  const { ctx } = screen();
+  let form, copied;
+  ctx.dkForm = (f) => { form = f; };
+  ctx.navigator = { clipboard: { writeText: async (s) => { copied = s; } } };
+  ctx.snapHow(backup());
+  assert.match(form.fields[0].html, /docker exec &lt;c>/);
+  assert.match(form.intro, /_restored/);
+  await form.submit();
+  assert.equal(copied, 'docker cp "/x" c:/tmp/1\ndocker exec <c>');
+  ctx.snapHow(backup({ Kind: "redis" }));
+  assert.match(form.intro, /ikinci bir Redis/);
+});
+
+test("closing under a backup says that the services keep running", async () => {
+  const s = screen({ answers: [true] });
+  await s.ctx.snapQuit({ backup: true });
+  assert.match(s.asked[0].text, /yedek yarım kalır[^]*çalışmaya devam eder/);
+  assert.deepEqual(s.plain(), [["StopSnapshotAndQuit"]]);
+});
+
+test("the backup button backs the chosen database up, and shows no task id", async () => {
+  const { ctx, plain } = screen({ api: { Snapshots: () => view(), BackUpDatabase: () => "t6" } });
+  const parts = { "[data-snap-db]": { value: "c2" }, "[data-snap-backup]": {} };
+  const panel = { querySelector: (q) => parts[q] || null };
+  let shown;
+  await ctx.snapView({ panel, root: "/w", live: () => true, run: async (fn) => { shown = await fn(); } });
+  await parts["[data-snap-backup]"].onclick();
+  assert.deepEqual(plain().at(-1), ["BackUpDatabase", "/w", "c2"]);
+  assert.equal(shown, undefined);
+});
+
 test("the snapshots stay within reach when the settings do not read", () => {
   const lab = read("lab.js");
   const draw = lab.slice(lab.indexOf("async function renderLab"));

@@ -1,16 +1,16 @@
 // Tools › Workspace Tools › Snapshots: the workspace's settings with the data of its volumes, saved,
-// put back, or opened as a new workspace. The Go side is snapshots.go. Also here: the question about a
+// put back, or opened as a new workspace; and backups of a running database, which stop nothing. The Go side is snapshots.go. Also here: the question about a
 // restore that was interrupted, asked as the workspace opens, and why the window does not close while
 // one of these runs.
 "use strict";
 
 // What is written in the form, the step the running operation is at, and the workspaces whose
 // interrupted restore was asked about already.
-const SNAP = { note: "", data: true, step: null, asked: new Set(), repaint: null, quit: false };
+const SNAP = { note: "", data: true, step: null, asked: new Set(), repaint: null, quit: false, db: "" };
 
 // Task titles, as the Go side names them.
-const SNAP_COPY = "Open a snapshot as a new workspace", SNAP_RECOVER = "Bring back the data from before the restore";
-const SNAP_TITLES = ["Take a snapshot", "Restore a snapshot", SNAP_COPY, SNAP_RECOVER];
+const SNAP_COPY = "Open a snapshot as a new workspace", SNAP_RECOVER = "Bring back the data from before the restore", SNAP_BACKUP = "Back up a running database";
+const SNAP_TITLES = ["Take a snapshot", "Restore a snapshot", SNAP_COPY, SNAP_RECOVER, SNAP_BACKUP];
 
 const snapWhen = (iso) => new Date(iso).toLocaleString(LANG === "tr" ? "tr-TR" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 // The task's title as the Go side translates it.
@@ -21,6 +21,7 @@ const snapName = (s) => s.Note || snapWhen(s.Created);
 function snapStep(s) {
   const v = s.Volume;
   const text = {
+    dump: () => __("Backing up {0}", v),
     archive: () => __("Saving {0}", v), check: () => __("Checking the archive of {0}", v),
     unpack: () => __("Unpacking {0}, beside the data in use", v), verify: () => __("Reading {0} back", v),
     swap: () => __("Putting {0} in place", v), undo: () => __("Bringing back {0}", v),
@@ -65,12 +66,39 @@ function snapRow(s, off) {
       <button class="btn small-btn" data-snap-do="delete" ${off}>${__("Delete")}</button></div></li>`;
 }
 
+const SNAP_KINDS = { postgres: "PostgreSQL", redis: "Redis" };
+
+function snapBackupForm(v, off) {
+  const list = v.Databases || [];
+  return `<div class="card"><h2>${__("Back up a running database")}</h2>
+      <p>${__("Saves what a PostgreSQL or a Redis holds to files of its own, <b>without stopping any service</b>. Settings and other volumes are not in it, and Rıhtım does not put it back by itself: use a snapshot for that. The whole database is read, so a busy one may slow down meanwhile. The files are not encrypted.")}</p>
+      ${list.length ? `<div class="lab-row"><label class="lab-pick">${__("Database")} <select data-snap-db>${list.map((d) =>
+        `<option value="${esc(d.ID)}" ${d.ID === SNAP.db ? "selected" : ""}>${esc(d.Service || d.Name)}${list.some((o) => o !== d && o.Service === d.Service) ? ` (${esc(d.Name)})` : ""} · ${SNAP_KINDS[d.Kind]}</option>`).join("")}</select></label>
+        <button class="btn primary" data-snap-backup ${off}>${__("Back up")}</button></div>` : `<p class="muted">${__("No PostgreSQL or Redis of this workspace is running.")}</p>`}</div>`;
+}
+
+function snapBackupRow(b, off) {
+  if (b.Broken) {
+    return `<li class="snap" data-backup="${esc(b.ID)}"><div class="snap-text"><b>${__("Damaged backup")}</b> <small class="mono">${esc(b.ID)}</small>
+      <div class="warn-text">${__("Its description cannot be read, or a file of it is missing.")}</div></div>
+      <button class="btn small-btn" data-backup-do="delete" ${off}>${__("Delete")}</button></li>`;
+  }
+  const what = [snapWhen(b.Created)];
+  if (b.Kind === "postgres") what.push(__("Databases: {0}", b.Files.map((f) => f.Database).join(", ")));
+  what.push(__("{0} on disk", bytes(b.Files.reduce((n, f) => n + f.Bytes, 0))));
+  return `<li class="snap" data-backup="${esc(b.ID)}"><div class="snap-text"><b>${esc(b.Service || b.Container)}</b> <span class="tag">${SNAP_KINDS[b.Kind] || esc(b.Kind)}</span>
+      <div><small>${esc(what.join(" · "))}</small></div></div>
+    <div class="lab-row snap-do"><button class="btn small-btn" data-backup-do="how">${__("How to load it…")}</button>
+      <button class="btn small-btn" data-backup-do="show">${__("Show in folder")}</button>
+      <button class="btn small-btn" data-backup-do="delete" ${off}>${__("Delete")}</button></div></li>`;
+}
+
 function snapHTML(v) {
   if (v.Variant) return `<div class="note">${__("Snapshots of a variant are not supported. Open its base workspace.")}</div>`;
   const off = v.Task || v.Interrupted ? "disabled" : "";
   const running = v.Task ? `<div class="card snap-running"><h2>${esc(snapLabel(v))}</h2><div data-snap-step>${snapProgress(SNAP.step)}</div>
       ${v.Title === SNAP_RECOVER ? "" : `<div class="lab-row" style="margin:12px 0 0"><button class="btn" data-snap-cancel>${__("Cancel")}</button>
-        <small>${v.Title === "Restore a snapshot" ? __("Cancelled, everything goes back to how it was.") : ""}</small></div>`}</div>` : "";
+        <small>${v.Title === "Restore a snapshot" ? __("Cancelled, everything goes back to how it was.") : v.Title === SNAP_BACKUP ? __("The services keep running.") : ""}</small></div>`}</div>` : "";
   const interrupted = v.Interrupted && !v.Task ? `<div class="note error snap-cut" role="alert"><p>${__("The restore started on {0} did not end. The stack is not started until the data from before it is back.", esc(snapWhen(v.Interrupted)))}</p>
       <button class="btn primary" data-snap-recover>${__("Bring the earlier data back")}</button></div>` : "";
   const form = `<div class="card"><h2>${__("Take a snapshot of the workspace")}</h2>
@@ -78,9 +106,11 @@ function snapHTML(v) {
       <div class="lab-row"><input type="text" class="snap-note" data-snap-note maxlength="200" value="${esc(SNAP.note)}" placeholder="${__("Note, such as: before the migration")}" aria-label="${__("Note")}">
         <button class="btn primary" data-snap-take ${off}>${__("Take snapshot")}</button></div>
       <label class="check"><input type="checkbox" data-snap-data ${SNAP.data ? "checked" : ""}> ${__("With the data of the volumes: running services are stopped for it and started again")}</label></div>`;
-  const list = v.List || [];
+  const list = v.List || [], backups = v.Backups || [];
   return `${interrupted}${running}${v.Task ? "" : form}
-    <h2>${__("Snapshots")}</h2>${list.length ? `<ul class="snap-rows">${list.map((s) => snapRow(s, off)).join("")}</ul>` : `<p>${__("No snapshot yet.")}</p>`}`;
+    <h2>${__("Snapshots")}</h2>${list.length ? `<ul class="snap-rows">${list.map((s) => snapRow(s, off)).join("")}</ul>` : `<p>${__("No snapshot yet.")}</p>`}
+    ${v.Task ? "" : snapBackupForm(v, off)}
+    ${backups.length ? `<h2>${__("Database backups")}</h2><ul class="snap-rows">${backups.map((b) => snapBackupRow(b, off)).join("")}</ul>` : ""}`;
 }
 
 async function snapView({ panel, run, live, root }) {
@@ -93,9 +123,24 @@ async function snapView({ panel, run, live, root }) {
     at("[data-snap-data]", "onchange", (e) => { SNAP.data = e.target.checked; });
     // The list is painted again as the task begins (snapTaskStart) and as it ends.
     at("[data-snap-take]", "onclick", () => run(async () => { await api().TakeSnapshot(root, SNAP.note, SNAP.data); SNAP.note = ""; }));
+    at("[data-snap-db]", "onchange", (e) => { SNAP.db = e.target.value; });
+    at("[data-snap-backup]", "onclick", () => run(async () => { await api().BackUpDatabase(root, panel.querySelector("[data-snap-db]").value); }));
     at("[data-snap-cancel]", "onclick", (e) => { e.target.disabled = true; api().CancelTask(v.Task); });
     at("[data-snap-recover]", "onclick", () => run(() => snapRecover(root)));
     panel.onclick = (e) => {
+      const db = e.target.closest("[data-backup-do]");
+      if (db) {
+        const id = db.closest("[data-backup]").dataset.backup, b = v.Backups.find((x) => x.ID === id);
+        ({
+          how: () => snapHow(b),
+          show: () => run(() => api().ShowDatabaseBackup(root, id)),
+          delete: async () => {
+            if (!(await askConfirm(__("Delete the database backup?"), __("{0}\n\nThis cannot be undone.", b.Broken ? id : `${b.Service || b.Container} · ${snapWhen(b.Created)}`), { ok: __("Delete"), danger: true }))) return;
+            run(async () => { await api().DeleteDatabaseBackup(root, id); await load(); });
+          },
+        })[db.dataset.backupDo]();
+        return;
+      }
       const b = e.target.closest("[data-snap-do]"), row = b && b.closest("[data-snap]");
       const s = row && v.List.find((x) => x.ID === row.dataset.snap);
       if (!s) return;
@@ -182,6 +227,19 @@ function snapRestore(root, s) {
   find("[data-snap-no]").focus();
 }
 
+// The commands that load a database's backup beside the data in use.
+function snapHow(b) {
+  const commands = b.Restore.join("\n");
+  dkForm({
+    title: __("Load the backup of {0}", b.Service || b.Container), ok: __("Copy the commands"), wide: true,
+    intro: b.Kind === "redis"
+      ? __("Run these in a terminal. They start a second Redis with the backup in it, with no password and no port on this computer; the one in use is not touched. An image other than the official one may keep its data in another folder than /data.")
+      : __("Run these in a terminal while the database runs. Each backup goes into a new database whose name ends in _restored; those in use are not touched. Look at it, then use it or rename it. Roles are not in the backup: on another server, make them first."),
+    fields: [{ kind: "html", key: "how", html: `<pre class="snap-commands mono selectable">${esc(commands)}</pre>` }],
+    submit: async () => { await navigator.clipboard.writeText(commands); toast(__("Copied"), ""); },
+  });
+}
+
 function snapCopy(root, s) {
   dkForm({
     title: __("Open the snapshot as a new workspace"), ok: __("Create"),
@@ -213,12 +271,14 @@ async function snapAsk() {
 }
 
 // The window was asked to close while one of these runs.
-async function snapQuit({ restore, recover }) {
+async function snapQuit({ restore, recover, backup }) {
   const why = recover ? __("The data from before the restore is being brought back. Closing now would leave it halfway.")
     : restore ? __("A snapshot is being restored. Closing now would leave the data halfway.")
+      : backup ? __("A database is being backed up. Closing now would leave the backup unfinished.")
       : __("A snapshot is being taken. Closing now would leave it unfinished, and the services stopped.");
   const then = recover ? __("Rıhtım can close by itself once it ends.")
-    : restore ? __("You can cancel it: the earlier data is put back first, then Rıhtım closes.") : __("You can cancel it: the services are started again first, then Rıhtım closes.");
+    : restore ? __("You can cancel it: the earlier data is put back first, then Rıhtım closes.")
+      : backup ? __("You can cancel it: what was saved so far is deleted, and the services keep running.") : __("You can cancel it: the services are started again first, then Rıhtım closes.");
   SNAP.quit = true;
   const yes = await askConfirm(__("Rıhtım cannot close yet"), why + "\n\n" + then, { ok: recover ? __("Close when it ends") : __("Cancel it and close"), no: __("Keep Rıhtım open"), danger: !recover });
   if (!SNAP.quit) return; // it ended meanwhile
