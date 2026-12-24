@@ -80,3 +80,21 @@ test("the frontend draws its marks itself: Windows paints color emoji in its own
     assert.deepEqual(shown.filter((l) => emoji.test(l)).map((l) => l.trim().slice(0, 100)), [], file);
   }
 });
+
+test("the app and the Kafka page name Windows 11's font as the browser knows it", () => {
+  // "Segoe UI Variable" names no family there, and the older Segoe UI was shown instead.
+  const names = (css) => css.match(/--sans:\s*([^;}]+)/)[1].split(",").map((n) => n.trim().replaceAll('"', "")).slice(0, 3);
+  for (const css of [app, kafka]) assert.deepEqual(names(css), ["Inter", "Segoe UI Variable Text", "Segoe UI"]);
+});
+
+test("Stop has a red square on a plain button, and All running is calm but readable", () => {
+  const js = readFileSync(require.resolve("../frontend/app.js"), "utf8");
+  assert.match(js, /\n  stop: `<svg class="ic ic-stop"/);
+  assert.match(app, /\.btn:not\(\.on\) > \.ic-stop \{ color: var\(--red-soft-text\); \}/);
+  const [, share, weight] = app.match(/\.stack-actions \.btn\.primary:disabled \{[^}]*color-mix\(in srgb, var\(--green\) (\d+)%, var\(--muted\)\)[^}]*font-weight: (\d+)/);
+  assert.equal(weight, "400");
+  for (const [name, { app: t }] of Object.entries(themes)) {
+    const mixed = "#" + rgb(t.green).map((v, i) => Math.round((v * share + rgb(t.muted)[i] * (100 - share)) / 100).toString(16).padStart(2, "0")).join("");
+    assert.ok(contrast(mixed, t.bg) >= 4.5, name);
+  }
+});
