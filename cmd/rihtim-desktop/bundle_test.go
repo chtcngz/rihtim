@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/dockertest"
 )
 
 // Without Docker the bundle tasks say so rather than writing an empty archive.
@@ -32,10 +33,8 @@ func TestBundleTasksE2E(t *testing.T) {
 	if m.ActiveClient() == nil {
 		t.Skip("no Docker engine")
 	}
-	const image = "busybox:1.36.1"
-	if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
-		t.Skipf("cannot pull %s here: %s", image, out)
-	}
+	const image = "rihtim-test-desktop-bundle:1"
+	dockertest.Image(t, image)
 	a := &App{contexts: m}
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "shop-images.tar.zst")

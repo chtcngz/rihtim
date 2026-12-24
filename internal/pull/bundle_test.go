@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/dockertest"
 )
 
 type bundleEngine struct {
@@ -109,13 +110,9 @@ func TestBundleRoundTripE2E(t *testing.T) {
 	if cl == nil {
 		t.Skip("no Docker engine")
 	}
-	const image = "busybox:1.36.1"
+	const image = "rihtim-test-bundle:1"
 	ctx := context.Background()
-	if !cl.ImageExists(ctx, image) {
-		if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
-			t.Skipf("cannot pull %s here: %s", image, out)
-		}
-	}
+	dockertest.Image(t, image)
 	for _, as := range []docker.Compression{docker.Gzip, docker.Zstd, docker.Plain} {
 		path := filepath.Join(t.TempDir(), "images") // its name says nothing of what it is
 		if _, _, err := SaveBundle(ctx, cl, []string{image}, path, as, nil); err != nil {
