@@ -1,0 +1,26 @@
+== chaos
+   by-hand: the address is 127.0.0.1:49348
+   slowed by 1500 ms: answers in 1649 ms
+   the service itself meanwhile: answers in 41 ms
+   once it is over, the same address: answers in 39 ms
+   cut: no answer (ECONNRESET) in 5 ms
+   the service itself meanwhile: answers in 21 ms
+   stopped by hand: answers in 79 ms
+   address closed: no answer (ECONNREFUSED) in 5 ms
+   for web in the IDE: API_URL=http://127.0.0.1:49359
+   through it: answers in 324 ms
+   its env file after closing: gone
+   docker exec alone: 2996 ms
+   container: the address is 127.0.0.1:43375
+   slowed by 1500 ms: answers in 2775 ms
+   the service itself meanwhile: answers in 56 ms
+   once it is over, the same address: answers in 2121 ms
+   cut: no answer (wget: error getting response: Connection reset by peer) in 2165 ms
+   the service itself meanwhile: answers in 38 ms
+   stopped by hand: answers in 1333 ms
+   address closed: no answer (wget: can't connect to remote host (127.0.0.1): Connection refused) in 1591 ms
+   cut in web's container: no answer (wget: error getting response: Connection reset by peer) in 2008 ms
+   the app is killed now; containers more than before: 1, helpers: 1
+   the relay was gone 3.5 s after
+   api, web and db are the same containers, never restarted
+PASS chaos
