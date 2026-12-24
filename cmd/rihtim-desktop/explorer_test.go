@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
+)
+
+// outdated is an engine with a datacc older than its registry's.
+type outdated struct{ explorer.Engine }
+
+func (outdated) ImageExists(context.Context, string) bool { return true }
+func (outdated) ImageInfoAPI(context.Context, string) (docker.ImageInfo, error) {
+	return docker.ImageInfo{ID: "x", Version: "0.1.0", Digests: []string{"getccapps/datacc@sha256:old"}}, nil
+}
+func (outdated) RegistryDigest(context.Context, string) (string, error) { return "sha256:new", nil }
+
+// A new datacc is told in the window once, however often it is looked for.
+func TestNewDataccIsTold(t *testing.T) {
+	var mu sync.Mutex
+	told := map[string]int{}
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	eventsEmit = func(_ context.Context, name string, _ ...any) { mu.Lock(); told[name]++; mu.Unlock() }
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), "events", true))
+	defer cancel()
+	m, err := explorer.NewManager(func() (explorer.Engine, error) { return outdated{}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.KeepDir = t.TempDir()
+	a := &App{ctx: ctx, explorers: m}
+	done := make(chan struct{})
+	go func() { a.watchDatacc(ctx, m, time.Millisecond, time.Millisecond); close(done) }()
+	deadline := time.Now().Add(40 * time.Second)
+	for {
+		mu.Lock()
+		n := told["explorer:newversion"]
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not told")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	if told["explorer:newversion"] != 1 || told["notice"] != 1 {
+		t.Fatalf("%v", told)
+	}
+	if _, err := os.Stat(filepath.Join(m.KeepDir, "check.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDataccVersionsWithoutExplorers(t *testing.T) {
+	a := &App{ctx: context.Background()}
+	if _, err := a.DataccVersions(); err == nil {
+		t.Error("versions without explorers")
+	}
+	if err := a.UseDataccVersion("0.14.0"); err == nil {
+		t.Error("a version without explorers")
+	}
+	m, err := explorer.NewManager(func() (explorer.Engine, error) { return nil, errors.New("no Docker") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.explorers = m
+	if _, err := a.DataccVersions(); err == nil {
+		t.Error("versions without an engine")
+	}
+}

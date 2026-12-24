@@ -69,9 +69,10 @@ func TestArchive(t *testing.T) {
 	}
 }
 
-// A release whose desktop app was built without the agent has no Kafka screen, and nothing else
-// would tell: every build of the app in the workflow makes the image first.
-func TestReleasesCarryTheAgent(t *testing.T) {
+// A release whose desktop app was built without the agent has no Kafka screen, and one without datacc
+// opens no PostgreSQL offline; nothing else would tell: every build of the app in the workflow makes
+// both images first.
+func TestReleasesCarryTheImages(t *testing.T) {
 	b, err := os.ReadFile("../../.github/workflows/build.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +85,10 @@ func TestReleasesCarryTheAgent(t *testing.T) {
 			continue
 		}
 		built++
-		if image := strings.Index(job, "go run ./tools/kafkaimage\n"); image < 0 || image > app[0] {
-			t.Errorf("a job builds the desktop app without the agent's image:\n%.400s", job)
+		for _, tool := range []string{"kafkaimage", "dataccimage"} {
+			if image := strings.Index(job, "go run ./tools/"+tool+"\n"); image < 0 || image > app[0] {
+				t.Errorf("a job builds the desktop app without %s:\n%.400s", tool, job)
+			}
 		}
 	}
 	if built != 2 {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -42,8 +43,10 @@ func (a *App) startExplorers(ctx context.Context) {
 	if a.pulls != nil {
 		m.Pulls = a.pulls
 	}
+	m.KeepDir = explorer.DefaultKeepDir()
 	a.explorers = m
 	docker.SetExplorerDetector(m.Detect)
+	go a.watchDatacc(ctx, m, time.Minute, time.Hour)
 	go func() {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -51,6 +54,26 @@ func (a *App) startExplorers(ctx context.Context) {
 			runtime.LogInfof(ctx, "removed %d explorer container(s) left by an earlier run", n)
 		}
 	}()
+}
+
+// watchDatacc tells of a new version of datacc, once: the manager asks the registry at most once a
+// day, and again within the hour where it did not answer.
+func (a *App) watchDatacc(ctx context.Context, m *explorer.Manager, first, every time.Duration) {
+	for wait := first; ; wait = every {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		version, found := m.NewVersion(cctx)
+		cancel()
+		if found {
+			a.notify("datacc-update", strings.TrimSpace(i18n.F("A new version of datacc is out: %s", version)),
+				i18n.T("Update it under Tools → Service UI Images. It stays updated from then on."))
+			emit(ctx, "explorer:newversion", version)
+		}
+	}
 }
 
 // OpenExplorer opens the explorer of a running container. It answers at once; the session's
@@ -124,6 +147,28 @@ func (a *App) PullExplorerImage(image string) error {
 	defer cancel()
 	err := a.explorers.PullImage(ctx, image)
 	a.recordAudit("pull", image, auditStatus(err), 0, "service explorer image")
+	return err
+}
+
+// DataccVersions are the versions of datacc to choose from (the Tools screen).
+func (a *App) DataccVersions() (explorer.DataccVersions, error) {
+	if a.explorers == nil {
+		return explorer.DataccVersions{}, errors.New("service explorers are unavailable")
+	}
+	ctx, cancel := a.withTimeout(45 * time.Second)
+	defer cancel()
+	return a.explorers.Versions(ctx)
+}
+
+// UseDataccVersion makes a version of datacc the one opened from now on.
+func (a *App) UseDataccVersion(version string) error {
+	if a.explorers == nil {
+		return errors.New("service explorers are unavailable")
+	}
+	ctx, cancel := a.withTimeout(30 * time.Minute)
+	defer cancel()
+	err := a.explorers.UseVersion(ctx, version)
+	a.recordAudit("version", explorer.DataccImage(), auditStatus(err), 0, version)
 	return err
 }
 
