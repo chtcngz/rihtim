@@ -125,7 +125,7 @@ func (a *App) NATSSave(id, ref string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: "payload.bin"})
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: "payload.bin"})
 	if err != nil || path == "" {
 		return false, errors.New("cancelled")
 	}
@@ -153,9 +153,9 @@ func (a *App) NATSRun(id string, c natsstudio.Command) (natsstudio.Result, error
 		var path string
 		var err error
 		if c.Op == "snapshot" {
-			path, err = runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: "stream.rnats"})
+			path, err = saveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: "stream.rnats"})
 		} else {
-			path, err = runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "NATS Studio", Pattern: "*.rnats"}}})
+			path, err = openFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "NATS Studio", Pattern: "*.rnats"}}})
 		}
 		if err != nil || path == "" {
 			return natsstudio.Result{}, errors.New("cancelled")

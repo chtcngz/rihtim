@@ -85,6 +85,7 @@ var tr = map[string]string{
 	"%s failed":                              "%s başarısız oldu",
 	"%s finished":                            "%s bitti",
 	"Auto-prune freed %s":                    "Otomatik temizlik %s boşalttı",
+	"Backup failed: %s":                      "Yedekleme başarısız: %s",
 	"Backup finished: %s":                    "Yedekleme bitti: %s",
 	"%d volume(s) archived":                  "%d birim arşivlendi",
 

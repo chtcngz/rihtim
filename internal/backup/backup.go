@@ -81,7 +81,7 @@ type Manager struct {
 	mu         sync.RWMutex
 	jobs       []BackupJob
 	onAudit    func(action, target, status, detail string)
-	onNotify   func(id, title, body string)
+	onNotify   func(id, title, body string, asked bool)
 	onProgress func(p RunProgress)
 	archive    archiveFunc
 	// stopUsers stops the running containers that mount volumeName and returns their IDs;
@@ -131,8 +131,9 @@ func NewManager(path string, ctxMgr *docker.ContextManager) *Manager {
 	return m
 }
 
-// SetHooks sets optional audit and desktop notification callbacks.
-func (m *Manager) SetHooks(onAudit func(action, target, status, detail string), onNotify func(id, title, body string)) {
+// SetHooks sets optional audit and desktop notification callbacks. asked: a person started the run
+// (RunJob), and who called it shows how it ended; false for a scheduled one.
+func (m *Manager) SetHooks(onAudit func(action, target, status, detail string), onNotify func(id, title, body string, asked bool)) {
 	m.mu.Lock()
 	m.onAudit = onAudit
 	m.onNotify = onNotify
@@ -359,7 +360,7 @@ func (m *Manager) runScheduled(ctx context.Context, id string) {
 	defer done()
 	runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	_, _ = m.RunJob(runCtx, id)
+	_, _ = m.runJob(runCtx, id, false)
 }
 
 // Stop stops the background scheduler.
@@ -371,6 +372,10 @@ func (m *Manager) Stop() {
 
 // RunJob executes a saved backup job immediately and updates its history.
 func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, error) {
+	return m.runJob(ctx, id, true)
+}
+
+func (m *Manager) runJob(ctx context.Context, id string, asked bool) ([]BackupArtifact, error) {
 	m.mu.RLock()
 	var job BackupJob
 	found := false
@@ -436,9 +441,9 @@ func (m *Manager) RunJob(ctx context.Context, id string) ([]BackupArtifact, erro
 	}
 	if onNotify != nil {
 		if errMsg != "" {
-			onNotify("backup-"+id, "Backup failed: "+job.Name, errMsg)
+			onNotify("backup-"+id, i18n.F("Backup failed: %s", job.Name), errMsg, asked)
 		} else {
-			onNotify("backup-"+id, i18n.F("Backup finished: %s", job.Name), i18n.F("%d volume(s) archived", len(artifacts)))
+			onNotify("backup-"+id, i18n.F("Backup finished: %s", job.Name), i18n.F("%d volume(s) archived", len(artifacts)), asked)
 		}
 	}
 	if onProgress != nil {

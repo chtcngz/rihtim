@@ -94,7 +94,9 @@ type Hooks struct {
 	ResolveGroup func(service string) string
 	DaemonPath   func() string
 	OnAudit      func(action, target, status, detail string)
-	OnNotify     func(id, title, body string)
+	// OnNotify tells something to the developer. asked: they started it themselves (RunAutoPrune), and
+	// who called it shows how it ended.
+	OnNotify func(id, title, body string, asked bool)
 }
 
 // Manager runs log-rotation checks, auto-prune scheduling, and Docker /events crash webhook delivery.
@@ -463,11 +465,15 @@ func (m *Manager) autoPruneIfDue(ctx context.Context) {
 	defer done()
 	runCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	_, _ = m.RunAutoPrune(runCtx, false)
+	_, _ = m.runAutoPrune(runCtx, false, false)
 }
 
 // RunAutoPrune checks dangling images + build cache reclaimable space against the configured threshold and prunes if exceeded.
 func (m *Manager) RunAutoPrune(ctx context.Context, force bool) (AutoPruneResult, error) {
+	return m.runAutoPrune(ctx, force, true)
+}
+
+func (m *Manager) runAutoPrune(ctx context.Context, force, asked bool) (AutoPruneResult, error) {
 	cfg := m.Config()
 	res := AutoPruneResult{
 		DryRun:      cfg.AutoPrune.DryRun,
@@ -549,7 +555,7 @@ func (m *Manager) RunAutoPrune(ctx context.Context, force bool) (AutoPruneResult
 		onAudit("auto_prune", cl.Context().Name, "ok", res.Detail)
 	}
 	if onNotify != nil && freed > 0 {
-		onNotify("auto-prune-"+fmt.Sprint(time.Now().Unix()), i18n.F("Auto-prune freed %s", docker.FormatBytes(freed)), res.Detail)
+		onNotify("auto-prune-"+fmt.Sprint(time.Now().Unix()), i18n.F("Auto-prune freed %s", docker.FormatBytes(freed)), res.Detail, asked)
 	}
 	return res, nil
 }
@@ -772,7 +778,7 @@ func (m *Manager) deliverCrashAlert(ctx context.Context, cfg CrashAlertConfig, c
 		onAudit("crash_alert", name, status, detail)
 	}
 	if onNotify != nil {
-		onNotify("crash-"+containerID, fmt.Sprintf("%s (%s)", name, kind), reason)
+		onNotify("crash-"+containerID, fmt.Sprintf("%s (%s)", name, kind), reason, false)
 	}
 }
 
