@@ -1,0 +1,30 @@
+# Temporary: which file dialogs open on macOS. Never merged.
+name: try-dlg
+on: {push: {branches: [claude/project-thread-fsyi4k], paths: [.github/workflows/try-dlg.yml]}}
+permissions: {contents: write}
+jobs:
+  dialogs:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-14, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: |
+          mkdir -p ~/t; export TMPDIR=$HOME/t; go run ./tools/kafkaimage
+          cat > "$RUNNER_TEMP/t.swift" <<'S'
+          import UniformTypeIdentifiers
+          for e in ["zip", "gz", "tar.gz", "zst", "tar.zst", "*"] { print(e, UTType(filenameExtension: e)?.identifier ?? "nil") }
+          S
+          swift "$RUNNER_TEMP/t.swift" | tee types.txt
+          sed -i '' 's/&& state.workspace && state.workspace.project`), 90/\&\& state.workspace`), 90/; s/project}`, "--filter/project}`, "--filter/' try/drive.mjs
+          grep -c 'state.workspace`), 90' try/drive.mjs
+          DRIVE_HOME=real DRIVE_APP=1 node try/drive.mjs out dialogs
+      - if: always()
+        env: {JOB: 'dialogs-${{ matrix.os }}'}
+        run: |
+          mkdir -p try/out && rm -rf "try/out/$JOB" && cp -r out "try/out/$JOB"; cp types.txt "try/out/$JOB/"
+          git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -f try/out && git commit -qm "test: screenshots of macOS [skip ci]"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
