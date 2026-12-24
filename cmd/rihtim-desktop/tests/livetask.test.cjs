@@ -229,3 +229,53 @@ test("a long output is read once, not again with each piece", () => {
   assert.equal(m.lines, 100000);
   assert.ok(Number(process.hrtime.bigint() - begin) / 1e6 < 3000);
 });
+
+// The states of a start, one after the other: the head and the card may not move with what they say.
+function story() {
+  const m = L.liveNew("Start the stack"), at = (t, o) => [{ ...START, started: "2026-01-01T00:00:00Z", ...t }, o];
+  const long = "registry.example.com/platform/team/identity/keycloak:26.8.3", end = { running: false, ended: "2026-01-01T00:01:00Z" };
+  const out = [], add = (name, [t, o]) => { const v = view(m, t, o); out.push({ name, v, html: L.liveHTML(t, v, m) }); };
+  add("nothing known yet", at());
+  L.livePlan(m, { ...plan, images: [long] });
+  add("planned", at());
+  L.livePull(m, { image: long, phase: "pulling", current: 5e6, total: 9e7, error: "" }, 10);
+  add("download", at());
+  L.livePull(m, { image: long, phase: "done", current: 0, total: 0, error: "" }, 20);
+  L.liveFeed(m, steps("shop-db-1 Starting", "shop-db-1 Started", "shop-db-1 Waiting"), 1000);
+  add("waiting", at({}, { now: 9000 }));
+  add("slow", at({}, { now: 125000, usual: { db: 20000 } }));
+  add("cancelled", at({ ...end, error: "cancelled" }));
+  add("failed", at({ ...end, error: "Waited 5 min and stopped: shop-db-1 (its healthcheck does not pass yet)\nLook at its log." }));
+  add("failed, no row to blame", at({ ...end, error: "no network\nmore" }));
+  add("up", at(end));
+  return out;
+}
+
+test("the head and the card have the same parts in every state, so nothing under them moves", () => {
+  for (const { name, html } of story()) {
+    const card = html.slice(html.indexOf('<div class="lt-now'), html.indexOf('<div class="sub"'));
+    assert.deepEqual([...card.matchAll(/class="(lt-now|l1|big|pct|lt-bar)\b/g)].map((x) => x[1]), ["lt-now", "l1", "big", "pct", "lt-bar"], name);
+    // After the sub's own end the card is over: no button and no error in it.
+    assert.match(html, /<div class="sub" title="[^"]*">[^<]*<\/div><\/div>/, name);
+    assert.doesNotMatch(card, /<button|<pre/, name);
+  }
+  const css = file("style.css"), rule = (s) => css.slice(css.indexOf("\n" + s + " {")).split("}")[0];
+  assert.match(rule(".lt-head"), /height:/);
+  assert.match(rule(".lt-now .big"), /white-space:nowrap/);
+  assert.match(rule(".lt-now .sub"), /height:3em/);
+  assert.match(rule(".lt-sc"), /scrollbar-gutter:stable/);
+});
+
+test("a long image's sentence keeps its verb; an error is under the row that failed, or under the phases", () => {
+  const s = Object.fromEntries(story().map((x) => [x.name, x]));
+  assert.equal(s.download.v.big, "Downloading keycloak:26.8.3");
+  assert.equal(phase(s.download.v, "images").rows[0].name, "registry.example.com/platform/team/identity/keycloak:26.8.3");
+  assert.match(s.failed.html, /class="lt-row bad">[^]*?<\/div><pre class="lt-err">Waited 5 min/);
+  assert.equal(s.failed.html.match(/<pre/g).length, 1);
+  assert.match(s.failed.html, /class="sub"[^>]*>[^<]*Waited 5 min and stopped/);
+  assert.match(s["failed, no row to blame"].html, /<\/section>\s*<pre class="lt-err">no network/);
+  L.LIVE.open["t1:services"] = false; // folded: the error is not hidden with it
+  assert.match(story().find((x) => x.name === "failed").html, /<\/section>\s*<pre class="lt-err">Waited 5 min/);
+  delete L.LIVE.open["t1:services"];
+  assert.deepEqual([s.up.v.frac, s["nothing known yet"].v.frac], [1, null]);
+});

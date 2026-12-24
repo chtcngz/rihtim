@@ -644,24 +644,26 @@ pre.output { margin: 0; padding: 12px 14px; background: var(--bg); border: 1px s
 .lt { display:flex; flex-direction:column; min-height:0; min-width:0; }
 .lt-body { display:flex; flex-direction:column; flex:1; min-height:0; }
 .lt.no-phases .lt-body { flex:none; }
-.lt-sc { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:14px; padding:18px 24px 14px; }
+.lt-sc { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; display:flex; flex-direction:column; gap:14px; padding:18px 24px 14px; }
 .lt-sc > * { flex:none; }
 .lt .spacer { flex:1; }
 .lt-ft { flex:none;  display:flex; align-items:center; padding:9px 24px; border-top:1px solid var(--border); background:var(--panel); }
-.lt-head { display:flex; align-items:center; gap:10px; }
-.lt-head h2 { margin:0; font-size:calc(16px*var(--fs)); }
+/* The head and the card keep their height: their texts are cut, not wrapped, and an empty part keeps its room. */
+.lt-head { display:flex; align-items:center; gap:10px; height:calc(32px*var(--fs)); }
+.lt-head .btn { flex:none; } .lt-head .spacer { min-width:0; }
+.lt-head h2 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0; font-size:calc(16px*var(--fs)); }
 .lt-head .el { color:var(--muted); font-variant-numeric:tabular-nums; }
 .lt-now { padding:14px 16px 15px; border-radius:var(--radius); background:var(--panel); border:1px solid var(--border); }
-.lt-now .l1 { display:flex; align-items:baseline; gap:12px; }
-.lt-now .big { overflow-wrap:anywhere; flex:1; min-width:0; font-size:calc(15px*var(--fs)); font-weight:600; }
-.lt-now .pct { font-size:calc(15px*var(--fs)); font-weight:600; font-variant-numeric:tabular-nums; color:var(--muted); }
-.lt-now .sub { overflow-wrap:anywhere; margin-top:4px; color:var(--muted); line-height:1.5; }
-.lt-now .lt-err { margin:12px 0 0; max-height:160px; overflow:auto; }
-.lt-now .acts { display:flex; gap:8px; margin-top:12px; }
+.lt-now .l1 { display:flex; align-items:baseline; gap:12px; line-height:1.5; }
+.lt-now .big { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; font-size:calc(15px*var(--fs)); font-weight:600; }
+.lt-now .pct { min-width:4ch; text-align:right; font-size:calc(15px*var(--fs)); font-weight:600; font-variant-numeric:tabular-nums; color:var(--muted); }
+.lt-now .lt-bar { margin-top:8px; } .lt-now .lt-bar.none { visibility:hidden; }
+.lt-now .sub { overflow-wrap:anywhere; margin-top:8px; color:var(--muted); line-height:1.5; height:3em; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.lt-sc > .lt-err { margin:0; max-height:160px; overflow:auto; }
 .lt-now.slow { border-color:rgba(245, 185, 61,.45); } .lt-now.bad { border-color:rgba(255, 107, 107,.5); } .lt-now.ok { border-color:rgba(61, 220, 132,.35); }
 .lt-bar { height:6px; margin-top:12px; border-radius:3px; background:rgba(var(--ink),.08); overflow:hidden; }
 .lt-bar i { display:block; height:100%; border-radius:3px; background:var(--accent); }
-.lt-bar.slow i { background:var(--amber); }
+.lt-bar.slow i { background:var(--amber); } .lt-bar.ok i { background:var(--green); } .lt-bar.bad i { background:var(--red); } .lt-bar.off i { background:var(--gray); }
 .lt-ph { border:1px solid var(--border); border-radius:var(--radius); flex:none; }
 .lt-ph > button { display:flex; align-items:center; gap:10px; width:100%; padding:10px 14px; border:0; background:none; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
 .lt-ph b { font-weight:600; } .lt-ph .cnt { color:var(--muted); font-variant-numeric:tabular-nums; } .lt-ph .r { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
