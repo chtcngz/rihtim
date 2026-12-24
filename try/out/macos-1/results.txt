@@ -1,0 +1,28 @@
+== once
+   bozuk: ["toast error | Backup failed · Error: try-once-my1z1cky: mkdir /Users/runner/t/rihtim-try-ir95o3/dosya: not a directory · "]
+   calisan: ["toast | Backup finished · 1 volume(s) archived ·  Show in folder · "]
+PASS once
+   script errors in the window: []
+== hang
+   while it hangs Stop is on: End the start and stop the stack, keeping its data; containers: api created, db running, switch running
+   Still waiting: try-hang-my1z16fj-db-1 (its healthcheck does not pass yet). The start stops by itself if nothing moves for 45 s; Stop ends it now.
+   Stop: over in 16.8 s; tasks: ["Stop the stack: done","Start the stack: cancelled"]; containers: none; toasts: []
+      docker programs gone after 0.1 s
+   Cancel on the page of db: over in 0.3 s, cancelled
+      docker programs gone after 3.3 s; seen: 19243 17502 docker ps -a --filter label=com.docker.compose.project=try-hang-my1z16fj --format {{.ID}}\011{{.Label "com.docker.compose.service"}}\011{{.State}}\011{{.Status}}\011{{.Image}} | 19293 17502 docker ps -a -q --no-trunc --filter label=com.docker.compose.project=try-hang-my1z16fj --filter label=com.docker.compose.service=db | 19435 17502 docker ps -a --filter label=com.docker.compose.project=try-hang-my1z16fj --format {{.ID}}\011{{.Label "com.docker.compose.service"}}\011{{.State}}\011{{.Status}}\011{{.Image}}
+   by itself after 73 s (the limit is 45 s here, 5 minutes in the app): Waited 46 s and stopped: try-hang-my1z16fj-db-1 (its healthcheck does not pass yet) / What depends on it was not started; what runs goes on running. Look at its log, then press Start all again, or stop the stack.
+   containers: api created, db running, switch running
+      docker programs gone after 1.7 s; seen: 21462 17502 docker ps -a --filter label=com.docker.compose.project=try-hang-my1z16fj --format {{.ID}}\011{{.Label "com.docker.compose.service"}}\011{{.State}}\011{{.Status}}\011{{.Image}}
+PASS hang
+   script errors in the window: []
+== badge
+   service page: ↻ 2 | Docker restarted it 2× after it stopped on its own. Restarting it by hand sets the count back to 0.
+   Containers: {"duser":"↻ 2","saglam":""}
+   after a restart by hand: no badge on either
+PASS badge
+   script errors in the window: []
+== live
+FAIL live: no answer from the window to: window.runtime.WindowUnmaximise();window.runtime.WindowSetSize(1024,700);return 
+   toasts: []
+   tasks: []
+   script errors in the window: ["Error: Callback 'main.Bench.Next-4173803849' not registered!!!"]
