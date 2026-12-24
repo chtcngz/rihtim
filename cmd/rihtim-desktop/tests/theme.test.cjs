@@ -1,0 +1,57 @@
+// Run with node --test cmd/rihtim-desktop/tests/theme.test.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+
+const app = readFileSync(require.resolve("../frontend/style.css"), "utf8");
+const kafka = readFileSync(require.resolve("../../kafka-agent/ui.css"), "utf8");
+const main = readFileSync(require.resolve("../main.go"), "utf8");
+
+// The color tokens in the block a selector opens.
+function tokens(css, selector) {
+  const at = css.indexOf(selector);
+  assert.notEqual(at, -1, selector);
+  const block = css.slice(at, css.indexOf("}", at));
+  return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/g)].map((m) => [m[1], full(m[2])]));
+}
+const full = (hex) => (hex.length === 4 ? "#" + [...hex.slice(1)].map((c) => c + c).join("") : hex);
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function contrast(a, b) {
+  const [low, high] = [a, b].map((hex) => {
+    const [r, g, b] = rgb(hex).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }).sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+}
+
+const themes = {
+  dark: { app: tokens(app, ":root {\n  color-scheme: dark"), kafka: tokens(kafka, ":root{color-scheme:dark"), window: /windows\.Dark, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
+  light: { app: tokens(app, ':root[data-theme="light"] {\n  color-scheme: light'), kafka: tokens(kafka, ":root[data-theme=light]{"), window: /windows\.Light, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
+};
+
+for (const [name, theme] of Object.entries(themes)) {
+  test(`text is readable in the ${name} theme`, () => {
+    const t = theme.app;
+    for (const back of ["bg", "panel", "panel-2", "raised"]) {
+      assert.ok(contrast(t.text, t[back]) >= 7, `text on ${back}`);
+      assert.ok(contrast(t.muted, t[back]) >= 4.5, `muted on ${back}`);
+    }
+    for (const back of ["bg", "panel", "panel-2"]) assert.ok(contrast(t.faint, t[back]) >= 4.5, `faint on ${back}`);
+    for (const button of ["accent", "accent-hi"]) assert.ok(contrast(t["on-accent"], t[button]) >= 4, `on-accent on ${button}`);
+  });
+
+  test(`the window and the Kafka page start in the ${name} theme's own colors`, () => {
+    // Before the page is drawn, the window shows main.go's color: another one would flash.
+    assert.deepEqual(main.match(theme.window).slice(1).map(Number), rgb(theme.app.bg));
+    for (const [mine, its] of Object.entries({ bg: "bg", panel: "panel", "panel-2": "card", raised: "raised", border: "line", text: "text", muted: "dim", accent: "accent" })) {
+      assert.equal(theme.kafka[its], theme.app[mine], `Kafka's ${its}`);
+    }
+  });
+}
+
+test("tinted accents follow the accent of the theme", () => {
+  for (const [name, selector] of [["dark", ":root {\n  color-scheme: dark"], ["light", ':root[data-theme="light"] {\n  color-scheme: light']]) {
+    const block = app.slice(app.indexOf(selector));
+    assert.equal(block.match(/--accent-rgb: ([\d, ]+);/)[1], rgb(themes[name].app.accent).join(", "));
+  }
+});

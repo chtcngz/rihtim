@@ -1,10 +1,10 @@
 /* The app's own tokens (cmd/rihtim-desktop/frontend/style.css). The desktop
    passes its theme in the address; these are the same colors without it.
    Accent means "here" or "on" and nothing else. */
-:root{color-scheme:dark;--bg:#0f1115;--panel:#151821;--line:#252b3a;--text:#e6e8ee;--dim:#abb6c9;--accent:#6aa6ff;--raised:#202534;--warn:#f5b84b;--err:#f4868f;--ok:#3ecf8e;--danger:#cf3040;--scroll:#3a4358;--fs:1;
---sans:"Segoe UI Variable","Segoe UI",Inter,system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"SF Mono",Menlo,monospace}
-:root[data-theme=light]{color-scheme:light;--bg:#f5f6f8;--panel:#fff;--line:#dcdfe6;--text:#1d2129;--dim:#5a6170;--accent:#2f6fdb;--raised:#e9ecf1;--warn:#9a5f00;--err:#b82233;--ok:#117a4b;--danger:#c22536;--scroll:#c1c7d1}
-@media(prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f5f6f8;--panel:#fff;--line:#dcdfe6;--text:#1d2129;--dim:#5a6170;--accent:#2f6fdb;--raised:#e9ecf1;--warn:#9a5f00;--err:#b82233;--ok:#117a4b;--danger:#c22536;--scroll:#c1c7d1}}
+:root{color-scheme:dark;--bg:#0b0f14;--panel:#0f141b;--card:#131a23;--line:#222c38;--line2:#2c3846;--text:#e7edf3;--dim:#9aa7b7;--accent:#b8f25c;--raised:#18212c;--warn:#f5b93d;--err:#ff8f8f;--ok:#3ddc84;--danger:#cf3040;--scroll:#2c3846;--fs:1;
+--sans:Inter,"Segoe UI Variable","Segoe UI",Inter,system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"SF Mono",Menlo,monospace}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}
+@media(prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f3f5f8;--panel:#fff;--card:#fff;--line:#e0e6ed;--line2:#c6d0dc;--text:#121821;--dim:#566373;--accent:#1a8a4a;--raised:#eaeff4;--warn:#9a5f00;--err:#c81e1e;--ok:#15803d;--danger:#c22536;--scroll:#c9d2de}}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
 html{font-size:calc(13px*var(--fs))}
 body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:1rem/1.5 var(--sans)}
@@ -144,3 +144,24 @@ code{padding:2px 7px;border-radius:4px;background:var(--raised);font:.95rem var(
 #table .head,#records summary{grid-template-columns:16px var(--offset,8ch) minmax(7ch,12ch) minmax(0,1fr);padding:0 10px}
 #table.all .head,#table.all #records summary{grid-template-columns:16px 4ch var(--offset,8ch) minmax(7ch,12ch) minmax(0,1fr)}
 #table .head>:nth-child(4),#records .when{display:none}.detail{padding-left:16px}}
+
+/* The look's shapes. Heights and row paddings stay as above: as many messages fit as before. */
+body{background:radial-gradient(900px 420px at 30% -8%,color-mix(in srgb,var(--accent) 7%,transparent),transparent 65%),var(--bg)}
+header{background:none}
+aside{background:color-mix(in srgb,var(--panel) 60%,transparent)}
+button,input,select{border-radius:9px;background-color:var(--card)}
+.icon,nav button{background:none}
+.seg>:first-child,.join>:first-child{border-radius:9px 0 0 9px}.seg>:last-child,.join>:last-child{border-radius:0 9px 9px 0}
+.seg>.on,.seg>.active{background:var(--raised)}
+#mode{padding:2px 10px;border-radius:99px;background:color-mix(in srgb,var(--ok) 11%,transparent);color:var(--ok)}
+#mode.write{background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--warn)}
+nav button{border-radius:9px}
+nav button.selected{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line2)}
+nav button.selected span+span{color:var(--accent)}
+#find{border-radius:14px;background:var(--card)}
+#window{border-radius:99px}
+#table{margin:0 0 8px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+#records summary:hover{background:var(--raised)}
+#records>details[open]>summary{background:color-mix(in srgb,var(--accent) 11%,var(--card))}
+.chart{border-radius:14px}
+dialog{border-radius:18px}

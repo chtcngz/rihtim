@@ -234,3 +234,36 @@ func TestEventPlatformExampleLoads(t *testing.T) {
 		t.Errorf("warnings: %v", c.Warnings)
 	}
 }
+
+// The data-playground example loads: every service named in rihtim.yaml is in the compose file, and
+// the published ports are not the usual ones, so it runs beside another project.
+func TestDataPlaygroundExampleLoads(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root, _ := filepath.Abs("../../examples/data-playground")
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gateway.Service != "traefik" || c.Gateway.Kind != Traefik {
+		t.Errorf("gateway: %q %q", c.Gateway.Service, c.Gateway.Kind)
+	}
+	for _, name := range []string{"postgres", "redis", "kafka", "redis-seed", "kafka-seed", "live-orders", "live-redis", "live-events", "fulfilment", "analytics", "billing"} {
+		if svc := c.Service(name); svc == nil || svc.Description == "" {
+			t.Errorf("%s: %+v", name, svc)
+		}
+	}
+	if len(c.Warnings) > 0 {
+		t.Errorf("warnings: %v", c.Warnings)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range []string{":-80}", ":-5432}", ":-6379}", ":-9092}"} {
+		if strings.Contains(string(b), port) {
+			t.Errorf("a usual port is published: %s", port)
+		}
+	}
+}

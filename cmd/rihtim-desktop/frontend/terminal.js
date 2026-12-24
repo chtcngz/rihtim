@@ -5,15 +5,15 @@
 
 // Soft colors on a dark gray, not black: easy on the eyes for hours, every ANSI color still apart.
 const TERM_THEME = {
-  background: "#14171d", foreground: "#c8ccd4", cursor: "#8fb4f0", cursorAccent: "#14171d",
-  selectionBackground: "rgba(143, 180, 240, .26)", selectionInactiveBackground: "rgba(143, 180, 240, .14)",
+  background: "#0f141b", foreground: "#c8ccd4", cursor: "#b8f25c", cursorAccent: "#0f141b",
+  selectionBackground: "rgba(184, 242, 92, .24)", selectionInactiveBackground: "rgba(184, 242, 92, .13)",
   black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
   brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
 };
 // The light theme's: dark ink on near-white; "white" is a gray there, or it would not show.
 const TERM_THEME_LIGHT = {
-  background: "#fbfbfc", foreground: "#2b313b", cursor: "#2f6fdb", cursorAccent: "#fbfbfc",
-  selectionBackground: "rgba(47, 111, 219, .20)", selectionInactiveBackground: "rgba(47, 111, 219, .10)",
+  background: "#ffffff", foreground: "#2b313b", cursor: "#1a8a4a", cursorAccent: "#ffffff",
+  selectionBackground: "rgba(26, 138, 74, .20)", selectionInactiveBackground: "rgba(26, 138, 74, .10)",
   black: "#2b313b", red: "#c4314b", green: "#1d7a3e", yellow: "#8a6100", blue: "#2160c4", magenta: "#8a3fb5", cyan: "#13707c", white: "#8a919c",
   brightBlack: "#6e7581", brightRed: "#d6455e", brightGreen: "#26914c", brightYellow: "#a07400", brightBlue: "#3274db", brightMagenta: "#9c52c7", brightCyan: "#1a8592", brightWhite: "#a3a9b3",
 };

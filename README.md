@@ -143,6 +143,7 @@ services:
 
 - [`examples/compose-sample`](examples/compose-sample) — Multi-file Compose project with Traefik, `envs/`, `imports/`, and `ymls/` (`include` and `extends`). Try `rihtim import examples/compose-sample --dry-run`.
 - [`examples/event-platform`](examples/event-platform) — 19-service Compose project behind Traefik: Kafka (+ Kafka UI), Redis, MinIO, Keycloak on Postgres, and workers that never stop writing logs (Kafka producers/consumers, Redis pub/sub, MinIO uploads, a log generator). Public images only, nothing to build: `rihtim -C examples/event-platform up`.
+- [`examples/data-playground`](examples/data-playground) — PostgreSQL, Redis and Kafka that come full of data (60,000 orders, thousands of keys of every type, 60,000 messages and a lagging consumer group), to try datacc and the Kafka screen on: `rihtim -C examples/data-playground up`.
 - [`examples/microservices`](examples/microservices) — Standalone `rihtim.yaml` example with repo-built services, IDE switching, Kafka/Postgres, and optional services.
 
 ---
