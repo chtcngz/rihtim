@@ -22,7 +22,8 @@ function screen(lang, dk = {}) {
     dk: { tab: "images", show: { containers: "all", images: "all", volumes: "all" }, containers: [], networks: [], objects: { images: [], volumes: [] }, ...dk },
   });
   for (const f of ["i18n-tr.js", "i18n.js", "dkmake.js"]) vm.runInContext(read(f), ctx);
-  for (const f of ["renderToolbar", "imageRows", "imagesHTML", "volumesHTML", "networksHTML", "age", "imageAge", "statusText"]) vm.runInContext(fnOf(f), ctx);
+  vm.runInContext("var usedNetworks = () => [];", ctx);
+  for (const f of ["netSelectHTML", "renderToolbar", "imageRows", "imagesHTML", "volumesHTML", "networksHTML", "age", "imageAge", "statusText"]) vm.runInContext(fnOf(f), ctx);
   return { ctx, bar };
 }
 
