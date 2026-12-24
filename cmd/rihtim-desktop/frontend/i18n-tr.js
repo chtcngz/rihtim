@@ -2339,7 +2339,7 @@ const I18N_TR = {
   "⚠ live copy": "⚠ canlı kopya",
   "⚠ {0} cannot reach <span class=\"mono\">{1}</span>: {2}": "⚠ {0}, <span class=\"mono\">{1}</span> adresine erişemiyor: {2}",
   "⚠ {0} running containers use this volume:": "⚠ Bu birimi çalışan {0} konteyner kullanıyor:",
-  "⚡ Too fast to read: about {0} lines a second{1}.": "⚡ Okunamayacak kadar hızlı: saniyede yaklaşık {0} satır{1}.",
+  "Too fast to read: about {0} lines a second{1}.": "Okunamayacak kadar hızlı: saniyede yaklaşık {0} satır{1}.",
   "✓ All running": "✓ Hepsi çalışıyor",
   "✓ latest": "✓ en güncel",
   "✓ ok": "✓ tamam",

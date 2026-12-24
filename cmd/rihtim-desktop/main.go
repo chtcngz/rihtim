@@ -28,10 +28,10 @@ var assets embed.FS
 //go:embed winres/icon.png
 var icon []byte
 
-// The same with thicker strokes, for the tray's 16 to 64 pixels (tray_systray.go).
+// The tray's own, in 16 to 64 pixels: its anchor takes the state's color (tray_systray.go).
 //
-//go:embed winres/icon-small.png
-var smallIcon []byte
+//go:embed winres/icon-tray.png
+var trayPNG []byte
 
 // Set by the release build.
 var version = "dev"

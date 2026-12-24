@@ -1,7 +1,8 @@
 // Run with node --test cmd/rihtim-desktop/tests/theme.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { readdirSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
 
 const app = readFileSync(require.resolve("../frontend/style.css"), "utf8");
 const kafka = readFileSync(require.resolve("../../kafka-agent/ui.css"), "utf8");
@@ -67,5 +68,15 @@ test("the terminals' cursor and selection have the accent of the dark theme", ()
     const source = readFileSync(require.resolve(`../frontend/${file}`), "utf8");
     assert.match(source, new RegExp(`cursor: "${accent}"`), file);
     assert.ok(source.includes(`selectionBackground: "rgba(${rgb(accent).join(", ")}, `), file);
+  }
+});
+
+test("the frontend draws its marks itself: Windows paints color emoji in its own colors", () => {
+  // Characters with a color form by default, such as the anchor the logo once was.
+  const emoji = /(?!\p{Regional_Indicator})\p{Emoji_Presentation}/u;
+  const dir = join(__dirname, "../frontend");
+  for (const file of readdirSync(dir).filter((f) => /\.(js|html|css)$/.test(f))) {
+    const shown = readFileSync(join(dir, file), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l));
+    assert.deepEqual(shown.filter((l) => emoji.test(l)).map((l) => l.trim().slice(0, 100)), [], file);
   }
 });

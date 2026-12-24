@@ -1538,7 +1538,7 @@ function paintRate(l) {
   const n = l.ticks.reduce((a, [, x]) => a + x, 0), out = l.ticks.reduce((a, [, , x]) => a + x, 0);
   const rate = Math.round(n / (span / 1000));
   const fast = rate >= LOG_FAST || out > 0;
-  const html = !fast ? "" : `<span>${__("⚡ Too fast to read: about {0} lines a second{1}.", rate.toLocaleString(), out ? `${__(", and {0} more were left out in the last {1} s (only a sample is shown)", out.toLocaleString(), span / 1000)}` : "")}</span>
+  const html = !fast ? "" : `<span>${__("Too fast to read: about {0} lines a second{1}.", rate.toLocaleString(), out ? `${__(", and {0} more were left out in the last {1} s (only a sample is shown)", out.toLocaleString(), span / 1000)}` : "")}</span>
     ${l.paused ? "" : `<button class="link" data-log="pause" data-box="${l.box}">${__("Pause")}</button><span class="dim">${__("or filter it.")}</span>`}`;
   if (el.classList.contains("hidden") === fast || el.innerHTML !== html) {
     el.innerHTML = html;

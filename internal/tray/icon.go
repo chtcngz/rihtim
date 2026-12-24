@@ -10,17 +10,19 @@ import (
 	"math"
 )
 
-// The app's icon (cmd/rihtim-desktop/winres/icon.png, made by icons/make.py) is the sidebar's logo: a
-// blue anchor on a dark square. The tray paints the anchor in the level's color.
-var accentColor = color.NRGBA{106, 166, 255, 255}
+// The tray's icon (cmd/rihtim-desktop/winres/icon-tray.png, made by icons/make.py) is the app's anchor,
+// blue on a dark square. The tray paints the anchor in the level's color, so its blue is never seen.
+var anchorColor = color.NRGBA{106, 166, 255, 255}
 
+// The colors of the dark theme (style.css). Idle is its --muted: neither the accent nor a state.
 var levelColors = map[Level]color.NRGBA{
-	Running: {62, 207, 142, 255}, // the app's --green
-	Warn:    {245, 184, 75, 255}, // --amber
-	Bad:     {240, 98, 109, 255}, // --red
+	Idle:    {154, 167, 183, 255},
+	Running: {61, 220, 132, 255},  // --green
+	Warn:    {245, 185, 61, 255},  // --amber
+	Bad:     {255, 107, 107, 255}, // --red
 }
 
-// Recolor is the icon with its anchor in the level's color; Idle leaves it blue.
+// Recolor is the icon with its anchor in the level's color.
 func Recolor(src image.Image, l Level) *image.NRGBA {
 	b := src.Bounds()
 	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -31,8 +33,8 @@ func Recolor(src image.Image, l Level) *image.NRGBA {
 	}
 	// How much of the anchor a pixel holds: the anchor is far bluer than it is red; the rest of the icon
 	// (its dark square) is grey. Its edge, half anchor and half square, moves halfway.
-	span := float64(accentColor.B) - float64(accentColor.R) - 16
-	shift := [3]float64{float64(to.R) - float64(accentColor.R), float64(to.G) - float64(accentColor.G), float64(to.B) - float64(accentColor.B)}
+	span := float64(anchorColor.B) - float64(anchorColor.R) - 16
+	shift := [3]float64{float64(to.R) - float64(anchorColor.R), float64(to.G) - float64(anchorColor.G), float64(to.B) - float64(anchorColor.B)}
 	for i := 0; i+3 < len(out.Pix); i += 4 {
 		t := (float64(out.Pix[i+2]) - float64(out.Pix[i]) - 16) / span
 		if t <= 0 {

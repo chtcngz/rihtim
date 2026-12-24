@@ -39,7 +39,7 @@ func newTray(a *App) trayIcon {
 	if !hasTrayHost() {
 		return nil
 	}
-	base, err := png.Decode(bytes.NewReader(smallIcon))
+	base, err := png.Decode(bytes.NewReader(trayPNG))
 	if err != nil {
 		return nil
 	}

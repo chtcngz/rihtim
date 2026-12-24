@@ -117,7 +117,7 @@ func TestTooltipFitsWindows(t *testing.T) {
 
 func appIcon(t *testing.T) image.Image {
 	t.Helper()
-	data, err := os.ReadFile("../../cmd/rihtim-desktop/winres/icon.png")
+	data, err := os.ReadFile("../../cmd/rihtim-desktop/winres/icon-tray.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +136,14 @@ func TestRecolorPaintsOnlyTheAnchor(t *testing.T) {
 	if got := run.NRGBAAt(128, 160); got != levelColors[Running] {
 		t.Fatalf("the anchor's shank is %v", got)
 	}
-	if got := idle.NRGBAAt(128, 160); got != accentColor {
-		t.Fatalf("idle leaves the anchor blue: %v", got)
+	if got := src.At(128, 160); color.NRGBAModel.Convert(got) != anchorColor {
+		t.Fatalf("the file's anchor is not the blue that is painted over: %v", got)
+	}
+	if got := idle.NRGBAAt(128, 160); got != levelColors[Idle] {
+		t.Fatalf("the idle anchor's shank is %v", got)
 	}
 	// The square around it, top and bottom of its gradient, and the transparent corner.
-	for _, p := range []image.Point{{128, 40}, {30, 30}, {0, 0}, {60, 200}, {230, 230}} {
+	for _, p := range []image.Point{{128, 20}, {30, 30}, {0, 0}, {60, 200}, {230, 230}} {
 		if run.NRGBAAt(p.X, p.Y) != idle.NRGBAAt(p.X, p.Y) {
 			t.Fatalf("%v changed: %v → %v", p, idle.NRGBAAt(p.X, p.Y), run.NRGBAAt(p.X, p.Y))
 		}

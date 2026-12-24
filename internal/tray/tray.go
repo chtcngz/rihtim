@@ -12,7 +12,7 @@ import (
 type Level int
 
 const (
-	Idle    Level = iota // nothing of the workspace runs: the icon as it is
+	Idle    Level = iota // nothing of the workspace runs: a grey anchor
 	Running              // the workspace runs: green
 	Warn                 // a container of it stopped on its own: amber
 	Bad                  // Docker does not answer: red
