@@ -4,12 +4,13 @@ const out = path.resolve('out'); fs.mkdirSync(out, { recursive: true });
 const W = n => new Promise(r => setTimeout(r, n)), lines = [];
 const log = (...a) => { console.log(...a); lines.push(a.join(' ')); fs.writeFileSync(path.join(out, 'results.txt'), lines.join('\n')); };
 const screen = n => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.SystemInformation]::VirtualScreen;$m=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($m).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size);$m.Save('${path.join(out, n + '.png')}')`]);
+const page = b => b.contexts().flatMap(c => c.pages()).find(x => x.url().includes('wails'));
 (async () => {
   const app = spawn(process.argv[2], [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' } });
   app.on('exit', c => log('exe exited', c));
-  let b; for (let i = 0; i < 40 && !b; i++) { await W(1000); b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null); }
+  let b; for (let i = 0; i < 40 && !b; i++) { await W(1000); b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null); if (b && !page(b)) { log('pages', b.contexts().flatMap(c => c.pages()).map(x => x.url()).join(' ')); await b.close(); b = null; } }
   screen('0-acilis'); if (!b) throw Error('no window');
-  const p = b.contexts()[0].pages()[0]; await W(3000);
+  const p = page(b); await W(3000);
   log('open', await p.locator('.ws-switch-btn').innerText()); screen('1-ilk');
   await p.click('.stack-actions .btn.primary');
   let ok; for (let i = 0; i < 60 && !ok; i++) { await W(5000); ok = /13\/13/.test(await p.locator('.ws-switch-btn').innerText()); }
