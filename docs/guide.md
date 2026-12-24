@@ -80,6 +80,21 @@ One-shot init containers that exit with code `0` display as **Completed** and do
 
 ---
 
+## Without a Workspace
+
+A workspace is not needed to work with what already runs in Docker. With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
+
+- **Sidebar:** Containers under their Compose project, the ones started with `docker run` under **Standalone containers**. A project with nothing running starts folded. The box above filters by name, image, project and network; `Enter` opens the first match. Hover a container or a project to start or stop it, right-click a container for its other actions.
+- **A container's page:** Logs, Terminal, Overview, Env, Mounts, Ports & networks and Labels, with its CPU, memory, networks and ports above them. PostgreSQL, Redis, Kafka and NATS open in their panels from here too. When Docker Compose makes the container again, the page follows it.
+- **A project's page:** Click its name: its containers, and their logs together.
+- **`Ctrl+K` / double `Shift`:** Finds containers, projects and what can be done to them: `web stop`, `db terminal`, a port number.
+- **Networks:** Shown beside the project, and a filter in the **Containers** toolbar. Containers are not grouped by network, since one can be in several.
+- **⚓ Make it a workspace:** On a Compose project's page and row. Opens the new workspace form filled in with the project's own folder, name and the Compose files it runs with. Nothing stops meanwhile: the workspace takes over the running containers. The first **Start all** makes them again behind the gateway; named volumes, so their data, stay. For a project started inside WSL while Rıhtım runs in Windows, or on another computer's engine, the folder has to be picked by hand.
+
+The gateway, IDE switching, Workspace Tools, snapshots and the live database backup belong to a workspace.
+
+---
+
 ## Docker Engine View
 
 The **Docker** section in the bottom-left manages the entire Docker Engine independently of workspaces:
@@ -96,6 +111,7 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 - **Container `⋯` menu:** Restart, pause, kill, files, **processes**, **changed files** (what differs from the image), **debug shell** (a helper container with tools beside one whose image has no shell; its files are under `/proc/1/root`), connect to a network, inspect and remove.
 - **Images / Volumes / Networks:** Inspect sizes, usage, re-pull, remove, and prune unused resources. Images: layers, another name (tag), push, save to and load from a `.tar`. Volumes: create one, or browse the files of any volume, used or not (`📁`, through a helper container that goes when the dialog closes). Networks: create one, connect and disconnect containers.
 - **Toolbars and rows:** each tab's toolbar has the button that makes something and, last, a `⋯` with what is seldom done or removes many at once (backup schedules, load from a file, remove unused). A row's last button is its own `⋯`, with **Inspect** and the rest.
+- **Account** (the button at the top right, on every tab): Shows who Docker is signed in as, on Docker Hub and on other registries, and signs out, changes the account or signs in again.
 - **Search:** Looks in Docker Hub and in other registries (Nexus, Harbor, `registry:2`…) together. The registries Docker is signed in to are listed by themselves; others are added by address and asked as a visitor. An empty search lists a registry's images; one that does not list them still finds an image by its whole name. **Sign in** / **Sign out** use Docker's own credential store, so every `docker` command shares the login. For a registry without TLS type `http://` before its address; pulling from it also needs `insecure-registries` in **Settings**. A password is never sent over plain HTTP except to this computer or to a registry listed there.
 - **Builds:** The builds buildx keeps, with their duration and cache use; click one for its steps, where the time went and its log. Builders can be created, picked, started, stopped and removed, and their cache cleared.
 - **Terminal:** Tabbed TTY sessions (`Ctrl+Shift+C/V`, right-click paste, copy-on-select, `Ctrl +/−` font size, `Ctrl+Tab` switch tabs) connected directly to the Docker Engine API (Windows named pipe, Unix socket, `DOCKER_HOST`, or active `docker context`).

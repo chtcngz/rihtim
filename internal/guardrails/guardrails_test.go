@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
 )
@@ -78,7 +79,11 @@ func TestAutoPruneThresholdAndExecute(t *testing.T) {
 
 	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
 	var audited string
-	mgr.SetHooks(Hooks{OnAudit: func(action, target, status, detail string) { audited = action + ":" + status }})
+	var asked []bool
+	mgr.SetHooks(Hooks{
+		OnAudit:  func(action, target, status, detail string) { audited = action + ":" + status },
+		OnNotify: func(_, _, _ string, byPerson bool) { asked = append(asked, byPerson) },
+	})
 
 	res, err := mgr.RunAutoPrune(context.Background(), false)
 	if err != nil {
@@ -89,6 +94,14 @@ func TestAutoPruneThresholdAndExecute(t *testing.T) {
 	}
 	if audited != "auto_prune:ok" {
 		t.Fatalf("expected audit hook call, got %q", audited)
+	}
+	// The one a person ran is marked, as the window shows its end itself; the scheduled one is not.
+	cfg := mgr.Config()
+	cfg.AutoPrune.Enabled, cfg.AutoPrune.LastRun = true, time.Time{}
+	mgr.cfg = cfg
+	mgr.autoPruneIfDue(context.Background())
+	if len(asked) != 2 || !asked[0] || asked[1] {
+		t.Fatalf("notices, asked for: %v, want [true false]", asked)
 	}
 }
 

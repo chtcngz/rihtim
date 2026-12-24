@@ -144,5 +144,14 @@ func SignOut(ctx context.Context, server string) error {
 	if host != HubHost {
 		args = append(args, host)
 	}
-	return dockerWithInput(ctx, "", args...)
+	if err := dockerWithInput(ctx, "", args...); err != nil {
+		return err
+	}
+	// docker logout warns and ends well when its credential store did not let go of the login.
+	for _, r := range Registries() {
+		if r.Host == host {
+			return fmt.Errorf("docker still has the login for %s: its credential store did not remove it", host)
+		}
+	}
+	return nil
 }

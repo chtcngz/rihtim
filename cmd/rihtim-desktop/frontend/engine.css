@@ -1,0 +1,39 @@
+/* Rıhtım without a workspace (engine.js): containers in the sidebar, their page and their project's.
+   Only what the shared classes (.svc, .group-title, .tabs, .btn…) do not have; colors are the theme's. */
+.no-ws .stack-actions, .no-ws .stack-actions + .tb-sep, .no-ws #nav-ws, .no-ws .nav-item[data-view="config"] { display: none; }
+
+.en-group { position: relative; padding-right: 8px; border-radius: 6px; }
+.en-group.selected { background: var(--raised); }
+.group-head.en-group .en-fold { flex: none; width: 24px; padding-right: 0; }
+.group-head.en-group .en-project { flex: 1; min-width: 0; padding-left: 0; border: 0; background: none; text-align: left; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--muted); }
+.en-project:hover, .en-group.selected .en-project { color: var(--text); }
+.en-project .gname { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.en-group .gcount { flex: none; padding-top: 8px; font-size: calc(11px * var(--fs)); color: var(--faint); font-variant-numeric: tabular-nums; }
+
+.en-row { position: relative; }
+.en-act { width: 22px; height: 22px; flex: none; opacity: 0; }
+:is(.en-row, .en-group) .en-act { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: var(--panel-2); }
+.en-group .en-act { top: calc(50% + 4px); }
+:is(.en-row, .en-group):is(:hover, :focus-within) .en-act { opacity: 1; }
+.en-row:is(:hover, :focus-within) .meta, .en-group:has(.en-act):is(:hover, :focus-within) .gcount { visibility: hidden; }
+
+.en-body .en-pad { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 24px; }
+.en-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.en-links .dom { display: inline; }
+.en-gone { margin: 14px 0; }
+.en-logbar { display: flex; align-items: center; gap: 8px; padding: 8px 24px 0; }
+.en-logbar .spacer { flex: 1; }
+
+/* The log's tools stay on one row: the filter gives way first. */
+.en-body .toolbar .log-search-box { flex: 1 1 150px; max-width: 420px; }
+.en-body .toolbar .log-search-box input { width: 100%; min-width: 0; }
+.en-body .toolbar .spacer { flex: 0 1 auto; margin-left: auto; }
+
+.en-nets { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.en-net { padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: calc(11px * var(--fs))/1.6 var(--mono); cursor: pointer; }
+.en-net:hover, .en-net.on { color: var(--text); border-color: var(--accent); }
+.grp .en-nets { margin-left: 10px; }
+
+.en-empty { max-width: 520px; margin: 12vh auto 0; padding: 0 20px; text-align: center; }
+.en-empty h2 { justify-content: center; margin: 0 0 8px; font-size: calc(17px * var(--fs)); }
+.en-empty .row { justify-content: center; margin-top: 16px; }
