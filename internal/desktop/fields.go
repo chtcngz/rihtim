@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Field is a setting of Docker Desktop that Rıhtım shows and changes.
@@ -53,42 +55,42 @@ const (
 // groups are the settings, each with Docker's default as its value.
 func groups() []Group {
 	return []Group{
-		{Name: "General", Fields: []Field{
-			{Key: "AutoStart", Kind: "bool", Label: "Start Docker when you sign in to the computer", Value: false},
-			{Key: "OpenUIOnStartupDisabled", Kind: "bool", Invert: true, Label: "Open Docker Desktop's own window when it starts", Help: "Off: the engine starts quietly, Rıhtım is the window.", Value: false},
-			{Key: "UseContainerdSnapshotter", Kind: "bool", Label: "containerd for pulling and storing images", Help: "Multi-platform images. Each store has its own images and containers: those of the other one are hidden, not deleted, until you switch back.", Value: false},
-			{Key: "UpdateHostsFile", Kind: "bool", Label: "Add the *.docker.internal names to this computer's hosts file", Value: false, where: onWindows},
-			{Key: "ExposeDockerAPIOnTCP2375", Kind: "bool", Label: "Expose the engine on tcp://localhost:2375 without TLS", Help: "For old tools that cannot use Docker's pipe.", Warn: "Any program on this computer can then control Docker, and through it the computer's files.", Value: false, where: onWindows},
+		{Name: i18n.T("General"), Fields: []Field{
+			{Key: "AutoStart", Kind: "bool", Label: i18n.T("Start Docker when you sign in to the computer"), Value: false},
+			{Key: "OpenUIOnStartupDisabled", Kind: "bool", Invert: true, Label: i18n.T("Open Docker Desktop's own window when it starts"), Help: i18n.T("Off: the engine starts quietly, Rıhtım is the window."), Value: false},
+			{Key: "UseContainerdSnapshotter", Kind: "bool", Label: i18n.T("containerd for pulling and storing images"), Help: i18n.T("Multi-platform images. Each store has its own images and containers: those of the other one are hidden, not deleted, until you switch back."), Value: false},
+			{Key: "UpdateHostsFile", Kind: "bool", Label: i18n.T("Add the *.docker.internal names to this computer's hosts file"), Value: false, where: onWindows},
+			{Key: "ExposeDockerAPIOnTCP2375", Kind: "bool", Label: i18n.T("Expose the engine on tcp://localhost:2375 without TLS"), Help: i18n.T("For old tools that cannot use Docker's pipe."), Warn: i18n.T("Any program on this computer can then control Docker, and through it the computer's files."), Value: false, where: onWindows},
 			{Key: "ExtensionsEnabled", Kind: "bool", Label: "Docker Extensions", Value: true},
-			{Key: "SbomIndexing", Kind: "bool", Label: "Index images for Docker Scout in the background", Value: true},
-			{Key: "AutoDownloadUpdates", Kind: "bool", Label: "Download Docker Desktop's updates by itself", Value: false},
-			{Key: "AnalyticsEnabled", Kind: "bool", Label: "Send usage statistics to Docker", Value: true},
+			{Key: "SbomIndexing", Kind: "bool", Label: i18n.T("Index images for Docker Scout in the background"), Value: true},
+			{Key: "AutoDownloadUpdates", Kind: "bool", Label: i18n.T("Download Docker Desktop's updates by itself"), Value: false},
+			{Key: "AnalyticsEnabled", Kind: "bool", Label: i18n.T("Send usage statistics to Docker"), Value: true},
 		}},
-		{Name: "Resources", Fields: []Field{
-			{Key: "Cpus", Kind: "int", Label: "CPUs", Min: 1, Max: 1024, Value: int64(0), where: onVM},
-			{Key: "MemoryMiB", Kind: "int", Label: "Memory", Unit: "MB", Min: 1024, Max: 4 << 20, Value: int64(0), where: onVM},
-			{Key: "SwapMiB", Kind: "int", Label: "Swap", Unit: "MB", Min: 0, Max: 1 << 20, Value: int64(1024), where: onVM},
-			{Key: "DiskSizeMiB", Kind: "int", Label: "Disk limit", Unit: "MB", Min: 8192, Max: 64 << 20, Help: "It can be raised here; Docker deletes its disk image, with everything in it, to make it smaller.", Value: int64(0), where: onVM},
-			{Key: "UseResourceSaver", Kind: "bool", Label: "Resource Saver: give CPU and memory back while no container runs", Value: true},
-			{Key: "AutoPauseTimeoutSeconds", Kind: "int", Label: "Resource Saver starts after", Unit: "seconds without a container", Min: 30, Max: 86400, Value: int64(300)},
+		{Name: i18n.T("Resources"), Fields: []Field{
+			{Key: "Cpus", Kind: "int", Label: i18n.T("CPUs"), Min: 1, Max: 1024, Value: int64(0), where: onVM},
+			{Key: "MemoryMiB", Kind: "int", Label: i18n.T("Memory"), Unit: "MB", Min: 1024, Max: 4 << 20, Value: int64(0), where: onVM},
+			{Key: "SwapMiB", Kind: "int", Label: i18n.T("Swap"), Unit: "MB", Min: 0, Max: 1 << 20, Value: int64(1024), where: onVM},
+			{Key: "DiskSizeMiB", Kind: "int", Label: i18n.T("Disk limit"), Unit: "MB", Min: 8192, Max: 64 << 20, Help: i18n.T("It can be raised here; Docker deletes its disk image, with everything in it, to make it smaller."), Value: int64(0), where: onVM},
+			{Key: "UseResourceSaver", Kind: "bool", Label: i18n.T("Resource Saver: give CPU and memory back while no container runs"), Value: true},
+			{Key: "AutoPauseTimeoutSeconds", Kind: "int", Label: i18n.T("Resource Saver starts after"), Unit: i18n.T("seconds without a container"), Min: 30, Max: 86400, Value: int64(300)},
 		}},
-		{Name: "Network", Fields: []Field{
-			{Key: "HostNetworkingEnabled", Kind: "bool", Label: "Host networking (network_mode: host)", Help: "Docker wants you signed in to it for this.", Value: false},
-			{Key: "VpnkitCIDR", Kind: "text", Label: "Docker's own subnet", Help: "Change it when it clashes with your network or VPN.", Value: "192.168.65.0/24", check: checkCIDR},
-			{Key: "ProxyHTTPMode", Kind: "choice", Label: "Proxy for pulling images", Value: "system", Options: []Option{{"system", "the system's"}, {"manual", "the ones below"}}},
-			{Key: "OverrideProxyHTTP", Kind: "text", Label: "HTTP proxy", Value: "", check: checkProxy},
-			{Key: "OverrideProxyHTTPS", Kind: "text", Label: "HTTPS proxy", Value: "", check: checkProxy},
-			{Key: "OverrideProxyExclude", Kind: "text", Label: "No proxy for", Help: "Hosts and domains, with commas between them.", Value: ""},
+		{Name: i18n.T("Network"), Fields: []Field{
+			{Key: "HostNetworkingEnabled", Kind: "bool", Label: i18n.T("Host networking (network_mode: host)"), Help: i18n.T("Docker wants you signed in to it for this."), Value: false},
+			{Key: "VpnkitCIDR", Kind: "text", Label: i18n.T("Docker's own subnet"), Help: i18n.T("Change it when it clashes with your network or VPN."), Value: "192.168.65.0/24", check: checkCIDR},
+			{Key: "ProxyHTTPMode", Kind: "choice", Label: i18n.T("Proxy for pulling images"), Value: "system", Options: []Option{{"system", i18n.T("the system's")}, {"manual", i18n.T("the ones below")}}},
+			{Key: "OverrideProxyHTTP", Kind: "text", Label: i18n.T("HTTP proxy"), Value: "", check: checkProxy},
+			{Key: "OverrideProxyHTTPS", Kind: "text", Label: i18n.T("HTTPS proxy"), Value: "", check: checkProxy},
+			{Key: "OverrideProxyExclude", Kind: "text", Label: i18n.T("No proxy for"), Help: i18n.T("Hosts and domains, with commas between them."), Value: ""},
 		}},
 		{Name: "Kubernetes", Fields: []Field{
-			{Key: "KubernetesEnabled", Kind: "bool", Label: "Run a Kubernetes cluster in Docker", Help: "The first start downloads its images and takes a few minutes.", Value: false},
-			{Key: "ShowKubernetesSystemContainers", Kind: "bool", Label: "Show its system containers", Value: false},
+			{Key: "KubernetesEnabled", Kind: "bool", Label: i18n.T("Run a Kubernetes cluster in Docker"), Help: i18n.T("The first start downloads its images and takes a few minutes."), Value: false},
+			{Key: "ShowKubernetesSystemContainers", Kind: "bool", Label: i18n.T("Show its system containers"), Value: false},
 		}},
-		{Name: "Docker's notifications", Fields: []Field{
-			{Key: "ShowGeneralNotifications", Kind: "bool", Label: "Status updates", Value: true},
-			{Key: "ShowAnnouncementNotifications", Kind: "bool", Label: "Announcements", Value: true},
-			{Key: "ShowSurveyNotifications", Kind: "bool", Label: "Surveys", Value: true},
-			{Key: "ShowPromotionalNotifications", Kind: "bool", Label: "Promotions", Value: true},
+		{Name: i18n.T("Docker's notifications"), Fields: []Field{
+			{Key: "ShowGeneralNotifications", Kind: "bool", Label: i18n.T("Status updates"), Value: true},
+			{Key: "ShowAnnouncementNotifications", Kind: "bool", Label: i18n.T("Announcements"), Value: true},
+			{Key: "ShowSurveyNotifications", Kind: "bool", Label: i18n.T("Surveys"), Value: true},
+			{Key: "ShowPromotionalNotifications", Kind: "bool", Label: i18n.T("Promotions"), Value: true},
 			{Key: "ScoutNotificationPopupsEnabled", Kind: "bool", Label: "Docker Scout", Value: true},
 		}},
 	}

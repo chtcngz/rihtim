@@ -164,7 +164,7 @@ function paintFilesModal(host) {
 
 function paintCfState() {
   const el = $("#cf-state"), f = dk.files;
-  if (el && f) el.innerHTML = f.info && !f.info.running ? `<span class="tag" title="Its files are read from the engine's archive of it">${__("not running")}</span>` : "";
+  if (el && f) el.innerHTML = f.info && !f.info.running ? `<span class="tag" title="${__("Its files are read from the engine's archive of it")}">${__("not running")}</span>` : "";
 }
 
 // The folder's path: each part opens; a click beside them (or Ctrl+L) types one.
@@ -220,7 +220,7 @@ function paintCfRows() {
       ${cfIcon(e)}<span class="n">${esc(e.name)}${e.link ? `<span class="hint"> → ${esc(e.link)}</span>` : ""}${m ? " " + cfMountTag(m) : ""}</span>
       <span class="cf-acts">
         <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? __("Download as a .tar…") : __("Download…")}">${IC.download}</button>
-        <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="Remove"` : `disabled title="${noRm}"`}>${IC.trash}</button>
+        <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="${__("Remove")}"` : `disabled title="${noRm}"`}>${IC.trash}</button>
       </span>
       <span class="sz">${e.kind === "file" ? bytes(e.size) : ""}</span>
       <span class="mt">${cfTime(e.mtime)}</span>

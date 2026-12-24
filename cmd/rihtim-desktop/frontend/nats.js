@@ -121,7 +121,7 @@ function renderNATS(main, reset = false) {
     <div class="scroll"><div class="nats-panel">
     <section class="ns-workbench"></section>
     <details class="ns-quick"><summary>${__("Quick local read")}</summary>
-    <form><label>127.0.0.1:<input type="number" aria-label="NATS port" min="1" max="65535" required value="4222"></label>
+    <form><label>127.0.0.1:<input type="number" aria-label="${__("NATS port")}" min="1" max="65535" required value="4222"></label>
     <button type="submit" class="btn">${__("Read streams")}</button></form>
     <p class="ns-hint">${__("Lists the streams once, without signing in or keeping a connection.")}</p>
     <div class="nats-result" aria-live="polite"></div></details></div></div>`;

@@ -592,7 +592,7 @@ function grpStates(items) {
   const stopped = items.length - run - n.fail - n.done - paused;
   return (should ? `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}">${__("{0}/{1} running", run, should)}</span>` : "")
     + (paused ? `<span class="st-badge warn">${__("{0} paused", paused)}</span>` : "")
-    + (n.done ? `<span class="st-badge done" title="One-shot jobs that ran and exited with 0">${__("{0} completed", n.done)}</span>` : "")
+    + (n.done ? `<span class="st-badge done" title="${__("One-shot jobs that ran and exited with 0")}">${__("{0} completed", n.done)}</span>` : "")
     + (n.fail ? `<span class="st-badge fail">${__("{0} failed", n.fail)}</span>` : "")
     + (stopped > 0 && run ? `<span class="st-badge stop">${__("{0} stopped", stopped)}</span>` : "");
 }
@@ -1287,7 +1287,7 @@ async function removeProject(project, count) {
   try {
     const res = await api().DockerRemoveProject(project);
     const n = (res.containers || []).length, nets = (res.networks || []).length;
-    toast(`${__("{0} removed", project)}`, `${__("{0} container", n)}${n === 1 ? "" : "s"}${nets ? `${__(", {0} network", nets)}${nets === 1 ? "" : "s"}` : ""}`);
+    toast(`${__("{0} removed", project)}`, `${n === 1 ? __("{0} container", 1) : __("{0} containers", n)}${nets ? (nets === 1 ? __(", {0} network", 1) : __(", {0} networks", nets)) : ""}`);
   } catch (e) {
     toast(`${__("Could not remove all of {0}", project)}`, String(e), "error");
   }

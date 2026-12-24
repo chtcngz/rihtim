@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
@@ -105,7 +106,7 @@ func BaseTraefik(c *config.Config) (TraefikPlan, error) {
 		logs["level"] = "INFO"
 	}
 	if path, _ := getCI(logs, "filePath").(string); path != "" {
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("gateway: Traefik writes its log to %s in its container (log.filePath), not to its output: the Logs tab cannot show it", path))
+		plan.Warnings = append(plan.Warnings, i18n.F("gateway: Traefik writes its log to %s in its container (log.filePath), not to its output: the Logs tab cannot show it", path))
 	}
 
 	providers := childMap(static, "providers")
@@ -119,7 +120,7 @@ func BaseTraefik(c *config.Config) (TraefikPlan, error) {
 			if host := hostPathOf(c, path); host != "" {
 				plan.UserDynamic = host
 			} else {
-				plan.Warnings = append(plan.Warnings, fmt.Sprintf("gateway: the file provider's %s is not mounted from the workspace (gateway.compose.volumes); its routes are left out", path))
+				plan.Warnings = append(plan.Warnings, i18n.F("gateway: the file provider's %s is not mounted from the workspace (gateway.compose.volumes); its routes are left out", path))
 			}
 		}
 		deleteCI(providers, "file")

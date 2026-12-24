@@ -545,8 +545,8 @@ function gtFindPaint(sel = 0) {
   const n = g.rows.length, out = r.matches.length - n;
   const files = new Set(g.rows.map((row) => row.m.path)).size;
   g.back.querySelector(".gt-count").textContent = n || out
-    ? `${r.truncated ? "over " : ""}${__("{0} match{1} in {2}{3} file", n, n === 1 ? "" : "es", files, r.truncated ? "+" : "")}${files === 1 ? "" : "s"}${out ? ` ${__("· {0} left out", out)}` : ""}`
-    : `${__("no match in {0} file", r.searched)}${r.searched === 1 ? "" : "s"}`;
+    ? `${r.truncated ? __("over {0} matches in {1}+ files", n, files) : __("{0} match{1} in {2} file{3}", n, n === 1 ? "" : "es", files, files === 1 ? "" : "s")}${out ? ` ${__("· {0} left out", out)}` : ""}`
+    : (r.searched === 1 ? __("no match in {0} file", 1) : __("no match in {0} files", r.searched));
   g.sel = Math.max(0, Math.min(sel, n - 1));
   const list = g.back.querySelector(".gt-list");
   list.innerHTML = n

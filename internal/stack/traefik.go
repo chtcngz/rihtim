@@ -16,6 +16,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
@@ -165,12 +166,12 @@ func missingMiddlewares(info *TraefikInfo) {
 		}
 		if !known[name] && !seen[name+user] {
 			seen[name+user] = true
-			info.Warnings = append(info.Warnings, fmt.Sprintf("%s uses the middleware %s, which is defined nowhere: Traefik turns off the routers using it", user, name))
+			info.Warnings = append(info.Warnings, i18n.F("%s uses the middleware %s, which is defined nowhere: Traefik turns off the routers using it", user, name))
 		}
 	}
 	for _, r := range info.Routes {
 		for _, m := range r.Middlewares {
-			check(m, "The route "+r.Route+" ("+r.Service+")")
+			check(m, i18n.F("The route %s (%s)", r.Route, r.Service))
 		}
 	}
 	for _, m := range info.Middlewares {
@@ -178,7 +179,7 @@ func missingMiddlewares(info *TraefikInfo) {
 			continue
 		}
 		for _, member := range chainMembers(m) {
-			check(member, "The chain "+m.Name)
+			check(member, i18n.F("The chain %s", m.Name))
 		}
 	}
 }
@@ -205,7 +206,7 @@ func certificate(c *config.Config, file string, isDefault bool) Certificate {
 	cert := Certificate{File: file, Default: isDefault}
 	path := generate.HostPathOf(c, file)
 	if path == "" {
-		cert.Error = "not mounted from the workspace (gateway.compose.volumes)"
+		cert.Error = i18n.T("not mounted from the workspace (gateway.compose.volumes)")
 		return cert
 	}
 	cert.Rel = relOf(c.Root, path)
@@ -218,7 +219,7 @@ func certificate(c *config.Config, file string, isDefault bool) Certificate {
 		var block *pem.Block
 		block, data = pem.Decode(data)
 		if block == nil {
-			cert.Error = "no certificate in it (PEM)"
+			cert.Error = i18n.T("no certificate in it (PEM)")
 			return cert
 		}
 		if block.Type != "CERTIFICATE" {
@@ -323,27 +324,27 @@ func describeMiddleware(typ string, conf map[string]any) string {
 	}
 	permanent := ""
 	if str("permanent") == "true" {
-		permanent = " (permanent)"
+		permanent = i18n.T(" (permanent)")
 	}
 	switch strings.ToLower(typ) {
 	case "stripprefix":
-		return "strips " + strings.Join(strs(ci(conf, "prefixes")), " or ") + " from the path"
+		return i18n.F("strips %s from the path", strings.Join(strs(ci(conf, "prefixes")), i18n.T(" or ")))
 	case "stripprefixregex":
-		return "strips what matches " + strings.Join(strs(ci(conf, "regex")), " or ") + " from the path"
+		return i18n.F("strips what matches %s from the path", strings.Join(strs(ci(conf, "regex")), i18n.T(" or ")))
 	case "addprefix":
-		return "puts " + str("prefix") + " before the path"
+		return i18n.F("puts %s before the path", str("prefix"))
 	case "replacepath":
-		return "the path becomes " + str("path")
+		return i18n.F("the path becomes %s", str("path"))
 	case "replacepathregex":
-		return "a path matching " + str("regex") + " becomes " + str("replacement")
+		return i18n.F("a path matching %s becomes %s", str("regex"), str("replacement"))
 	case "redirectregex":
-		return "redirects a URL matching " + str("regex") + " to " + str("replacement") + permanent
+		return i18n.F("redirects a URL matching %s to %s", str("regex"), str("replacement")) + permanent
 	case "redirectscheme":
 		to := str("scheme")
 		if p := str("port"); p != "" {
-			to += ", port " + p
+			to += i18n.F(", port %s", p)
 		}
-		return "redirects to " + to + permanent
+		return i18n.F("redirects to %s", to) + permanent
 	case "chain":
 		return strings.Join(strs(ci(conf, "middlewares")), " → ")
 	case "headers":
@@ -352,31 +353,31 @@ func describeMiddleware(typ string, conf map[string]any) string {
 			for _, k := range sortedKeys(h) {
 				parts = append(parts, fmt.Sprintf("%s: %v", k, h[k]))
 			}
-			return "sets the request's " + strings.Join(parts, ", ")
+			return i18n.F("sets the request's %s", strings.Join(parts, ", "))
 		}
 		if h, ok := ci(conf, "customResponseHeaders").(map[string]any); ok {
 			for _, k := range sortedKeys(h) {
 				parts = append(parts, fmt.Sprintf("%s: %v", k, h[k]))
 			}
-			return "sets the response's " + strings.Join(parts, ", ")
+			return i18n.F("sets the response's %s", strings.Join(parts, ", "))
 		}
-		return "sets headers"
+		return i18n.T("sets headers")
 	case "ipwhitelist", "ipallowlist":
-		return "lets in only " + strings.Join(strs(ci(conf, "sourceRange")), ", ")
+		return i18n.F("lets in only %s", strings.Join(strs(ci(conf, "sourceRange")), ", "))
 	case "basicauth", "digestauth":
-		return "asks for a user name and password"
+		return i18n.T("asks for a user name and password")
 	case "forwardauth":
-		return "asks " + str("address") + " whether to let the request in"
+		return i18n.F("asks %s whether to let the request in", str("address"))
 	case "ratelimit":
-		return "limits the rate (average " + str("average") + ")"
+		return i18n.F("limits the rate (average %s)", str("average"))
 	case "compress":
-		return "compresses responses"
+		return i18n.T("compresses responses")
 	case "retry":
-		return "retries a failed request (" + str("attempts") + " times)"
+		return i18n.F("retries a failed request (%s times)", str("attempts"))
 	case "buffering":
-		return "buffers requests"
+		return i18n.T("buffers requests")
 	case "circuitbreaker":
-		return "stops sending when " + str("expression")
+		return i18n.F("stops sending when %s", str("expression"))
 	}
 	return typ
 }
@@ -455,7 +456,7 @@ func (s *Stack) Trace(info TraefikInfo, raw string) (Trace, error) {
 		}
 	}
 	if svc == nil {
-		t.Error = "No route of Rıhtım takes " + path + ": a router of the labels or the files may (Routers in Traefik below)."
+		t.Error = i18n.F("No route of Rıhtım takes %s: a router of the labels or the files may (Routers in Traefik below).", path)
 		return t, nil
 	}
 	t.Service, t.Route = svc.Name, svc.Route
@@ -468,10 +469,10 @@ func (s *Stack) Trace(info TraefikInfo, raw string) (Trace, error) {
 	if !strings.Contains(t.URL, "://") {
 		u.Scheme = map[bool]string{true: "https", false: "http"}[tls]
 	}
-	t.Steps = append(t.Steps, TraceStep{What: "route " + svc.Route, Does: "PathPrefix(`" + svc.Route + "`) → " + svc.Name, Path: path, Effect: "same"})
+	t.Steps = append(t.Steps, TraceStep{What: i18n.F("route %s", svc.Route), Does: "PathPrefix(`" + svc.Route + "`) → " + svc.Name, Path: path, Effect: "same"})
 	if svc.Strips() && svc.Route != "/" {
 		next := ensureSlash(strings.TrimPrefix(path, svc.Route))
-		t.Steps = append(t.Steps, TraceStep{What: "strip " + svc.Route, Does: "the route's prefix strip", Path: next, Effect: effectOf(path, next)})
+		t.Steps = append(t.Steps, TraceStep{What: i18n.F("strip %s", svc.Route), Does: i18n.T("the route's prefix strip"), Path: next, Effect: effectOf(path, next)})
 		path = next
 	}
 	defs := map[string]Middleware{}
@@ -486,12 +487,12 @@ func (s *Stack) Trace(info TraefikInfo, raw string) (Trace, error) {
 		}
 		m, ok := defs[name]
 		if !ok {
-			t.Steps = append(t.Steps, TraceStep{What: name, Path: path, Effect: "stop", Note: "defined nowhere: Traefik turns the router off (404)"})
+			t.Steps = append(t.Steps, TraceStep{What: name, Path: path, Effect: "stop", Note: i18n.T("defined nowhere: Traefik turns the router off (404)")})
 			ended = true
 			return
 		}
 		if strings.EqualFold(m.Type, "chain") {
-			t.Steps = append(t.Steps, TraceStep{What: name, Does: m.Does, Path: path, Effect: "note", Note: "a chain"})
+			t.Steps = append(t.Steps, TraceStep{What: name, Does: m.Does, Path: path, Effect: "note", Note: i18n.T("a chain")})
 			for _, member := range chainMembers(m) {
 				run(member, depth+1)
 			}
@@ -550,7 +551,7 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 	compile := func(expr string) (*regexp.Regexp, string) {
 		re, err := regexp.Compile(expr)
 		if err != nil {
-			return nil, "its regex does not compile: " + err.Error()
+			return nil, i18n.F("its regex does not compile: %v", err)
 		}
 		return re, ""
 	}
@@ -562,7 +563,7 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 				return next, "changed", ""
 			}
 		}
-		return path, "same", "no prefix of it matches"
+		return path, "same", i18n.T("no prefix of it matches")
 	case "stripprefixregex":
 		for _, expr := range strs(ci(conf, "regex")) {
 			re, bad := compile(expr)
@@ -573,7 +574,7 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 				return ensureSlash(path[loc[1]:]), "changed", ""
 			}
 		}
-		return path, "same", "its regex does not match"
+		return path, "same", i18n.T("its regex does not match")
 	case "addprefix":
 		return str("prefix") + path, "changed", ""
 	case "replacepath":
@@ -584,7 +585,7 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 			return path, "note", bad
 		}
 		if !re.MatchString(path) {
-			return path, "same", "its regex does not match"
+			return path, "same", i18n.T("its regex does not match")
 		}
 		next := re.ReplaceAllString(path, str("replacement"))
 		return next, effectOf(path, next), ""
@@ -595,9 +596,9 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 		}
 		full := u.String()
 		if !re.MatchString(full) {
-			return path, "same", "its regex does not match"
+			return path, "same", i18n.T("its regex does not match")
 		}
-		return path, "stop", "redirects to " + re.ReplaceAllString(full, str("replacement"))
+		return path, "stop", i18n.F("redirects to %s", re.ReplaceAllString(full, str("replacement")))
 	case "redirectscheme":
 		// As Traefik: a redirect unless both the scheme and the port are already the target's (no
 		// port given: the scheme's own, 443 for https).
@@ -615,7 +616,7 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 			have = ""
 		}
 		if strings.EqualFold(scheme, u.Scheme) && port == have {
-			return path, "same", "the request is " + scheme + "://" + u.Host + " already"
+			return path, "same", i18n.F("the request is %s already", scheme+"://"+u.Host)
 		}
 		to := scheme + "://" + u.Hostname()
 		if port != "" {
@@ -625,17 +626,17 @@ func applyMiddleware(m Middleware, path string, u *url.URL) (string, string, str
 		if u.RawQuery != "" {
 			to += "?" + u.RawQuery
 		}
-		note := "redirects to " + to
+		note := i18n.F("redirects to %s", to)
 		if strings.EqualFold(scheme, u.Scheme) {
-			note += " (the port differs: give the middleware port: " + have + ", or publish the entry point on " + map[bool]string{true: "443", false: "80"}[scheme == "https"] + ")"
+			note += i18n.F(" (the port differs: give the middleware port: %s, or publish the entry point on %s)", have, map[bool]string{true: "443", false: "80"}[scheme == "https"])
 		}
 		return path, "stop", note
 	case "ipwhitelist", "ipallowlist":
-		return path, "note", "lets in only " + strings.Join(strs(ci(conf, "sourceRange")), ", ") + ": from your browser the request comes from Docker's own address, which may not be among them"
+		return path, "note", i18n.F("lets in only %s: from your browser the request comes from Docker's own address, which may not be among them", strings.Join(strs(ci(conf, "sourceRange")), ", "))
 	case "headers":
 		return path, "note", m.Does
 	case "basicauth", "digestauth", "forwardauth":
 		return path, "note", m.Does
 	}
-	return path, "note", "not followed here (" + m.Type + ")"
+	return path, "note", i18n.F("not followed here (%s)", m.Type)
 }
