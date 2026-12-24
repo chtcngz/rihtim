@@ -414,3 +414,20 @@ func TestDiskAndSharesNeedDockerDesktop(t *testing.T) {
 		t.Error("no Docker at all")
 	}
 }
+
+func TestRemovePickedImagesFromTheWindow(t *testing.T) {
+	a, asked := engineApp(t, map[string]reply{
+		"GET /system/df":       {200, `{"Images":[{"Id":"a","RepoTags":["web:1"],"Size":5},{"Id":"b","RepoTags":["db:1"],"Size":5,"Containers":1}]}`},
+		"DELETE /images/web:1": {200, `[]`},
+	})
+	res, err := a.DockerRemoveImages([]string{"a", "b"})
+	if err != nil || res.Removed != 1 || len(res.Kept) != 1 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if got := asked(); !strings.Contains(got, "DELETE /images/web:1") || strings.Contains(got, "db:1") || strings.Contains(got, "prune") {
+		t.Errorf("asked %s", got)
+	}
+	if l := a.audit.List(1, audit.Filter{Action: "prune"}); len(l) != 1 || l[0].Target != "images-picked" || !strings.Contains(l[0].Detail, "1 kept") {
+		t.Errorf("activity: %+v", l)
+	}
+}

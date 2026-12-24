@@ -1132,6 +1132,11 @@ func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 		if len(im.RepoTags) > 1 {
 			obj.Images[len(obj.Images)-1].Tags = im.RepoTags
 		}
+		for _, d := range im.RepoDigests {
+			if !strings.HasPrefix(d, "<none>") {
+				obj.Images[len(obj.Images)-1].Digests = append(obj.Images[len(obj.Images)-1].Digests, d)
+			}
+		}
 	}
 	if raw.LayersSize > 0 {
 		imgTotal = raw.LayersSize

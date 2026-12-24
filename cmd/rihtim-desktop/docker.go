@@ -218,6 +218,35 @@ func (a *App) DockerPrune(what string) (string, error) {
 	return out, nil
 }
 
+// DockerRemoveImages removes the images picked in the clean-up preview, those no container uses
+// (docker.RemoveUnusedImages), and tells which stayed and why.
+func (a *App) DockerRemoveImages(ids []string) (docker.ImageCleanup, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return docker.ImageCleanup{}, busy
+	}
+	defer done()
+	started := time.Now()
+	ctx, cancel := a.withTimeout(10 * time.Minute)
+	defer cancel()
+	defer func() {
+		a.watcher.poke()
+		if a.collector != nil {
+			a.collector.InvalidateDiskCache()
+		}
+	}()
+	res, err := docker.RemoveUnusedImages(ctx, ids)
+	status, detail := "ok", fmt.Sprintf("Removed %d images, freed %s", res.Removed, docker.FormatBytes(res.Freed))
+	if len(res.Kept) > 0 {
+		detail += fmt.Sprintf(", %d kept", len(res.Kept))
+	}
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("prune", "images-picked", status, time.Since(started), detail)
+	return res, err
+}
+
 // DockerImageMeta inspects the images the containers run: when each was built, the digests it was
 // pulled by.
 func (a *App) DockerImageMeta(refs []string) map[string]docker.ImageMeta {

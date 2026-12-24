@@ -1334,11 +1334,15 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .ql-group.down .ql-ghead b { color: var(--muted); }
 
 /* The clean-up preview: what a prune removes, before it does. */
+.dk-disk .stack-bar + b { white-space: nowrap; }
+.dk-disk .stack-bar { min-width: 20px; }
 .modal.pv-modal { width: 640px; }
 .pv-sec + .pv-sec { margin-top: 10px; }
 .pv-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .pv-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
 .pv-row { display: grid; grid-template-columns: minmax(120px, auto) 1fr auto; gap: 10px; align-items: center; padding: 3px 10px; font-size: calc(12px * var(--fs)); }
+.pv-row.pick { grid-template-columns: auto minmax(120px, auto) 1fr auto; cursor: pointer; }
+.pv-row.pick .mono.selectable { overflow-wrap: anywhere; }
 .pv-row + .pv-row { border-top: 1px solid rgba(var(--ink), .05); }
 .pv-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
