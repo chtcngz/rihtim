@@ -1301,11 +1301,11 @@ async function removeProject(project, count) {
 // imagesRemoved tells what became of the images picked: how many went, and which stayed and why.
 function imagesRemoved(res) {
   const kept = res.kept || [];
-  const done = __("{0} images removed, {1} freed", res.removed, bytes(res.freed))
+  const done = (res.removed === 1 ? __("1 image removed, {0} freed", bytes(res.freed)) : __("{0} images removed, {1} freed", res.removed, bytes(res.freed)))
     + (res.inCache > 0 ? ` · ${__("{0} is still in the build cache: clear it to free that too", bytes(res.inCache))}` : "");
   if (!kept.length) return toast(__("Done"), done);
   const why = kept.slice(0, 3).map((k) => `${k.name}: ${k.inUse ? __("a container uses it now") : k.reason}`).join(" · ");
-  toast(__("{0} images stayed", kept.length), `${done} · ${why}${kept.length > 3 ? ` · ${__("+{0} more", kept.length - 3)}` : ""}`, "error");
+  toast(kept.length === 1 ? __("1 image stayed") : __("{0} images stayed", kept.length), `${done} · ${why}${kept.length > 3 ? ` · ${__("+{0} more", kept.length - 3)}` : ""}`, "error");
 }
 
 async function prune(what) {
