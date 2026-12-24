@@ -1650,6 +1650,8 @@ func (a *App) PlanDeleteWorkspace(root string) (WorkspaceDeletion, error) {
 	if s, err := snapshot.For(d.Root); err == nil {
 		list, _ := s.List()
 		plan.Snapshots = len(list)
+		backups, _ := s.ListBackups()
+		plan.DatabaseBackups = len(backups)
 	}
 	return plan, nil
 }
@@ -1661,8 +1663,9 @@ type WorkspaceDeletion struct {
 	Open bool `json:"open"`
 	// Its running containers: stopped first.
 	Running []string `json:"running"`
-	// How many snapshots it has: deleted with it.
-	Snapshots int `json:"snapshots"`
+	// How many snapshots and backups of its databases it has: deleted with it.
+	Snapshots       int `json:"snapshots"`
+	DatabaseBackups int `json:"databaseBackups"`
 }
 
 // isOpen tells whether root is the open workspace.

@@ -2784,6 +2784,7 @@ async function deleteWorkspace(root) {
     lines.push(__("• Its backup jobs (backup files already made are kept)"));
   }
   if (plan.snapshots) lines.push(__("• Its {0} snapshots, with the data in them", plan.snapshots));
+  if (plan.databaseBackups) lines.push(__("• Its {0} database backups", plan.databaseBackups));
   lines.push(__("• Its place in the workspaces list"));
   let msg = (first.length ? first.join("\n") + __("\n\nThen deleted:\n") : "") + lines.join("\n");
   if (plan.sharedWith) msg += `${__("\n\nIts containers and volumes are kept: {0} runs the same compose project.", plan.sharedWith)}`;

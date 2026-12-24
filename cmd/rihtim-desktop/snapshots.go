@@ -11,8 +11,10 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -28,6 +30,7 @@ const (
 	titleRestore = "Restore a snapshot"
 	titleCopy    = "Open a snapshot as a new workspace"
 	titleRecover = "Bring back the data from before the restore"
+	titleBackUp  = "Back up a running database"
 )
 
 const (
@@ -126,7 +129,7 @@ func (a *App) keepOpen() bool {
 	// Not from within the window's own event.
 	go func() {
 		wakeWindow(a)
-		emit(a.ctx, "snapshot:quit", map[string]any{"task": id, "restore": title == titleRestore, "recover": title == titleRecover})
+		emit(a.ctx, "snapshot:quit", map[string]any{"task": id, "restore": title == titleRestore, "recover": title == titleRecover, "backup": title == titleBackUp})
 	}()
 	return true
 }
@@ -161,7 +164,13 @@ type Snapshots struct {
 	Variant     bool
 	// Made is the workspace the last copy made.
 	Made string
+	// Databases are the running ones that can be backed up without stopping them, Backups those made.
+	Databases []RunningDatabase
+	Backups   []snapshot.Backup
 }
+
+// RunningDatabase is a container of the workspace that runs a PostgreSQL or a Redis.
+type RunningDatabase struct{ ID, Name, Service, Kind string }
 
 func (a *App) snapshotsOf(root string) (*stack.Stack, snapshot.Store, error) {
 	s, err := a.current()
@@ -188,8 +197,12 @@ func (a *App) Snapshots(root string) (Snapshots, error) {
 	if errors.As(snapshot.Pending(root), &p) && !p.Running {
 		v.Interrupted = &p.Started
 	}
+	if v.Backups, err = store.ListBackups(); err != nil {
+		return v, err
+	}
 	if c, _, err := s.Load(); err == nil {
 		v.Variant = c.IsVariant()
+		v.Databases = a.runningDatabases(c.Project)
 	}
 	a.mu.Lock()
 	v.Task, v.Title, v.Made = a.snaps.task, a.snaps.title, a.snaps.made
@@ -206,6 +219,8 @@ type SnapshotStep struct {
 // stepText is a phase in a task's log.
 func stepText(s snapshot.Step) string {
 	switch s.Phase {
+	case "dump":
+		return i18n.F("Backing up %s", s.Volume)
 	case "archive":
 		return i18n.F("Saving %s", s.Volume)
 	case "check":
@@ -522,5 +537,99 @@ func (a *App) ShowSnapshot(root, id string) error {
 		return err
 	}
 	a.RevealPath(store.Folder(id))
+	return nil
+}
+
+// --- backups of a running database -----------------------------------------------------------------------
+
+// runningDatabases are the project's PostgreSQL and Redis containers; none where Docker does not answer.
+func (a *App) runningDatabases(project string) []RunningDatabase {
+	found := []RunningDatabase{}
+	cl := a.contexts.ActiveClient()
+	if cl == nil {
+		return found
+	}
+	ctx, cancel := a.withTimeout(5 * time.Second)
+	defer cancel()
+	list, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"label": {"com.docker.compose.project=" + project}})
+	if err != nil {
+		return found
+	}
+	for _, c := range list {
+		kind := explorer.DetectType(explorer.Providers(), explorer.TargetOfListed(c))
+		if c.State == "running" && (kind == "postgres" || kind == "redis") {
+			found = append(found, RunningDatabase{c.ID, c.Name, c.Service, kind})
+		}
+	}
+	slices.SortFunc(found, func(a, b RunningDatabase) int { return strings.Compare(a.Name, b.Name) })
+	return found
+}
+
+// BackUpDatabase saves what a running PostgreSQL or Redis of the workspace holds, without stopping it.
+// Other tasks may run beside it.
+func (a *App) BackUpDatabase(root, containerID string) (string, error) {
+	s, store, err := a.snapshotsOf(root)
+	if err != nil {
+		return "", err
+	}
+	c, _, err := s.Load()
+	if err != nil {
+		return "", err
+	}
+	if err = snapshot.Pending(root); err != nil {
+		return "", err
+	}
+	if a.explorers == nil {
+		return "", errors.New("service explorers are unavailable")
+	}
+	return a.startSnapshot(titleBackUp, "", func(ctx context.Context, out *eventWriter) error {
+		ctx = run.PinDocker(ctx)
+		cl := a.contexts.ActiveClient()
+		if cl == nil {
+			return errors.New("Docker is not reachable")
+		}
+		t, access, err := a.explorers.Access(ctx, cl, containerID)
+		if err != nil {
+			return err
+		}
+		if t.Labels["com.docker.compose.project"] != c.Project {
+			return errLabMoved()
+		}
+		b, err := store.BackUp(ctx, c, snapshot.Database{Kind: access.Kind, Container: t.ID, Name: t.Name,
+			Service: t.Labels["com.docker.compose.service"], Image: t.Image, Port: access.Port,
+			User: access.User, Password: access.Password, Database: access.Database}, a.steps(out))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, i18n.F("Saved and checked: %s", store.BackupFolder(b.ID)))
+		return nil
+	})
+}
+
+func (a *App) DeleteDatabaseBackup(root, id string) error {
+	_, store, err := a.snapshotsOf(root)
+	if err != nil {
+		return err
+	}
+	started := time.Now()
+	err = store.DeleteBackup(id)
+	status, detail := "ok", ""
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("delete", "database backup:"+id, status, time.Since(started), detail)
+	return err
+}
+
+// ShowDatabaseBackup shows a backup's files in the file manager.
+func (a *App) ShowDatabaseBackup(root, id string) error {
+	_, store, err := a.snapshotsOf(root)
+	if err != nil {
+		return err
+	}
+	if _, err = store.Backup(id); err != nil {
+		return err
+	}
+	a.RevealPath(store.BackupFolder(id))
 	return nil
 }

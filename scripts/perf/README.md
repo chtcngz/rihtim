@@ -14,6 +14,7 @@ Test tooling only: nothing here is part of the app, and nothing here changes the
 | `../perf-teardown.sh` | Removes every resource labelled `rihtim-perf-test=true`, and only those (each id is checked again right before removal). |
 | `harness/` | Go program that drives `internal/docker` (the collector, log following, container actions, exec, the local-domain proxy) through a counting TCP relay in front of the engine, and writes latencies, Engine API calls by endpoint, connections dialled, goroutines, heap, RSS, CPU and pprof profiles to `out/`. |
 | `snapshot/` | Go program that takes and restores a snapshot of a large volume it makes (`go run ./scripts/perf/snapshot -gb 15`, about three times that in free disk), kills a restore halfway twice and checks that every file is as before. Prints times and memory. Needs none of the setup. |
+| `dbbackup/` | Go program that runs pgbench on a PostgreSQL of its own, alone and while it is backed up (`go run ./scripts/perf/dbbackup`), and prints both speeds, the time, the size and the memory taken. Needs none of the setup. |
 | `ui-cdp.mjs`, `ui-stub.js` | Measures the window over CDP: time to the container list, paint times, long tasks, input lag of the filter, JS heap of a heavy log, tab switching. Wails passes WebView2 its own browser arguments, so the app's debugging port cannot be turned on from outside; `--bench` serves the real frontend files to Edge/Chrome instead, with `ui-stub.js` replaying data the harness's `capture` scenario took from the real engine. |
 
 ```bash

@@ -263,6 +263,21 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 - **Not in a snapshot:** source code, folders of this machine the services mount, volumes of other projects and with a driver or options of their own, extended file attributes. A variant has no snapshots of its own.
 - Snapshots are kept in Rıhtım's settings folder (**Show in folder**), are not encrypted, and hold what `.env` holds. They are deleted with the workspace.
 
+**Backing up a running database.** On the same screen, **Back up a running database** saves what a PostgreSQL or a Redis of the workspace holds, with the database's own tools, while it and every other service go on working.
+
+| | Snapshot | Database backup |
+| --- | --- | --- |
+| Holds | the settings and the data of all volumes | the content of one PostgreSQL or Redis |
+| Services | stopped for the data, started again | none is stopped |
+| Put back | by Rıhtım, over the workspace or as a new one | by you, with the commands under **How to load it…** |
+
+- **PostgreSQL:** each database the user may open is saved with `pg_dump` (`.dump`, for `pg_restore`), each at its own moment. The file is then read back to its end. Roles and tablespaces are not in it. TimescaleDB asks for steps of its own when it is loaded.
+- **Redis, Valkey:** the server sends its content as it does to a new replica (`redis-cli --rdb`), and the file's own checksum is checked. The server forks for it, which takes memory while keys are written. A Sentinel, a TLS-only server or an image without `redis-cli` cannot be backed up. In a cluster it is the one node's keys.
+- The login is the one found for the service's own screen. The tools are the container's own: an image without them is told.
+- **How to load it…** gives commands that never write over the data in use: a PostgreSQL's go into new databases (`…_restored`) of the same server, a Redis' into a second container.
+- The whole database is read, at the lowest processor priority for the tools. A `pg_dump` holds an open transaction and shared locks until it ends: an `ALTER TABLE` waits for it. Cancelled, or if Rıhtım ends, it ends in the container too.
+- Backups are kept beside the snapshots, are not encrypted, and are deleted with the workspace.
+
 **Live process report.** Changes a process makes to its environment after it starts are seen only if it reports them: let it write `/run/rihtim/environment.json` in its container, at least every 30 seconds while you compare. Write to a temporary file and rename it, and leave secrets out.
 
 ```json

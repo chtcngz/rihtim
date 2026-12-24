@@ -13,6 +13,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/audit"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
@@ -234,7 +235,7 @@ func TestSnapshotOfSettings(t *testing.T) {
 	} else if c, _, err := s.Load(); err != nil || c.Project != "other" {
 		t.Error("the copy does not load as its own project:", err)
 	}
-	if plan, err := a.PlanDeleteWorkspace(root); err != nil || plan.Snapshots != 2 {
+	if plan, err := a.PlanDeleteWorkspace(root); err != nil || plan.Snapshots != 2 || plan.DatabaseBackups != 0 {
 		t.Error("deleting the workspace does not tell of its snapshots:", plan.Snapshots, err)
 	}
 	if err = a.DeleteSnapshot(root, id); err != nil || logged(a) != "delete snapshot:"+id[:min(12, len(id))]+" ok" {
@@ -328,5 +329,72 @@ func TestE2ESnapshotOfAStack(t *testing.T) {
 	compose("up", "-d")
 	if got := compose("exec", "-T", "db", "cat", "/data/x"); got != "before" {
 		t.Error("the data is not the snapshot's:", got)
+	}
+}
+
+// A running database is backed up while it, and all else, goes on; one of another project is refused.
+func TestE2EDatabaseBackup(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil || exec.Command("docker", "info").Run() != nil {
+		t.Skip("no Docker engine")
+	}
+	const image = "redis:7-alpine"
+	if out, err := exec.Command("docker", "pull", "-q", image).CombinedOutput(); err != nil && exec.Command("docker", "image", "inspect", image).Run() != nil {
+		t.Skipf("no %s: %s", image, out)
+	}
+	project := fmt.Sprintf("rihtim-dbb-%d", time.Now().UnixNano())
+	a, root := snapshotApp(t, project)
+	var err error
+	if a.explorers, err = explorer.NewManager(a.explorerEngine); err != nil {
+		t.Fatal(err)
+	}
+	writeIn(t, root, "compose.yaml", "services:\n  cache:\n    image: "+image+"\n    command: [redis-server, --requirepass, hush]\n  app:\n    image: "+snapshot.HelperImage+"\n    command: [sleep, '600']\n    init: true\n")
+	do := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("docker", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	compose := func(args ...string) string {
+		return do(append([]string{"compose", "-p", project, "-f", filepath.Join(root, "compose.yaml")}, args...)...)
+	}
+	t.Cleanup(func() { compose("down", "-v", "--remove-orphans") })
+	compose("up", "-d")
+	compose("exec", "-T", "-e", "REDISCLI_AUTH=hush", "cache", "redis-cli", "SET", "a", "b")
+	since := do("inspect", "-f", "{{.State.StartedAt}}", project+"-cache-1", project+"-app-1")
+
+	v, err := a.Snapshots(root)
+	if err != nil || len(v.Databases) != 1 || v.Databases[0].Service != "cache" || v.Databases[0].Kind != "redis" {
+		t.Fatalf("%+v %v", v.Databases, err)
+	}
+	out := ran(t, a)(a.BackUpDatabase(root, v.Databases[0].ID))
+	if !strings.Contains(out, "Backing up cache") || !strings.Contains(out, "Saved and checked") || strings.Contains(out, "hush") {
+		t.Error(out)
+	}
+	if now := do("inspect", "-f", "{{.State.StartedAt}}", project+"-cache-1", project+"-app-1"); now != since {
+		t.Error("something was restarted:", since, now)
+	}
+	if v, err = a.Snapshots(root); err != nil || len(v.Backups) != 1 || v.Backups[0].Broken || len(v.List) != 0 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if plan, err := a.PlanDeleteWorkspace(root); err != nil || plan.DatabaseBackups != 1 {
+		t.Error("deleting the workspace does not tell of it:", plan.DatabaseBackups, err)
+	}
+	if err = a.DeleteDatabaseBackup(root, v.Backups[0].ID); err != nil {
+		t.Error(err)
+	}
+	if v, _ = a.Snapshots(root); len(v.Backups) != 0 {
+		t.Error("not deleted")
+	}
+
+	other := do("run", "-d", "--rm", image)
+	defer do("stop", "-t", "1", other)
+	id, err := a.BackUpDatabase(root, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := finish(t, a, id); e == "" {
+		t.Error("another project's Redis was backed up")
 	}
 }
