@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"path"
+	goruntime "runtime"
+	"slices"
+	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -26,6 +30,37 @@ var (
 
 // The file dialogs. Answered in tests.
 var (
-	openFileDialog = runtime.OpenFileDialog
-	saveFileDialog = runtime.SaveFileDialog
+	openFileDialog = func(ctx context.Context, o runtime.OpenDialogOptions) (string, error) {
+		o.Filters = dialogFilters(goruntime.GOOS, o.Filters)
+		return runtime.OpenFileDialog(ctx, o)
+	}
+	saveFileDialog = func(ctx context.Context, o runtime.SaveDialogOptions) (string, error) {
+		o.Filters = dialogFilters(goruntime.GOOS, o.Filters)
+		return runtime.SaveFileDialog(ctx, o)
+	}
 )
+
+// dialogFilters are the filters as the system's file dialog takes them. macOS knows a file by its
+// last extension alone: asked for the type of "tar.gz" or of "*" it answers none, and Wails puts
+// that nothing in a list, which ends the app. There, "*.tar.gz" is asked for as "*.gz", and a
+// filter for all files leaves the dialog without one.
+func dialogFilters(goos string, filters []runtime.FileFilter) []runtime.FileFilter {
+	if goos != "darwin" {
+		return filters
+	}
+	var out []runtime.FileFilter
+	for _, f := range filters {
+		var patterns []string
+		for _, p := range strings.Split(f.Pattern, ";") {
+			ext := path.Ext(strings.TrimSpace(p))
+			if ext == "" || ext == "." || ext == ".*" {
+				return nil
+			}
+			if !slices.Contains(patterns, "*"+ext) {
+				patterns = append(patterns, "*"+ext)
+			}
+		}
+		out = append(out, runtime.FileFilter{DisplayName: f.DisplayName, Pattern: strings.Join(patterns, ";")})
+	}
+	return out
+}
