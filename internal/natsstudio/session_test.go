@@ -114,9 +114,15 @@ func exerciseStudio(t *testing.T, port int, nc *nats.Conn) {
 	if _, e = info.PublishMsg(msg); e != nil {
 		t.Fatal(e)
 	}
+	// The server counts a new message for a consumer just after it has answered
+	// the publish, so on a busy machine the count can still be 0 here.
 	before, e := info.ConsumerInfo("interest", "audit")
-	if e != nil {
-		t.Fatal(e)
+	for end := time.Now().Add(10 * time.Second); e == nil && before.NumPending != 1 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+		before, e = info.ConsumerInfo("interest", "audit")
+	}
+	if e != nil || before.NumPending != 1 {
+		t.Fatal("message not counted for its consumer", e)
 	}
 	rec := run(Command{Op: "message", Stream: "interest", Sequence: "1"})
 	var raw stored
