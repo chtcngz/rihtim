@@ -133,7 +133,7 @@ Docker Desktop is not required on Linux — standard Docker Engine (including ro
 
 ## NATS Studio
 
-Open **Extensions → NATS Studio**. The panel uses an in-process Go client. It starts no helper container and does no background polling. The quick local read connects to loopback once. The main panel keeps one connection until you leave, hide the window, switch workspace or Docker context, or disconnect. Reconnect explicitly after a network failure.
+Open **Extensions → NATS Studio**. The panel uses an in-process Go client. It starts no helper container and does no background polling. The quick local read connects to loopback once. Connected, the panel stays [open behind other screens](#open-panels) with its one connection, until you close it, disconnect, hide the window to the tray, or switch workspace or Docker context. Reconnect explicitly after a network failure.
 
 ### Connect
 
@@ -250,6 +250,17 @@ An archive next to the executable still works, where Docker and Rıhtım's folde
 **Offline bundle.** For a computer that cannot pull: **Configuration → Export → Export images (gzip)…** or **(zstd)…** writes every image the workspace runs (its services that are on, built ones included, the gateway's and the switch's) into one `.tar.gz` or `.tar.zst` (`docker save`'s archive, the layers they share once; a name ending in `.tar` is left uncompressed). Every Docker loads gzip; zstd is often smaller and opens faster, and outside Rıhtım `docker load` reads it from Docker 23.0 on. Where the engine already keeps layers compressed (the containerd image store), both make a file of about the same size; an image the engine does not have yet is left out and named (start or pull the workspace first). The file takes its name once it is whole: an export that fails or is cancelled leaves the one that was there. On the other computer, with the same workspace open, **Import images…** loads it once and names each image as the workspace asks for it: the image itself, or the same image under another registry (`nexus.example.com:8082/redis:7` as `redis:7`). Another version is never used in its place: `postgres:15` does not stand in for `postgres:16`. The task lists what it loaded, what else the archive held, and fails naming the images it did not hold (those are pulled when the workspace starts). What an archive is compressed with is told by its content, not its name: gzip, zstd or a plain `docker save` `.tar`; Rıhtım opens it itself, so zstd loads into older engines too.
 
 **Security.** The UI is shown through a reverse proxy that listens on `127.0.0.1` only (a free port), and the tools' ports are published on `127.0.0.1` only. A random 32-byte token is made at each start; every request must carry the session's path (`/api/explorer-proxy/<id>.<HMAC(token,id)>/`), the first load carries the token itself (then kept in an `HttpOnly; SameSite=Strict` cookie), any token given must be right, `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), and cross-site requests other than the panel's own page load are refused with `403` (`Origin`, `Sec-Fetch-Site`). `X-Frame-Options` and `Content-Security-Policy` are removed from the tools' answers so they show in the panel. Because Rıhtım's window is another site than the proxy, the browser keeps no cookie for the panel: the proxy keeps the tool's cookies for it, per session. datacc is started with a random `AUTH_TOKEN` per session that only the proxy adds to its requests (`X-Auth-Token`), so its loopback port answers no other program, and it serves at its root: the proxy takes the session's path off its requests.
+
+## Open panels
+
+datacc, Rıhtım Kafka, NATS Studio and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page.
+
+- **Another service clicked:** its page is shown, and the panel goes on behind it. Go back to the first service and the panel is as you left it: the query you typed, the table you had open.
+- **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: datacc blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.
+- **In the title bar** the count of open panels lists them all, also those of no service here, such as a Kafka reached by its address.
+- **Closing:** only the **×** on the tab or in the list closes a panel. Its helper container, if it has one, is removed; the service and its data are not touched. **Esc** goes back to the page's own tabs and leaves the panel open (not in NATS Studio, whose forms use the key).
+
+Opening another workspace closes the panels of the one before.
 
 ## Root certificates
 

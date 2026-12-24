@@ -19,7 +19,7 @@ function screen({ api = {}, containers = [], workspace = { root: "", error: "no 
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
     navigator: { platform: "Linux", userAgent: "" }, setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, requestAnimationFrame() {}, ResizeObserver: class {}, console,
   });
-  for (const f of ["i18n-tr.js", "i18n.js", "keymap.js", "app.js", "docker.js", "dkmake.js", "terminal.js", "explorer.js", "engine.js", "goto.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  for (const f of ["i18n-tr.js", "i18n.js", "keymap.js", "app.js", "docker.js", "dkmake.js", "terminal.js", "explorer.js", "panels.js", "engine.js", "goto.js"]) vm.runInContext(read(f), ctx, { filename: f });
   ctx.given = { containers, workspace, workspaces };
   vm.runInContext("Object.assign(state, { workspace: given.workspace, workspaces: given.workspaces }); dk.containers = given.containers; this.state = state; this.dk = dk; this.EN = EN;", ctx);
   // The screens themselves are painted in the real app; here only where they lead is looked at.

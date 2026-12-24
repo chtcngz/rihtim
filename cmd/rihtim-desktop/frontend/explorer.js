@@ -1,7 +1,8 @@
 // Service explorers (explorer.go, internal/explorer): a PostgreSQL's or a Redis' datacc, a Kafka's
 // Rıhtım Kafka (cmd/kafka-agent), run beside the service and shown in a panel over the screen, in an iframe of
 // the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
-// closing a tab stops and removes the tool's container. Sessions are tabs of the one panel.
+// closing the panel stops and removes the tool's container. Which one shows, and where the open ones are
+// listed: panels.js.
 "use strict";
 
 const EXP_KINDS = {
@@ -10,7 +11,8 @@ const EXP_KINDS = {
   kafka: { label: "Kafka", icon: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="2.8" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="13.2" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="5.4" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="10.6" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.1v2.1M8 9.8v2.1M9.6 7.1l1.9-1.1M9.6 8.9l1.9 1.1" stroke="currentColor" stroke-width="1.3"/></svg>` },
 };
 
-// sessions: id -> {id, type, tool, target, targetId, phase, text, url, error}; order: their tabs.
+// sessions: id -> {id, type, tool, target, targetId, phase, text, url, error}; order: as they were opened;
+// active: the last one seen.
 const XP = { sessions: {}, order: [], active: null, shown: false };
 
 // The backend's status lines (internal/explorer), in the UI's language.
@@ -44,7 +46,7 @@ function explorerButton(c, cls = "icon-btn") {
   const kafka = c.explorerType === "kafka";
   const tool = kafka ? "Rıhtım Kafka" : "datacc";
   const settings = kafka && cls === "btn" ? `<button class="btn" data-xp-settings="${esc(c.id)}">${__("Connection settings")}</button>` : "";
-  return `<button class="${cls} xp-open" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
+  return `<button class="${cls} xp-open tool-${kafka ? "kafka" : "datacc"}" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
 }
 
 const isKafka = (s) => s.type === "kafka";
@@ -264,7 +266,7 @@ async function openExplorer(containerID, kafka = false, login = null) {
   if (kafka && pendingKafka.has(containerID)) return;
   // A tool already open on that container: show it again.
   const open = containerID && XP.order.map((id) => XP.sessions[id]).find((s) => s.targetId.startsWith(containerID));
-  if (open && !login && open.phase !== "error") { XP.active = open.id; showExplorer(true); return; }
+  if (open && !login && open.phase !== "error") { return panelGo(open.id); }
   if (open) closeExplorer(open.id);
   let s;
   try {
@@ -279,8 +281,7 @@ async function openExplorer(containerID, kafka = false, login = null) {
   // Its status may have come first.
   XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
   if (!XP.order.includes(s.id)) XP.order.push(s.id);
-  XP.active = s.id;
-  showExplorer(true);
+  return panelGo(s.id);
 }
 
 function closeExplorer(id, remove = true) {
@@ -291,14 +292,8 @@ function closeExplorer(id, remove = true) {
   const frame = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(id)}"]`);
   if (frame) frame.remove();
   if (remove) api().CloseExplorer(id).catch(() => {});
-  if (XP.active === id) XP.active = XP.order[XP.order.length - 1] || null;
-  if (!XP.order.length) XP.shown = false;
-  paintExplorer();
-}
-
-function showExplorer(on) {
-  XP.shown = on && XP.order.length > 0;
-  paintExplorer();
+  if (XP.active === id) XP.active = null;
+  panelForget(id);
 }
 
 function onExplorerStatus(s) {
@@ -314,7 +309,7 @@ function onExplorerStatus(s) {
     return;
   }
   XP.sessions[s.id] = Object.assign(cur || {}, s);
-  paintExplorer();
+  panelsChanged();
 }
 
 function explorerHost() {
@@ -330,26 +325,14 @@ function explorerHost() {
   return host;
 }
 
+// The panel to see (panels.js: panelShown), over the screen; the others stay behind it as they are.
 function paintExplorer() {
-  const host = explorerHost();
-  host.classList.toggle("hidden", !XP.shown);
-  if (!XP.shown) return;
-  const s = XP.sessions[XP.active];
-  const tabs = XP.order.map((id) => {
-    const t = XP.sessions[id];
-    const k = expKind(t.type);
-    const dot = t.phase === "ready" ? "run" : t.phase === "error" ? "fail" : "warn";
-    return `<div class="xp-tab ${id === XP.active ? "active" : ""}" data-xp-tab="${esc(id)}" title="${esc(t.tool)} · ${esc(t.target)}">
-      <span class="xp-dot ${dot}"></span>${k.icon}<span class="xp-tab-name">${esc(t.target)}</span>
-      <button class="xp-x" data-xp-close="${esc(id)}" title="${__("Close: stops and removes the tool's container")}" aria-label="${__("Close")}">×</button></div>`;
-  }).join("");
-  host.querySelector(".xp-bar").innerHTML = `<div class="xp-tabs">${tabs}</div>
-    ${s ? `<div class="xp-meta"><span class="st-badge run">${esc(expKind(s.type).label)}</span><span class="xp-target mono" title="${__("The service's container")}">${esc(s.target)}</span><span class="dim small">${esc(__("via {0}", s.tool))}</span></div>` : ""}
-    <span class="spacer" style="flex:1"></span>
-    ${s && s.phase === "ready" && isKafka(s) ? `<button class="btn" data-xp-settings="${esc(s.targetId)}">${__("Connection settings")}</button>` : ""}
-    ${s && s.phase === "ready" ? `<button class="icon-btn" data-xp-reload title="${__("Reload the UI")}">${IC.restart}</button>` : ""}
-    <button class="btn" data-xp-hide title="${__("Back to Rıhtım; the UI stays open (Esc)")}">${__("Hide")}</button>
-    ${s ? `<button class="btn danger" data-xp-close="${esc(s.id)}" title="${__("Stop and remove the tool's container")}">${__("Close")}</button>` : ""}`;
+  const host = explorerHost(), shown = panelShown();
+  const s = shown && XP.sessions[shown.id];
+  host.classList.toggle("hidden", !shown);
+  XP.shown = !!shown;
+  if (s) XP.active = s.id;
+  if (shown) morphHTML(host.querySelector(".xp-bar"), panelBar(shown));
   const body = host.querySelector(".xp-body");
   // The iframes of the sessions that are ready stay in place (hidden when another tab is shown), so
   // a tool keeps its state between tabs.
@@ -365,8 +348,9 @@ function paintExplorer() {
       frame.src = isKafka(t) ? kafkaUIAddress(t.url) : t.url;
       body.appendChild(frame);
     }
-    if (frame) frame.classList.toggle("hidden", id !== XP.active);
+    if (frame) frame.classList.toggle("hidden", !s || id !== s.id);
   }
+  for (const [id, el] of Object.entries(PN.panes)) el.classList.toggle("hidden", !shown || id !== shown.id);
   const wait = body.querySelector(".xp-wait");
   if (!s || s.phase === "ready") {
     wait.classList.add("hidden");
@@ -399,7 +383,7 @@ function paintExplorer() {
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
+  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
@@ -416,11 +400,7 @@ document.addEventListener("click", (ev) => {
     if (failed) closeExplorer(failed.id);
     return configureKafka(kafkaDraftKey(d.xpSettings));
   }
-  if (d.xpClose) {
-    const s = XP.sessions[d.xpClose];
-    if (s && isKafka(s)) dropKafkaDraft(s.targetId);
-    return closeExplorer(d.xpClose);
-  }
+  if (d.xpClose) return panelClose(d.xpClose);
   if (d.xpLoadfile) return xpImageOp("load", d.xpLoadfile, d.xpThen);
   if (d.xpPull) return xpImageOp("pull", d.xpPull);
   if (d.xpRmi) return xpImageOp("remove", d.xpRmi);
@@ -435,8 +415,6 @@ document.addEventListener("click", (ev) => {
     if (kafka && d.xpRetry.startsWith("external-") && !typed) return configureKafka("");
     return openExplorer(kafka ? kafkaDraftKey(d.xpRetry) : d.xpRetry, kafka, typed);
   }
-  if (d.xpTab) { XP.active = d.xpTab; return paintExplorer(); }
-  if (d.xpHide !== undefined) return showExplorer(false);
   if (d.xpReload !== undefined) {
     const f = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(XP.active)}"]`);
     if (f) { const s = XP.sessions[XP.active]; f.src = isKafka(s) ? kafkaUIAddress(s.url) : s.url; }
@@ -465,8 +443,7 @@ document.addEventListener("submit", async (ev) => {
   closeExplorer(old.id);
   XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
   if (!XP.order.includes(s.id)) XP.order.push(s.id);
-  XP.active = s.id;
-  showExplorer(true);
+  return panelGo(s.id);
 });
 
 // --- the tools' images (Tools → Service UI Images) ---------------------------------------------------
@@ -675,10 +652,6 @@ function xpImagesHTML() {
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;
 }
-
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && XP.shown && !document.querySelector(".modal-back, .modal")) showExplorer(false);
-});
 
 if (window.runtime) {
   window.runtime.EventsOn("explorer:status", onExplorerStatus);

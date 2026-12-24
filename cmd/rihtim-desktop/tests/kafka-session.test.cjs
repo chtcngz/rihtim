@@ -79,7 +79,7 @@ test("automatic refreshes wait for a scan or a read and then resume", () => {
 
 function explorerPanel(open) {
   const calls = [];
-  const ctx = {pendingKafka: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, showExplorer() {}, closeExplorer() {},
+  const ctx = {pendingKafka: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, panelGo: id => { ctx.seen = id; }, closeExplorer() {},
     isKafka: s => s.type === "kafka", api: () => ({OpenKafka: id => { calls.push(id); return open(id); }})};
   const src = cut(read("../frontend/explorer.js"), "async function openExplorer(", "function closeExplorer(");
   vm.runInNewContext(src, ctx);
@@ -94,6 +94,7 @@ test("a double click opens one Kafka session", async () => {
   await Promise.all([first, second]);
   await ctx.openExplorer("kafka-1", true); // already open: shown again
   assert.equal(calls.length, 1);
+  assert.equal(ctx.seen, "s1");
   assert.deepEqual(plain(ctx.XP.order), ["s1"]);
 });
 test("a failed opening does not block the next try", async () => {
@@ -140,7 +141,7 @@ test("what was typed is found again by its container until it is dropped", () =>
 test("a login asked for later goes to the same broker with its certificates", async () => {
   const calls = [], handlers = {}, ctx = connection();
   const old = {id: "s1", type: "kafka", targetId: "external-9", tool: "Rıhtım Kafka"};
-  Object.assign(ctx, {document: {addEventListener: (k, f) => { handlers[k] = f; }}, XP: {sessions: {s1: old}, order: ["s1"]}, isKafka: () => true, toast() {}, closeExplorer() {}, showExplorer() {},
+  Object.assign(ctx, {document: {addEventListener: (k, f) => { handlers[k] = f; }}, XP: {sessions: {s1: old}, order: ["s1"]}, isKafka: () => true, toast() {}, closeExplorer() {}, panelGo() {},
     FormData: class { get(k) { return {mechanism: "PLAIN", username: "new", password: "right"}[k]; }},
     api: () => ({OpenKafka: async (id, login) => { calls.push([id, plain(login)]); return {id: "s2"}; }})});
   ctx.drafts.set("", {bootstrap: "b:9093", ca: "CA", username: "old", password: "wrong", manage: false});
@@ -152,25 +153,14 @@ test("a login asked for later goes to the same broker with its certificates", as
 
 // The panel's functions on a page with nothing drawn.
 function panel() {
-  const removed = [], ctx = {__: s => s, CSS: {escape: s => s}, document: {querySelector: () => null}, paintExplorer() {}, api: () => ({CloseExplorer: async id => { removed.push(id); }}), kafkaDrafts: null};
+  const ctx = {__: s => s, CSS: {escape: s => s}, document: {querySelector: () => null}, panelForget() {}, panelsChanged() {}, api: () => ({CloseExplorer: async () => {}}), kafkaDrafts: null};
   const src = read("../frontend/explorer.js");
   delete ctx.kafkaDrafts;
   vm.runInNewContext("const XP = {sessions: {}, order: [], active: null, shown: false};\nthis.XP = XP;\nconst isKafka = s => s.type === 'kafka';\n" +
     cut(src, "const kafkaDrafts", "function configureKafka") + cut(src, "function closeExplorer(", "function explorerHost(") + "\nthis.drafts = kafkaDrafts;", ctx);
-  const add = (id, targetId, type = "kafka") => { ctx.XP.sessions[id] = {id, targetId, type, phase: "ready"}; ctx.XP.order.push(id); ctx.XP.active = id; ctx.XP.shown = true; };
-  return {ctx, removed, add};
+  const add = (id, targetId, type = "kafka") => { ctx.XP.sessions[id] = {id, targetId, type, phase: "ready"}; ctx.XP.order.push(id); };
+  return {ctx, add};
 }
-test("hiding the panel keeps a Kafka session open, as the other tools", () => {
-  const {ctx, removed, add} = panel();
-  add("k", "abc");
-  add("d", "def", "redis");
-  ctx.showExplorer(false);
-  assert.equal(ctx.XP.shown, false);
-  assert.deepEqual(plain(ctx.XP.order), ["k", "d"]);
-  assert.deepEqual(removed, []);
-  ctx.showExplorer(true);
-  assert.equal(ctx.XP.shown, true);
-});
 test("settings live as long as their session, and outlive one that is replaced", () => {
   const {ctx, add} = panel(), typed = {ca: "CA"};
   add("k", "abc");

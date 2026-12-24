@@ -432,7 +432,7 @@ function renderSidebar() {
       const also = byProfile && p ? (s.profiles || []).filter((x) => x !== p.name) : [];
       const statTip = st ? ` ${__("· CPU {0}, Mem {1}", st.cpu, st.memory)}` : "";
       return `<button class="svc ${s.enabled ? "" : "off"} ${state.view === "service" && state.selected === s.name ? "selected" : ""}" data-select="${esc(s.name)}" title="${esc(s.name)} — ${esc(WHERE[s.where] || s.where)}${esc(statTip)}${also.length ? ` ${__("· also in {0}", esc(also.join(", ")))}` : ""}">
-        ${statusIconHTML(w)}<span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-pill" title="${esc(driftTitle(s))}">↻</span>` : ""}${meta}</span>
+        ${statusIconHTML(w)}<span class="name">${esc(s.label)}</span><span class="meta">${driftOf(s) ? `<span class="drift-pill" title="${esc(driftTitle(s))}">↻</span>` : ""}${meta}</span>${typeof panelMarks === "function" ? panelMarks("service", s.name) : ""}
       </button>`;
     }).join("")}`;
   }).join("") + (state.services.length ? dotLegend() : "") + empty);
@@ -463,6 +463,7 @@ function renderSidebar() {
   down.disabled = !ws || !!ws.error || stopBlocked("*") || !(anyRunning || starting);
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
   down.title = starting ? __("End the start and stop the stack, keeping its data") : anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
+  if (typeof paintPanels === "function") paintPanels();
 }
 
 // The running docker compose watch, if any.
@@ -578,8 +579,9 @@ function toggleGroup(name) {
 // --- rendering: main -----------------------------------------------------------------------------
 
 function render() {
-  if (state.view !== "nats" && typeof natsLeave === "function") natsLeave();
   if (typeof enEnter === "function") enEnter();
+  // Its panel was closed meanwhile.
+  if (state.view === "panel" && !panelShown()) state.view = PN.back || "docker";
   renderSidebar();
   const main = $("#main");
   const isHostTerm = state.view === "terminal";
@@ -595,7 +597,8 @@ function render() {
   if (state.view === "container" || state.view === "project") return renderEngine(main);
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
-  if (state.view === "nats") return renderNATS(main);
+  if (state.view === "nats") return openNATS();
+  if (state.view === "panel") main.innerHTML = "";
   if (state.view === "settings") return renderPrefs(main);
   if (state.view === "tools") return renderTools(main);
 }
@@ -665,7 +668,7 @@ function serviceHeader(s) {
       // Its own UI (datacc, Rıhtım Kafka) where it is a PostgreSQL, a Redis or a Kafka (explorer.js).
       if (running && typeof explorerButton === "function") {
         const dc = dockerContainerOf(s);
-        if (dc) a.push(explorerButton(dc, "btn"));
+        if (dc && !panelOf(dc.id)) a.push(explorerButton(dc, "btn"));
       }
       else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
@@ -747,7 +750,8 @@ function serviceTabs(s) {
 }
 
 function tabButtons(tabs) {
-  return tabs.map(([k, l]) => `<button class="tab ${state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("");
+  const own = typeof panelShown !== "function" || !panelShown();
+  return tabs.map(([k, l]) => `<button class="tab ${own && state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("") + (typeof panelTabs === "function" ? panelTabs() : "");
 }
 
 // Re-renders the header only: the tab below keeps its input and scroll.
@@ -1933,7 +1937,7 @@ function resetService() {
 }
 
 function enterWorkspace(workspace) {
-  if (typeof natsLeave === "function") natsLeave();
+  if (typeof resetPanels === "function") resetPanels();
   workspaceEpoch++;
   if (typeof gtClose === "function") gtClose();
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
@@ -3896,7 +3900,7 @@ async function boot() {
     if (box) box.checked = keep;
   });
   on("window:hidden", () => {
-    if (state.view === "nats") renderNATS($("#main"), true);
+    natsReset();
     state.hidden = true;
     const l = state.logs;
     if (l.paused || !l.follow) {

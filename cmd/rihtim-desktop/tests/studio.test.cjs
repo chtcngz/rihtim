@@ -73,7 +73,7 @@ test("refresh replaces overlapping samples, inspecting pauses, close stops polli
   const fields = {}, timers = new Set();
   const panel = {
     querySelector(key) { return fields[key] ??= {value: "", appendChild(node) { this.child = node; }}; },
-    showModal() { this.open = true; },
+    show() { this.open = true; },
     close() { this.open = false; this.onclose(); },
     remove() {},
     focus() {},
@@ -83,6 +83,7 @@ test("refresh replaces overlapping samples, inspecting pauses, close stops polli
   let calls = 0;
   const ctx = vm.createContext({
     document: {createElement: tag => tag === "dialog" ? panel : {}, body: {appendChild() {}}},
+    PN: {panes: {}}, openPane() {}, panelGo() {}, closePane() { panel.remove(); },
     state: {workspace: {root: "ws", project: "demo"}}, CTX: {active: {id: "local"}},
     esc: String, __: String,
     setTimeout(fn) { timers.add(fn); return fn; },
@@ -116,13 +117,14 @@ async function openStudio(answer, storage = {getItem: () => null, removeItem() {
   const fields = {}, timers = new Set();
   const panel = {
     querySelector(key) { return fields[key] ??= {value: "", appendChild() {}, replaceChildren() {}}; },
-    showModal() { this.open = true; },
+    show() { this.open = true; },
     close() { this.open = false; this.onclose(); },
     remove() {},
     focus() {},
   };
   const ctx = vm.createContext({
     document: {createElement: tag => tag === "dialog" ? panel : {}, body: {appendChild() {}}},
+    PN: {panes: {}}, openPane() {}, panelGo() {}, closePane() { panel.remove(); },
     state: {workspace: {root: "ws", project: "demo"}}, CTX: {active: {id: "local"}},
     localStorage: storage,
     esc: String, __: String,
@@ -195,24 +197,24 @@ test("a new gateway is reported as a possible gap", async () => {
 
 test("closing the details goes on reading, unless reading was paused before", async () => {
   const pick = {target: {closest: key => key === "[data-index]" ? {dataset: {index: 0}} : null}};
-  const escape = {preventDefault() { this.stopped = true; }};
+  const escape = {key: "Escape", preventDefault() { this.stopped = true; }};
   const ui = await openStudio(async () => ({Requests: [request("/a")], Skipped: 0, Cursor: "1", Gateway: "g"}));
   ui.fields[".studio-detail"].hidden = true;
   ui.fields[".studio-list"].onclick(pick);
   assert.equal(ui.timers.size, 0);
-  ui.panel.oncancel(escape);
+  ui.panel.onkeydown(escape);
   assert.ok(escape.stopped, "Escape closes the details first");
   assert.equal(ui.fields[".studio-detail"].hidden, true);
   await ui.settle();
   assert.equal(ui.timers.size, 1);
   ui.fields["[data-pause]"].onclick();
   ui.fields[".studio-list"].onclick(pick);
-  ui.panel.oncancel(escape);
+  ui.panel.onkeydown(escape);
   await ui.settle();
   assert.equal(ui.timers.size, 0);
-  const second = {preventDefault() { this.stopped = true; }};
-  ui.panel.oncancel(second);
-  assert.ok(!second.stopped, "Escape then closes the window");
+  const second = {key: "Escape", preventDefault() { this.stopped = true; }};
+  ui.panel.onkeydown(second);
+  assert.ok(!second.stopped, "Escape is then the window's (panels.js)");
 });
 
 test("the map names requests no route matched", () => {
@@ -419,7 +421,7 @@ test("whatever is done in the window, the list and its numbers are those of the 
       if (op === "pause") { ui.fields["[data-pause]"].onclick(); paused = !paused; }
       if (op === "detail" && /data-index/.test(list.innerHTML)) {
         list.onclick({target: {closest: key => key === "[data-index]" ? {dataset: {index: 0}} : null}});
-        ui.panel.oncancel({preventDefault() {}});
+        ui.panel.onkeydown({key: "Escape", preventDefault() {}});
       }
       if (op === "clear") {
         const before = seen;
