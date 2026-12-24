@@ -141,5 +141,7 @@ test("picked images go to the engine by ID, and what stayed is told", async () =
   vm.runInContext(cut(src, "function imagesRemoved(", "\n}\n") + cut(src, "async function prune(", "\n}\n"), ctx);
   await ctx.prune("images-all");
   assert.deepEqual(calls, [["a", "b", "c"]]);
-  assert.match(toasts.at(-1), /2 images stayed\|1 images removed, 5B freed · 9B is still in the build cache: clear it to free that too · db:1: a container uses it now · x:1: conflict\|error/);
+  assert.match(toasts.at(-1), /2 images stayed\|1 image removed, 5B freed · 9B is still in the build cache: clear it to free that too · db:1: a container uses it now · x:1: conflict\|error/);
+  ctx.imagesRemoved({ removed: 2, freed: 5, kept: [{ name: "db:1", inUse: true }] });
+  assert.match(toasts.at(-1), /^1 image stayed\|2 images removed, 5B freed · db:1/);
 });

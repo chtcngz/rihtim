@@ -1051,6 +1051,8 @@ const I18N_TR = {
   "Pick among the images no container uses": "Hiçbir konteynerin kullanmadığı imajlar arasından seçin",
   "Without internet they may not come back.": "İnternet yoksa geri gelmeyebilirler.",
   "a container uses it now": "artık bir konteyner onu kullanıyor",
+  "1 image removed, {0} freed": "1 imaj kaldırıldı, {0} boşaltıldı",
+  "1 image stayed": "1 imaj kaldı",
   "{0} images removed, {1} freed": "{0} imaj kaldırıldı, {1} boşaltıldı",
   "{0} images stayed": "{0} imaj kaldı",
   "Imported again in place, rihtim.yaml only names the compose files, and docker compose reads the project as it is. Kept: the project name, the services off,": "Yerinde yeniden içe aktarılırsa rihtim.yaml yalnızca compose dosyalarını adlandırır ve docker compose projeyi olduğu gibi okur. Korunanlar: proje adı, kapalı servisler,",
