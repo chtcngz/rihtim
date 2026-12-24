@@ -1,0 +1,39 @@
+== lab
+   map: {"nodes":["api=docker","web=docker","db=docker","loop=docker"],"lines":["api → db · depends_on, env: DB_HOST","web → api · env: API_URL","loop → api · env: API_URL"]}
+   connections of api: 19:47:27: open connections to other services: 1  web env: API_URL  |  loop env: API_URL  |  db depends_on · env: DB_HOST · TCP · 5432 · 19:47:27 
+   with the container: 3 variables, 0 differ: DB_HOST,••••,••••,equal | DB_PASSWORD,••••,••••,equal | DB_PORT,••••,••••,equal
+   with web: 4 variables, 4 differ: API_URL,absent,••••,one side only | DB_HOST,••••,absent,one side only | DB_PASSWORD,••••,••••,different | DB_PORT,••••,absent,one side only
+   with the IDE: 3 variables, 2 differ: DB_HOST,••••,••••,different | DB_PASSWORD,••••,••••,equal | DB_PORT,••••,••••,different
+   with a report it does not write: The process writes no report to /run/rihtim/environment.json in its container 0 variables, 0 differ: Nothing to compare.
+   3 endpoints from /openapi.json: GET /siparis Siparişler  | POST /siparis Yeni sipariş  | GET /siparis/{id} Bir sipariş 
+   asked [Send the request? GET http://127.0.0.1:18081/siparis?sehir=%C4%B0zmir The port is the one in the settings; another program may be using it. Cancel Send] → Response HTTP 200 77 ms { "sehir": "İzmir", "no": "12345678901234567890" } 
+   asked [Send the request? POST http://127.0.0.1:18081/siparis Cancel Send] → Response HTTP 201 90 ms { "alinan": { "ad": "Çiğdem" }, "token": "" } 
+PASS lab
+   script errors in the window: []
+== chaos
+   by-hand: the address is 127.0.0.1:49355
+   slowed by 1500 ms: answers in 1576 ms
+   the service itself meanwhile: answers in 74 ms
+   once it is over, the same address: answers in 170 ms
+   cut: no answer (UND_ERR_SOCKET) in 6 ms
+   the service itself meanwhile: answers in 27 ms
+   stopped by hand: answers in 41 ms
+   address closed: no answer (ECONNREFUSED) in 4 ms
+   for web in the IDE: API_URL=http://127.0.0.1:49367
+   through it: answers in 364 ms
+   its env file after closing: gone
+   container: the address is 127.0.0.1:34965
+   slowed by 1500 ms: answers in 3338 ms
+   the service itself meanwhile: answers in 23 ms
+   once it is over, the same address: answers in 3442 ms
+FAIL chaos: not given back
+   toasts: []
+   tasks: [{"id":"t1","title":"Start the stack","running":false,"error":""}]
+   output:  Container try-lab-my1z2jml-db-1 Running 
+ Container try-lab-my1z2jml-api-1 Running 
+ Container try-lab-my1z2jml-switch-1 Running 
+ Container try-lab-my1z2jml-web-1 Running 
+ Container try-lab-my1z2jml-loop-1 Starting 
+ Container try-lab-my1z2jml-loop-1 Started 
+
+   script errors in the window: []
