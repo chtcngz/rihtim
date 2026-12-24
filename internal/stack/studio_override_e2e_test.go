@@ -173,6 +173,16 @@ services:
 		}
 		return strings.Count(string(out), "HIT "+what)
 	}
+	// hitsOf waits for the lines of requests that were answered: docker writes a container's log a
+	// moment after the container does, later still on a busy machine.
+	hitsOf := func(service, what string, want int) int {
+		for i := 0; ; i++ {
+			if n := hits(service, what); n >= want || i == 40 {
+				return n
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
 	ready("/base/ready")
 	ready("/cors/ready")
 
@@ -181,7 +191,7 @@ services:
 		_, body := do("GET", fmt.Sprintf("/split/n%d", i), nil)
 		answered[body]++
 	}
-	if api, other := hits("api", "GET /split/n"), hits("other", "GET /split/n"); api != answered["api"] || other != answered["other"] || api+other != 100 || other < 28 || other > 32 {
+	if api, other := hitsOf("api", "GET /split/n", answered["api"]), hitsOf("other", "GET /split/n", answered["other"]); api != answered["api"] || other != answered["other"] || api+other != 100 || other < 28 || other > 32 {
 		t.Errorf("split 70/30: api got %d, other %d, clients saw %v", api, other, answered)
 	}
 
@@ -207,8 +217,8 @@ services:
 		resp, _ := do("GET", fmt.Sprintf("/rate/n%d", i), nil)
 		codes[resp.StatusCode]++
 	}
-	if codes[200] < 5 || codes[429] == 0 || codes[200]+codes[429] != 30 || hits("api", "GET /rate/n") != codes[200] {
-		t.Errorf("rate limit: %v, api got %d", codes, hits("api", "GET /rate/n"))
+	if api := hitsOf("api", "GET /rate/n", codes[200]); codes[200] < 5 || codes[429] == 0 || codes[200]+codes[429] != 30 || api != codes[200] {
+		t.Errorf("rate limit: %v, api got %d", codes, api)
 	}
 
 	for origin, allowed := range map[string]string{"http://localhost:5000": "http://localhost:5000", "http://evil.example": ""} {

@@ -38,7 +38,22 @@ func TestCleanRegistry(t *testing.T) {
 	}
 }
 
+// docker logout can leave a login where it is and still end well (its credential store refused).
+func TestSignOutThatLeavesTheLogin(t *testing.T) {
+	withConfig(t, `{"auths": {"nexus.corp:8082": {"auth": "ZGV2OnB3"}}}`, nil)
+	old := dockerWithInput
+	dockerWithInput = func(context.Context, string, ...string) error { return nil }
+	defer func() { dockerWithInput = old }()
+	if err := SignOut(context.Background(), "nexus.corp:8082"); err == nil {
+		t.Error("signed out, though the login is still there")
+	}
+	if err := SignOut(context.Background(), "docker.io"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestLoginAndLogout(t *testing.T) {
+	withConfig(t, `{}`, nil)
 	var ran [][]string
 	var fed string
 	fail := error(nil)

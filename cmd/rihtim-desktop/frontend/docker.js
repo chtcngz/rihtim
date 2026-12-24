@@ -185,6 +185,7 @@ function renderDocker(main) {
       <div class="title-row"><h1>${__("Docker Engine")}</h1>
         <div class="ctx-slot" id="dk-sub">${typeof contextSwitcherHTML === "function" ? contextSwitcherHTML() : (dk.info ? `${__("{0} · Engine {1}", esc(dk.info.os), esc(dk.info.version))}` : __("The whole engine, every project"))}</div>
         <span class="spacer"></span>
+        <div class="ctx-slot" id="dk-account"></div>
         <button class="btn" data-dk-refresh title="${__("Read everything again")}">${IC.restart}${__("Refresh")}</button>
       </div>
     </div>
@@ -194,7 +195,8 @@ function renderDocker(main) {
   renderToolbar();
   if (dk.tab === "terminal") renderTerminalTab();
   if (dk.tab === "settings") { paintSettings(); dsLoad(); }
-  if (dk.tab === "search") { paintSearch(); srLoad(); }
+  if (dk.tab === "search") paintSearch();
+  accountLoad();
   if (dk.tab === "builds") { paintBuilds(); bdLoad(); }
   paintDocker();
   if (typeof ctxLoad === "function") ctxLoad();
@@ -1372,7 +1374,7 @@ document.addEventListener("click", async (ev) => {
     return render();
   }
   if (d.dkRefresh !== undefined) {
-    dk.info = null; dk.df = null; dk.objects = null; dk.networks = null; dk.quickLinks = null; dk.imageMeta = {};
+    dk.info = null; dk.df = null; dk.objects = null; dk.networks = null; dk.quickLinks = null; dk.imageMeta = {}; SR.at = 0;
     api().RefreshDockerSnapshot().catch(() => {});
     return render();
   }

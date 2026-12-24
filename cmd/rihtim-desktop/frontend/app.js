@@ -80,6 +80,8 @@ const state = {
 
 // Shared crisp 14px stroke SVG icons (used across sidebar, service header, Docker tables, logs, modals).
 const IC = {
+  user: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4zM2.9 13.4c.5-2.3 2.5-3.5 5.1-3.5s4.6 1.2 5.1 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  signout: `<svg class="ic" viewBox="0 0 16 16"><path d="M6.5 3H3.6v10h2.9M7 8h6M10.6 5.4L13.2 8l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   play: `<svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>`,
   stop: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg>`,
   pause: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3" width="3.2" height="10" rx="1" fill="currentColor"/><rect x="9.3" y="3" width="3.2" height="10" rx="1" fill="currentColor"/></svg>`,
