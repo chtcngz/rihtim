@@ -58,6 +58,8 @@ function studioDetail(r) {
 }
 
 function openTrafficStudio() {
+  // Open already, behind another screen: it goes on where it was.
+  if (PN.panes.traefik) return panelGo("traefik");
   const { root, project } = state.workspace;
   const panel = document.createElement("dialog");
   panel.id = "traffic-studio";
@@ -66,7 +68,7 @@ function openTrafficStudio() {
   panel.innerHTML = `<header class="studio-head"><h2>Traefik Studio</h2><span class="tag" title="${esc(project)}">${esc(project)}</span>
       <span class="dot starting" data-lamp></span><span class="small dim" data-status role="status"></span>
       <button class="btn small-btn" data-pause>${__("Pause")}</button><span class="spacer"></span>
-      <button class="btn" data-tools>${__("Routes & tools")}</button><button class="btn" data-close>${__("Close")}</button></header>
+      <button class="btn" data-tools>${__("Routes & tools")}</button></header>
     <div class="studio-stats"></div>
     <div class="studio-bar"><div class="seg"><button class="on" data-rows>${__("Requests")}</button><button data-map>${__("Traffic map")}</button></div>
       <input type="search" placeholder="${__("Filter by path, method, status, router or service")}" aria-label="${__("Filter by path, method, status, router or service")}"></div>
@@ -79,7 +81,7 @@ function openTrafficStudio() {
       <span class="warn-text" data-warning></span><span class="spacer"></span>
       <span class="row" data-pages hidden><button class="btn small-btn" data-prev aria-label="${__("Newer requests")}">←</button>
         <span data-page></span><button class="btn small-btn" data-next aria-label="${__("Older requests")}">→</button></span></footer>`;
-  document.body.appendChild(panel);
+  openPane("traefik", panel);
   const find = selector => panel.querySelector(selector);
   const list = find(".studio-list"), details = find(".studio-detail"), pause = find("[data-pause]");
   const search = find('input[type="search"]'), status = find("[data-status]");
@@ -286,14 +288,14 @@ function openTrafficStudio() {
     details.hidden = false;
   };
   pause.onclick = () => setPaused(!paused);
-  find("[data-close]").onclick = () => panel.close();
-  panel.oncancel = event => {
-    if (details.hidden) return;
+  panel.onkeydown = event => {
+    if (event.key !== "Escape" || details.hidden) return;
     event.preventDefault();
     closeDetail();
   };
-  panel.onclose = () => { clearTimeout(timer); panel.remove(); };
-  panel.showModal();
+  panel.onclose = () => { clearTimeout(timer); closePane("traefik"); };
+  panel.show();
+  panelGo("traefik");
   // Not its first button: nothing is picked yet.
   panel.focus();
   status.textContent = __("Loading…");

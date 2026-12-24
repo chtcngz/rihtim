@@ -101,7 +101,7 @@ function enRowHTML(c) {
   const act = c.state === "paused" ? "unpause" : on ? "stop" : "start";
   const what = { unpause: __("Resume"), stop: __("Stop"), start: __("Start") }[act];
   return `<div class="en-row"><button class="svc ${sel ? "selected" : ""}" data-en-open="${esc(c.id)}" title="${esc(tip)}">
-      ${statusIconHTML(enMark(c))}<span class="name">${esc(enLabel(c))}</span><span class="meta">${meta}</span></button>
+      ${statusIconHTML(enMark(c))}<span class="name">${esc(enLabel(c))}</span><span class="meta">${meta}</span>${panelMarks("container", c.name)}</button>
     <button class="icon-btn en-act" data-dk-act="${act}" data-id="${esc(c.id)}" ${dk.busy[c.id] ? "disabled" : ""} title="${what}" aria-label="${what}: ${esc(enLabel(c))}">${act === "stop" ? IC.stop : IC.play}</button></div>`;
 }
 
@@ -144,6 +144,7 @@ function enPaint() {
   if (enOn()) {
     morphHTML($("#services"), enSidebarHTML($("#service-search").value.trim().toLowerCase()));
     if (!state.wsMenuOpen) renderWorkspaceSwitcher();
+    paintPanels();
   }
   if (enShown() && $("#en-head")) enPaintPage();
 }
@@ -161,7 +162,7 @@ function enPaintPage() {
   d.tab = enTab();
   morphHTML($("#en-head"), c ? enHeadHTML(c) : enGoneHTML((EN.sel || {}).name));
   const counts = detailCounts(d);
-  morphHTML($("#en-tabs"), !c ? "" : EN_TABS.map(([k, t]) => enTabHTML(k, t, d.tab, counts[k])).join(""));
+  morphHTML($("#en-tabs"), !c ? "" : EN_TABS.map(([k, t]) => enTabHTML(k, t, panelShown() ? "" : d.tab, counts[k])).join("") + panelTabs());
   enPaintContainer(c, d);
 }
 
@@ -184,7 +185,7 @@ function enHeadHTML(c) {
     <div class="actions">
       ${on ? `<button class="btn" data-dk-act="stop" data-id="${id}" ${off}>${IC.stop}${__("Stop")}</button>`
         : `<button class="btn primary" data-dk-act="${c.state === "paused" ? "unpause" : "start"}" data-id="${id}" ${off}>${IC.play}${c.state === "paused" ? __("Resume") : __("Start")}</button>`}
-      ${explorerButton(c, "btn")}
+      ${panelOf(c.id) ? "" : explorerButton(c, "btn")}
       <button class="btn" data-dk-act="restart" data-id="${id}" ${on && !b ? "" : "disabled"}>${IC.restart}${__("Restart")}</button>
       <button class="btn" data-dk-files="${id}" data-name="${esc(enLabel(c))}">${IC.folder}${__("Files")}</button>
       <button class="btn icon" data-dk-more="${id}" aria-haspopup="menu" title="${__("More actions: restart, pause, files, processes, debug, networks, remove")}">${IC.more}</button>

@@ -125,8 +125,10 @@ function nsRows(rows, single) {
 }
 
 function natsWorkspace(root) {
-  const model = nsActive = { conn: null, busy: false };
-  const current = () => nsActive === model && root.isConnected && state.view === "nats";
+  // target: the container the server runs in, where it is known (panels.js shows the studio on its page).
+  const model = nsActive = { conn: null, busy: false, target: "" };
+  const again = () => renderNATS(root.closest(".ns-pane") || $("#main"), true);
+  const current = () => nsActive === model && root.isConnected;
   const ask = (name, label, value = "", type = "text", extra = "") =>
     `<label data-ns-field="${name}">${label}<input name="${name}" type="${type}" value="${esc(value)}" autocomplete="off" spellcheck="false" ${extra}></label>`;
   const check = (name, label) => `<label class="ns-check" data-ns-field="${name}"><input type="checkbox" name="${name}">${label}</label>`;
@@ -262,8 +264,10 @@ function natsWorkspace(root) {
       const conn=found?await api().NATSOpenFound(found.id,p):await api().NATSOpen(p);
       if (!current()) { await api().NATSClose(conn.id); return; }
       model.conn=conn;
+      model.target=(found||loopback(p.host)&&candidates.find(c=>c.port===p.port))?.id||"";
       form.reset();
       connected(conn);
+      if (typeof natsMoved === "function") natsMoved();
     } catch (e) {
       if (current()) {
         form.hidden=false;
@@ -297,7 +301,7 @@ function natsWorkspace(root) {
     const tabs=[...content.querySelectorAll("[data-ns-tab]")];
     const about=content.querySelector(".ns-about");
     content.onclick=e=>{if(!about.contains(e.target))about.open=false;};
-    content.querySelector("[data-ns-close]").onclick=()=>renderNATS($("#main"),true);
+    content.querySelector("[data-ns-close]").onclick=again;
     const labels={
       server:__("Server name"),peerID:__("Peer ID"),
       stream:__("Stream"),bucket:__("Bucket"),consumer:__("Consumer"),object:__("Object"),key:__("Key"),subject:__("Subject"),until:__("Until (UTC)"),
@@ -551,7 +555,7 @@ function natsWorkspace(root) {
           pre.textContent=about.before;
           out.append(pre);
         }
-        if(code==="closed"||code==="held")button(__("Connect again"),()=>renderNATS($("#main"),true));
+        if(code==="closed"||code==="held")button(__("Connect again"),again);
         if((code==="uncertain"||code==="kept")&&cmd.op==="commit"&&about.stream)button(__("Read the stream"),()=>open("stream",{stream:about.stream}));
       } finally {
         model.busy=false;

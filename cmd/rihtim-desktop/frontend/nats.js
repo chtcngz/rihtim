@@ -115,10 +115,7 @@ function nsTable(output, report, port, conn, open) {
 function renderNATS(main, reset = false) {
   if (!reset && main.querySelector(".nats-panel")) return;
   natsLeave();
-  main.innerHTML = `<div class="head plain"><div class="title-row">
-    <button class="btn" data-view="extensions">← ${__("Extensions")}</button>
-    <h1>NATS Studio</h1></div></div>
-    <div class="scroll"><div class="nats-panel">
+  main.innerHTML = `<div class="scroll"><div class="nats-panel">
     <section class="ns-workbench"></section>
     <details class="ns-quick"><summary>${__("Quick local read")}</summary>
     <form><label>127.0.0.1:<input type="number" aria-label="NATS port" min="1" max="65535" required value="4222"></label>
@@ -140,11 +137,12 @@ function renderNATS(main, reset = false) {
     output.innerHTML = loadingNote();
     try {
       const r = await api().NATSInventory(port);
-      if (form.isConnected && state.view === "nats") nsTable(output,r,port);
+      if (form.isConnected) nsTable(output,r,port);
     } catch (e) {
-      if (form.isConnected && state.view === "nats") output.textContent = natsProblem(e);
+      if (form.isConnected) output.textContent = natsProblem(e);
     } finally {
       input.disabled = button.disabled = false;
     }
   };
+  if (typeof natsMoved === "function") natsMoved();
 }

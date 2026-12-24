@@ -17,7 +17,7 @@ function screen({ lang = "en", containers = [] } = {}) {
     IC: {}, WHERE: { docker: "In Docker" }, esc: (s) => String(s ?? ""), ago: () => "", bytes: () => "", pct: () => "",
     dk: { containers, stats: {}, busy: {} }, state: { stats: {}, tasks: [], facts: { realm: {}, drift: {} }, profiles: [], workspace: {} },
     displayWhere: (s) => s.where, busy: () => false, startsUnderWay: () => [], stopBlocked: () => false, driftBadge: () => "",
-    imageFacts: () => "", domainLink: () => "", portLinks: () => "", explorerButton: () => "",
+    imageFacts: () => "", domainLink: () => "", portLinks: () => "", explorerButton: () => "", panelOf: () => undefined,
   });
   for (const f of ["i18n-tr.js", "i18n.js"]) vm.runInContext(read(f), ctx);
   for (const f of ["containerState", "restartBadge", "containerRow", "statusText"]) vm.runInContext(fnOf(read("docker.js"), f), ctx);

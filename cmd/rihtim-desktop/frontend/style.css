@@ -164,6 +164,11 @@
   --accent-hi: #b4e36f;
   --accent-soft: #b4e36f;
   --purple: #c49bff;
+  /* The tools panels show (panels.js): apart from the states' green, amber and red. */
+  --tool-datacc: #5aa9ff;
+  --tool-kafka: #b794ff;
+  --tool-nats: #3cc8e0;
+  --tool-traefik: #ff9248;
   --muted-2: #a5b1c0;
   --warn-text: #e9cf9b;
   --err-text: #f3b3b8;
@@ -229,6 +234,10 @@
   --accent: #1a8a4a;
   --green: #15803d;
   --blue: #2563eb;
+  --tool-datacc: #2563eb;
+  --tool-kafka: #7c3aed;
+  --tool-nats: #0b7285;
+  --tool-traefik: #c2410c;
   --amber: #9a5f00;
   --red: #dc2626;
   --red-solid: #c22536;
@@ -1982,22 +1991,16 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 /* Service explorers (explorer.js): a service's own UI over the workspace column, in an iframe. */
 .workspace-col { position: relative; }
 .xp { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); }
-.xp-bar { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px 0 6px; border-bottom: 1px solid var(--border); background: var(--panel); }
-.xp-tabs { display: flex; align-items: stretch; align-self: stretch; gap: 2px; min-width: 0; overflow-x: auto; }
-.xp-tab { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 10px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
-.xp-tab:hover { color: var(--text); background: rgba(var(--ink), .04); }
-.xp-tab.active { color: var(--text); border-bottom-color: var(--accent); }
-.xp-tab-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.xp-x { width: 20px; height: 20px; border: 0; border-radius: 4px; background: none; color: var(--faint); cursor: pointer; font-size: calc(15px * var(--fs)); line-height: 1; }
-.xp-x:hover { background: rgba(var(--ink), .1); color: var(--text); }
-.xp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--gray); }
-.xp-dot.run { background: var(--green); }
-.xp-dot.warn { background: var(--amber); animation: rihtim-pulse 1.2s ease-in-out infinite; }
-.xp-dot.fail { background: var(--red); }
 @keyframes rihtim-pulse { 50% { opacity: .35; } }
-.xp-meta { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 10px; border-left: 1px solid var(--border); }
-.xp-meta .st-badge { margin: 0; }
 .xp-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-bar { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px 0 24px; border-bottom: 1px solid var(--border); }
+.xp-bar h1 { flex: none; max-width: 24ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(16px * var(--fs)); }
+.xp-bar > :is(.pill, .st-badge, .btn, .icon-btn) { flex: none; margin: 0; }
+.xp-bar .tabs { flex: 0 1 auto; align-self: center; flex-wrap: nowrap; min-width: 0; max-width: none; margin: 0; overflow-x: auto; scrollbar-width: none; }
+.xp-bar .tab { flex: none; padding: 4px 10px; white-space: nowrap; }
+.xp-bar .spacer { flex: 1; }
+.xp-body > :is(.xp-pane, #traffic-studio) { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); }
+.ns-pane { display: flex; flex-direction: column; }
 .xp-body { position: relative; flex: 1; min-height: 0; background: #fff; }
 .xp-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
 .xp-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); z-index: 1; }
@@ -2006,7 +2009,6 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .xp-msg .spinner { width: 22px; height: 22px; color: var(--accent); }
 .xp-msg.err h3 { color: var(--err-text); }
 .xp-err { max-width: 100%; max-height: 200px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--panel-2); color: var(--pre-text); font: calc(12px * var(--fs)) var(--mono); white-space: pre-wrap; text-align: left; }
-.xp-open { color: var(--accent-soft); }
 .xp-login { width: 360px; align-items: stretch; text-align: left; }
 /* Kafka connection: one label column; a choice shows the fields it needs. */
 .xp-kafka-settings { width: 600px; max-width: calc(100vw - 40px); max-height: 88vh; padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); overflow: hidden; }
@@ -2304,6 +2306,52 @@ textarea { border-radius: 11px; }
 .modal { border-radius: 18px; }
 .pop-menu, .menu, .ws-switch-menu { border-radius: 13px; }
 .menu .item { border-radius: 8px; }
-.xp-bar { background: transparent; }
-.xp-tab { margin-block: 5px; border: 0; border-radius: 9px; }
-.xp-tab.active { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-hi); }
+
+/* --- Panels left open (panels.js): the mark at the service, the tab on its page, the count above ---- */
+.tool-datacc { --tool: var(--tool-datacc); }
+.tool-kafka { --tool: var(--tool-kafka); }
+.tool-nats { --tool: var(--tool-nats); }
+.tool-traefik { --tool: var(--tool-traefik); }
+.xp-open > .ic { color: var(--tool); }
+
+.pn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 20px; margin: -2px 0; border-radius: 7px; color: var(--tool); background: color-mix(in srgb, var(--tool) 15%, transparent); }
+.pn > .ic { width: 13px; height: 13px; }
+.pn.big { width: 28px; height: 28px; margin: 0; border-radius: 8px; }
+.pn.big > .ic { width: 15px; height: 15px; }
+.svc > .pn { cursor: pointer; }
+.svc > .pn:hover { background: color-mix(in srgb, var(--tool) 32%, transparent); }
+.svc > .pn.on { color: var(--bg); background: var(--tool); }
+:is(.pn, .pn-tab).wait > .ic { animation: rihtim-pulse 1.2s ease-in-out infinite; }
+/* A panel that needs a look: a login, or it did not open. */
+:is(.pn.ask, .pn.fail)::after { content: ""; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.pn.fail::after { background: var(--red); }
+.svc:has(> .pn) { grid-template-columns: 16px 1fr auto auto; }
+.en-row:has(.pn) .en-act { right: 34px; }
+
+.pn-tab { position: relative; display: inline-flex; align-items: center; gap: 7px; margin-left: 9px; padding-right: 6px; color: var(--text); }
+/* Of a row too narrow for every tab, the open panel's stays in sight, with its ×. */
+.xp-bar .tab.pn-tab { padding-right: 5px; }
+.xp-bar .tab.pn-tab.active { position: sticky; right: 0; background: var(--raised); }
+.pn-tab::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 1px; background: var(--border-hi); }
+.pn-tab > .ic { width: 14px; height: 14px; color: var(--tool); }
+.pn-tab.fail > .ic { color: var(--red); }
+.pn-x { width: 18px; height: 18px; border-radius: 5px; color: var(--faint); font-size: calc(14px * var(--fs)); line-height: 17px; text-align: center; }
+.pn-x:hover { background: rgba(var(--ink), .1); color: var(--text); }
+
+.pn-wrap { position: relative; flex: none; margin-right: 6px; }
+.pn-wrap:empty { display: none; }
+.pn-count { gap: 6px; height: 28px; padding-inline: 10px; white-space: nowrap; font-size: calc(12.5px * var(--fs)); }
+.pn-count > .ic { color: var(--muted); }
+.pn-count b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pn-count[aria-expanded=true] { background: var(--raised); border-color: var(--border-hi); }
+.pn-menu { left: auto; right: 0; width: 350px; max-height: 70vh; overflow-y: auto; }
+.pn-row { display: flex; align-items: center; padding-right: 6px; border-radius: 9px; }
+.pn-row:is(:hover, .on) { background: var(--raised); }
+.pn-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pn-what { min-width: 0; }
+.pn-what > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-what b { font-weight: 600; }
+.pn-what small { color: var(--muted); font-size: calc(11px * var(--fs)); }
+.pn-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--border); color: var(--faint); font-size: calc(11px * var(--fs)); }
+.pn-foot .btn { flex: none; }
+@media (max-width: 1120px) { .pn-count > span { display: none; } }
