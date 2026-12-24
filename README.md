@@ -18,10 +18,11 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 - **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
 - **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
 - **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
+- **Useful Without a Workspace** — Whatever already runs in Docker is listed by Compose project, each container with its page (logs, terminal, environment, ports), a `Ctrl+K` search that also does things (`web stop`), and one click to turn a running project into a workspace. See [the guide](docs/guide.md#without-a-workspace).
 - **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
 - **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
 - **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
-- **Service Explorers** — Open a running PostgreSQL or Redis in [datacc](https://hub.docker.com/r/getccapps/datacc), or a Kafka in Rıhtım Kafka (its own browser of topics, messages and consumer groups, built in), in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline from bundled image archives, updates its tools' images from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
+- **Service Explorers** — Open a running PostgreSQL or Redis in [datacc](https://hub.docker.com/r/getccapps/datacc), or a Kafka in Rıhtım Kafka (its own browser of topics, messages and consumer groups, built in), in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline (both come inside Rıhtım), updates datacc on its own like a plugin, to the newest or to a version you choose, from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
 - **Portable Export** — Package a workspace into a secret-free `.zip` bundle for teammates, or export a standalone Compose project that runs without Rıhtım.
 
 ---
@@ -160,6 +161,7 @@ go build -o bin/rihtim ./cmd/rihtim
 
 # Build Desktop App
 go run ./tools/kafkaimage   # Rıhtım Kafka's image, which the desktop app carries inside
+go run ./tools/dataccimage  # datacc's newest image, inside as well (needs internet; without it datacc is downloaded when needed)
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux
 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -o bin/rihtim-desktop ./cmd/rihtim-desktop  # macOS

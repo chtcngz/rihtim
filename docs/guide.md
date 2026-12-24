@@ -80,6 +80,21 @@ One-shot init containers that exit with code `0` display as **Completed** and do
 
 ---
 
+## Without a Workspace
+
+A workspace is not needed to work with what already runs in Docker. With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
+
+- **Sidebar:** Containers under their Compose project, the ones started with `docker run` under **Standalone containers**. A project with nothing running starts folded. The box above filters by name, image, project and network; `Enter` opens the first match. Hover a container or a project to start or stop it, right-click a container for its other actions.
+- **A container's page:** Logs, Terminal, Overview, Env, Mounts, Ports & networks and Labels, with its CPU, memory, networks and ports above them. PostgreSQL, Redis, Kafka and NATS open in their panels from here too. When Docker Compose makes the container again, the page follows it.
+- **A project's page:** Click its name: its containers, and their logs together.
+- **`Ctrl+K` / double `Shift`:** Finds containers, projects and what can be done to them: `web stop`, `db terminal`, a port number.
+- **Networks:** Shown beside the project, and a filter in the **Containers** toolbar. Containers are not grouped by network, since one can be in several.
+- **⚓ Make it a workspace:** On a Compose project's page and row. Opens the new workspace form filled in with the project's own folder, name and the Compose files it runs with. Nothing stops meanwhile: the workspace takes over the running containers. The first **Start all** makes them again behind the gateway; named volumes, so their data, stay. For a project started inside WSL while Rıhtım runs in Windows, or on another computer's engine, the folder has to be picked by hand.
+
+The gateway, IDE switching, Workspace Tools, snapshots and the live database backup belong to a workspace.
+
+---
+
 ## Docker Engine View
 
 The **Docker** section in the bottom-left manages the entire Docker Engine independently of workspaces:
@@ -96,6 +111,7 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 - **Container `⋯` menu:** Restart, pause, kill, files, **processes**, **changed files** (what differs from the image), **debug shell** (a helper container with tools beside one whose image has no shell; its files are under `/proc/1/root`), connect to a network, inspect and remove.
 - **Images / Volumes / Networks:** Inspect sizes, usage, re-pull, remove, and prune unused resources. Images: layers, another name (tag), push, save to and load from a `.tar`. Volumes: create one, or browse the files of any volume, used or not (`📁`, through a helper container that goes when the dialog closes). Networks: create one, connect and disconnect containers.
 - **Toolbars and rows:** each tab's toolbar has the button that makes something and, last, a `⋯` with what is seldom done or removes many at once (backup schedules, load from a file, remove unused). A row's last button is its own `⋯`, with **Inspect** and the rest.
+- **Account** (the button at the top right, on every tab): Shows who Docker is signed in as, on Docker Hub and on other registries, and signs out, changes the account or signs in again.
 - **Search:** Looks in Docker Hub and in other registries (Nexus, Harbor, `registry:2`…) together. The registries Docker is signed in to are listed by themselves; others are added by address and asked as a visitor. An empty search lists a registry's images; one that does not list them still finds an image by its whole name. **Sign in** / **Sign out** use Docker's own credential store, so every `docker` command shares the login. For a registry without TLS type `http://` before its address; pulling from it also needs `insecure-registries` in **Settings**. A password is never sent over plain HTTP except to this computer or to a registry listed there.
 - **Builds:** The builds buildx keeps, with their duration and cache use; click one for its steps, where the time went and its log. Builders can be created, picked, started, stopped and removed, and their cache cleared.
 - **Terminal:** Tabbed TTY sessions (`Ctrl+Shift+C/V`, right-click paste, copy-on-select, `Ctrl +/−` font size, `Ctrl+Tab` switch tabs) connected directly to the Docker Engine API (Windows named pipe, Unix socket, `DOCKER_HOST`, or active `docker context`).
@@ -214,17 +230,20 @@ A login goes only to the service it is kept for: its setting has to name that se
 
 The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `rihtim.helper=explorer`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only.
 
-**Offline (air-gapped) use.** Nothing is loaded at start. The first time a tool is needed and the engine does not have its image, Rıhtım streams it into the engine from an archive next to the executable:
+**Offline (air-gapped) use.** Both tools come inside the desktop app. Nothing is loaded at start: the first time a tool is needed, Rıhtım loads its image into the engine from its own executable, with no internet.
 
-```
-<folder of rihtim-desktop>/tools/datacc.tar.gz            # docker save getccapps/datacc:latest | gzip > datacc.tar.gz
-```
+**datacc's versions.** datacc is updated on its own, like an IDE's plugin, under **Tools → Service UI Images**:
 
-On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` points elsewhere. An archive of another tag of the same image is accepted. Without an archive, Rıhtım pulls the image (online engines only); if that fails too, the error card offers **Load image from file…**.
+- **Download** (or **Update**, once a newer one is known) gets the newest version from the registry. A copy of it is kept in Rıhtım's own folder (`tools/` next to its other settings, about 5 MB, the last one only), so it stays when Docker's unused images are pruned, and opens offline.
+- The newest of the three opens: Docker's, the kept copy, the one inside Rıhtım. A newer Rıhtım never takes datacc back; where it brings a newer datacc, that one opens.
+- **Choose a version…** lists the published versions. An older one you choose stays, also under a newer Rıhtım, until you update. The one marked *Inside Rıhtım* needs no internet. Versions before 0.13.0 open with PostgreSQL's screen first, a Redis too; one this Rıhtım cannot open is listed but cannot be chosen. Offline, only the versions on this computer are listed.
+- **Load from file…** takes an archive made with `docker save` (`.tar`, `.tar.gz`, `.tar.zst`; any tag of the same image, e.g. `getccapps/datacc:0.15.0`): how a computer without internet is updated. A newer version is an update; an older one is kept as your choice.
+- **Remove** takes the image out of Docker; it is loaded again when next needed.
+- Panels already open keep the version they opened with.
 
-**Tools → Service UI Images** lists both images with their state and size, and has **Download**, **Load from file…** (a `.tar.gz`, `.tgz` or `.tar` made with `docker save`) and **Remove** buttons.
+Once a day, while the registry answers, Rıhtım looks whether a newer datacc is out and tells you once for each version; nothing is downloaded until you ask. **Check for updates** asks right away (through the engine, nothing is pulled): *Up to date*, *Update available*, *Version unknown* (an image that names neither digest nor known version) or that the registry could not be reached.
 
-**Updates.** **Check for updates** asks the registry (through the engine, nothing is pulled) whether a newer image is there under the tool's tag: each image then says *Up to date*, *Update available* (its **Download** button becomes **Update**), *Version unknown* (loaded from a file that kept no digest) or that the registry could not be reached (offline). **Update** pulls the newest image; offline, **Load from file…** with an archive of a newer version (another tag of the same image, e.g. `getccapps/datacc:0.6.0`) makes it the image that is run. UIs opened from then on use the new image.
+An archive next to the executable still works, where Docker and Rıhtım's folder hold no datacc: `<folder of rihtim-desktop>/tools/datacc.tar.gz` (on macOS `Rıhtım.app/Contents/Resources/tools/` too; `RIHTIM_TOOLS_DIR` points elsewhere). It comes before the version inside Rıhtım; the next opening takes the newer of the two. A Rıhtım built from source without `go run ./tools/dataccimage` holds no datacc, and downloads it when first needed.
 
 **Where images are pulled from.** Docker → Settings → **Registries** decides it, for this computer (kept in `registries.json` next to Rıhtım's other settings; the logins stay with `docker login`, Rıhtım keeps none). Without a rule, a Docker Hub image is pulled through every registry `docker login` signed in to (read from the Docker CLI's `config.json`, its credential helpers included), in order, then from Docker Hub itself. A **rule** names a registry's images (`docker.io`, `ghcr.io`, `quay.io` or `*`) and the targets to pull them from instead, in order (a target may carry a path, e.g. `nexus.example.com:8082/dockerhub`). An image that names another registry (`nexus.example.com:8082/team/api`) is pulled from it. **Strict mode** (off by default) keeps a pull from falling back to the image's own registry when none of the targets has it: the pull fails and says which target answered what. The image is pulled as `<target>/getccapps/datacc:latest` with that target's login and named `getccapps/datacc:latest` in the engine. **Try an image** shows where a pull of any image would go, without pulling it. The Tools screen shows where its pulls go, and while a pull runs, where it pulls from, its layers and the megabytes downloaded (the panel shows the same when a UI pulls its image on opening). The tools', the extensions' (AKHQ, RedisInsight) and Rıhtım's helper images (the `alpine` that backups and log sizes run) go this way: an extension's card shows its pull as it goes, and when it fails, what each registry said, with **Load from file…**, **Try again**, **Registry settings** and a `docker save` command to copy for a computer that can pull it. A workspace's images go the same way: starting it pulls the images it lacks (its services', the gateway's and the switch's) before compose runs, and **Update** pulls a pulled service's image again; a build is left to compose. **Containers → Pull again** and the images' update check (now without `docker buildx`) ask the same registries. While images are pulled, the job bar shows how far they are, and its button opens the **Pulls** panel: every image, why it is pulled, where from (logged in or not), its layers and megabytes, and what each registry said when one failed. The command line (`rihtim up`) still lets compose pull.
 

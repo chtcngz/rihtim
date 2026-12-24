@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -134,8 +135,14 @@ func (f *fakeEngine) ImageTag(_ context.Context, src, ref string) error {
 	f.tags[src] = ref
 	return nil
 }
-func (f *fakeEngine) ImageRepoDigests(context.Context, string) ([]string, error) {
-	return f.digests, nil
+func (f *fakeEngine) ImageInfoAPI(ctx context.Context, ref string) (docker.ImageInfo, error) {
+	if !f.ImageExists(ctx, ref) {
+		return docker.ImageInfo{}, errors.New("no such image")
+	}
+	return docker.ImageInfo{ID: "id of " + ref, Tags: []string{ref}, Digests: f.digests}, nil
+}
+func (f *fakeEngine) SaveImages(context.Context, []string, string, docker.Compression, func(int64)) error {
+	return errors.New("nothing to save")
 }
 func (f *fakeEngine) RegistryDigest(_ context.Context, ref string) (string, error) {
 	if d, ok := f.remote[ref]; ok {
@@ -240,6 +247,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 		t.Fatal(err)
 	}
 	m.Pulls.LoggedIn = func() []string { return nil } // not this computer's docker login
+	m.datacc = fstest.MapFS{}                         // nor the datacc this copy of the repository may have built in
 	t.Cleanup(m.Shutdown)
 	return m, eng
 }

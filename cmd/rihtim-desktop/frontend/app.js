@@ -41,7 +41,7 @@ const state = {
   stats: {},
   hidden: false,          // the window is hidden in the tray: no stats are read meanwhile
   trayReady: false,       // the tray's icon is there (its event; the workspace's read says so too)
-  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js) | tools (tools.js)
+  view: "welcome",        // service | activity | config | welcome | workspaces | import | docker (docker.js) | extensions (plugins.js) | tools (tools.js) | container | project (engine.js)
   workspaces: [],         // the workspaces this machine knows
   imp: null,              // the import being set up: {source, opts, plan, error, planning}
   selected: null,         // service name
@@ -80,6 +80,8 @@ const state = {
 
 // Shared crisp 14px stroke SVG icons (used across sidebar, service header, Docker tables, logs, modals).
 const IC = {
+  user: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4zM2.9 13.4c.5-2.3 2.5-3.5 5.1-3.5s4.6 1.2 5.1 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  signout: `<svg class="ic" viewBox="0 0 16 16"><path d="M6.5 3H3.6v10h2.9M7 8h6M10.6 5.4L13.2 8l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   play: `<svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>`,
   stop: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="currentColor"/></svg>`,
   pause: `<svg class="ic" viewBox="0 0 16 16"><rect x="3.5" y="3" width="3.2" height="10" rx="1" fill="currentColor"/><rect x="9.3" y="3" width="3.2" height="10" rx="1" fill="currentColor"/></svg>`,
@@ -289,11 +291,14 @@ function renderWorkspaceSwitcher() {
   else if (enabled.length) subParts.push(__("{0}/{1} running", up, enabled.length));
   else if (ws.root) subParts.push(__("no services"));
   else subParts.push(__("click to create or open"));
+  // No workspace is not a fault: Docker's containers are there without one.
+  const none = typeof enOn === "function" && enOn();
+  if (none) subParts.splice(0, subParts.length, enSummary());
   const curRoot = (ws.root || "").toLowerCase();
   const wsKey = kmShort("nav.workspaces");
   const list = state.workspaces || [];
   host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${__("Active workspace: {0}", esc(ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
-      <span class="dot ${dotCls}"></span>
+      <span class="dot ${none ? "missing" : dotCls}"></span>
       <span class="ws-switch-info">
         <span class="ws-switch-name">${esc(name)}</span>
         <span class="ws-switch-sub">${esc(subParts.join(" · "))}</span>
@@ -358,6 +363,11 @@ function renderSidebar() {
   // A release is vX.Y.Z; a build of another branch carries its commit, a local one "dev".
   $("#app-version").textContent = !v ? "" : v === "dev" ? __("Rıhtım · dev build")
     : /^[0-9a-f]{40}$/.test(v) ? `${__("Rıhtım · build {0}", v.slice(0, 7))}` : `Rıhtım ${v}`;
+  const none = typeof enOn === "function" && enOn();
+  $("#app").classList.toggle("no-ws", none);
+  const box = $("#service-search");
+  box.placeholder = none ? __("Filter containers…") : __("Filter services…");
+  if (none && svcKbd) svcKbd.title = svcKbd.title.replace(__("Jump to a service"), __("Jump to a container"));
   const byProfile = groupByProfile();
   const query = $("#service-search").value.trim().toLowerCase();
   let groups = byProfile ? profileGroups() : fileGroups();
@@ -390,7 +400,8 @@ function renderSidebar() {
   const list = $("#services");
   const loading = !state.statusLoaded && !!ws && !ws.error && !state.services.length;
   list.setAttribute("aria-busy", loading ? "true" : "false");
-  if (loading) morphHTML(list, migrate + servicesSkeleton());
+  if (none) morphHTML(list, enSidebarHTML(query));
+  else if (loading) morphHTML(list, migrate + servicesSkeleton());
   else morphHTML(list, migrate + groupBy + profiles + groups.map((g) => {
     const p = g.profile;
     // An off profile starts folded and opens only when the developer unfolds it (kept as "open:<key>");
@@ -568,6 +579,7 @@ function toggleGroup(name) {
 
 function render() {
   if (state.view !== "nats" && typeof natsLeave === "function") natsLeave();
+  if (typeof enEnter === "function") enEnter();
   renderSidebar();
   const main = $("#main");
   const isHostTerm = state.view === "terminal";
@@ -580,6 +592,7 @@ function render() {
   if (state.view === "service") return renderService(main);
   if (state.view === "workspaces") return renderWorkspaces(main);
   if (state.view === "import") return renderImport(main);
+  if (state.view === "container" || state.view === "project") return renderEngine(main);
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
   if (state.view === "nats") return renderNATS(main);
@@ -822,7 +835,7 @@ const LEVEL_RANK = { trace: 0, debug: 1, "": 2, info: 2, warn: 3, error: 4 };
 const LEVEL_CHOICES = [["", __("All levels")], ["info", __("Info and above")], ["warn", __("Warnings and errors")], ["error", __("Errors")]];
 
 function logViews() {
-  return [state.logs, typeof dk === "object" && dk.log].filter(Boolean);
+  return [state.logs, typeof dk === "object" && dk.log, typeof EN === "object" && EN.log].filter(Boolean);
 }
 
 // The view an element belongs to, by its id (or a button's data-box).
@@ -2866,7 +2879,9 @@ async function startMigrate() {
   await inspectImport(ws.root, true);
 }
 
-async function inspectImport(path, migrate) {
+// adopt: a compose project that runs already ({project, files}): made a workspace where it is, under
+// its own name, so that its containers stay as they are.
+async function inspectImport(path, migrate, adopt) {
   const imp = state.imp;
   imp.error = "";
   imp.plan = null;
@@ -2899,6 +2914,11 @@ async function inspectImport(path, migrate) {
       o.overwrite = true;
       o.name = d.previous.project || d.name;
       o.off = null;
+    }
+    if (adopt) {
+      imp.mode = "inplace";
+      o.name = adopt.project;
+      if (adopt.files.length) o.files = adopt.files;
     }
   }
   render();
@@ -3297,10 +3317,12 @@ document.addEventListener("click", async (ev) => {
   if ("svcMenu" in d) { state.svcMenuOpen = !state.svcMenuOpen; return refreshService(); }
   if ("cfgExport" in d) { state.cfgExportOpen = !state.cfgExportOpen; return paintCfgExport(); }
   if ("everywhere" in d) {
+    if (typeof enOn === "function" && enOn()) return enJump();
     if (typeof gtAllOpen === "function" && typeof gtUsable === "function" && gtUsable()) return gtAllOpen();
     return $("#service-search")?.focus();
   }
   if ("jumpServices" in d) {
+    if (typeof enOn === "function" && enOn()) return enJump();
     if (typeof gtServices === "function" && typeof gtUsable === "function" && gtUsable()) return gtServices();
     const box = $("#service-search");
     if (box) { box.focus(); box.select(); }
@@ -3707,7 +3729,7 @@ document.addEventListener("keydown", (ev) => {
   }
   if (ev.target.id === "service-search") {
     if (ev.key === "Escape") { ev.target.value = ""; renderSidebar(); }
-    if (ev.key === "Enter") $("#services [data-select]")?.click();
+    if (ev.key === "Enter") $("#services [data-select], #services [data-en-open]")?.click();
     return;
   }
   if (state.newFile) {
@@ -3716,7 +3738,7 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Enter" && ev.target.id === "trace-url") { ev.preventDefault(); return traceURL(ev.target.value); }
-  const find = $("#dk-log-filter") || $("#log-filter");
+  const find = $("#dk-log-filter") || $("#en-log-filter") || $("#log-filter");
   if (kmIs(ev, "files.filter") && find) { ev.preventDefault(); find.focus(); find.select(); }
   const save = kmIs(ev, "files.save");
   if (save && state.view === "config") { ev.preventDefault(); configAction("save"); }
@@ -3914,6 +3936,7 @@ async function boot() {
   }
   leaveWelcome();
   render();
+  if (typeof enFirst === "function") enFirst();
   try { onStatus(await status); } catch (e) { /* the banner says why */ }
   // The collector samples the containers; each of its passes brings the services' share.
   on("docker:snapshot", (snap) => { if (snap && !snap.statsPaused) refreshStats(); });

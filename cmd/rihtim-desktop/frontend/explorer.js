@@ -399,7 +399,7 @@ function paintExplorer() {
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check]");
+  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-tab],[data-xp-close],[data-xp-hide],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
@@ -424,6 +424,8 @@ document.addEventListener("click", (ev) => {
   if (d.xpLoadfile) return xpImageOp("load", d.xpLoadfile, d.xpThen);
   if (d.xpPull) return xpImageOp("pull", d.xpPull);
   if (d.xpRmi) return xpImageOp("remove", d.xpRmi);
+  if (d.xpVersions !== undefined) return xpToggleVersions();
+  if (d.xpUse) return xpImageOp("use", d.xpImage, "", d.xpUse);
   if (d.xpImgsRefresh !== undefined) return xpLoadImages();
   if (d.xpCheck !== undefined) return xpCheckUpdates();
   if (d.xpRetry) {
@@ -472,7 +474,8 @@ document.addEventListener("submit", async (ev) => {
 // busy: image -> "pull" | "load" | "remove"; pull: image -> its last explorer:pull status; updates:
 // image -> what the registry said (CheckExplorerImageUpdates); plan: where a pull goes now
 // (ExplorerPullPlan, by Docker → Settings → Registries).
-const XI = { list: null, error: "", busy: {}, pull: {}, updates: {}, checking: false, plan: null };
+// versions: datacc's, to choose from (DataccVersions; null: the list is closed).
+const XI = { list: null, error: "", busy: {}, pull: {}, updates: {}, checking: false, plan: null, versions: null };
 
 // Where a pull goes, said as the developer reads it: "docker.io" is Docker Hub.
 function xpRegistryName(r) {
@@ -524,6 +527,50 @@ function xpUpdateBadge(u) {
   return `<span class="st-badge run" title="${esc(u.local || "")}">${esc(__("Up to date"))}</span>`;
 }
 
+// Where datacc comes from, and which version opens.
+function xpVersionLine(t) {
+  if (t.version && t.version === t.embedded && !t.chosen) return __("Version {0} opens. It comes inside Rıhtım: no internet needed.", t.version);
+  const parts = [];
+  if (t.version) parts.push(t.chosen ? __("Version {0} opens: you chose it, and it stays until you update.", t.version) : __("Version {0} opens.", t.version));
+  if (t.embedded) parts.push(__("Version {0} comes inside Rıhtım: it opens without internet too.", t.embedded));
+  if (t.kept && t.kept !== t.embedded) parts.push(__("A copy of {0} is kept in Rıhtım's folder.", t.kept));
+  return parts.join(" ");
+}
+
+// The list of versions. The newest is an update: choosing it goes on updating later.
+function xpVersionsHTML(v, image, busy) {
+  if (!v) return "";
+  if (v.loading) return `<div class="note"><span class="spinner"></span> ${__("Reading the versions…")}</div>`;
+  const rows = (v.versions || []).map((x) => {
+    const marks = [x.current && __("In use"), x.newest && __("Newest"), x.embedded && __("Inside Rıhtım"), x.kept && __("Kept")].filter(Boolean)
+      .map((m) => `<span class="st-badge">${esc(m)}</span>`).join("");
+    const note = x.unsupported ? __("Does not work with this Rıhtım") : x.postgresFirst ? __("Opens with PostgreSQL's screen first, a Redis too") : "";
+    const button = x.current || x.unsupported ? ""
+      : `<button class="btn small-btn" ${busy ? "disabled" : ""} ${x.newest ? `data-xp-pull="${esc(image)}"` : `data-xp-use="${esc(x.version)}" data-xp-image="${esc(image)}"`}>${x.newest ? __("Update") : __("Use")}</button>`;
+    return `<div class="row xp-version"><span class="mono">${esc(x.version)}</span>${marks}<span class="dim small">${esc(note)}</span><span class="spacer" style="flex:1"></span>${button}</div>`;
+  }).join("");
+  const offline = v.error ? `<div class="dim small" title="${esc(v.error)}">${__("The published versions could not be read: only those on this computer are listed. Another one can be loaded from a file.")}</div>` : "";
+  return `<div class="xp-versions">${rows}${offline}</div>`;
+}
+
+async function xpLoadVersions() {
+  let v;
+  try {
+    v = await api().DataccVersions();
+  } catch (e) {
+    v = { versions: [], error: String(e) };
+  }
+  if (!XI.versions) return; // closed meanwhile
+  XI.versions = v;
+  if (typeof paintTools === "function") paintTools();
+}
+
+function xpToggleVersions() {
+  XI.versions = XI.versions ? null : { loading: true };
+  if (typeof paintTools === "function") paintTools();
+  if (XI.versions) xpLoadVersions();
+}
+
 async function xpLoadImages() {
   try {
     const [list, plan] = await Promise.all([api().ExplorerImages(), api().ExplorerPullPlan().catch(() => null)]);
@@ -552,9 +599,9 @@ async function xpCheckUpdates() {
   }
 }
 
-// op: pull, load (from a file the developer chooses), remove. then: a container whose UI is opened
+// op: pull, use (the version given), load (from a file the developer chooses), remove. then: a container whose UI is opened
 // again once the image is there (from the panel's error).
-async function xpImageOp(op, image, then) {
+async function xpImageOp(op, image, then, version) {
   XI.busy[image] = op;
   delete XI.pull[image];
   if (typeof paintTools === "function") paintTools();
@@ -562,6 +609,9 @@ async function xpImageOp(op, image, then) {
     if (op === "pull") {
       await api().PullExplorerImage(image);
       toast(__("Image downloaded"), (XI.pull[image] && XI.pull[image].source) || image);
+    } else if (op === "use") {
+      await api().UseDataccVersion(version);
+      toast(__("datacc {0} opens from now on", version), __("The panels open now keep the version they opened with."));
     } else if (op === "remove") await api().RemoveExplorerImage(image);
     else {
       const ref = await api().LoadExplorerImageFile(image);
@@ -575,9 +625,10 @@ async function xpImageOp(op, image, then) {
       openExplorer(then);
     }
   } catch (e) {
-    toast(op === "pull" ? __("Could not download the image") : op === "remove" ? __("Could not remove the image") : __("Could not load the image"), String(e), "error");
+    toast(op === "use" ? __("Could not change the version") : op === "pull" ? __("Could not download the image") : op === "remove" ? __("Could not remove the image") : __("Could not load the image"), String(e), "error");
   } finally {
     delete XI.busy[image];
+    if (XI.versions) xpLoadVersions();
     xpLoadImages();
   }
 }
@@ -600,24 +651,26 @@ function xpImagesHTML() {
     const status = t.installed
       ? `<span class="st-badge run">${__("Installed")}</span><span class="dim small mono">${bytes(t.size)}${t.ref !== t.image ? ` · ${esc(t.ref)}` : ""}</span>${xpUpdateBadge(u)}`
       : `<span class="st-badge stop">${__("Not installed")}</span>`;
-    const archive = t.archive ? `<div class="dim small">${__("Archive next to Rıhtım: {0} (loaded from it when first needed)", `<span class="mono selectable">${esc(t.archive)}</span>`)}</div>`
+    const archive = t.embedded || t.kept ? `<div class="dim small">${esc(xpVersionLine(t))}</div>`
+      : t.archive ? `<div class="dim small">${__("Archive next to Rıhtım: {0} (loaded from it when first needed)", `<span class="mono selectable">${esc(t.archive)}</span>`)}</div>`
       : `<div class="dim small">${__("No archive at {0} next to Rıhtım: it is downloaded when first needed, if this computer is online.", `<span class="mono">${esc(t.expected)}</span>`)}</div>`;
     const pct = xpPullPercent(p);
-    const progress = p && (b === "pull" || p.phase === "error")
+    const progress = p && (b === "pull" || b === "use" || p.phase === "error")
       ? `<div class="bk-progress"><div class="bk-prog-line small ${p.phase === "error" ? "warn" : "dim"}">${esc(xpPullLine(p))}</div>${pct !== null ? `<div class="bk-prog-bar"><div style="width:${pct}%"></div></div>` : ""}</div>` : "";
     const pullLabel = u && u.newer ? __("Update") : __("Download");
     return `<div class="card xp-img"><div class="row"><h2 style="margin:0">${esc(t.tool)}</h2><span class="dim small">${esc(__("for {0}", kinds(t.for)))}</span><span class="spacer" style="flex:1"></span>${status}</div>
       <div class="mono small">${esc(t.image)}</div>${archive}${progress}
-      <div class="row">${b ? `<span class="spinner"></span><span class="dim">${b === "pull" ? __("Downloading…") : b === "load" ? __("Loading…") : __("Removing…")}</span>` : `
+      <div class="row">${b ? `<span class="spinner"></span><span class="dim">${b === "pull" || b === "use" ? __("Downloading…") : b === "load" ? __("Loading…") : __("Removing…")}</span>` : `
         <button class="btn${u && u.newer ? " primary" : ""}" data-xp-pull="${esc(t.image)}" title="${esc(__("docker pull {0}: needs internet", t.image))}">${IC.download}${pullLabel}</button>
         <button class="btn" data-xp-loadfile="${esc(t.image)}" title="${__("Load docker save's archive (.tar, .tar.gz or .tar.zst) of it, offline")}">${IC.upload}${__("Load from file…")}</button>
-        ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div></div>`;
+        <button class="btn" data-xp-versions aria-expanded="${!!XI.versions}">${__("Choose a version…")}</button>
+        ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div>${xpVersionsHTML(XI.versions, t.image, !!b)}</div>`;
   }).join("");
   return `<div class="scroll"><div class="xp-imgs">
     <div class="card xp-img"><div class="row"><h2 style="margin:0">Rıhtım Kafka</h2><span class="dim small">${esc(__("for {0}", "Kafka"))}</span></div>
       <div class="dim small">${__("It comes inside Rıhtım: nothing to download or prepare. A Kafka in your containers opens from its own page; one elsewhere, by its address.")}</div>
       <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button></div></div>
-    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). Prepare them here ahead of time: download them, or load them from a file on a computer without internet.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
+    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). They come inside Rıhtım and are updated on their own: what you update to stays, also under a later Rıhtım. On a computer without internet, load a newer one from a file.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
     ${xpSourcesHTML()}
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;
@@ -629,6 +682,8 @@ document.addEventListener("keydown", (ev) => {
 
 if (window.runtime) {
   window.runtime.EventsOn("explorer:status", onExplorerStatus);
+  // A new version of datacc, told once: the card says so where it is open.
+  window.runtime.EventsOn("explorer:newversion", () => { if (state.view === "tools") xpCheckUpdates(); });
   // A pull of a tool's image: where from, how far (Tools → Service UI Images).
   window.runtime.EventsOn("explorer:pull", (p) => {
     XI.pull[p.image] = p;

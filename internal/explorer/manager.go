@@ -43,9 +43,6 @@ type Engine interface {
 	RemoveImageAPI(ctx context.Context, ref string, force bool) error
 	// ContainersFilteredAPI lists the containers the engine's filters keep (label, network…).
 	ContainersFilteredAPI(ctx context.Context, withSize bool, filters map[string][]string) ([]docker.Container, error)
-	// ImageRepoDigests are the digests the image was pulled by (none: loaded from a file without
-	// them, or built here).
-	ImageRepoDigests(ctx context.Context, ref string) ([]string, error)
 	// RegistryDigest is the tag's digest in its registry now, asked by the engine (its network and
 	// credentials), without pulling anything.
 	RegistryDigest(ctx context.Context, ref string) (string, error)
@@ -55,6 +52,10 @@ type Engine interface {
 	ExecOutputAPI(ctx context.Context, id string, cmd, env []string) (string, error)
 	// ImageTag names the image src as ref too.
 	ImageTag(ctx context.Context, src, ref string) error
+	// ImageInfoAPI is an image's id, version, names and digests.
+	ImageInfoAPI(ctx context.Context, ref string) (docker.ImageInfo, error)
+	// SaveImages writes images into one archive (docker save).
+	SaveImages(ctx context.Context, refs []string, to string, as docker.Compression, progress func(int64)) error
 }
 
 // Session phases, as the panel shows them.
@@ -117,9 +118,15 @@ type Manager struct {
 	// Pulls pulls the tools' images: through the registries docker login signed in to, or the
 	// developer's rules (Settings → Registries), the same way as every other pull.
 	Pulls *pull.Service
+	// KeepDir is Rıhtım's own folder for the datacc last updated to or chosen (datacc_versions.go);
+	// "" keeps none.
+	KeepDir string
 
 	providers []ExplorerProvider
-	agent     fs.FS  // holds Rıhtım Kafka's image (agentArchive)
+	agent     fs.FS // holds Rıhtım Kafka's image (agentArchive)
+	datacc    fs.FS // holds datacc's (dataccEmbedded)
+	tags      func(ctx context.Context, ref string) (docker.Tags, error)
+	now       func() time.Time
 	token     []byte // 32 random bytes, made at start: the proxy's secret
 	tokenHex  string
 	refusals  Refusals
@@ -148,6 +155,9 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 		Dirs:      DefaultDirs(),
 		providers: providers,
 		agent:     agentFiles,
+		datacc:    dataccFiles,
+		tags:      docker.ImageTags,
+		now:       time.Now,
 		token:     token,
 		tokenHex:  hex.EncodeToString(token),
 		sessions:  map[string]*session{},
@@ -504,55 +514,22 @@ func (m *Manager) loadLock(image string) *sync.Mutex {
 	return m.loading[image]
 }
 
-// ensureImage makes sure the engine has the tool's image: loaded from its archive, as it is read,
-// the first time; pulled only where there is no archive (an engine that is online).
+// ensureImage makes sure the engine has the tool's image: Rıhtım Kafka's, or the datacc to open.
 func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvider, s *session) (string, error) {
-	image, archive := p.ImageSpec()
+	image := imageOf(p)
 	lock := m.loadLock(image)
 	lock.Lock()
 	defer lock.Unlock()
 	if image == agentImage {
 		return m.ensureAgent(ctx, eng, func() { m.setPhase(s, PhaseImage, "Loading Rıhtım Kafka…") })
 	}
-	if eng.ImageExists(ctx, image) {
-		return image, nil
-	}
-	m.mu.Lock()
-	other := m.resolved[image]
-	m.mu.Unlock()
-	if other != "" && eng.ImageExists(ctx, other) {
-		return other, nil
-	}
-	path := m.archive(archive)
-	if path == "" {
-		m.setPhase(s, PhaseImage, "No image archive found, pulling "+image+"…")
-		err := m.pull(ctx, eng, image, func(st PullStatus) {
-			m.setPhase(s, PhaseImage, st.Text)
-		})
-		if err != nil {
-			return "", fmt.Errorf("the engine has no %s and %s was not found next to Rıhtım (offline install: put it there): %w", image, archive, err)
-		}
-		return image, nil
-	}
-	m.setPhase(s, PhaseImage, "Loading "+image+" from "+filepath.Base(path)+"…")
-	loaded, err := loadArchive(ctx, eng, path)
-	if err != nil {
-		return "", fmt.Errorf("load %s: %w", path, err)
-	}
-	if eng.ImageExists(ctx, image) {
-		return image, nil
-	}
-	return m.resolveLoaded(image, path, loaded)
+	return m.ensureDatacc(ctx, eng, func(text string) { m.setPhase(s, PhaseImage, text) },
+		func(st PullStatus) { m.setPhase(s, PhaseImage, st.Text) })
 }
 
-// resolveLoaded: the image just loaded, or another tag of it (kept for the next times).
-func (m *Manager) resolveLoaded(image, path string, loaded []string) (string, error) {
-	return m.resolveLoadedOn(nil, image, path, loaded)
-}
-
-// resolveLoadedOn is resolveLoaded where another tag of the image loaded is named as the image too
-// on eng (a newer version from a file: datacc:0.6.0 for datacc:latest), so that it is the one run
-// from now on; kept as the other tag where it cannot be.
+// resolveLoadedOn is the image just loaded. Another tag of it (a version from a file: datacc:0.6.0
+// for datacc:latest) is named as the image too, so that it is the one run from now on; where it
+// cannot be, the other tag is what is run.
 func (m *Manager) resolveLoadedOn(eng Engine, image, path string, loaded []string) (string, error) {
 	repo := image[:strings.LastIndex(image, ":")]
 	for _, ref := range loaded {
@@ -562,7 +539,7 @@ func (m *Manager) resolveLoadedOn(eng Engine, image, path string, loaded []strin
 	}
 	for _, ref := range loaded {
 		if strings.HasPrefix(ref, repo+":") {
-			if eng != nil && eng.ImageTag(context.Background(), ref, image) == nil {
+			if eng.ImageTag(context.Background(), ref, image) == nil {
 				m.mu.Lock()
 				delete(m.resolved, image)
 				m.mu.Unlock()
@@ -816,10 +793,14 @@ type ToolImage struct {
 	Image     string   `json:"image"` // getccapps/datacc:latest
 	For       []string `json:"for"`   // postgres, redis
 	Installed bool     `json:"installed"`
-	Ref       string   `json:"ref"`               // the tag the engine has it under (another tag's archive)
-	Size      int64    `json:"size"`              // bytes, where installed
-	Archive   string   `json:"archive,omitempty"` // the archive next to Rıhtım, where there is one
-	Expected  string   `json:"expected"`          // where that archive is looked for
+	Ref       string   `json:"ref"`                // the tag the engine has it under (another tag's archive)
+	Size      int64    `json:"size"`               // bytes, where installed
+	Archive   string   `json:"archive,omitempty"`  // the archive next to Rıhtım, where there is one
+	Expected  string   `json:"expected"`           // where that archive is looked for
+	Version   string   `json:"version,omitempty"`  // the version that opens
+	Embedded  string   `json:"embedded,omitempty"` // the version inside Rıhtım
+	Kept      string   `json:"kept,omitempty"`     // the version in Rıhtım's folder
+	Chosen    bool     `json:"chosen,omitempty"`   // an older one, chosen: it stays until an update
 }
 
 // ToolImages are the tools' images, one each, and whether the engine has them (but Rıhtım Kafka's,
@@ -849,6 +830,13 @@ func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
 		} else if size, ok := eng.ImageSize(ctx, other); other != "" && ok {
 			t.Installed, t.Size, t.Ref = true, size, other
 		}
+		if c := m.embeddedDatacc(); c != nil {
+			t.Embedded = c.Version
+		}
+		if c := m.keptDatacc(); c != nil {
+			t.Kept, t.Chosen = c.Version, c.Chosen
+		}
+		t.Version = m.currentVersion(ctx, eng)
 		idx[image] = len(out)
 		out = append(out, t)
 	}
@@ -874,11 +862,27 @@ func (m *Manager) LoadImageFile(ctx context.Context, image, path string) (string
 	if err != nil {
 		return "", err
 	}
-	loaded, err := loadArchive(ctx, eng, path)
-	if err != nil {
-		return "", fmt.Errorf("load %s: %w", filepath.Base(path), err)
+	lock := m.loadLock(image)
+	lock.Lock()
+	defer lock.Unlock()
+	newest := m.currentVersion(ctx, eng)
+	if c := m.embeddedDatacc(); c != nil && !newerVersion(newest, c.Version) {
+		newest = c.Version
 	}
-	return m.resolveLoadedOn(eng, image, path, loaded)
+	ref, err := m.replaceDatacc(ctx, eng, func() (string, error) {
+		loaded, err := loadArchive(ctx, eng, path)
+		if err != nil {
+			return "", fmt.Errorf("load %s: %w", filepath.Base(path), err)
+		}
+		return m.resolveLoadedOn(eng, image, path, loaded)
+	})
+	if err != nil {
+		return "", err
+	}
+	// A newer version is an update; an older one, or one that names no version, is a choice.
+	info, _ := eng.ImageInfoAPI(ctx, ref)
+	chosen := newest != "" && info.Version != newest && !newerVersion(info.Version, newest)
+	return ref, m.install(ctx, eng, chosen, func() (string, error) { return ref, nil })
 }
 
 // PullImage downloads a tool's image from its registry (an engine that is online): its newest
@@ -891,7 +895,7 @@ func (m *Manager) PullImage(ctx context.Context, image string) error {
 	if err != nil {
 		return err
 	}
-	return m.pull(ctx, eng, image, nil)
+	return m.updateDatacc(ctx, eng)
 }
 
 // RemoveImage removes a tool's image from the engine (it is loaded again when next needed).
@@ -959,7 +963,7 @@ func (m *Manager) CheckUpdates(ctx context.Context) ([]ToolUpdate, error) {
 			}
 			ref = other
 		}
-		local, err := eng.ImageRepoDigests(ctx, ref)
+		local, err := m.knownDigests(ctx, eng, ref)
 		if err != nil {
 			out = append(out, ToolUpdate{Image: image, Error: err.Error()})
 			continue
@@ -1017,6 +1021,9 @@ func (m *Manager) pull(ctx context.Context, eng Engine, image string, report fun
 	err := m.Pulls.Pull(ctx, eng, image, "tool", func(st PullStatus) {
 		if report != nil {
 			report(st)
+		}
+		if image != dataccImage {
+			st.Image = dataccImage // a version of it, shown on its card
 		}
 		if m.OnPull != nil {
 			m.OnPull(st)

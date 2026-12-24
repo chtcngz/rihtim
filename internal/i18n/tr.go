@@ -381,6 +381,8 @@ var tr = map[string]string{
 	"A snapshot is being restored to this workspace. Wait for it to end":                                                  "Bu çalışma alanına bir anlık kayıt geri yükleniyor. Bitmesini bekleyin",
 	"An interrupted restore still needs this snapshot":                                                                    "Yarım kalan bir geri yüklemenin bu kayda hâlâ ihtiyacı var",
 	"Another container used the volume %s during the restore":                                                             "Geri yükleme sırasında başka bir konteyner %s birimini kullandı",
+	"A new version of datacc is out: %s":                                                                                  "datacc'nin yeni sürümü çıktı: %s",
+	"Update it under Tools → Service UI Images. It stays updated from then on.":                                           "Araçlar → Servis Arayüzü İmajları'ndan güncelleyin. Güncellenen sürüm kalıcı olur.",
 	"Another snapshot or restore is running":                                                                              "Başka bir anlık kayıt ya da geri yükleme sürüyor",
 	"Another snapshot or restore of this workspace is running":                                                            "Bu çalışma alanında başka bir anlık kayıt ya da geri yükleme sürüyor",
 	"Bringing back %s":           "%s eski haline getiriliyor",
