@@ -19,6 +19,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
@@ -155,17 +156,17 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	if out.DefaultPort == 0 {
 		switch {
 		case svc.Route == "":
-			out.NoDefault = "it has no route on the gateway: give the port your process listens on"
+			out.NoDefault = i18n.T("it has no route on the gateway: give the port your process listens on")
 		case svc.Port == 0:
-			out.NoDefault = "its container has no single port: give the port your process listens on"
+			out.NoDefault = i18n.T("its container has no single port: give the port your process listens on")
 		case svc.Port < 1024:
-			out.NoDefault = fmt.Sprintf("its container port %d is below 1024: give another one", svc.Port)
+			out.NoDefault = i18n.F("its container port %d is below 1024: give another one", svc.Port)
 		case out.Published[svc.Port] != "":
-			out.NoDefault = fmt.Sprintf("its container port %d is published by %s: Docker holds it on this machine, give another one", svc.Port, out.Published[svc.Port])
+			out.NoDefault = i18n.F("its container port %d is published by %s: Docker holds it on this machine, give another one", svc.Port, out.Published[svc.Port])
 		case out.Taken[svc.Port] != "":
-			out.NoDefault = fmt.Sprintf("its container port %d is %s's local port: give another one", svc.Port, out.Taken[svc.Port])
+			out.NoDefault = i18n.F("its container port %d is %s's local port: give another one", svc.Port, out.Taken[svc.Port])
 		default:
-			out.NoDefault = "give the port your process listens on"
+			out.NoDefault = i18n.T("give the port your process listens on")
 		}
 	}
 	port := out.LocalPort

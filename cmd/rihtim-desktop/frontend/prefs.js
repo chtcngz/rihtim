@@ -199,7 +199,7 @@ function pfRow(a) {
 function pfFixedRow([, name, key]) {
   return `<div class="km-row fixed"><span class="km-name">${esc(name)}</span>
     <span class="km-keys"><span class="km-key"><span class="km-key-b">${esc(key === "Ctrl+Wheel" && KM_MAC ? "⌘ Wheel" : kmLabel(key) || key)}</span></span></span>
-    <span class="km-acts"><span class="km-fixed" title="Not a key of the keymap">${__("fixed")}</span></span></div>`;
+    <span class="km-acts"><span class="km-fixed" title="${__("Not a key of the keymap")}">${__("fixed")}</span></span></div>`;
 }
 
 // --- the key dialog -----------------------------------------------------------------------------------

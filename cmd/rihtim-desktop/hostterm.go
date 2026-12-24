@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/chtcngz/rihtim/internal/hostterm"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Host terminals: local OS shells (PowerShell, cmd, Git Bash, WSL, zsh, bash…) running in the
@@ -84,7 +85,7 @@ func (a *App) HostTerminalOpen(o hostterm.Options) (HostTerminalInfo, error) {
 		code := s.ExitCode()
 		msg := ""
 		if open && code < 0 && readErr != nil && !errors.Is(readErr, io.EOF) {
-			msg = readErr.Error()
+			msg = i18n.Error(readErr.Error())
 		}
 		emit(a.ctx, "hostterm:exit", map[string]any{
 			"id":    id,

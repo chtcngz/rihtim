@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -55,7 +56,7 @@ func (a *App) CheckSwitch(root string) (SwitchCheck, error) {
 	project, clashes, err := stack.StartClashes(ctx, target)
 	chk.TargetProject = project
 	if err != nil {
-		chk.Error = err.Error()
+		chk.Error = i18n.Error(err.Error())
 	}
 	if chk.CurrentProject != "" {
 		if containers, err := docker.Containers(ctx); err == nil {

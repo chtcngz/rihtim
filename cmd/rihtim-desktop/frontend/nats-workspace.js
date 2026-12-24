@@ -290,7 +290,7 @@ function natsWorkspace(root) {
       <span class="pill ${conn.write?"paused":""}">${conn.write ? __("Changes allowed") : __("Read only")}</span>
       <span class="ns-dim">${__("Account")} ${esc(conn.account || __("Unknown"))}</span>
       <details class="ns-about"><summary>${__("Connection details")}</summary><dl class="kv">
-        <dt>${__("Server")}</dt><dd>${esc(conn.name)} v${esc(conn.version)}</dd><dt>Server ID</dt><dd>${esc(conn.serverID)}</dd>
+        <dt>${__("Server")}</dt><dd>${esc(conn.name)} v${esc(conn.version)}</dd><dt>${__("Server ID")}</dt><dd>${esc(conn.serverID)}</dd>
         <dt>${__("Cluster")}</dt><dd>${esc(conn.cluster || "—")}</dd><dt>${__("JetStream domain")}</dt><dd>${esc(conn.domain || __("Default"))}</dd></dl></details>
       <span class="ns-gap"></span><button class="btn" data-ns-close>${__("Disconnect")}</button></div>
       <div class="tabs ns-tabs" role="tablist">${groups.map(([title],i)=>`<button type="button" class="tab" role="tab" data-ns-tab="${i}">${title}</button>`).join("")}</div></div>

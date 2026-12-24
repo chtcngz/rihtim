@@ -435,7 +435,7 @@ function overviewHTML() {
       <button class="link small" data-dk-prune="system" ${dk.df ? "" : "disabled"} title="${__("Stopped containers, unused networks, dangling images and the build cache")}">${__("Clean up…")}</button></div>
   </div>`;
 
-  const kinds = { Images: ["images", __("Remove dangling"), "images"], Containers: ["containers", __("Remove stopped"), "containers"], "Local Volumes": ["volumes", __("Remove unused"), "volumes"], "Build Cache": [null, __("Clear"), "build-cache"] };
+  const kinds = { Images: ["images", __("Remove unused…"), "images-all"], Containers: ["containers", __("Remove stopped"), "containers"], "Local Volumes": ["volumes", __("Remove unused"), "volumes"], "Build Cache": [null, __("Clear"), "build-cache"] };
   const maxSize = Math.max(1, ...df.map((u) => u.size));
   const topDisk = dk.topDisk || [];
   const topDiskMax = Math.max(1, ...topDisk.map((d) => d.size || d.rootFsSize || 1));
@@ -455,14 +455,14 @@ function overviewHTML() {
 
   const disk = `<div class="card"><h2>${__("Disk use <span class=\"hint\">docker system df · {0} in {1}</span>", dk.info ? esc(dk.info.driver) : "", dk.info ? esc(dk.info.rootDir) : "")}<button class="btn card-btn" data-health-settings title="${__("When drives and Docker warn")}">${__("⚙ Warnings")}</button></h2>
     ${dk.df ? `<table class="grid dk-disk">
-      <tr><th>${__("What")}</th><th>${__("Count")}</th><th>${__("In use")}</th><th style="width:38%">${__("Size")}</th><th>${__("Freeable")}</th><th></th></tr>
+      <tr><th>${__("What")}</th><th>${__("Count")}</th><th>${__("In use")}</th><th style="width:32%">${__("Size")}</th><th>${__("Freeable")}</th><th></th></tr>
       ${df.map((u) => {
         const [tab, label, prune] = kinds[u.type] || [];
         return `<tr><td>${tab ? `<button class="link" data-dk-tab="${tab}">${esc(__(u.type))}</button>` : esc(__(u.type))}</td>
           <td>${u.count}</td><td>${u.active}</td>
           <td><div class="row" style="flex-wrap:nowrap"><div class="stack-bar"><span class="used" style="width:${((u.size - u.reclaimable) / maxSize * 100).toFixed(1)}%"></span><span class="free" style="width:${(u.reclaimable / maxSize * 100).toFixed(1)}%"></span></div><b>${bytes(u.size)}</b></div></td>
           <td class="${u.reclaimable > 1e9 ? "warn-text" : "dim"}">${bytes(u.reclaimable)}</td>
-          <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn" data-dk-prune="${prune}">${label}</button>` : ""}</td></tr>`;
+          <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn" data-dk-prune="${prune}" title="${label}">${tab ? __("Remove…") : label}</button>` : ""}</td></tr>`;
       }).join("")}</table>
       <div class="legend"><span><i class="used"></i>${__("in use")}</span><span><i class="free"></i>${__("can be freed")}</span></div>
       ${topConsumersHTML}` : `<div class="note">${__("Measuring…")}</div>`}</div>`;
@@ -592,7 +592,7 @@ function grpStates(items) {
   const stopped = items.length - run - n.fail - n.done - paused;
   return (should ? `<span class="st-badge ${all ? "run" : run ? "warn" : "stop"}">${__("{0}/{1} running", run, should)}</span>` : "")
     + (paused ? `<span class="st-badge warn">${__("{0} paused", paused)}</span>` : "")
-    + (n.done ? `<span class="st-badge done" title="One-shot jobs that ran and exited with 0">${__("{0} completed", n.done)}</span>` : "")
+    + (n.done ? `<span class="st-badge done" title="${__("One-shot jobs that ran and exited with 0")}">${__("{0} completed", n.done)}</span>` : "")
     + (n.fail ? `<span class="st-badge fail">${__("{0} failed", n.fail)}</span>` : "")
     + (stopped > 0 && run ? `<span class="st-badge stop">${__("{0} stopped", stopped)}</span>` : "");
 }
@@ -1287,7 +1287,7 @@ async function removeProject(project, count) {
   try {
     const res = await api().DockerRemoveProject(project);
     const n = (res.containers || []).length, nets = (res.networks || []).length;
-    toast(`${__("{0} removed", project)}`, `${__("{0} container", n)}${n === 1 ? "" : "s"}${nets ? `${__(", {0} network", nets)}${nets === 1 ? "" : "s"}` : ""}`);
+    toast(`${__("{0} removed", project)}`, `${n === 1 ? __("{0} container", 1) : __("{0} containers", n)}${nets ? (nets === 1 ? __(", {0} network", 1) : __(", {0} networks", nets)) : ""}`);
   } catch (e) {
     toast(`${__("Could not remove all of {0}", project)}`, String(e), "error");
   }
@@ -1298,22 +1298,36 @@ async function removeProject(project, count) {
   return dkPoll();
 }
 
+// imagesRemoved tells what became of the images picked: how many went, and which stayed and why.
+function imagesRemoved(res) {
+  const kept = res.kept || [];
+  const done = __("{0} images removed, {1} freed", res.removed, bytes(res.freed))
+    + (res.inCache > 0 ? ` · ${__("{0} is still in the build cache: clear it to free that too", bytes(res.inCache))}` : "");
+  if (!kept.length) return toast(__("Done"), done);
+  const why = kept.slice(0, 3).map((k) => `${k.name}: ${k.inUse ? __("a container uses it now") : k.reason}`).join(" · ");
+  toast(__("{0} images stayed", kept.length), `${done} · ${why}${kept.length > 3 ? ` · ${__("+{0} more", kept.length - 3)}` : ""}`, "error");
+}
+
 async function prune(what) {
   const text = {
     containers: [__("Remove stopped containers?"), __("Every container that is not running is removed, with its anonymous volumes' links.")],
     images: [__("Remove dangling images?"), __("Untagged images left behind by builds and pulls are removed.")],
-    "images-all": [__("Remove every unused image?"), __("Every image no container uses is removed; they are pulled or built again when needed.")],
+    "images-all": [__("Remove unused images?"), __("Images no container uses, running or stopped. Tick what goes: it is pulled or built again when needed.")],
     volumes: [__("Remove every unused volume?"), __("Volumes no container uses are removed, named ones too: their data is lost for good.")],
     networks: [__("Remove unused networks?"), __("Networks no container uses are removed.")],
     "build-cache": [__("Clear the build cache?"), __("The next builds start from scratch and take longer.")],
     system: [__("Clean up Docker?"), __("Removes stopped containers, unused networks, dangling images and the build cache. Volumes and images in use are kept.")],
   }[what];
-  if (!(await confirmPrune(what, text[0], text[1]))) return;
+  const go = await confirmPrune(what, text[0], text[1]);
+  if (!go) return;
   toast(__("Cleaning up…"), text[0].replace("?", ""));
   try {
-    const out = await api().DockerPrune(what);
-    const freed = (out.match(/Total reclaimed space:\s*(.+)/) || [])[1];
-    toast(__("Done"), freed ? `${__("Freed {0}", freed.trim())}` : __("Nothing to remove"));
+    if (Array.isArray(go)) imagesRemoved(await api().DockerRemoveImages(go));
+    else {
+      const out = await api().DockerPrune(what);
+      const freed = (out.match(/Total reclaimed space:\s*(.+)/) || [])[1];
+      toast(__("Done"), freed ? `${__("Freed {0}", freed.trim())}` : __("Nothing to remove"));
+    }
   } catch (e) { toast(__("Clean-up failed"), String(e), "error"); }
   dk.df = null;
   loadHealth();

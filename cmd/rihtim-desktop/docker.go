@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // The Docker screens: the whole engine, whatever the workspace (or none).
@@ -127,7 +128,7 @@ func (a *App) DockerFollowLogs(lid, id, project string, tail int) {
 		}
 		a.mu.Unlock()
 		if err != nil && ctx.Err() == nil {
-			emit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": err.Error()})
+			emit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": i18n.Error(err.Error())})
 		}
 		cancel()
 	}()
@@ -216,6 +217,35 @@ func (a *App) DockerPrune(what string) (string, error) {
 	}
 	a.recordAudit("prune", what, "ok", time.Since(started), firstLine(out))
 	return out, nil
+}
+
+// DockerRemoveImages removes the images picked in the clean-up preview, those no container uses
+// (docker.RemoveUnusedImages), and tells which stayed and why.
+func (a *App) DockerRemoveImages(ids []string) (docker.ImageCleanup, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return docker.ImageCleanup{}, busy
+	}
+	defer done()
+	started := time.Now()
+	ctx, cancel := a.withTimeout(10 * time.Minute)
+	defer cancel()
+	defer func() {
+		a.watcher.poke()
+		if a.collector != nil {
+			a.collector.InvalidateDiskCache()
+		}
+	}()
+	res, err := docker.RemoveUnusedImages(ctx, ids)
+	status, detail := "ok", fmt.Sprintf("Removed %d images, freed %s", res.Removed, docker.FormatBytes(res.Freed))
+	if len(res.Kept) > 0 {
+		detail += fmt.Sprintf(", %d kept", len(res.Kept))
+	}
+	if err != nil {
+		status, detail = "error", err.Error()
+	}
+	a.recordAudit("prune", "images-picked", status, time.Since(started), detail)
+	return res, err
 }
 
 // DockerImageMeta inspects the images the containers run: when each was built, the digests it was

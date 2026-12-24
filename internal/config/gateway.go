@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // The gateway of a compose workspace is the project's own Traefik service, run by rihtim: its
@@ -58,7 +59,7 @@ func (c *Config) gatewayServiceOf(order []string, services map[string]any) strin
 		if _, ok := services[c.Gateway.Service]; ok {
 			return c.Gateway.Service
 		}
-		c.Warnings = append(c.Warnings, fmt.Sprintf("%s: gateway.service: the compose project has no service %s; rihtim runs a gateway of its own", FileName, c.Gateway.Service))
+		c.Warnings = append(c.Warnings, i18n.F("%s: gateway.service: the compose project has no service %s; rihtim runs a gateway of its own", FileName, c.Gateway.Service))
 		c.Gateway.Service = ""
 		return ""
 	}
@@ -135,9 +136,9 @@ func (c *Config) gatewayFromModel(name string, raw map[string]any, published map
 		host := mountedFrom(volumes, configFile)
 		switch {
 		case host == "":
-			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: its configuration %s is not mounted from a file; give gateway.static in %s", name, configFile, FileName))
+			c.Warnings = append(c.Warnings, i18n.F("%s: its configuration %s is not mounted from a file; give gateway.static in %s", name, configFile, FileName))
 		case strings.HasSuffix(strings.ToLower(host), ".toml"):
-			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: %s is TOML; rihtim reads YAML: convert it, or give gateway.static in %s", name, configFile, FileName))
+			c.Warnings = append(c.Warnings, i18n.F("%s: %s is TOML; rihtim reads YAML: convert it, or give gateway.static in %s", name, configFile, FileName))
 		default:
 			c.Gateway.StaticFile = c.relPath(host)
 		}
@@ -355,7 +356,7 @@ func routeFromLabels(name string, svc map[string]any, web map[string]bool) (labe
 	}
 	if len(routers) != 1 {
 		if len(routers) > 1 {
-			none.notes = append(none.notes, fmt.Sprintf("%s: %d Traefik HTTP routers; kept as labels", name, len(routers)))
+			none.notes = append(none.notes, i18n.F("%s: %d Traefik HTTP routers; kept as labels", name, len(routers)))
 		}
 		return none, false
 	}
@@ -401,7 +402,7 @@ func routeFromLabels(name string, svc map[string]any, web map[string]bool) (labe
 		case ".options":
 			tlsOpts["options"] = v
 		default:
-			none.notes = append(none.notes, fmt.Sprintf("%s: Traefik router %s has %s; kept as labels", name, router, k))
+			none.notes = append(none.notes, i18n.F("%s: Traefik router %s has %s; kept as labels", name, router, k))
 			return none, false
 		}
 	}
@@ -433,7 +434,7 @@ func routeFromLabels(name string, svc map[string]any, web map[string]bool) (labe
 			}
 			for k := range labels {
 				if strings.HasPrefix(k, "traefik.http.middlewares."+local+".") {
-					none.notes = append(none.notes, fmt.Sprintf("%s: Traefik router %s uses %s, defined in its own labels; kept as labels (move it to the dynamic configuration file to route it to your machine)", name, router, local))
+					none.notes = append(none.notes, i18n.F("%s: Traefik router %s uses %s, defined in its own labels; kept as labels (move it to the dynamic configuration file to route it to your machine)", name, router, local))
 					return none, false
 				}
 			}
@@ -454,7 +455,7 @@ func routeFromLabels(name string, svc map[string]any, web map[string]bool) (labe
 		r.port = singlePort(svc)
 	}
 	if r.port == 0 {
-		none.notes = append(none.notes, fmt.Sprintf("%s: Traefik router %s has no port (loadbalancer.server.port); kept as labels", name, router))
+		none.notes = append(none.notes, i18n.F("%s: Traefik router %s has no port (loadbalancer.server.port); kept as labels", name, router))
 		return none, false
 	}
 	// traefik.enable alone means nothing once the router is gone.

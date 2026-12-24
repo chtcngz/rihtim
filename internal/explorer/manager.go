@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/pull"
 )
 
@@ -312,7 +313,7 @@ func (m *Manager) prepare(ctx context.Context, eng Engine, p ExplorerProvider, s
 		// Not an error: the panel asks for the login.
 		s.info.Phase, s.info.Error, s.info.Text, s.info.Mechanisms = PhaseLogin, "", asked.Reason, asked.Mechanisms
 	} else {
-		s.info.Phase, s.info.Error, s.info.Text = PhaseError, err.Error(), "The UI could not be opened"
+		s.info.Phase, s.info.Error, s.info.Text = PhaseError, i18n.Error(err.Error()), "The UI could not be opened"
 	}
 	m.mu.Unlock()
 	m.emit(s)

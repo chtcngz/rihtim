@@ -140,11 +140,11 @@ function paintContextModal() {
       </label>
       <label class="field"><span>${__("Connection")}</span>
         <select id="ctx-type">
-          <option value="ssh" ${f.type === "ssh" ? "selected" : ""}>SSH Tunnel (ssh://)</option>
-          <option value="tcp+tls" ${f.type === "tcp+tls" ? "selected" : ""}>TLS Socket (tcp+tls://)</option>
-          <option value="unix" ${f.type === "unix" ? "selected" : ""}>Unix Socket (unix://)</option>
-          <option value="npipe" ${f.type === "npipe" ? "selected" : ""}>Windows Named Pipe (npipe://)</option>
-          <option value="tcp" ${f.type === "tcp" ? "selected" : ""}>Plain TCP (tcp://)</option>
+          <option value="ssh" ${f.type === "ssh" ? "selected" : ""}>${__("SSH Tunnel (ssh://)")}</option>
+          <option value="tcp+tls" ${f.type === "tcp+tls" ? "selected" : ""}>${__("TLS Socket (tcp+tls://)")}</option>
+          <option value="unix" ${f.type === "unix" ? "selected" : ""}>${__("Unix Socket (unix://)")}</option>
+          <option value="npipe" ${f.type === "npipe" ? "selected" : ""}>${__("Windows Named Pipe (npipe://)")}</option>
+          <option value="tcp" ${f.type === "tcp" ? "selected" : ""}>${__("Plain TCP (tcp://)")}</option>
         </select>
       </label>
       <label class="field"><span>${__("Endpoint")}</span><input type="text" id="ctx-host" class="mono" value="${esc(f.host)}" placeholder="${esc(hostPlaceholder(f.type))}" spellcheck="false"></label>

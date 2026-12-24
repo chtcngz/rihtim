@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/source"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -145,7 +146,7 @@ func SharedRouteWarnings(c *config.Config, st state.State) []string {
 	}
 	var warnings []string
 	for _, r := range routes {
-		warnings = append(warnings, fmt.Sprintf("%s are on together with the same route, %s: the gateway sends it to %s only. Turn off the others (or their profile), or give them another route in %s",
+		warnings = append(warnings, i18n.F("%s are on together with the same route, %s: the gateway sends it to %s only. Turn off the others (or their profile), or give them another route in %s",
 			strings.Join(on[r], ", "), r, on[r][0], config.FileName))
 	}
 	return warnings
@@ -281,7 +282,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 		}
 		svc["extra_hosts"] = withHostGateway(svc["extra_hosts"])
 		if dropped := dropDisabledDependencies(svc, enabled); len(dropped) > 0 {
-			warnings = append(warnings, fmt.Sprintf("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+			warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
 		}
 		services[s.Name] = svc
 		if s.Switch {

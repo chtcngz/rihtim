@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 //go:embed all:frontend
@@ -71,6 +72,8 @@ func main() {
 		// With the tray's icon there, closing the window hides it (tray.go).
 		OnBeforeClose: app.beforeClose,
 		Bind:          []any{app},
+		// An error a call ends with, as the window shows it.
+		ErrorFormatter: func(err error) any { return i18n.Error(err.Error()) },
 		// A second start brings the open window forward instead of a second app on the same stack.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               "rihtim-desktop-7a3d91c2",

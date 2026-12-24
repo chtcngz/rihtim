@@ -70,7 +70,7 @@ function paintRestoreModal(focus = "") {
     <div class="br-list">
       ${arts === null ? `<div class="dim small">${__("Looking for backups…")}</div>`
         : arts.length ? arts.map((a) => `<label class="radio br-item"><input type="radio" name="br-src" value="${esc(a.location)}" ${a.location === BR.source ? "checked" : ""}>
-            <span>${esc(brWhen(a.createdAt))} <span class="dim">· ${bytes(a.size)}</span>${a.location.includes("before-restore") ? ` <span class="tag" title="Saved just before an earlier restore">${__("before restore")}</span>` : ""}
+            <span>${esc(brWhen(a.createdAt))} <span class="dim">· ${bytes(a.size)}</span>${a.location.includes("before-restore") ? ` <span class="tag" title="${__("Saved just before an earlier restore")}">${__("before restore")}</span>` : ""}
               <div class="sub mono dim small" style="margin:2px 0 0">${esc(a.location)}</div></span></label>`).join("")
         : `<div class="dim small">${__("No backups of this volume in the backup folder or its schedules' folders.")}</div>`}
       ${BR.source && !listed ? `<label class="radio br-item"><input type="radio" name="br-src" value="${esc(BR.source)}" checked>

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Domain is one name a container answers on, through the proxy.
@@ -267,10 +269,10 @@ func (p *DomainProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	table := p.Table()
 	switch {
 	case host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]":
-		p.page(w, http.StatusOK, "Local domains", "", table)
+		p.page(w, http.StatusOK, i18n.T("Local domains"), "", table)
 		return
 	case !strings.HasSuffix(host, ".localhost"):
-		http.Error(w, "Rıhtım's local domains answer only names under .localhost", http.StatusMisdirectedRequest)
+		http.Error(w, i18n.T("Rıhtım's local domains answer only names under .localhost"), http.StatusMisdirectedRequest)
 		return
 	}
 	find := func() int { return slices.IndexFunc(table, func(d Domain) bool { return d.Host == host }) }
@@ -280,8 +282,8 @@ func (p *DomainProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		i = find()
 	}
 	if i < 0 {
-		p.page(w, http.StatusNotFound, host+" is not a running container",
-			"No running container has this name: it starts in a few seconds, or it serves no HTTP port that can be reached from here.", table)
+		p.page(w, http.StatusNotFound, i18n.F("%s is not a running container", host),
+			i18n.T("No running container has this name: it starts in a few seconds, or it serves no HTTP port that can be reached from here."), table)
 		return
 	}
 	d := table[i]
@@ -298,12 +300,12 @@ func (p *DomainProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.SetXForwarded()
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			how := "its port " + strconv.Itoa(d.Port) + ", published as " + d.Target
+			how := i18n.F("its port %d, published as %s", d.Port, d.Target)
 			if d.Direct {
-				how = "its port " + strconv.Itoa(d.Port) + " at its address " + d.Target
+				how = i18n.F("its port %d at its address %s", d.Port, d.Target)
 			}
-			p.page(w, http.StatusBadGateway, d.Host+": "+d.Name+" did not answer",
-				fmt.Sprintf("Rıhtım passed the request on to %s, and it did not answer (%v). The app in it may still be starting, or listen on another port: the label %s=<port> picks one.", how, err, LabelDomainPort), nil)
+			p.page(w, http.StatusBadGateway, i18n.F("%s: %s did not answer", d.Host, d.Name),
+				i18n.F("Rıhtım passed the request on to %s, and it did not answer (%v). The app in it may still be starting, or listen on another port: the label %s=<port> picks one.", how, err, LabelDomainPort), nil)
 		},
 	}
 	rp.ServeHTTP(w, r)
@@ -338,9 +340,9 @@ a{color:#0969da;text-decoration:none}a:hover{text-decoration:underline}.dim{colo
 	}
 	if table != nil {
 		if len(table) == 0 {
-			b.WriteString("<p>No running container has a name yet: one that publishes a port serving HTTP gets one.</p>")
+			b.WriteString("<p>" + html.EscapeString(i18n.T("No running container has a name yet: one that publishes a port serving HTTP gets one.")) + "</p>")
 		} else {
-			b.WriteString("<p>Running containers, by name:</p><table>")
+			b.WriteString("<p>" + html.EscapeString(i18n.T("Running containers, by name:")) + "</p><table>")
 			for _, d := range table {
 				u := DomainURL(d.Host, p.Port)
 				fmt.Fprintf(&b, `<tr><td><a href="%s">%s</a></td><td>%s</td><td class="dim">%d → %s</td></tr>`,

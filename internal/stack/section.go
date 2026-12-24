@@ -14,6 +14,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -337,7 +338,7 @@ func (s *Stack) traefik(ctx context.Context) (TraefikInfo, error) {
 	}
 	var version struct{ Version string }
 	if err := get("version", &version); err != nil {
-		info.Error = "Traefik does not answer on its dashboard port: is the stack running? (" + err.Error() + ")"
+		info.Error = i18n.F("Traefik does not answer on its dashboard port: is the stack running? (%s)", i18n.Error(err.Error()))
 		return info, nil
 	}
 	info.Version = version.Version

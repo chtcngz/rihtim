@@ -29,6 +29,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	portpkg "github.com/chtcngz/rihtim/internal/port"
 	"github.com/chtcngz/rihtim/internal/run"
 )
@@ -475,14 +476,16 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 			s.State = "stopped"
 		case p.need() != "" && len(conns) == 0:
 			s.State = "waiting"
-			what, added := needName(p.need()), "a broker"
-			if p.need() == NeedRedis {
-				added = "a server"
-			}
-			if ws == nil {
-				s.Problem = fmt.Sprintf("No workspace is open and no %s was added by hand.", strings.TrimPrefix(added, "a "))
-			} else {
-				s.Problem = fmt.Sprintf("No %s was found in the workspace %s. Give its address, or add %s by hand.", what, ws.Project, added)
+			redis := p.need() == NeedRedis
+			switch {
+			case ws == nil && redis:
+				s.Problem = i18n.T("No workspace is open and no server was added by hand.")
+			case ws == nil:
+				s.Problem = i18n.T("No workspace is open and no broker was added by hand.")
+			case redis:
+				s.Problem = i18n.F("No Redis was found in the workspace %s. Give its address, or add a server by hand.", ws.Project)
+			default:
+				s.Problem = i18n.F("No %s was found in the workspace %s. Give its address, or add a broker by hand.", needName(p.need()), ws.Project)
 			}
 		case id != "" && (cstate == "exited" || cstate == "dead" || (cstate == "created" && startError(ctx, id) != "")):
 			// Not "starting": docker made the container and could not start it (a port taken…),
@@ -490,9 +493,9 @@ func (m *Manager) List(ctx context.Context, ws *Workspace) []Status {
 			s.State = "failed"
 			if s.Problem == "" {
 				if why := startError(ctx, id); why != "" {
-					s.Problem = "Its container did not start: " + why
+					s.Problem = i18n.F("Its container did not start: %s", i18n.Error(why))
 				} else {
-					s.Problem = "Its container stopped by itself (" + cstate + "): see its logs."
+					s.Problem = i18n.F("Its container stopped by itself (%s): see its logs.", cstate)
 				}
 			}
 		default:
@@ -632,7 +635,7 @@ func (m *Manager) ensure(ctx context.Context, p Plugin, out io.Writer) error {
 	if inst := st.Plugins[p.ID]; inst != nil && (err != nil || inst.PullFailed) {
 		inst.PullFailed, inst.Problem = err != nil, ""
 		if err != nil {
-			inst.Problem = fmt.Sprintf("Could not pull %s: %v", image, err)
+			inst.Problem = i18n.F("Could not pull %s: %s", image, i18n.Error(err.Error()))
 		}
 		_ = m.save(st)
 	}
@@ -865,7 +868,7 @@ func (m *Manager) SetPort(ctx context.Context, id string, port int, ws *Workspac
 	fmt.Fprintf(out, "%s: it did not start on port %d (%s); going back to port %d\n", p.Name, port, why, old)
 	if uerr := m.update(id, func(inst *Installed) error {
 		inst.Port = old
-		inst.Problem = fmt.Sprintf("Could not move to port %d: %s. It is back on port %d.", port, why, old)
+		inst.Problem = i18n.F("Could not move to port %d: %s. It is back on port %d.", port, i18n.Error(why), old)
 		return m.writeFiles(p, inst)
 	}); uerr != nil {
 		return errors.Join(err, uerr)

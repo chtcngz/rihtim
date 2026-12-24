@@ -396,7 +396,7 @@ function renderSidebar() {
     ${hidden ? `<div class="profiles-note" title="${esc(hiddenSvcs.map((s) => s.label).join(", "))}">${__("{0} hidden in off profiles ({1}{2})", hidden, esc(hiddenSvcs.slice(0, 3).map((s) => s.label).join(", ")), hidden > 3 ? ", …" : "")}</div>` : ""}`;
   const folded = foldedGroups();
   const migrate = ws && ws.migratable ? `<button class="migrate-note" data-action="migrate" title="${__("Its rihtim.yaml defines the services itself, translated from the compose files once. Imported again in place, docker compose reads the project as it is.")}">${__("Older workspace: let docker compose read the project →")}</button>` : "";
-  const empty = query && !groups.length ? '<div class="note">No matching services.</div>' : "";
+  const empty = query && !groups.length ? `<div class="note">${__("No matching services.")}</div>` : "";
   const list = $("#services");
   const loading = !state.statusLoaded && !!ws && !ws.error && !state.services.length;
   list.setAttribute("aria-busy", loading ? "true" : "false");
@@ -649,7 +649,7 @@ function serviceHeader(s) {
     ? `<span style="color:var(--amber)">${__("Builds from <b>{0}</b> on the next update", esc(s.desiredRef))}</span>` : "";
   const st = state.stats[s.name];
   const restarts = typeof restartBadge === "function" ? restartBadge(dockerContainerOf(s)) : "";
-  const container = s.container ? `${__("Container")} <b>${esc(s.container.status)}</b>${restarts ? ` ${restarts}` : ""}` : `${__("No container")}`;
+  const container = s.container ? `${__("Container")} <b>${esc(statusText(s.container.status))}</b>${restarts ? ` ${restarts}` : ""}` : `${__("No container")}`;
   const isBusy = busy(s.name);
   const running = s.container && (s.container.state === "running" || s.container.state === "restarting");
   const a = [];
@@ -1466,7 +1466,7 @@ function prependLog(raws) {
 // --- pause, the lines that came meanwhile, and how fast they come
 
 function pauseLabel(l) {
-  if (!l.paused) return `<span title="Stop the view while incoming lines wait">${IC.pause}${__("Pause")}</span>`;
+  if (!l.paused) return `<span title="${__("Stop the view while incoming lines wait")}">${IC.pause}${__("Pause")}</span>`;
   const n = (l.held || []).filter((line) => !line.note).length + (l.heldOut || 0);
   return `${IC.play}${__("Resume")}${n ? ` ${__("· {0} new", n.toLocaleString())}` : ""}`;
 }
@@ -1579,7 +1579,7 @@ async function renderEnv(body, s) {
       return `<tr class="${v.overridden ? "overridden" : ""}">
         <td class="key">${esc(v.key)}</td>
         <td class="val"><input type="text" data-env="${esc(v.key)}" value="${esc(value ?? "")}" class="${edited ? "changed" : ""}" spellcheck="false"></td>
-        <td class="state">${v.overridden ? `${__("changed")} <button class="link small" data-env-reset="${esc(v.key)}" title="${__("Back to its value from {0}: {1}", esc(v.source || "rihtim.yaml"), esc(v.base))}">${__("reset")}</button>` : v.inBase ? `<span title="Where the value comes from">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
+        <td class="state">${v.overridden ? `${__("changed")} <button class="link small" data-env-reset="${esc(v.key)}" title="${__("Back to its value from {0}: {1}", esc(v.source || "rihtim.yaml"), esc(v.base))}">${__("reset")}</button>` : v.inBase ? `<span title="${__("Where the value comes from")}">${esc(v.source || "rihtim.yaml")}</span>` : ""}</td>
       </tr>`;
     }).join("")}
       <tr><td class="key"><input type="text" id="env-new-key" placeholder="NEW_VARIABLE" style="width:100%;height:28px;font-family:var(--mono);font-size:calc(12px * var(--fs))" spellcheck="false"></td>
@@ -1657,7 +1657,7 @@ function renderBuild(body, s) {
       <button class="btn" data-ref-save title="${__("Keep it as the ref; the next update builds it")}">${__("Save only")}</button>
       <button class="link small" data-ref-reset>${__("back to rihtim.yaml's")}</button>
     </div>
-    <h2>${t ? esc(t.title) : __("Build output")} <span class="hint">${t ? (t.running ? __("running…") : t.error ? "failed" : "finished " + esc(ago(t.ended))) : ""}</span></h2>
+    <h2>${t ? esc(t.label || t.title) : __("Build output")} <span class="hint">${t ? (t.running ? __("running…") : t.error ? __("failed") : __("finished {0}", esc(ago(t.ended)))) : ""}</span></h2>
     <pre class="output" id="build-output"></pre>
   </div>`;
   paintBranches();
@@ -2602,7 +2602,7 @@ function traefikHTML(s) {
       ${info && info.version ? `<span class="dim">${__("Traefik {0}", esc(info.version))}</span>` : ""}
     </div>
     <h2>${__("Try a URL <span class=\"hint\">What a request goes through, and the path the service gets: in its container, or in your IDE</span>")}</h2>
-    <div class="row"><input type="text" id="trace-url" value="${esc(state.trace.url)}" placeholder="https://localhost/api/train/actuator/health, or just /api/train/actuator/health" spellcheck="false" style="flex:1">
+    <div class="row"><input type="text" id="trace-url" value="${esc(state.trace.url)}" placeholder="${__("{0}, or just {1}", "https://localhost/api/train/actuator/health", "/api/train/actuator/health")}" spellcheck="false" style="flex:1">
       <button class="btn" data-traefik="trace" ${state.trace.loading ? "disabled" : ""}>${__("Trace")}</button></div>
     <div id="trace-result">${traceHTML(state.trace.data)}</div>
     ${info && (info.warnings || []).length ? `<div class="note warn" style="margin-top:14px">${info.warnings.map(esc).join("<br>")}</div>` : ""}
@@ -2836,7 +2836,7 @@ async function deleteWorkspace(root) {
 function homeLine(home) {
   const h = state.home || { dir: home || "" };
   return `${__("New workspaces go to")} <span class="mono selectable">${esc(h.dir || home || "")}</span>
-    <button class="link" data-home="choose">${__("change")}</button>${h.synced ? ` <span class="tag warnt" title="OneDrive, Dropbox…: the sync can lock or offload files a container has mounted">${__("cloud-synced")}</span>` : ""}`;
+    <button class="link" data-home="choose">${__("change")}</button>${h.synced ? ` <span class="tag warnt" title="${__("OneDrive, Dropbox…: the sync can lock or offload files a container has mounted")}">${__("cloud-synced")}</span>` : ""}`;
 }
 
 async function loadHome() {
@@ -3010,7 +3010,7 @@ function renderImport(main) {
       <table class="grid"><tr><th>${__("File")}</th><th>${__("Services")}</th><th style="width:70px">-f</th></tr>
         ${d.candidates.map((c) => {
           const through = c.included && !c.main && d.candidates.some((m) => m.main && o.files.includes(m.path));
-          return `<tr class="${through ? "off" : ""}"><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">${__("main")}</span>` : ""}${through ? `<span class="tag" title="The main file includes it, or a service of it extends one of its">${__("read through the main file")}</span>` : ""}</td>
+          return `<tr class="${through ? "off" : ""}"><td class="mono">${esc(c.path)} ${c.main ? `<span class="tag">${__("main")}</span>` : ""}${through ? `<span class="tag" title="${__("The main file includes it, or a service of it extends one of its")}">${__("read through the main file")}</span>` : ""}</td>
           <td class="dim">${esc((c.services || []).join(", "))}</td>
           <td>${through ? "" : `<input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}>`}</td></tr>`;
         }).join("")}
@@ -3063,7 +3063,7 @@ function paintImportPreview() {
     <table class="grid imp-svcs"><tr><th style="width:44px" title="${__("In the stack: Start all starts it. Off: turned on later in the app")}">${__("On")}</th><th>${__("Service")}</th><th>${__("Group")}</th><th>${__("From")}</th><th>${__("Gateway")}</th><th>${__("Env files")}</th><th>${__("Notes")}</th></tr>
       ${(p.services || []).map((s) => `<tr class="${s.enabled ? "" : "off"}">
         <td class="pick"><input type="checkbox" data-imp-svc="${esc(s.name)}" ${(imp.opts.off || []).includes(s.name) ? "" : "checked"}></td>
-        <td class="pick"><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="A profile: in the stack while it is on">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
+        <td class="pick"><b>${esc(s.name)}</b> ${(s.profiles || []).map((x) => `<span class="tag" title="${__("A profile: in the stack while it is on")}">${esc(x)}</span>`).join("")}<div class="small dim mono">${esc(s.file || "")}</div></td>
         <td class="dim">${esc(s.group)}</td>
         <td class="mono">${esc(s.build ? "build: " + s.build : s.image)}</td>
         <td>${s.route ? `<span class="tag route">${esc(s.route)} → :${s.port}</span>${s.localPort ? `<div class="small dim">${__("IDE port {0}", s.localPort)}</div>` : ""}` : ""}</td>
@@ -3464,7 +3464,7 @@ document.addEventListener("click", async (ev) => {
       p.on = on;
       const otherOn = state.profiles.filter((x) => x.on && x.name !== d.profile);
       if (on) {
-        toast(`${__("Profile \"{0}\" enabled", d.profile)}`, `${__("Added to stack: {0} — click Start all or Start to run.", p.services.join(", ") || "none")}`);
+        toast(`${__("Profile \"{0}\" enabled", d.profile)}`, `${__("Added to stack: {0} — click Start all or Start to run.", p.services.join(", ") || __("none"))}`);
       } else {
         const removed = [], kept = [];
         for (const name of p.services || []) {

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/state"
 	"gopkg.in/yaml.v3"
 )
@@ -199,7 +200,7 @@ func StudioCompile(c *config.Config, plan TraefikPlan, p StudioPolicy) (StudioPl
 			}
 			rule += " && " + header + "(\x60" + strings.ToLower(r.Header) + "\x60,\x60" + r.Value + "\x60)"
 			if r.Origin != "" {
-				o.Warnings = append(o.Warnings, name+": a browser's CORS preflight does not carry "+r.Header+", so this route does not answer it")
+				o.Warnings = append(o.Warnings, i18n.F("%s: a browser's CORS preflight does not carry %s, so this route does not answer it", name, r.Header))
 			}
 		}
 		key := fmt.Sprintf("%s %t %s", entry, r.TLS, rule)
@@ -418,7 +419,7 @@ func StudioOffWarnings(c *config.Config, st state.State, p StudioPolicy) []strin
 		}
 		for _, name := range names {
 			if s := c.Service(name); s != nil && !Enabled(s, st) {
-				warnings = append(warnings, fmt.Sprintf("%s: %s is off, so requests sent to it are not answered", r.Name, name))
+				warnings = append(warnings, i18n.F("%s: %s is off, so requests sent to it are not answered", r.Name, name))
 			}
 		}
 	}

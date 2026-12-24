@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 var needBackup = errors.New("backup-required")
@@ -213,7 +215,7 @@ func (s *session) protect(ctx context.Context, c Command, d json.RawMessage, che
 			return invalid
 		}
 		check["state"] = v.State
-		check["impact"] = "Existing messages may expire immediately. Stop concurrent writers before applying."
+		check["impact"] = i18n.T("Existing messages may expire immediately. Stop concurrent writers before applying.")
 	}
 	sum, e := s.checkBackup(ctx, c.Stream)
 	if e != nil {
@@ -343,7 +345,7 @@ func (s *session) peerProof(ctx context.Context, c Command) (string, error) {
 // Streams of other accounts are not visible to the system account, and an
 // offline node cannot report its own. The preview says so instead of guessing.
 func (m membership) preview() (string, error) {
-	b, e := json.Marshal(map[string]any{"membership": m, "impact": "Studio cannot list streams or consumers kept as a single replica on this peer. NATS can recreate such streams empty on another peer, with the same name and creation time, so the loss is not visible afterwards. Check every account before removing it."})
+	b, e := json.Marshal(map[string]any{"membership": m, "impact": i18n.T("Studio cannot list streams or consumers kept as a single replica on this peer. NATS can recreate such streams empty on another peer, with the same name and creation time, so the loss is not visible afterwards. Check every account before removing it.")})
 	return string(b), e
 }
 

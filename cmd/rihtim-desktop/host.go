@@ -8,6 +8,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/host"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // HostSnapshot is this computer's CPU, memory, disks, network and (with processes) the processes
@@ -37,7 +38,7 @@ func (a *App) DiskHealth() DiskHealth {
 	host.MarkDockerData(h.Disks, dockerDataRoot(ctx))
 	usage, err := docker.DiskUsage(ctx)
 	if err != nil {
-		h.DockerError = err.Error()
+		h.DockerError = i18n.Error(err.Error())
 	}
 	h.DockerUsage = usage
 	return h

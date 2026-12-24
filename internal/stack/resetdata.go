@@ -14,6 +14,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -269,11 +270,11 @@ func planOf(data []byte, name string) (volumePlan, error) {
 		}
 		switch {
 		case declared && isExternal(decl.External):
-			plan.why[real] = "declared external, it is not the project's"
+			plan.why[real] = i18n.T("declared external, it is not the project's")
 		case len(users[m.Source]) > 0:
 			others := users[m.Source]
 			sort.Strings(others)
-			plan.why[real] = "mounted by " + strings.Join(others, ", ") + " too"
+			plan.why[real] = i18n.F("mounted by %s too", strings.Join(others, ", "))
 		default:
 			plan.remove = append(plan.remove, real)
 		}
@@ -295,7 +296,7 @@ func stackPlanOf(data []byte) (volumePlan, error) {
 			real = decl.Name
 		}
 		if isExternal(decl.External) {
-			plan.why[real] = "declared external, it is not the project's"
+			plan.why[real] = i18n.T("declared external, it is not the project's")
 		} else {
 			plan.remove = append(plan.remove, real)
 		}

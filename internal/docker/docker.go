@@ -325,6 +325,8 @@ type Image struct {
 	Dangling   bool   `json:"dangling"`
 	// Tags are all its names where it has several; Repository and Tag are the first.
 	Tags []string `json:"tags,omitempty"`
+	// Digests are the names by digest (repo@sha256:…): all an image pulled that way has.
+	Digests []string `json:"digests,omitempty"`
 }
 
 type Volume struct {

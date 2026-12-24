@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Health is whether the extension reaches a connection, as the extension itself answers: AKHQ's
@@ -98,7 +100,7 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 	h := Health{Name: name}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		h.Error = err.Error()
+		h.Error = i18n.Error(err.Error())
 		return h
 	}
 	req.Header.Set("Accept", "application/json")
@@ -106,10 +108,10 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Timeout() {
-			h.Error = p.behind + " did not answer in time"
+			h.Error = i18n.Error(p.behind + " did not answer in time")
 		} else {
 			h.Starting = true
-			h.Error = p.app + " is not answering yet"
+			h.Error = i18n.Error(p.app + " is not answering yet")
 		}
 		return h
 	}
@@ -117,7 +119,7 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode == http.StatusOK {
 		if err := p.read(&h, body); err != nil {
-			h.Error = p.app + "'s answer could not be read"
+			h.Error = i18n.Error(p.app + "'s answer could not be read")
 			return h
 		}
 		h.OK = true
@@ -126,7 +128,7 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway ||
 		(p.notYet != 0 && resp.StatusCode == p.notYet) {
 		h.Starting = true
-		h.Error = p.app + " is not answering yet"
+		h.Error = i18n.Error(p.app + " is not answering yet")
 		return h
 	}
 	h.Error = extError(p.app, resp.StatusCode, body)
@@ -143,7 +145,7 @@ func extError(app string, status int, body []byte) string {
 		msg = strings.TrimSpace(e.Message)
 	}
 	if msg == "" {
-		msg = fmt.Sprintf("%s answered %d", app, status)
+		msg = i18n.Error(fmt.Sprintf("%s answered %d", app, status))
 	}
 	// "org.apache.kafka.common.errors.TimeoutException: Timed out waiting…" → the part after the class.
 	if i := strings.Index(msg, "Exception: "); i >= 0 {

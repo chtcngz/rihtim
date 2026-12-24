@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/source"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -90,7 +91,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			if len(dropped) > 0 {
 				sort.Strings(dropped)
 				o["depends_on"] = override(kept)
-				warnings = append(warnings, fmt.Sprintf("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+				warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
 			}
 		}
 		if len(s.RouteLabels) > 0 {

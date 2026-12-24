@@ -239,6 +239,8 @@ function liveTime(ms) {
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`;
 }
+// An image's name for the sentence: a long one without its registry and folders (its row has it all).
+const liveShort = (image) => (image.length > 40 ? image.split("@")[0].split("/").pop() : image);
 const liveMB = (n) => Math.round(n / 1048576);
 
 // All that is shown of a task. t: the task; o: {now, usual: service -> ms, label(service),
@@ -314,6 +316,8 @@ function liveView(m, t, o) {
   }
 
   const v = { phases, tone: "", big: "", sub: "", pct: null, line: "", error: error && !cancelled ? error : "", acts: [], logsOf: "" };
+  const stuck = phases.find((p) => p.k !== "ok");
+  v.frac = stuck ? Math.min(0.99, stuck.frac) : phases.length ? 1 : null; // of the bar, also when it is over
   const act = phases.find((p) => p.k === "act") || (running ? phases.find((p) => p.k === "wait") : null);
   const names = (l, max = 4) => l.slice(0, max).map(label).join(", ") + (l.length > max ? ` +${l.length - max}` : "");
   if (running) {
@@ -325,7 +329,7 @@ function liveView(m, t, o) {
     if (act && act.id === "images") {
       const at = images.find((i) => i.k === "pull");
       if (at) {
-        v.big = at.tot && at.cur >= at.tot ? __("Unpacking {0}", at.name) : __("Downloading {0}", at.name);
+        v.big = at.tot && at.cur >= at.tot ? __("Unpacking {0}", liveShort(at.name)) : __("Downloading {0}", liveShort(at.name));
         v.sub = __("Image {0} of {1}.", act.done + 1, act.of) + (at.tot ? " " + __("{0} / {1} MB.", liveMB(at.cur), liveMB(at.tot)) : "");
       } else v.big = __("Downloading the images");
       const n = rows.filter((r) => liveRow(m, r, ctx).tone !== "off").length;
@@ -372,7 +376,7 @@ function liveView(m, t, o) {
       const why = m.rows.get(on[0]).text;
       if (why && /^docker compose /.test(error) && !error.includes("\n")) v.error = /^dependency /.test(why) ? "" : why;
       list.find((r) => r.service === on[0]).failed = true;
-    } else if (lost) { v.big = __("Could not download {0}", lost.name); } else if (broken) v.big = __("Could not build {0}", label(broken.name));
+    } else if (lost) { v.big = __("Could not download {0}", liveShort(lost.name)); } else if (broken) v.big = __("Could not build {0}", label(broken.name));
     else v.big = __("It did not finish");
     if (t.title === "Start the stack") v.acts.push("retry");
     if (v.logsOf) v.acts.push("logs");
@@ -402,13 +406,15 @@ const liveBar = (frac, tone) => `<div class="lt-bar ${tone || ""}"><i style="wid
 function liveRowHTML(r, logs) {
   const name = r.service && svc(r.service) ? `<button class="link n" data-live-logs="${esc(r.service)}" title="${__("Open its log")}">${esc(r.name)}</button>` : `<span class="n" title="${esc(r.name)}">${esc(r.name)}</span>`;
   const more = r.excerpt || (r.failed && logs ? logs : "");
+  const why = r.why ? `<pre class="lt-err">${esc(r.why)}</pre>` : "";
   return `<div class="lt-row ${r.tone}">${liveIcon(r.tone)}${name}<span class="s" title="${esc(r.text)}">${esc(r.text)}</span>
-    <span>${r.bar != null ? liveBar(r.bar) : ""}</span><span class="t">${r.ms != null && r.ms >= 1000 ? liveTime(r.ms) : ""}</span></div>${more ? `<pre class="lt-err"><b>${__("The end of its log")}</b>\n${esc(more)}</pre>` : ""}`;
+    <span>${r.bar != null ? liveBar(r.bar) : ""}</span><span class="t">${r.ms != null && r.ms >= 1000 ? liveTime(r.ms) : ""}</span></div>${why}${more ? `<pre class="lt-err"><b>${__("The end of its log")}</b>\n${esc(more)}</pre>` : ""}`;
 }
 
+const liveOpen = (id, p, alone) => LIVE.open[id + ":" + p.id] ?? (p.id === "services" ? p.k !== "wait" : p.k === "act" || p.k === "bad" || alone);
+
 function livePhaseHTML(id, p, alone, logs) {
-  const key = id + ":" + p.id;
-  const open = LIVE.open[key] ?? (p.id === "services" ? p.k !== "wait" : p.k === "act" || p.k === "bad" || alone);
+  const key = id + ":" + p.id, open = liveOpen(id, p, alone);
   return `<section class="lt-ph ${p.k}"><button data-live-fold="${esc(key)}" data-open-now="${open ? 1 : ""}" aria-expanded="${open}">${liveIcon(p.k)}<b>${esc(p.name)}</b><span class="cnt">${esc(p.count)}</span>
     <span class="r">${p.ms != null && p.ms >= 1000 && p.k !== "wait" ? liveTime(p.ms) : ""}</span><span class="chev">${open ? "▾" : "▸"}</span></button>
     ${open ? `<div class="lt-rows">${p.rows.map((r) => liveRowHTML(r, logs)).join("")}</div>` : ""}</section>`;
@@ -417,7 +423,7 @@ function livePhaseHTML(id, p, alone, logs) {
 function liveActHTML(a, v, gateway) {
   const label = v.logsOf ? liveLabel(v.logsOf) : "";
   if (a === "retry") return `<button class="btn primary" data-action="up">${__("Try again")}</button>`;
-  if (a === "logs") return `<button class="btn" data-live-logs="${esc(v.logsOf)}">${__("Open the log of {0}", esc(label))}</button>`;
+  if (a === "logs") return `<button class="btn" data-live-logs="${esc(v.logsOf)}" title="${__("Open the log of {0}", esc(label))}">${__("Open its log")}</button>`;
   if (a === "stop") return `<button class="btn danger" data-action="down">${__("Stop the stack")}</button>`;
   return `<button class="btn primary" data-open="${esc(gateway)}">${IC.external}${__("Open {0}", esc(gateway.replace(/^https?:\/\/|\/$/g, "")))}</button>`;
 }
@@ -427,14 +433,21 @@ function liveHTML(t, v, m) {
   const raw = LIVE.raw ?? !known;
   const ms = (t.running ? Date.now() : Date.parse(t.ended)) - Date.parse(t.started);
   const acts = v.acts.length ? v.acts : v.logsOf ? ["logs"] : [];
+  // The head and the card keep their height whatever they say: each part has its place also when it is
+  // empty, a long text is cut (all of it is in its title), the buttons are in the head, and an error
+  // starts in the card and is whole under the row that failed (under the phases, when it has none).
+  const alone = v.phases.length === 1;
+  const at = v.error && v.phases.filter((p) => liveOpen(t.id, p, alone)).flatMap((p) => p.rows).find((r) => r.failed || r.tone === "bad");
+  if (at) at.why = v.error;
+  const sub = [v.sub, known ? v.error.split("\n")[0] : ""].filter(Boolean).join(" ");
   return `<div class="lt-sc">
-      <div class="lt-head"><h2>${esc(t.label || t.title)}</h2><span class="el">${isFinite(ms) ? liveTime(ms) : ""}</span><span class="spacer"></span>
-        ${t.running ? `<button class="btn danger" data-cancel="${esc(t.id)}">${__("Cancel")}</button>` : ""}</div>
-      <div class="lt-now ${v.tone}"><div class="l1"><span class="big">${esc(v.big)}</span>${v.pct != null ? `<span class="pct">${LANG === "tr" ? "%" + v.pct : v.pct + "%"}</span>` : ""}</div>
-        ${v.sub ? `<div class="sub">${esc(v.sub)}</div>` : ""}${v.pct != null ? liveBar(v.pct / 100, v.tone) : ""}
-        ${v.error ? `<pre class="lt-err">${esc(v.error)}</pre>` : ""}
-        ${acts.length ? `<div class="acts">${acts.map((a) => liveActHTML(a, v, (state.workspace || {}).gatewayUrl || "")).join("")}</div>` : ""}</div>
-      ${v.phases.map((p) => livePhaseHTML(t.id, p, v.phases.length === 1, LIVE.logs[t.id])).join("")}
+      <div class="lt-head"><h2 title="${esc(t.label || t.title)}">${esc(t.label || t.title)}</h2><span class="el">${isFinite(ms) ? liveTime(ms) : ""}</span><span class="spacer"></span>
+        ${acts.map((a) => liveActHTML(a, v, (state.workspace || {}).gatewayUrl || "")).join("")}${t.running ? `<button class="btn danger" data-cancel="${esc(t.id)}">${__("Cancel")}</button>` : ""}</div>
+      <div class="lt-now ${v.tone}"><div class="l1"><span class="big" title="${esc(v.big)}">${esc(v.big)}</span><span class="pct">${v.pct == null ? "" : LANG === "tr" ? "%" + v.pct : v.pct + "%"}</span></div>
+        ${liveBar(v.frac || 0, v.frac == null ? "none" : v.tone)}
+        <div class="sub" title="${esc(sub)}">${esc(sub)}</div></div>
+      ${v.phases.map((p) => livePhaseHTML(t.id, p, alone, LIVE.logs[t.id])).join("")}
+      ${v.error && !at ? `<pre class="lt-err">${esc(v.error)}</pre>` : ""}
     </div>
     <div class="lt-ft"><button class="lt-raw" data-live-raw="${raw ? 1 : ""}" aria-expanded="${raw}"><span>${raw ? "▾" : "▸"}</span>${__("Detailed output")} <span class="dim">${__("{0} lines", m.lines)}</span></button><span class="spacer"></span>
       <button class="link" data-save-output="${esc(t.id)}" title="${__("Save the first 4 MiB of output")}">${__("Save output…")}</button></div>`;

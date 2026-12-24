@@ -667,7 +667,7 @@ function codeCheck(ta, delay = 350) {
 function codeProblem(ed, ta, problem) {
   // "file.yml: yaml: line 3: mapping values...": the line, and the message without the file's name.
   const msg = problem.replace(/^[^:\n]*\.(?:ya?ml|json|env)[^:\n]*:\s*/i, "").replace(/^\.env[^:\n]*:\s*/i, "").replace(/^yaml:\s*/, "");
-  const m = msg.match(/\bline (\d+)\b/);
+  const m = msg.match(/(?:\bline|satır) (\d+)\b/);
   ed.dataset.errLine = problem && m ? m[1] : "";
   ed.classList.toggle("has-problem", !!problem);
   const b = ed.querySelector(".code-problem");
