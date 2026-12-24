@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // The proxy the explorers are shown through. It listens on 127.0.0.1 only, on a port the system
@@ -107,11 +109,11 @@ func (m *Manager) Handler(port int) http.Handler {
 		}
 		m.mu.Unlock()
 		if s == nil {
-			http.Error(w, "this explorer was closed", http.StatusNotFound)
+			http.Error(w, i18n.T("this explorer was closed"), http.StatusNotFound)
 			return
 		}
 		if h == nil {
-			http.Error(w, "the explorer is not ready yet", http.StatusServiceUnavailable)
+			http.Error(w, i18n.T("the explorer is not ready yet"), http.StatusServiceUnavailable)
 			return
 		}
 		// The first load: keep the token in the cookie, then go on without it in the address.
@@ -220,7 +222,7 @@ func newReverseProxy(s *session) http.Handler {
 		},
 		FlushInterval: -1, // streams (server-sent events, gRPC-web) as they come
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "the explorer's tool does not answer: "+err.Error(), http.StatusBadGateway)
+			http.Error(w, i18n.F("the explorer's tool does not answer: %v", err), http.StatusBadGateway)
 		},
 	}
 }

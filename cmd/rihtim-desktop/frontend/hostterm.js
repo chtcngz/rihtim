@@ -329,7 +329,7 @@ function htSyncSidebar() {
   if (kbd) kbd.textContent = sk || "Ctrl+T";
   if (dot) {
     dot.classList.toggle("hidden", running === 0);
-    dot.title = `${__("{0} active terminal session", running)}${running === 1 ? "" : "s"}`;
+    dot.title = running === 1 ? __("{0} active terminal session", 1) : __("{0} active terminal sessions", running);
   }
 }
 
@@ -670,7 +670,7 @@ function htPaintHeader() {
       </div>
       <span class="ht-sep"></span>
       <button class="ht-btn icon" data-ht-font="-1" title="${__("Smaller font (Ctrl −)")}">A−</button>
-      <span class="ht-font-val mono dim" title="Terminal font size">${htPrefs.font}</span>
+      <span class="ht-font-val mono dim" title="${__("Terminal font size")}">${htPrefs.font}</span>
       <button class="ht-btn icon" data-ht-font="1" title="${__("Larger font (Ctrl +)")}">A+</button>
       <button class="ht-btn icon" data-ht-clear title="${__("Clear terminal output")}">⌫</button>
       <button class="ht-btn icon" data-ht-ext title="${__("Open this folder in external system terminal")}">↗</button>

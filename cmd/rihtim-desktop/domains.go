@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Local domains: the proxy that gives every running container a name under .localhost
@@ -105,11 +106,11 @@ func listenError(port int, err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "address already in use") || strings.Contains(msg, "Only one usage"):
-		return fmt.Sprintf("Port %d is taken by another program: choose another one.", port)
+		return i18n.F("Port %d is taken by another program: choose another one.", port)
 	case strings.Contains(msg, "access permissions"):
-		return fmt.Sprintf("Port %d is reserved here (Windows keeps some ports for Hyper-V and WSL): choose another one.", port)
+		return i18n.F("Port %d is reserved here (Windows keeps some ports for Hyper-V and WSL): choose another one.", port)
 	case port < 1024 && strings.Contains(msg, "permission denied"):
-		return fmt.Sprintf("Port %d needs administrator rights here: choose one above 1023.", port)
+		return i18n.F("Port %d needs administrator rights here: choose one above 1023.", port)
 	}
 	return msg
 }

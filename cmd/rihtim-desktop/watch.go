@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -91,7 +92,7 @@ func (w *watcher) tick() {
 			w.beforeOutage = w.last
 		}
 		if w.failed++; w.failed >= 2 {
-			emit(w.app.ctx, "status:error", err.Error())
+			emit(w.app.ctx, "status:error", i18n.Error(err.Error()))
 		}
 		return
 	}
@@ -200,8 +201,8 @@ func (w *watcher) recover(names []string) {
 		// Something runs already (a start that waits for Docker itself): it brings them up.
 		return
 	}
-	w.app.notify(fmt.Sprintf("recover-%d", time.Now().UnixNano()), "Docker restarted",
-		"Starting again: "+strings.Join(names, ", "))
+	w.app.notify(fmt.Sprintf("recover-%d", time.Now().UnixNano()), i18n.T("Docker restarted"),
+		i18n.F("Starting again: %s", strings.Join(names, ", ")))
 }
 
 // change is one notification; down is the service it says went down by itself, "" for another one.
@@ -224,23 +225,23 @@ func changes(before, after map[string]stack.ServiceStatus) []change {
 		id := fmt.Sprintf("%s-%d", name, time.Now().UnixNano())
 		switch {
 		case now.Where == stack.WhereHost && was.Where != stack.WhereHost:
-			body := fmt.Sprintf("The gateway sends %s to your process on port %d", orRoute(now), now.LocalPort)
+			body := i18n.F("The gateway sends %s to your process on port %d", orRoute(now), now.LocalPort)
 			if now.Switch {
-				body += "; its container is stopped."
+				body = i18n.F("The gateway sends %s to your process on port %d; its container is stopped.", orRoute(now), now.LocalPort)
 			}
-			out = append(out, change{id, now.Label + " → your machine", body, ""})
+			out = append(out, change{id, i18n.F("%s → your machine", now.Label), body, ""})
 		case was.Where == stack.WhereHost && now.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " → Docker", "Your process stopped; its container runs again.", ""})
+			out = append(out, change{id, i18n.F("%s → Docker", now.Label), i18n.T("Your process stopped; its container runs again."), ""})
 		case was.Where == stack.WhereHost && now.Where == stack.WherePinned:
-			out = append(out, change{id, now.Label + " is nowhere", "Your process stopped and the service is pinned to your machine.", ""})
+			out = append(out, change{id, i18n.F("%s is nowhere", now.Label), i18n.T("Your process stopped and the service is pinned to your machine."), ""})
 		case now.Where == stack.WherePaused && was.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " paused", "Resume the container to continue.", ""})
+			out = append(out, change{id, i18n.F("%s paused", now.Label), i18n.T("Resume the container to continue."), ""})
 		case now.Where == stack.WhereDocker && was.Where == stack.WherePaused:
-			out = append(out, change{id, now.Label + " resumed", "Its container is running again.", ""})
+			out = append(out, change{id, i18n.F("%s resumed", now.Label), i18n.T("Its container is running again."), ""})
 		case now.Where == stack.WhereDone && was.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " finished", "Its job ran and exited with 0.", ""})
+			out = append(out, change{id, i18n.F("%s finished", now.Label), i18n.T("Its job ran and exited with 0."), ""})
 		case now.Where == stack.WhereDown && was.Where == stack.WhereDocker && now.Container != nil:
-			out = append(out, change{id, now.Label + " stopped", fmt.Sprintf("Its container exited (code %d). See its logs.", now.Container.ExitCode), name})
+			out = append(out, change{id, i18n.F("%s stopped", now.Label), i18n.F("Its container exited (code %d). See its logs.", now.Container.ExitCode), name})
 		}
 	}
 	return out
@@ -250,7 +251,7 @@ func orRoute(s stack.ServiceStatus) string {
 	if s.Route != "" {
 		return s.Route
 	}
-	return "its requests"
+	return i18n.T("its requests")
 }
 
 func sortTasks(tasks []task) {

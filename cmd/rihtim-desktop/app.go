@@ -360,7 +360,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	}
 	s, err := a.current()
 	if err != nil {
-		info.Error = err.Error()
+		info.Error = i18n.Error(err.Error())
 		return info
 	}
 	info.Root = s.Root
@@ -370,7 +370,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
 	c, _, err := s.Load()
 	if err != nil {
-		info.Error = err.Error()
+		info.Error = i18n.Error(err.Error())
 		return info
 	}
 	info.Project = c.Project
@@ -391,7 +391,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	}
 	info.Migratable = importer.Migratable(c)
 	if err := <-dockerErr; err != nil {
-		info.DockerError = err.Error()
+		info.DockerError = i18n.Error(err.Error())
 	}
 	return info
 }
@@ -703,7 +703,7 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		t.Running = false
 		t.Ended = time.Now()
 		if err != nil {
-			t.Error = err.Error()
+			t.Error = i18n.Error(err.Error())
 			if cancelled {
 				t.Error = "cancelled"
 			}
@@ -745,9 +745,9 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 func (a *App) tellEnd(done task) {
 	switch {
 	case done.Error != "" && (done.Notify || !done.quiet):
-		a.notifyOutside(done.ID, i18n.F("%s failed", i18n.Task(done.Title)), firstLine(done.Error))
+		a.notifyOutside(done.ID, i18n.F("%s failed", i18n.Task(done.Title)), firstLine(i18n.Error(done.Error)))
 	case done.Error == "" && done.Notify:
-		a.notify(done.ID, i18n.F("%s finished", i18n.Task(done.Title)), "Done in "+done.Ended.Sub(done.Started).Round(time.Second).String())
+		a.notify(done.ID, i18n.F("%s finished", i18n.Task(done.Title)), i18n.F("Done in %s", done.Ended.Sub(done.Started).Round(time.Second)))
 	}
 }
 
@@ -1373,7 +1373,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 		if ended {
 			msg := ""
 			if err != nil {
-				msg = err.Error()
+				msg = i18n.Error(err.Error())
 			}
 			emit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
 		}
@@ -1772,7 +1772,7 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	step := func(text string) { emit(a.ctx, "wsdelete:step", text) }
 	// The open workspace is closed first: nothing runs in it or reads its folder while it goes.
 	if a.isOpen(d.Root) {
-		step("Closing the workspace…")
+		step(i18n.T("Closing the workspace…"))
 		a.closeWorkspace()
 		res.Closed = true
 	}
@@ -1783,13 +1783,13 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	switch {
 	case d.Project == "":
 	case d.SharedWith != "":
-		res.Warnings = append(res.Warnings, fmt.Sprintf("Its containers and volumes are kept: %s runs the same compose project, %s.", d.SharedWith, d.Project))
+		res.Warnings = append(res.Warnings, i18n.F("Its containers and volumes are kept: %s runs the same compose project, %s.", d.SharedWith, d.Project))
 	default:
 		volumes, _ = docker.ProjectVolumes(ctx, d.Project)
 		if len(running) > 0 {
-			step(fmt.Sprintf("Stopping %d running service%s and removing containers, volumes and images…", len(running), plural(len(running))))
+			step(i18n.F("Stopping the running services (%d) and removing containers, volumes and images…", len(running)))
 		} else {
-			step("Removing containers, volumes and images…")
+			step(i18n.T("Removing containers, volumes and images…"))
 		}
 		purged, err := docker.PurgeProject(ctx, d.Project, func(id string) {
 			if a.guardrails != nil {
@@ -1807,11 +1807,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 			}
 		}
 		if err != nil {
-			res.Warnings = append(res.Warnings, "Docker: "+err.Error())
+			res.Warnings = append(res.Warnings, "Docker: "+i18n.Error(err.Error()))
 		}
 	}
 	if d.Project != "" && d.SharedWith == "" && a.backups != nil {
-		step("Removing backup jobs…")
+		step(i18n.T("Removing backup jobs…"))
 		gone := map[string]bool{}
 		for _, v := range volumes {
 			gone[v] = true
@@ -1821,19 +1821,19 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		})
 		res.BackupJobs = jobs
 		if err != nil {
-			res.Warnings = append(res.Warnings, "Backup jobs: "+err.Error())
+			res.Warnings = append(res.Warnings, i18n.F("Backup jobs: %s", i18n.Error(err.Error())))
 		}
 	}
 
 	if d.WholeFolder {
-		step("Deleting the folder…")
+		step(i18n.T("Deleting the folder…"))
 	} else {
-		step("Deleting Rıhtım's files…")
+		step(i18n.T("Deleting Rıhtım's files…"))
 	}
 	err = workspaces.DeleteFiles(d)
 	if err == nil {
 		if err := snapshot.DeleteAll(d.Root); err != nil {
-			res.Warnings = append(res.Warnings, "Snapshots: "+err.Error())
+			res.Warnings = append(res.Warnings, i18n.F("Snapshots: %s", i18n.Error(err.Error())))
 		}
 	}
 	status, detail := "ok", fmt.Sprintf("%d stopped, %d containers, %d volumes, %d images", len(res.Stopped), len(res.Containers), len(res.Volumes), len(res.Images))
@@ -1964,7 +1964,7 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 			if errors.Is(err, context.Canceled) {
 				err = errors.New("cancelled: what was written is removed")
 			}
-			emit(ImportStep{Progress: importer.Progress{Step: current, Text: err.Error()}, State: "error", Took: time.Since(stepStart).Milliseconds()})
+			emit(ImportStep{Progress: importer.Progress{Step: current, Text: i18n.Error(err.Error())}, State: "error", Took: time.Since(stepStart).Milliseconds()})
 		}
 		a.recordAudit("create", "workspace:"+opts.Source, status, time.Since(started), detail)
 	}()
@@ -1991,19 +1991,19 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 	}
 	opts.KeepVolumes = true
 	opts.NoPreview = true
-	begin("read", "Reading the project with docker compose config")
+	begin("read", i18n.T("Reading the project with docker compose config"))
 	plan, err := importer.Make(opts)
 	if err != nil {
 		return a.Workspace(), err
 	}
-	end(fmt.Sprintf("%d services, compose files: %s", len(plan.Services), strings.Join(plan.Files, ", ")))
+	end(i18n.F("%d services, compose files: %s", len(plan.Services), strings.Join(plan.Files, ", ")))
 	if err := ctx.Err(); err != nil {
 		return a.Workspace(), err
 	}
 	if plan.InPlace {
-		begin("write", "Writing rihtim.yaml into "+plan.Target)
+		begin("write", i18n.F("Writing rihtim.yaml into %s", plan.Target))
 	} else {
-		begin("list", "Listing the files to copy into "+plan.Target)
+		begin("list", i18n.F("Listing the files to copy into %s", plan.Target))
 	}
 	root, err := importer.ApplyWith(ctx, plan, func(pr importer.Progress) {
 		if pr.Step != current {
@@ -2023,7 +2023,7 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 // openImported opens the workspace just made, and reads it once (docker compose config in its own
 // folder) so that the window finds it read.
 func (a *App) openImported(root string, begin func(step, text string), end func(text string)) (WorkspaceInfo, error) {
-	begin("open", "Opening "+root)
+	begin("open", i18n.F("Opening %s", root))
 	found, err := stack.Find(root)
 	if err != nil {
 		return a.Workspace(), err
@@ -2035,7 +2035,7 @@ func (a *App) openImported(root string, begin func(step, text string), end func(
 		a.watcher.poke()
 	}
 	end("")
-	begin("load", "Loading the workspace (docker compose config in its folder) and asking Docker")
+	begin("load", i18n.T("Loading the workspace (docker compose config in its folder) and asking Docker"))
 	info := a.Workspace()
 	if info.Error != "" {
 		return info, errors.New(info.Error)

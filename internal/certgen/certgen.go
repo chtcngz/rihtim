@@ -23,6 +23,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Request is what the new certificate is made of.
@@ -99,7 +101,7 @@ func issue(req Request, now time.Time) (*Result, error) {
 	// Browsers read only the SANs: a CN that looks like a host name is put there too.
 	if len(sans) == 0 {
 		sans = []string{cn}
-		warnings = append(warnings, "No SAN given: the CN was added as a SAN, since browsers ignore the CN.")
+		warnings = append(warnings, i18n.T("No SAN given: the CN was added as a SAN, since browsers ignore the CN."))
 	}
 	tmpl := &x509.Certificate{
 		Subject:               subject,
@@ -115,13 +117,13 @@ func issue(req Request, now time.Time) (*Result, error) {
 		}
 	}
 	if tmpl.NotAfter.After(ca.NotAfter) {
-		warnings = append(warnings, "The certificate is valid longer than the root ("+ca.NotAfter.Format("2006-01-02")+"): it stops being trusted when the root expires.")
+		warnings = append(warnings, i18n.F("The certificate is valid longer than the root (%s): it stops being trusted when the root expires.", ca.NotAfter.Format("2006-01-02")))
 	}
 	if !ca.IsCA {
-		warnings = append(warnings, "The root certificate is not marked as a CA: clients may not accept what it signs.")
+		warnings = append(warnings, i18n.T("The root certificate is not marked as a CA: clients may not accept what it signs."))
 	}
 	if ca.NotAfter.Before(now) {
-		warnings = append(warnings, "The root certificate has expired.")
+		warnings = append(warnings, i18n.T("The root certificate has expired."))
 	}
 	key, err := newKey(tmpl, bits)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -137,16 +138,16 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, targets []ReplaceTa
 		p := t.Path
 		f, ok := fileIn(files, p)
 		if !ok {
-			out.Errors = append(out.Errors, p+": not a file of the workspace")
+			out.Errors = append(out.Errors, i18n.F("%s: not a file of the workspace", p))
 			continue
 		}
 		if f.ReadOnly {
-			out.Errors = append(out.Errors, f.Rel+": read-only (generated, or out of the workspace)")
+			out.Errors = append(out.Errors, i18n.F("%s: read-only (generated, or out of the workspace)", f.Rel))
 			continue
 		}
 		data, err := os.ReadFile(f.Path)
 		if err != nil {
-			out.Errors = append(out.Errors, f.Rel+": "+err.Error())
+			out.Errors = append(out.Errors, f.Rel+": "+i18n.Error(err.Error()))
 			continue
 		}
 		text, n, err := stack.ReplaceAt(string(data), q, with, t.At)
@@ -162,7 +163,7 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, targets []ReplaceTa
 			continue
 		}
 		if err := s.WriteFile(f.Path, text); err != nil {
-			out.Errors = append(out.Errors, f.Rel+": "+err.Error())
+			out.Errors = append(out.Errors, f.Rel+": "+i18n.Error(err.Error()))
 			continue
 		}
 		out.Files++
@@ -178,7 +179,7 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, targets []ReplaceTa
 		}
 		rihtim, env := read("rihtim", filepath.Base(config.FileIn(s.Root))), read("env", config.EnvFile)
 		if err := a.SaveConfig(rihtim, env, root); err != nil {
-			out.Errors = append(out.Errors, "rihtim.yaml / .env: "+err.Error())
+			out.Errors = append(out.Errors, "rihtim.yaml / .env: "+i18n.Error(err.Error()))
 		} else {
 			out.Files += len(conf)
 			out.Replaced += confN

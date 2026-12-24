@@ -505,19 +505,19 @@ func (m *Manager) runAutoPrune(ctx context.Context, force, asked bool) (AutoPrun
 
 	thresholdBytes := int64(cfg.AutoPrune.ThresholdGB * 1e9)
 	if !force && candidate < thresholdBytes {
-		res.Detail = fmt.Sprintf("%.2f GB reclaimable (below %.1f GB threshold)", res.CandidateGB, cfg.AutoPrune.ThresholdGB)
+		res.Detail = i18n.F("%.2f GB reclaimable (below %.1f GB threshold)", res.CandidateGB, cfg.AutoPrune.ThresholdGB)
 		m.recordAutoPruneOutcome(0, nil)
 		return res, nil
 	}
 	if candidate == 0 {
-		res.Detail = "Nothing reclaimable in dangling images or build cache"
+		res.Detail = i18n.T("Nothing reclaimable in dangling images or build cache")
 		m.recordAutoPruneOutcome(0, nil)
 		return res, nil
 	}
 
 	res.Triggered = true
 	if cfg.AutoPrune.DryRun {
-		res.Detail = fmt.Sprintf("Dry run: would prune %.2f GB", res.CandidateGB)
+		res.Detail = i18n.F("Dry run: would prune %.2f GB", res.CandidateGB)
 		m.recordAutoPruneOutcome(0, nil)
 		return res, nil
 	}
@@ -541,7 +541,7 @@ func (m *Manager) runAutoPrune(ctx context.Context, force, asked bool) (AutoPrun
 	}
 
 	res.FreedBytes = freed
-	res.Detail = fmt.Sprintf("Auto-pruned %s (candidate %.2f GB)", docker.FormatBytes(freed), res.CandidateGB)
+	res.Detail = i18n.F("Auto-pruned %s (candidate %.2f GB)", docker.FormatBytes(freed), res.CandidateGB)
 	m.recordAutoPruneOutcome(freed, nil)
 
 	if m.collector != nil {
@@ -674,20 +674,20 @@ func (m *Manager) handleDockerEvent(ctx context.Context, actCtx docker.DockerCon
 	switch {
 	case action == "oom":
 		kind = "oom"
-		reason = "Container killed by OOM (out of memory)"
+		reason = i18n.T("Container killed by OOM (out of memory)")
 	case action == "die":
 		if exitCode == "0" || m.isUserStopped(containerID) {
 			return
 		}
 		kind = "die"
 		if exitCode != "" {
-			reason = fmt.Sprintf("Container exited unexpectedly with code %s", exitCode)
+			reason = i18n.F("Container exited unexpectedly with code %s", exitCode)
 		} else {
-			reason = "Container stopped unexpectedly"
+			reason = i18n.T("Container stopped unexpectedly")
 		}
 	case strings.HasPrefix(action, "health_status: unhealthy"):
 		kind = "unhealthy"
-		reason = "Container healthcheck became unhealthy"
+		reason = i18n.T("Container healthcheck became unhealthy")
 	default:
 		return
 	}
@@ -773,13 +773,26 @@ func (m *Manager) deliverCrashAlert(ctx context.Context, cfg CrashAlertConfig, c
 		detail := reason
 		if err != nil {
 			status = "error"
-			detail = fmt.Sprintf("%s (webhook failed: %v)", reason, err)
+			detail = i18n.F("%s (webhook failed: %v)", reason, err)
 		}
 		onAudit("crash_alert", name, status, detail)
 	}
 	if onNotify != nil {
-		onNotify("crash-"+containerID, fmt.Sprintf("%s (%s)", name, kind), reason, false)
+		onNotify("crash-"+containerID, name+" ("+crashKind(kind)+")", reason, false)
 	}
+}
+
+// crashKind is what happened, as a notice's title says it.
+func crashKind(kind string) string {
+	switch kind {
+	case "oom":
+		return i18n.T("out of memory")
+	case "die":
+		return i18n.T("crashed")
+	case "unhealthy":
+		return i18n.T("unhealthy")
+	}
+	return kind
 }
 
 func matchesCrashRule(cfg CrashAlertConfig, group, service, name string) bool {
@@ -816,7 +829,7 @@ func (m *Manager) TestWebhook(ctx context.Context, cfg CrashAlertConfig) error {
 		Group:         "core",
 		Action:        "die",
 		ExitCode:      "137",
-		Reason:        "Test crash alert from Rıhtım",
+		Reason:        i18n.T("Test crash alert from Rıhtım"),
 	})
 }
 

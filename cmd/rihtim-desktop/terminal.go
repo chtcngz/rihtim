@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Terminals: shells in containers. Their output arrives as term:data events ({id, data}: base64,
@@ -53,7 +54,7 @@ func (a *App) TerminalOpen(container string, o docker.ExecOptions) (string, erro
 		code := s.ExitCode()
 		msg := ""
 		if open && code < 0 && readErr != nil {
-			msg = readErr.Error()
+			msg = i18n.Error(readErr.Error())
 		}
 		emit(a.ctx, "term:exit", map[string]any{"id": id, "code": code, "error": msg})
 	}()

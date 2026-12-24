@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // The Docker screens: the whole engine, whatever the workspace (or none).
@@ -127,7 +128,7 @@ func (a *App) DockerFollowLogs(lid, id, project string, tail int) {
 		}
 		a.mu.Unlock()
 		if err != nil && ctx.Err() == nil {
-			emit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": err.Error()})
+			emit(a.ctx, "dklogs:end", map[string]string{"id": lid, "error": i18n.Error(err.Error())})
 		}
 		cancel()
 	}()

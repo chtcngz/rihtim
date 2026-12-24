@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -795,7 +796,7 @@ func (c *Config) fromModel(m *composeModel, settings map[string]*ServiceSettings
 	var errs []string
 	for name := range settings {
 		if _, ok := resolvedServices[name]; !ok {
-			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: services.%s: the compose project has no such service; left aside", FileName, name))
+			c.Warnings = append(c.Warnings, i18n.F("%s: services.%s: the compose project has no such service; left aside", FileName, name))
 		}
 	}
 
@@ -915,7 +916,7 @@ func sharedRouteNotes(services Services) []string {
 	var notes []string
 	for _, r := range order {
 		if names := byRoute[r]; len(names) > 1 && labels[r] {
-			notes = append(notes, fmt.Sprintf("%s have the same route, %s: the gateway sends it to the one that is on (its profile, or the service itself). To run them together, give one of them another route in %s (services.<name>.route).",
+			notes = append(notes, i18n.F("%s have the same route, %s: the gateway sends it to the one that is on (its profile, or the service itself). To run them together, give one of them another route in %s (services.<name>.route).",
 				strings.Join(names, ", "), r, FileName))
 		}
 	}

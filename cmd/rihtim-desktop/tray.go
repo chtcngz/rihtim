@@ -262,7 +262,7 @@ func (a *App) trayStart() {
 			a.notify("tray-start", i18n.F("Port %d is in use", clashes[0].Port), i18n.F("The gateway starts on port %d instead.", clashes[0].Instead))
 		}
 		if _, err := a.Up(); err != nil {
-			a.notify("tray-start", i18n.T("Cannot start the stack"), firstLine(err.Error()))
+			a.notify("tray-start", i18n.T("Cannot start the stack"), firstLine(i18n.Error(err.Error())))
 		}
 		a.trayRefresh()
 		return
@@ -273,7 +273,7 @@ func (a *App) trayStart() {
 
 func (a *App) trayStop() {
 	if _, err := a.Down(); err != nil {
-		a.notify("tray-stop", i18n.T("Cannot stop the stack"), firstLine(err.Error()))
+		a.notify("tray-stop", i18n.T("Cannot stop the stack"), firstLine(i18n.Error(err.Error())))
 	}
 	a.trayRefresh()
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/files"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -145,11 +146,11 @@ func Make(opts Options) (*Plan, error) {
 	}
 	for _, w := range workspaces.List() {
 		if w.Name == p.Name && !w.Missing && !samePath(w.Root, p.Target) {
-			deletes := ", and this one's first start deletes the volumes"
+			text := "The workspace %s has the same project name, %s: both would share containers and volumes, and this one's first start deletes the volumes. Give this one another name to run them side by side."
 			if opts.KeepVolumes {
-				deletes = ""
+				text = "The workspace %s has the same project name, %s: both would share containers and volumes. Give this one another name to run them side by side."
 			}
-			p.Warnings = append(p.Warnings, fmt.Sprintf("The workspace %s has the same project name, %s: both would share containers and volumes%s. Give this one another name to run them side by side.", w.Root, p.Name, deletes))
+			p.Warnings = append(p.Warnings, i18n.F(text, w.Root, p.Name))
 			break
 		}
 	}
@@ -217,17 +218,17 @@ func Make(opts Options) (*Plan, error) {
 			if c, err = config.Parse([]byte(p.sidecar(off, repos)), d.ProjectDir, vars(d.ProjectDir)); err != nil {
 				return nil, err
 			}
-			p.Warnings = append(p.Warnings, fmt.Sprintf("The gateway's %s: it gets port %d instead (gateway.port in %s). Once %d is free, delete that line to have it back.",
-				held, free, config.FileName, was))
+			p.Warnings = append(p.Warnings, i18n.F("The gateway's %s: it gets port %d instead (gateway.port in %s). Once %d is free, delete that line to have it back.",
+				i18n.Error(held.String()), free, config.FileName, was))
 		}
 	}
 	p.YAML = p.sidecar(off, repos)
 	p.Warnings = append(append(p.Warnings, c.Warnings...), c.Notes...)
 
 	if c.Gateway.Service != "" {
-		p.Gateway = fmt.Sprintf("Traefik: the project's %s service, run with its own configuration and Rıhtım's routes (http://localhost:%d)", c.Gateway.Service, c.Gateway.Port)
+		p.Gateway = i18n.F("Traefik: the project's %s service, run with its own configuration and Rıhtım's routes (http://localhost:%d)", c.Gateway.Service, c.Gateway.Port)
 	} else {
-		p.Gateway = fmt.Sprintf("Traefik, Rıhtım's own, on http://localhost:%d (gateway.port in rihtim.yaml)", c.Gateway.Port)
+		p.Gateway = i18n.F("Traefik, Rıhtım's own, on http://localhost:%d (gateway.port in rihtim.yaml)", c.Gateway.Port)
 	}
 	for _, s := range c.Services {
 		sp := ServicePlan{Name: s.Name, Group: s.Group, Image: s.Image, Enabled: !off[s.Name] && len(s.Profiles) == 0,
@@ -238,26 +239,26 @@ func Make(opts Options) (*Plan, error) {
 		if b := s.Build; b != nil {
 			switch {
 			case b.Repo != "" && b.Ref != "" && b.Ref != config.WorkingTreeRef:
-				sp.Build = "repo " + relTo(d.ProjectDir, c.Repos[b.Repo].Dir) + " at " + b.Ref
+				sp.Build = i18n.F("repo %s at %s", relTo(d.ProjectDir, c.Repos[b.Repo].Dir), b.Ref)
 			case b.Repo != "":
-				sp.Build = "repo " + relTo(d.ProjectDir, c.Repos[b.Repo].Dir) + ", working tree (a branch can be picked)"
+				sp.Build = i18n.F("repo %s, working tree (a branch can be picked)", relTo(d.ProjectDir, c.Repos[b.Repo].Dir))
 			default:
-				sp.Build = "folder " + relTo(d.ProjectDir, b.Context)
+				sp.Build = i18n.F("folder %s", relTo(d.ProjectDir, b.Context))
 			}
 		}
 		if len(s.Profiles) > 0 {
-			sp.Notes = append(sp.Notes, "profiles "+strings.Join(s.Profiles, ", ")+": in the stack while one of them is on")
+			sp.Notes = append(sp.Notes, i18n.F("profiles %s: in the stack while one of them is on", strings.Join(s.Profiles, ", ")))
 		}
 		if s.Extends != nil {
-			sp.Notes = append(sp.Notes, "extends "+s.Extends.Service+" ("+relTo(d.ProjectDir, s.Extends.File)+")")
+			sp.Notes = append(sp.Notes, i18n.F("extends %s (%s)", s.Extends.Service, relTo(d.ProjectDir, s.Extends.File)))
 		}
 		if len(s.RouteLabels) > 0 {
-			sp.Notes = append(sp.Notes, fmt.Sprintf("its Traefik router is the route %s: it can go to your machine", s.Route))
+			sp.Notes = append(sp.Notes, i18n.F("its Traefik router is the route %s: it can go to your machine", s.Route))
 		}
 		p.Services = append(p.Services, sp)
 	}
 	for _, t := range c.Templates {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("%s has no image: a base of extends, not a service of its own", t))
+		p.Warnings = append(p.Warnings, i18n.F("%s has no image: a base of extends, not a service of its own", t))
 	}
 	p.Fresh = !opts.KeepVolumes && !isWorkspace(p.Target)
 	if opts.NoPreview {
@@ -424,7 +425,7 @@ func ApplyWith(ctx context.Context, p *Plan, report func(Progress)) (root string
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	report(Progress{Step: "write", Text: "Writing rihtim.yaml"})
+	report(Progress{Step: "write", Text: i18n.T("Writing rihtim.yaml")})
 	path := filepath.Join(p.Target, "rihtim.yaml")
 	if p.Options.Overwrite {
 		// An older workspace's rihtim.yaml is kept next to the new one.
@@ -483,12 +484,12 @@ func (p *Plan) copyTo(ctx context.Context, report func(Progress)) error {
 		return err
 	}
 	report(Progress{Step: "list", Total: len(files), TotalBytes: total,
-		Text: fmt.Sprintf("Found %d files (%s) in %d folders to copy, in %s", len(files), sizeText(total), len(dirs), roundTime(time.Since(started)))})
+		Text: i18n.F("Found %d files (%s) in %d folders to copy, in %s", len(files), sizeText(total), len(dirs), roundTime(time.Since(started)))})
 	if len(unreadable) > 0 {
-		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: "Not copied, they cannot be read: " + strings.Join(unreadable, ", ")})
+		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: i18n.F("Not copied, they cannot be read: %s", strings.Join(unreadable, ", "))})
 	}
 	if len(files) >= 2000 {
-		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: "Most files: " + largest(perTop, 5)})
+		report(Progress{Step: "list", Total: len(files), TotalBytes: total, Text: i18n.F("Most files: %s", largest(perTop, 5))})
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(filepath.Join(p.Target, filepath.FromSlash(d)), 0o755); err != nil {
@@ -550,7 +551,7 @@ func (p *Plan) copyTo(ctx context.Context, report func(Progress)) error {
 		return err
 	}
 	report(Progress{Step: "copy", Done: len(files), Total: len(files), Bytes: total, TotalBytes: total,
-		Text: fmt.Sprintf("Copied %d files (%s) in %s", len(files), sizeText(total), roundTime(time.Since(started)))})
+		Text: i18n.F("Copied %d files (%s) in %s", len(files), sizeText(total), roundTime(time.Since(started)))})
 	return nil
 }
 
@@ -706,7 +707,7 @@ func (p *Plan) listCopy() error {
 		return nil
 	})
 	if len(unreadable) > 0 {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("Not copied, they cannot be read (a link to nowhere?): %s", strings.Join(unreadable, ", ")))
+		p.Warnings = append(p.Warnings, i18n.F("Not copied, they cannot be read (a link to nowhere?): %s", strings.Join(unreadable, ", ")))
 	}
 	for t := range top {
 		p.Copies = append(p.Copies, t)

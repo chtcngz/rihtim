@@ -14,6 +14,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -155,7 +156,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			ss.URL = fmt.Sprintf("http://localhost:%d/", c.Gateway.Port)
 			// What it is: the developer looks for traefik.
 			ss.Label = c.Gateway.Kind
-			ss.Description = "The gateway: every route of the workspace goes through it"
+			ss.Description = i18n.T("The gateway: every route of the workspace goes through it")
 			if c.Gateway.Service != "" {
 				// The project's own Traefik: with the services of its compose file.
 				ss.Label = name

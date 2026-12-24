@@ -126,8 +126,8 @@ function extProbes(x) {
 
 // What a reached connection holds, in the extension's words: "3 topics" (Kafka), "7 keys" (Redis).
 function extHealthCount(x, n) {
-  const w = extNeed(x).key === "redis" ? "key" : "topic";
-  return `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (extNeed(x).key === "redis") return n === 1 ? __("{0} key", 1) : __("{0} keys", n);
+  return n === 1 ? __("{0} topic", 1) : __("{0} topics", n);
 }
 function extHealthN(x, h) { return extNeed(x).key === "redis" ? h.keys || 0 : h.topics || 0; }
 
@@ -372,7 +372,7 @@ function extSecurity(d, attr, id, i) {
     ${sasl ? `<label class="field"><span>${__("SASL mechanism")}</span><select ${attr}="mechanism" data-id="${esc(id)}"${idx}>${MECHANISMS.map((p) => `<option ${p === (d.mechanism || "PLAIN") ? "selected" : ""}>${p}</option>`).join("")}</select></label>
       <label class="field"><span>${__("User")}</span><input type="text" ${attr}="username" data-id="${esc(id)}"${idx} value="${esc(d.username || "")}" spellcheck="false"></label>
       <label class="field"><span>${__("Password")}</span><input type="password" ${attr}="password" data-id="${esc(id)}"${idx} value="${esc(d.password || "")}"></label>` : ""}
-    <label class="field"><span>${__("Schema registry")}</span><input type="text" class="mono" ${attr}="schemaRegistry" data-id="${esc(id)}"${idx} value="${esc(d.schemaRegistry || "")}" placeholder="optional: http://schema-registry:8081" spellcheck="false"></label>`;
+    <label class="field"><span>${__("Schema registry")}</span><input type="text" class="mono" ${attr}="schemaRegistry" data-id="${esc(id)}"${idx} value="${esc(d.schemaRegistry || "")}" placeholder="${__("optional: {0}", "http://schema-registry:8081")}" spellcheck="false"></label>`;
 }
 
 function extManualDraft(x) {

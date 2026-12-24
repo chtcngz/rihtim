@@ -239,7 +239,7 @@ function paintBackupModal() {
         </select>
       </label>
       ${dest.type === "s3" ? `
-        <label class="field"><span>${__("Endpoint")}</span><input type="text" id="bk-s3-ep" class="mono" value="${esc(dest.s3Endpoint || "")}" placeholder="https://s3.eu-central-1.amazonaws.com or http://localhost:9000"></label>
+        <label class="field"><span>${__("Endpoint")}</span><input type="text" id="bk-s3-ep" class="mono" value="${esc(dest.s3Endpoint || "")}" placeholder="https://s3.eu-central-1.amazonaws.com, http://localhost:9000"></label>
         <label class="field"><span>${__("Region")}</span><input type="text" id="bk-s3-reg" value="${esc(dest.s3Region || "us-east-1")}"></label>
         <label class="field"><span>${__("Bucket")}</span><input type="text" id="bk-s3-bkt" class="mono" value="${esc(dest.s3Bucket || "")}" placeholder="my-backups"></label>
         <label class="field"><span>${__("Key prefix")}</span><input type="text" id="bk-s3-pfx" class="mono" value="${esc(dest.s3Prefix || "")}" placeholder="rihtim/prod"></label>
@@ -263,7 +263,7 @@ function paintBackupModal() {
       <tr><th>${__("Job")}</th><th>${__("Volumes")}</th><th>${__("Schedule")}</th><th>${__("Target")}</th><th>${__("Last run")}</th><th>${__("Next run")}</th><th></th></tr>
       ${BK.jobs.map((j) => `<tr>
         <td><b>${esc(j.name)}</b> ${j.enabled ? `<span class="tag on">${__("on")}</span>` : `<span class="tag">${__("off")}</span>`}
-          ${j.stopContainers ? `<span class="tag" title="Its containers are stopped for the copy and started again">${__("stops containers")}</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">${__("⚠ live copy")}</span>`}</td>
+          ${j.stopContainers ? `<span class="tag" title="${__("Its containers are stopped for the copy and started again")}">${__("stops containers")}</span>` : `<span class="tag warn-text" title="${esc(BK_LIVE_HELP)}">${__("⚠ live copy")}</span>`}</td>
         <td class="mono small">${esc((j.volumes || []).join(", "))}</td>
         <td class="small">${esc(j.schedule)}${j.scheduleDay ? ` · ${esc(bkDayLabel(j.scheduleDay))}` : ""}${j.scheduleTime ? ` @ ${esc(j.scheduleTime)}` : ""}</td>
         <td class="mono small">${j.destination && j.destination.type === "s3" ? `s3://${esc(j.destination.s3Bucket)}` : esc((j.destination && j.destination.localDir) || "default")}</td>
@@ -274,7 +274,7 @@ function paintBackupModal() {
           <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> ${__("Running…")}` : `${IC.play}${__("Run")}`}</button>
           <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="${__("Restore from a backup…")}">${IC.restore}</button>
           <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="${__("Edit")}">${IC.edit}</button>
-          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="Delete">${IC.trash}</button>
+          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="${__("Delete")}">${IC.trash}</button>
         </span></td>
       </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">${__("No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.")}</div>`}</div>`}
   </div>`;
@@ -382,11 +382,11 @@ if (window.runtime && window.runtime.EventsOn) {
 
 // When the job runs next, as "in 3 h"; "off" for a job turned off.
 function bkNextRun(j) {
-  if (!j.enabled) return "off";
+  if (!j.enabled) return __("off");
   const t = Date.parse(j.nextRun || "");
   if (!t) return "—";
   const s = (t - Date.now()) / 1000;
-  if (s < 60) return "now";
+  if (s < 60) return __("now");
   if (s < 3600) return `${__("in {0} min", Math.round(s / 60))}`;
   if (s < 86400) return `${__("in {0} h", Math.floor(s / 3600))}${Math.round((s % 3600) / 60) ? ` ${__("{0} min", Math.round((s % 3600) / 60))}` : ""}`;
   const d = new Date(t);
