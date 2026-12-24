@@ -128,15 +128,11 @@ func (a *App) startup(ctx context.Context) {
 		OnAudit: func(action, target, status, detail string) {
 			a.recordAudit(action, target, status, 0, detail)
 		},
-		OnNotify: func(id, title, body string) {
-			a.notify(id, title, body)
-		},
+		OnNotify: a.tell,
 	})
 	a.backups.SetHooks(func(action, target, status, detail string) {
 		a.recordAudit(action, target, status, 0, detail)
-	}, func(id, title, body string) {
-		a.notify(id, title, body)
-	})
+	}, a.tell)
 	a.backups.SetProgressHook(func(p backup.RunProgress) {
 		emit(ctx, "backup:progress", p)
 	})
@@ -1440,6 +1436,16 @@ func (a *App) LogTail(name string, count int) ([]string, error) {
 func (a *App) notify(id, title, body string) {
 	emit(a.ctx, "notice", map[string]string{"title": title, "body": body})
 	a.notifyOutside(id, title, body)
+}
+
+// tell is notify for the runs of the backups and the clean-up: one asked for in the window shows how
+// it ended there by itself, and a notice beside it would say it twice.
+func (a *App) tell(id, title, body string, asked bool) {
+	if asked {
+		a.notifyOutside(id, title, body)
+		return
+	}
+	a.notify(id, title, body)
 }
 
 // notifyOutside is notify's system notification alone.

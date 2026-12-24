@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -32,7 +33,17 @@ type watcher struct {
 	factsAt  time.Time
 	factsDue bool
 	held     bool // a snapshot held the app at the last tick
+	waiting  []waitingChange
 }
+
+type waitingChange struct {
+	change
+	since time.Time
+}
+
+// How long a service that went down during a task waits for the task to end: compose gives up
+// moments after the service it waits for.
+const downWait = 6 * time.Second
 
 const factsEvery = 10 * time.Second
 
@@ -116,10 +127,50 @@ func (w *watcher) tick() {
 	w.held = held
 	if w.last != nil && !quiet {
 		for _, change := range changes(w.last, current) {
-			w.app.notify(change.id, change.title, change.body)
+			w.waiting = append(w.waiting, waitingChange{change, time.Now()})
 		}
 	}
+	w.tellWaiting()
 	w.last = current
+}
+
+// tellWaiting tells the changes seen. A service that went down while a task was at work on it waits
+// for the task's end first: a failure that names the service tells it already.
+func (w *watcher) tellWaiting() {
+	var later []waitingChange
+	for _, c := range w.waiting {
+		if c.down != "" {
+			told, running := w.app.downTold(c.down)
+			if told {
+				continue
+			}
+			if running && time.Since(c.since) < downWait {
+				later = append(later, c)
+				continue
+			}
+		}
+		w.app.notify(c.id, c.title, c.body)
+	}
+	w.waiting = later
+}
+
+// downTold: a task that just failed names the service as the reason, so its failure told that the
+// service is down; running: a task that may still do so is at work.
+func (a *App) downTold(service string) (told, running bool) {
+	names := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(service) + `($|[^A-Za-z0-9_])`)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, t := range a.tasks {
+		if t.Service != "*" && t.Service != service {
+			continue
+		}
+		if t.Running {
+			running = true
+		} else if t.Error != "" && time.Since(t.Ended) < 2*downWait && names.MatchString(t.Error) {
+			told = true
+		}
+	}
+	return told, running
 }
 
 // downSince are the services that ran in Docker before Docker stopped answering and do not now,
@@ -153,7 +204,8 @@ func (w *watcher) recover(names []string) {
 		"Starting again: "+strings.Join(names, ", "))
 }
 
-type change struct{ id, title, body string }
+// change is one notification; down is the service it says went down by itself, "" for another one.
+type change struct{ id, title, body, down string }
 
 // changes are the transitions worth a notification. Ones the developer caused from the app or the
 // CLI (stop, pin, turn off) are left out: they know.
@@ -176,19 +228,19 @@ func changes(before, after map[string]stack.ServiceStatus) []change {
 			if now.Switch {
 				body += "; its container is stopped."
 			}
-			out = append(out, change{id, now.Label + " → your machine", body})
+			out = append(out, change{id, now.Label + " → your machine", body, ""})
 		case was.Where == stack.WhereHost && now.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " → Docker", "Your process stopped; its container runs again."})
+			out = append(out, change{id, now.Label + " → Docker", "Your process stopped; its container runs again.", ""})
 		case was.Where == stack.WhereHost && now.Where == stack.WherePinned:
-			out = append(out, change{id, now.Label + " is nowhere", "Your process stopped and the service is pinned to your machine."})
+			out = append(out, change{id, now.Label + " is nowhere", "Your process stopped and the service is pinned to your machine.", ""})
 		case now.Where == stack.WherePaused && was.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " paused", "Resume the container to continue."})
+			out = append(out, change{id, now.Label + " paused", "Resume the container to continue.", ""})
 		case now.Where == stack.WhereDocker && was.Where == stack.WherePaused:
-			out = append(out, change{id, now.Label + " resumed", "Its container is running again."})
+			out = append(out, change{id, now.Label + " resumed", "Its container is running again.", ""})
 		case now.Where == stack.WhereDone && was.Where == stack.WhereDocker:
-			out = append(out, change{id, now.Label + " finished", "Its job ran and exited with 0."})
+			out = append(out, change{id, now.Label + " finished", "Its job ran and exited with 0.", ""})
 		case now.Where == stack.WhereDown && was.Where == stack.WhereDocker && now.Container != nil:
-			out = append(out, change{id, now.Label + " stopped", fmt.Sprintf("Its container exited (code %d). See its logs.", now.Container.ExitCode)})
+			out = append(out, change{id, now.Label + " stopped", fmt.Sprintf("Its container exited (code %d). See its logs.", now.Container.ExitCode), name})
 		}
 	}
 	return out
