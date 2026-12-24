@@ -1,0 +1,33 @@
+== once
+   bozuk: ["toast error | Backup failed · Error: try-once-my1yo43m: mkdir C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\rihtim-try-FWdyKi\\dosya: The system cannot find the path specified."]
+   calisan: ["toast | Backup finished · 1 volume(s) archived ·  Show in folder"]
+PASS once
+   script errors in the window: []
+== live
+   the page is 1024 x 700, device pixels 1
+   Derlemeye hazırlanıyor %0 | Derlemeler 0 / 1 derlendi ▾ | api sırada | Servisler 5 servis, sırada ▸
+   Servisler hazırlanıyor %0 | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 5 servis, sırada ▸ | Servisler 0 / 5: Servisler hazırlanıyor
+   nginx:1.27.3-alpine indiriliyor %0 İmaj 1 / 1. İmajlardan sonra 5 servis başlatılacak. | İmajlar 0 / 1 indi ▾ | nginx:1.27.3-alpine bağlanıyor | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 5 servis, sırada ▸ | İmajlar 0 / 1: nginx:1.27.3-alpine indiriliyor
+   nginx:1.27.3-alpine diske açılıyor %99 İmaj 1 / 1. 20 / 20 MB. İmajlardan sonra 5 servis başlatılacak. | İmajlar 0 / 1 indi ▾ | nginx:1.27.3-alpine indi, diske açılıyor 4s | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 5 servis, sırada ▸ | İmajlar 0 / 1: nginx:1.27.3-alpine diske açılıyor
+   Servisler başlatılıyor %0 | ✓ İmajlar 1 imaj indi 5s ▸ | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 0 / 5 hazır ▾ | db başlıyor | mig db hazır olunca başlayacak | api mig hazır olunca başlayacak | web başlıyor | switch başlıyor | Servisler 0 / 5: Servisler başlatılıyor
+   Hazır olması bekleniyor: db %40 Ondan sonra başlayacaklar: mig, api. | ✓ İmajlar 1 imaj indi 5s ▸ | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 2 / 5 hazır 2s ▾ | db açıldı, hazır olması bekleniyor 2s | mig db hazır olunca başlayacak | api mig hazır olunca başlayacak | ✓ web çalışıyor | ✓ switch çalışıyor 2s | Servisler 2 / 5: Hazır olması bekleniyor: db
+   Hazır olması bekleniyor: mig %60 Ondan sonra başlayacaklar: api. | ✓ İmajlar 1 imaj indi 5s ▸ | ✓ Derlemeler 1 servis derlendi 11s ▸ | Servisler 3 / 5 hazır 7s ▾ | ✓ db hazır 7s | mig açıldı, işini bitirmesi bekleniyor | api mig hazır olunca başlayacak | ✓ web çalışıyor | ✓ switch çalışıyor 2s | Servisler 3 / 5: Hazır olması bekleniyor: mig
+   mig başlayamadı Bu yüzden başlatılmayanlar: api. 3 servis çalışmaya devam ediyor. service "mig" didn't complete successfully: exit 4 Tekrar dene mig logunu aç Yığını durdur | ✓ İmajlar 1 imaj indi 5s ▸ | ✓ Derlemeler 1 servis derlendi 11s ▸ | ✗ Servisler 3 / 5 hazır 9s ▾ | ✓ db hazır 7s | ✗ mig işi hatayla bitti 3s | api başlatılmadı | ✓ web çalışıyor | ✓ switch çalışıyor 2s
+   nothing too wide; error toasts: 1
+   END mig başlayamadı Bu yüzden başlatılmayanlar: api. 3 servis çalışmaya devam ediyor. service "mig" didn't complete successfully: exit 4 Tekrar dene mig logunu aç Yığını durdur | ✓ İmajlar 1 imaj indi 5s ▸ | ✓ Derlemeler 1 servis derlendi 11s ▸ | ✗ Servisler 3 / 5 hazır 9s ▾ | ✓ db hazır 7s | ✗ mig işi hatayla bitti 3s | Logunun sonu tablo eksik | api başlatılmadı | ✓ web çalışıyor | ✓ switch çalışıyor 2s
+   toasts: ["toast error | Yığını başlat başarısız oldu · mig başlayamadı","toast  | mig stopped · Its container exited (code 4). See its logs."]
+   Çalışıyor…
+   Servisler hazırlanıyor %0 | Servisler 5 servis, sırada ▸ | Servisler 0 / 5: Servisler hazırlanıyor
+   Servisler başlatılıyor %60 | Servisler 3 / 5 hazır ▾ | ✓ db zaten çalışıyordu | mig oluşturuluyor | api mig hazır olunca başlayacak | ✓ web zaten çalışıyordu | ✓ switch zaten çalışıyordu | Servisler 3 / 5: Servisler başlatılıyor
+   Hazır olması bekleniyor: mig %60 Ondan sonra başlayacaklar: api. | Servisler 3 / 5 hazır ▾ | ✓ db hazır | mig açıldı, işini bitirmesi bekleniyor | api mig hazır olunca başlayacak | ✓ web zaten çalışıyordu | ✓ switch zaten çalışıyordu | Servisler 3 / 5: Hazır olması bekleniyor: mig
+   Yığın çalışıyor 4 servis çalışıyor. İşini bitiren: mig. | ✓ Servisler 5 servis başladı 3s ▾ | ✓ db hazır | ✓ mig işini bitirdi 3s | ✓ api çalışıyor | ✓ web zaten çalışıyordu | ✓ switch zaten çalışıyordu
+   nothing too wide; error toasts: 0
+   END Yığın çalışıyor 4 servis çalışıyor. İşini bitiren: mig. | ✓ Servisler 5 servis başladı 3s ▾ | ✓ db hazır | ✓ mig işini bitirdi 3s | ✓ api çalışıyor | ✓ web zaten çalışıyordu | ✓ switch zaten çalışıyordu
+   toasts: ["toast  | Yığını başlat bitti · Done in 6s","toast  | mig finished · Its job ran and exited with 0."]
+   Servisler durduruluyor %33 | Servisler 1 / 3 durduruldu ▾ | api durduruluyor | ✓ web durduruldu ve kaldırıldı | switch durduruluyor | Servisler 1 / 3: Servisler durduruluyor
+   Bitti | ✓ Servisler 5 / 5 durduruldu 4s ▾ | ✓ api durduruldu ve kaldırıldı 3s | ✓ web durduruldu ve kaldırıldı | ✓ switch durduruldu ve kaldırıldı 4s | ✓ mig durduruldu ve kaldırıldı | ✓ db durduruldu ve kaldırıldı
+   nothing too wide; error toasts: 0
+   END Bitti | ✓ Servisler 5 / 5 durduruldu 4s ▾ | ✓ api durduruldu ve kaldırıldı 3s | ✓ web durduruldu ve kaldırıldı | ✓ switch durduruldu ve kaldırıldı 4s | ✓ mig durduruldu ve kaldırıldı | ✓ db durduruldu ve kaldırıldı
+   toasts: []
+PASS live
+   script errors in the window: []
