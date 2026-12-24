@@ -104,7 +104,11 @@ func localClient(h string) *Client {
 		return v.(*Client)
 	}
 	// When two calls race, the one stored first wins; the other Client has made no connection yet.
-	v, _ := localClients.LoadOrStore(h, NewClient(DockerContext{Host: h, Type: inferContextType(h, false)}))
+	cfg := DockerContext{Host: h, Type: inferContextType(h, false)}
+	if h == os.Getenv("DOCKER_HOST") {
+		cfg.Type = ContextLocal // with the TLS settings that go with it
+	}
+	v, _ := localClients.LoadOrStore(h, NewClient(cfg))
 	return v.(*Client)
 }
 

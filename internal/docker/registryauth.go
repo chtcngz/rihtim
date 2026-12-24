@@ -254,13 +254,7 @@ func (c *Client) doAuth(ctx context.Context, method, path, auth string) (*http.R
 	if resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
-		var msg struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
-			return nil, errors.New(msg.Message)
-		}
-		return nil, fmt.Errorf("docker API %s %s: %s", method, path, resp.Status)
+		return nil, errors.New(refusal(method, path, resp, data))
 	}
 	return resp, nil
 }

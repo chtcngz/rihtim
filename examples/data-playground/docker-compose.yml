@@ -1,0 +1,195 @@
+# data-playground: PostgreSQL, Redis and Kafka that come full of data, to try the data tools on
+# (datacc, Rıhtım Kafka) without filling anything first. Public images only, nothing to build.
+#
+#   PostgreSQL  localhost:15432  shop / shop, databases shop and warehouse
+#   Redis       localhost:16379  no password, databases 0 and 1
+#   Kafka       localhost:19092  six topics, three consumer groups (billing always lags)
+#   Traefik     http://localhost:8190/ (dashboard); the gateway itself is on 8180
+#
+# The ports are not the usual ones, so it runs beside another project. The first start writes the
+# data and takes a minute or so; the live-* services then keep adding to it.
+# Start over with fresh data: docker compose down -v
+
+name: data-playground
+
+x-worker: &worker
+  restart: unless-stopped
+  init: true
+  volumes:
+    - ./scripts:/scripts:ro
+
+x-kafka-client: &kafka-client
+  <<: *worker
+  image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+  depends_on:
+    kafka-seed:
+      condition: service_completed_successfully
+
+services:
+
+  traefik:
+    image: traefik:${TRAEFIK_VERSION:-v3.6}
+    restart: unless-stopped
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --api.insecure=true
+      - --api.dashboard=true
+      - --ping=true
+    ports:
+      - "${GATEWAY_PORT:-8180}:80"
+      - "${TRAEFIK_DASHBOARD_PORT:-8190}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # --- data ----------------------------------------------------------------------------------------
+
+  # The files in postgres/ run once, on an empty volume, before the server answers on its port.
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16.6-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop}
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    # Over TCP: while the files run, the server listens on its socket only.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--slowlog-log-slower-than", "2000"]
+    ports:
+      - "${REDIS_PORT:-16379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Containers reach the broker as kafka:29092, processes on your machine as localhost:19092.
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+    ports:
+      - "${KAFKA_PORT:-19092}:9092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # --- one-time jobs: they fill the data and exit, and leave it alone when it is there ---------------
+
+  redis-seed:
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    restart: "no"
+    init: true
+    entrypoint: ["/bin/sh", "/scripts/redis-seed.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  kafka-seed:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.0}
+    restart: "no"
+    init: true
+    entrypoint: ["/bin/sh", "/scripts/kafka-seed.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # --- live: what is on the screens keeps moving -----------------------------------------------------
+
+  live-orders:
+    <<: *worker
+    image: postgres:${POSTGRES_VERSION:-16.6-alpine}
+    entrypoint: ["/bin/sh", "/scripts/live-orders.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: shop
+      PGDATABASE: shop
+      PGPASSWORD: ${POSTGRES_PASSWORD:-shop}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  live-redis:
+    <<: *worker
+    image: redis:${REDIS_VERSION:-7.4.1-alpine}
+    entrypoint: ["/bin/sh", "/scripts/live-redis.sh"]
+    depends_on:
+      redis-seed:
+        condition: service_completed_successfully
+
+  live-events:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/live-events.sh"]
+
+  # Consumer groups: two keep up, billing takes ten payments every half minute and falls behind.
+  fulfilment:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/consume.sh"]
+    environment:
+      TOPIC: orders
+      GROUP: fulfilment
+
+  analytics:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/consume.sh"]
+    environment:
+      TOPIC: page-views
+      GROUP: analytics
+
+  billing:
+    <<: *kafka-client
+    entrypoint: ["/bin/sh", "/scripts/consume.sh"]
+    environment:
+      TOPIC: payments
+      GROUP: billing
+      BATCH: 10
+      PAUSE: 30
+
+volumes:
+  pgdata:
+  redisdata:
+  kafkadata:
