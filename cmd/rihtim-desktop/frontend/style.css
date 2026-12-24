@@ -2286,6 +2286,9 @@ textarea { border-radius: 11px; }
 
 /* Tabs are one pill group, as tall as the underlined row was. */
 .tabs { align-self: flex-start; max-width: calc(100% - 48px); margin: 0 24px 6px; padding: 2px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel-2); }
+@media (max-width: 1120px) {
+  .tabs { max-width: calc(100% - 32px); margin-inline: 16px; }
+}
 .head .tabs { margin: 8px 0 10px; max-width: 100%; width: max-content; }
 .tab { margin: 0; padding: 5px 12px; border: 0; border-radius: 8px; }
 .tab:hover { background: var(--raised); }

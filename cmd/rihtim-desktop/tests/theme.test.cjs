@@ -55,3 +55,8 @@ test("tinted accents follow the accent of the theme", () => {
     assert.equal(block.match(/--accent-rgb: ([\d, ]+);/)[1], rgb(themes[name].app.accent).join(", "));
   }
 });
+
+test("the tabs line up with the page head in a narrow window too", () => {
+  const narrow = app.match(/\.head \{ padding: 14px (\d+)px 0; \}/)[1];
+  assert.match(app, new RegExp(`\\.tabs \\{[^}]*margin-inline: ${narrow}px; \\}`));
+});
