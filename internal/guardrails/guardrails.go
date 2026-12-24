@@ -106,6 +106,7 @@ type Manager struct {
 	mu          sync.RWMutex
 	cfg         Config
 	hooks       Hooks
+	gate        func() (done func(), err error) // asked before a scheduled auto-prune (SetGate)
 	userStopped map[string]time.Time
 	cooldowns   map[string]time.Time
 	httpClient  *http.Client
@@ -422,19 +423,47 @@ func (m *Manager) runAutoPruneLoop(ctx context.Context) {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			cfg := m.Config()
-			if !cfg.AutoPrune.Enabled {
-				continue
-			}
-			interval := time.Duration(cfg.AutoPrune.IntervalMinutes) * time.Minute
-			if !cfg.AutoPrune.LastRun.IsZero() && time.Since(cfg.AutoPrune.LastRun) < interval {
-				continue
-			}
-			runCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			_, _ = m.RunAutoPrune(runCtx, false)
-			cancel()
+			m.autoPruneIfDue(ctx)
 		}
 	}
+}
+
+// SetGate installs what a scheduled auto-prune asks first: refused, it is tried again at the next
+// tick; let through, it calls done at its end. Runs asked for by hand are not gated here.
+func (m *Manager) SetGate(gate func() (done func(), err error)) {
+	m.mu.Lock()
+	m.gate = gate
+	m.mu.Unlock()
+}
+
+// Gate asks what SetGate installed; without one everything goes through.
+func (m *Manager) Gate() (done func(), err error) {
+	m.mu.RLock()
+	gate := m.gate
+	m.mu.RUnlock()
+	if gate == nil {
+		return func() {}, nil
+	}
+	return gate()
+}
+
+func (m *Manager) autoPruneIfDue(ctx context.Context) {
+	cfg := m.Config()
+	if !cfg.AutoPrune.Enabled {
+		return
+	}
+	interval := time.Duration(cfg.AutoPrune.IntervalMinutes) * time.Minute
+	if !cfg.AutoPrune.LastRun.IsZero() && time.Since(cfg.AutoPrune.LastRun) < interval {
+		return
+	}
+	done, err := m.Gate()
+	if err != nil {
+		return
+	}
+	defer done()
+	runCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	_, _ = m.RunAutoPrune(runCtx, false)
 }
 
 // RunAutoPrune checks dangling images + build cache reclaimable space against the configured threshold and prunes if exceeded.

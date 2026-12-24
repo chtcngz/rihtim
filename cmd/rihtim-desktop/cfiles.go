@@ -124,6 +124,11 @@ func (a *App) DockerDownload(id, p string) (string, error) {
 
 // fileOp does a change to a container's files, and writes it down in the audit log.
 func (a *App) fileOp(action, id, p string, do func() error) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	started := time.Now()
 	err := do()
 	status, detail := "ok", ""

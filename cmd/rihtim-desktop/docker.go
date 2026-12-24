@@ -47,6 +47,11 @@ func (a *App) DockerNetworks() ([]docker.Network, error) {
 }
 
 func (a *App) DockerContainerAction(action, id string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	if a.guardrails != nil && (action == "stop" || action == "restart" || action == "kill" || action == "remove") {
 		a.guardrails.MarkUserAction(id)
 	}
@@ -71,6 +76,11 @@ func (a *App) DockerContainerAction(action, id string) error {
 // DockerRemoveProject removes a compose project as docker compose down does: its containers (stopped
 // first) with their anonymous volumes, then its networks. Named volumes and images are kept.
 func (a *App) DockerRemoveProject(project string) (docker.ProjectRemoved, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return docker.ProjectRemoved{}, busy
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(5 * time.Minute)
 	defer cancel()
@@ -143,6 +153,11 @@ func (a *App) DockerRemoveImage(ref string, force bool) error {
 }
 
 func (a *App) DockerRemoveVolume(name string) error {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return busy
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(2 * time.Minute)
 	defer cancel()
@@ -180,6 +195,11 @@ func (a *App) DockerPull(ref string) (string, error) {
 
 // DockerPrune removes what nothing uses (docker.Prune's kinds) and returns docker's report.
 func (a *App) DockerPrune(what string) (string, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return "", busy
+	}
+	defer done()
 	started := time.Now()
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()

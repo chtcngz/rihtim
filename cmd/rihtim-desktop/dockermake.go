@@ -53,6 +53,11 @@ func (a *App) DockerImageDefaults(ref string) (docker.ImageDefaults, error) {
 }
 
 func (a *App) DockerRun(spec docker.RunSpec) (RunResult, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return RunResult{}, busy
+	}
+	defer done()
 	spec.Image = strings.TrimSpace(spec.Image)
 	spec.Name = strings.TrimSpace(spec.Name)
 	if err := spec.Check(); err != nil {
@@ -153,6 +158,11 @@ func openTool(id string, err error) (string, error) {
 // DockerOpenVolume gives the id of a helper container that has the volume mounted: its files are
 // browsed as a container's. DockerCloseTool ends it.
 func (a *App) DockerOpenVolume(name string) (string, error) {
+	done, busy := a.beginChange()
+	if busy != nil {
+		return "", busy
+	}
+	defer done()
 	ctx, cancel := a.withTimeout(3 * time.Minute) // the helper's image may have to be pulled
 	defer cancel()
 	return openTool(docker.OpenVolume(ctx, name))

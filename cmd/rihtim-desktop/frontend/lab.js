@@ -1,12 +1,12 @@
 // Tools › Workspace Tools: what the open workspace's services use (the map), how a service's
-// environments differ, the HTTP API it serves on this machine, and chaos tests. The Go side (lab.go) reads the
+// environments differ, the HTTP API it serves on this machine, chaos tests, and snapshots (snapshots.js). The Go side (lab.go) reads the
 // workspace anew on each call; a value of an environment never comes here.
 "use strict";
 
 // The user's place, kept when the view is painted again; el is the API explorer as it was left, so
 // that a look at another screen does not lose the request being written.
 const LAB = { root: "", tab: "map", service: "", el: null };
-const LAB_TABS = [["map", __("Dependency Map")], ["env", __("Environments")], ["api", __("API Explorer")], ["chaos", __("Chaos Test")]];
+const LAB_TABS = [["map", __("Dependency Map")], ["env", __("Environments")], ["api", __("API Explorer")], ["chaos", __("Chaos Test")], ["snap", __("Snapshots")]];
 const LAB_READS = ["GET", "HEAD", "OPTIONS"];
 
 // The words the Go side compares with (internal/lab/environment.go).
@@ -597,13 +597,12 @@ async function renderLab(body, fresh) {
   LAB.el = null;
   body.innerHTML = `<div class="scroll lab-panel"><p class="muted"><span class="spinner"></span> ${__("Loading…")}</p></div>`;
   const el = body.firstChild, active = () => labCurrent(el, root);
-  let model;
+  // Settings that do not read keep the services away, not the snapshots that can mend them.
+  let model, failed = "";
   try { model = await api().LabInspect(root); }
   catch (e) {
-    if (!active()) return;
-    el.innerHTML = `<div class="note error" role="alert">${esc(labError(e))}</div><button class="btn" data-refresh>${__("Try again")}</button>`;
-    el.querySelector("[data-refresh]").onclick = () => renderLab(body, true);
-    return;
+    failed = labError(e);
+    model = { Project: state.workspace.project || "", Services: [] };
   }
   if (!active()) return;
   const services = model.Services;
@@ -617,7 +616,7 @@ async function renderLab(body, fresh) {
       `<button role="tab" id="lab-tab-${k}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" class="${k === tab ? "on" : ""}" data-labtab="${k}">${l}</button>`).join("")}</div>
         <button class="btn small-btn" data-refresh>${__("Refresh")}</button></div>
       <div class="lab-row lab-strip"><strong title="${esc(root)}">${esc(model.Project)}</strong>
-        ${svc ? `<label class="lab-pick">${__("Service")} <select data-svc>${services.map((s, i) => `<option value="${i}" ${i === index ? "selected" : ""}>${esc(s.Name)}${s.Enabled ? "" : " · " + __("off")}</option>`).join("")}</select></label>` : ""}
+        ${svc && tab !== "snap" ? `<label class="lab-pick">${__("Service")} <select data-svc>${services.map((s, i) => `<option value="${i}" ${i === index ? "selected" : ""}>${esc(s.Name)}${s.Enabled ? "" : " · " + __("off")}</option>`).join("")}</select></label>` : ""}
         ${svc && (tab === "api" || tab === "chaos") && svc.Ports.length ? `<label class="lab-pick">${__("Port on this machine")} <select data-port>${svc.Ports.map((p) => `<option value="${p}">127.0.0.1:${p}</option>`).join("")}</select></label>` : ""}
         <span class="lab-slot"></span></div>
       <div class="lab-message note" role="status" hidden></div>
@@ -658,6 +657,8 @@ async function renderLab(body, fresh) {
       const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
       if (to !== undefined) { e.preventDefault(); pick(LAB_TABS[to][0]); }
     };
+    if (tab === "snap") { snapView({ panel, run, live, root }); return say; }
+    if (failed) { panel.innerHTML = `<div class="note error" role="alert">${esc(failed)}</div>`; return say; }
     if (!svc) { panel.innerHTML = `<p class="muted">${__("This workspace has no services.")}</p>`; return say; }
     const select = (i) => { index = i; LAB.service = services[i].Name; };
     find("[data-svc]").onchange = (e) => { select(Number(e.target.value)); draw(true); find("[data-svc]").focus(); };

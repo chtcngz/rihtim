@@ -238,7 +238,7 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 
 ## Workspace Tools
 
-**Tools → Workspace Tools** reads the open workspace and changes no setting of it.
+**Tools → Workspace Tools** works on the open workspace. Only restoring a snapshot changes its settings or data.
 
 - **Dependency Map** shows what each service uses. A solid line is a `depends_on`; a dashed one is read from an environment variable that names the service (its `container_name` and network aliases count too). **Observe connections** samples once the TCP connections the selected container has open to the other services; short ones can be missed. It needs a Linux container with `cat`, a single replica and a network of its own.
 - **Environments** compares a service's configuration with its IDE environment, its running container, or another service. Values are never shown, only whether they are the same. Variables that come from the image itself (`PATH`…) are left out. The warnings are hints: a `*_HOST` that is `localhost`, a port that is no number.
@@ -253,6 +253,15 @@ On macOS `Rıhtım.app/Contents/Resources/tools/` works too; `RIHTIM_TOOLS_DIR` 
 - **By hand:** point any program on this computer at the address.
 - A delay is felt by new connections only, so a client with a connection pool may not feel it; the bandwidth and the cut reach open connections. A client that learns other addresses from the service (Kafka's brokers, a Redis cluster) goes around the test. With TLS, the certificate must be valid for `127.0.0.1`.
 - Traefik Studio's **Delays and errors** is another tool: a rule on the gateway for one HTTP route, which everyone who uses the route feels.
+
+**Snapshots.** A snapshot is the workspace's settings (`rihtim.yaml`, `.env`, the compose files) with the data of its Docker volumes at one moment.
+
+- **Taking one** stops the running services, so that a database's files belong together, and starts them again. Without the data nothing is stopped.
+- **Restoring one** first saves what is there now as a *safety snapshot*, then unpacks the snapshot beside the data in use, reads it back to check it, and only then exchanges the two. The services stay stopped after it. It needs room on Docker's disk for the volumes a second time.
+- **If a restore is interrupted** (Rıhtım or Docker is killed, the power goes), the stack is not started, from the app or from the command line, until the earlier data is back: Rıhtım asks as the workspace is opened, and **Bring the earlier data back** does it. While one runs, Rıhtım does not close and says why; you can cancel, and it closes once all is as it was.
+- **Open as a new workspace** makes a second one from the snapshot with volumes of its own.
+- **Not in a snapshot:** source code, folders of this machine the services mount, volumes of other projects and with a driver or options of their own, extended file attributes. A variant has no snapshots of its own.
+- Snapshots are kept in Rıhtım's settings folder (**Show in folder**), are not encrypted, and hold what `.env` holds. They are deleted with the workspace.
 
 **Live process report.** Changes a process makes to its environment after it starts are seen only if it reports them: let it write `/run/rihtim/environment.json` in its container, at least every 30 seconds while you compare. Write to a temporary file and rename it, and leave secrets out.
 
