@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -393,5 +394,33 @@ func TestScheduledJobsAskTheGate(t *testing.T) {
 	mgr.runDue(t.Context(), time.Now())
 	if j := mgr.List()[0]; runs != 1 || held != 0 || j.LastStatus != "ok" {
 		t.Fatalf("not run once let through: %d runs, held %d, %+v", runs, held, j)
+	}
+}
+
+// A run a person asked for is marked: the window shows its end itself. A scheduled one is not.
+func TestANoticeSaysWhoAskedForTheRun(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(filepath.Join(dir, "backups.json"), nil)
+	fail := false
+	mgr.archive = func(_ context.Context, _ string, w io.Writer) error {
+		if fail {
+			return os.ErrPermission
+		}
+		_, err := io.WriteString(w, "x")
+		return err
+	}
+	var told []string
+	mgr.SetHooks(nil, func(_, title, _ string, asked bool) { told = append(told, fmt.Sprint(title, " ", asked)) })
+	job, err := mgr.Save(BackupJob{Name: "db", Volumes: []string{"pgdata"}, Destination: BackupDestination{Type: "local", LocalDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fail = range []bool{false, true} {
+		_, _ = mgr.RunJob(context.Background(), job.ID)
+		mgr.runScheduled(context.Background(), job.ID)
+	}
+	want := "Backup finished: db true|Backup finished: db false|Backup failed: db true|Backup failed: db false"
+	if got := strings.Join(told, "|"); got != want {
+		t.Fatalf("got %q", got)
 	}
 }
