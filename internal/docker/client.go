@@ -504,13 +504,27 @@ type APIError struct {
 func (e *APIError) Error() string { return e.Message }
 
 func apiError(method, path string, resp *http.Response, data []byte) error {
+	return &APIError{Status: resp.StatusCode, Message: refusal(method, path, resp, data)}
+}
+
+// refusal is why the engine refused a request: its message, else what the answer says in plain text
+// (a proxy between, such as Docker Desktop's, does not answer in the engine's JSON).
+func refusal(method, path string, resp *http.Response, data []byte) string {
 	var msg struct {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(data, &msg) == nil && msg.Message != "" {
-		return &APIError{Status: resp.StatusCode, Message: msg.Message}
+		return msg.Message
 	}
-	return &APIError{Status: resp.StatusCode, Message: fmt.Sprintf("docker API %s %s: %s", method, path, resp.Status)}
+	text := fmt.Sprintf("docker API %s %s: %s", method, path, resp.Status)
+	said := []rune(strings.Join(strings.Fields(strings.ToValidUTF8(string(data), "")), " "))
+	if len(said) > 600 {
+		said = append(said[:600], '…')
+	}
+	if len(said) > 0 && !strings.Contains(resp.Status, string(said)) {
+		text += ": " + string(said)
+	}
+	return text
 }
 
 // cliFallback reports whether a call that failed through the API is tried again with the docker CLI:
