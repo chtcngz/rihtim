@@ -6,7 +6,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-// macOS has no type for "tar.gz" or "*", and the app ended when a dialog asked for one.
+// macOS has no type for "tar.gz": the app ended when a dialog asked for it.
 func TestDialogFilters(t *testing.T) {
 	for _, c := range []struct{ goos, in, want string }{
 		{"darwin", "*.tar.gz;*.tgz", "*.gz;*.tgz"},

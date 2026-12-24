@@ -41,9 +41,9 @@ var (
 )
 
 // dialogFilters are the filters as the system's file dialog takes them. macOS knows a file by its
-// last extension alone: asked for the type of "tar.gz" or of "*" it answers none, and Wails puts
-// that nothing in a list, which ends the app. There, "*.tar.gz" is asked for as "*.gz", and a
-// filter for all files leaves the dialog without one.
+// last extension alone: it has no type for "tar.gz", and Wails ends the app over the one missing;
+// for "*" it has one that no file is of. There, "*.tar.gz" is asked for as "*.gz", and a filter for
+// all files leaves the dialog without one.
 func dialogFilters(goos string, filters []runtime.FileFilter) []runtime.FileFilter {
 	if goos != "darwin" {
 		return filters
