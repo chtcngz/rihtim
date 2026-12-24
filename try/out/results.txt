@@ -1,1 +1,24 @@
-FAILED Cannot read properties of undefined (reading 'locator')
+pages 
+pages about:blank
+open data-playground
+0/13 running
+▾
+all running true
+postgres frame true
+postgres rows 40
+redis FAILED locator.click: Timeout 30000ms exceeded.
+kafka FAILED locator.click: Timeout 30000ms exceeded.
+rihtim-deneme-explorer-postgres-51ffb7b1f1a4528d82883add rihtim-deneme/datacc:latest Up About a minute (healthy)
+data-playground-live-redis-1 redis:7.4.1-alpine Up 2 minutes
+data-playground-billing-1 apache/kafka:3.9.0 Up About a minute
+data-playground-analytics-1 apache/kafka:3.9.0 Up About a minute
+data-playground-live-events-1 apache/kafka:3.9.0 Up About a minute
+data-playground-fulfilment-1 apache/kafka:3.9.0 Up About a minute
+data-playground-live-orders-1 postgres:16.6-alpine Up About a minute
+data-playground-redis-seed-1 redis:7.4.1-alpine Exited (0) 2 minutes ago
+data-playground-kafka-seed-1 apache/kafka:3.9.0 Exited (0) About a minute ago
+data-playground-postgres-1 postgres:16.6-alpine Up 2 minutes (healthy)
+data-playground-redis-1 redis:7.4.1-alpine Up 2 minutes (healthy)
+data-playground-traefik-1 traefik:v3.6 Up 2 minutes (healthy)
+data-playground-switch-1 docker:27-cli Up 2 minutes
+data-playground-kafka-1 apache/kafka:3.9.0 Up 2 minutes (healthy)
