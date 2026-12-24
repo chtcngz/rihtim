@@ -210,8 +210,8 @@ func TestPullAndDigestCarryTheLogin(t *testing.T) {
 	if err != nil || d != "sha256:feed" {
 		t.Fatalf("digest %q %v", d, err)
 	}
-	if ds, err := c.ImageRepoDigests(ctx, "getccapps/datacc:latest"); err != nil || len(ds) != 1 {
-		t.Fatalf("repo digests %v %v", ds, err)
+	if i, err := c.ImageInfoAPI(ctx, "getccapps/datacc:latest"); err != nil || len(i.Digests) != 1 {
+		t.Fatalf("repo digests %v %v", i, err)
 	}
 	if err := c.ImageTag(ctx, "nexus.corp:8082/getccapps/datacc:latest", "getccapps/datacc:latest"); err != nil {
 		t.Fatal(err)

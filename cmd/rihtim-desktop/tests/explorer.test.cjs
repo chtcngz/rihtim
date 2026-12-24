@@ -11,8 +11,8 @@ const context = vm.createContext({
   __: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])),
   esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
 });
-vm.runInContext(part + "\nthis.h = { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge };", context);
-const { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge } = context.h;
+vm.runInContext(part + "\nthis.h = { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge, xpVersionLine, xpVersionsHTML };", context);
+const { xpRegistryName, xpPlanText, xpPullPercent, xpPullLine, xpUpdateBadge, xpVersionLine, xpVersionsHTML } = context.h;
 
 test("docker.io is said as Docker Hub", () => {
   assert.equal(xpRegistryName("docker.io"), "Docker Hub");
@@ -55,4 +55,32 @@ test("the Tools screen says where a pull goes and why", () => {
   assert.equal(rule.strict, "Strict mode: Docker Hub is not tried.");
   assert.equal(xpPlanText({ rule: "*", candidates: [] }).why, "By the rule for any registry.");
   assert.match(xpPlanText({ candidates: [{ registry: "docker.io", own: true }] }).why, /No registry logged in/);
+});
+
+test("the card says which version of datacc opens, and why it stays", () => {
+  assert.equal(xpVersionLine({ version: "0.14.0", embedded: "0.14.0" }), "Version 0.14.0 opens. It comes inside Rıhtım: no internet needed.");
+  const chosen = xpVersionLine({ version: "0.12.0", embedded: "0.14.0", kept: "0.12.0", chosen: true });
+  assert.match(chosen, /0\.12\.0 opens: you chose it, and it stays until you update/);
+  assert.match(chosen, /A copy of 0\.12\.0 is kept/);
+});
+
+test("the version list: the newest is an update, an older one a choice, an unsupported one neither", () => {
+  assert.equal(xpVersionsHTML(null, "i"), "");
+  const html = xpVersionsHTML({ versions: [
+    { version: "0.15.0", newest: true }, { version: "0.14.0", current: true, embedded: true },
+    { version: "0.12.0", postgresFirst: true }, { version: "0.4.0", unsupported: true, postgresFirst: true }] }, "getccapps/datacc:latest", false);
+  const row = (v) => html.split('<div class="row xp-version">').find((r) => r.includes(`>${v}<`));
+  assert.match(row("0.15.0"), /data-xp-pull="getccapps\/datacc:latest">Update</);
+  assert.match(row("0.14.0"), /In use.*Inside Rıhtım/);
+  assert.doesNotMatch(row("0.14.0"), /<button/);
+  assert.match(row("0.12.0"), /PostgreSQL's screen first.*data-xp-use="0\.12\.0"/);
+  assert.match(row("0.4.0"), /Does not work with this Rıhtım/);
+  assert.doesNotMatch(row("0.4.0"), /<button/);
+  assert.match(xpVersionsHTML({ versions: [{ version: "0.12.0" }] }, "i", true), /disabled/);
+});
+
+test("offline, the version list says why it is short", () => {
+  const html = xpVersionsHTML({ versions: [], error: 'no "host" <x>' }, "i", false);
+  assert.match(html, /only those on this computer are listed/);
+  assert.ok(!html.includes("<x>"));
 });

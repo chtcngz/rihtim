@@ -407,17 +407,6 @@ func (c *Client) RegistryDigest(ctx context.Context, ref string) (string, error)
 	return out.Descriptor.Digest, nil
 }
 
-// ImageRepoDigests are the digests the image was pulled by.
-func (c *Client) ImageRepoDigests(ctx context.Context, ref string) ([]string, error) {
-	var out struct {
-		RepoDigests []string `json:"RepoDigests"`
-	}
-	if err := c.DoJSON(ctx, http.MethodGet, "/images/"+ref+"/json", nil, &out); err != nil {
-		return nil, err
-	}
-	return out.RepoDigests, nil
-}
-
 // ImageTag names the image src as ref too.
 func (c *Client) ImageTag(ctx context.Context, src, ref string) error {
 	name, tag := splitRef(ref)

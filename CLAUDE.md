@@ -72,6 +72,7 @@ Entegrasyon testlerinin bir kısmı Docker ve Docker Compose ≥ 2.27 ister (ür
 | `internal/<paket>/*e2e*_test.go` | Gerçek Docker ile uçtan uca entegrasyon | Docker yoksa `t.Skip("no Docker engine")`; konteynerler `t.Cleanup` ile silinir. |
 | `cmd/rihtim/` | CLI | `cmd/rihtim/*_test.go` |
 | `cmd/kafka-agent/` | Rıhtım Kafka: Kafka'nın yanında açılan ajan ve ekranı. Değişince `go run ./tools/kafkaimage` çalıştırılır, imaj masaüstü uygulamasının içine girer | Aynı klasörde `*_test.go`; ekranı `cmd/rihtim-desktop/tests/kafka*.test.cjs` |
+| `internal/explorer/dataccimage/` | datacc'nin masaüstü uygulamasının içine giren imajı. `go run ./tools/dataccimage` en yeni sürümü indirir (commit edilmez) | `tools/dataccimage/main_test.go`, `internal/explorer/datacc_versions_test.go` |
 | `cmd/rihtim-desktop/*.go` | Masaüstü uygulamasının Go tarafı (Wails) | `cmd/rihtim-desktop/*_test.go` |
 | `cmd/rihtim-desktop/frontend/*.js` | Masaüstü arayüzü (düz JS, paket yöneticisi yok) | `cmd/rihtim-desktop/tests/<ad>.test.cjs`, `node:test` ile |
 | `tools/` | Geliştirme/CI araçları (`testgate`) | Aynı klasörde `_test.go` |

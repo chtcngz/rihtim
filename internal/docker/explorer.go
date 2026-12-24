@@ -380,3 +380,25 @@ func (c *Client) ImageSize(ctx context.Context, ref string) (int64, bool) {
 	}
 	return raw.Size, true
 }
+
+// ImageInfo is what an image says of itself.
+type ImageInfo struct {
+	ID      string
+	Version string   // its org.opencontainers.image.version label
+	Tags    []string // the names it has
+	Digests []string // the digests it was pulled by (repo@sha256:…)
+}
+
+// ImageInfoAPI inspects an image.
+func (c *Client) ImageInfoAPI(ctx context.Context, ref string) (ImageInfo, error) {
+	var raw struct {
+		ID          string `json:"Id"`
+		RepoTags    []string
+		RepoDigests []string
+		Config      struct{ Labels map[string]string }
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, "/images/"+ref+"/json", nil, &raw); err != nil {
+		return ImageInfo{}, err
+	}
+	return ImageInfo{ID: raw.ID, Version: raw.Config.Labels["org.opencontainers.image.version"], Tags: raw.RepoTags, Digests: raw.RepoDigests}, nil
+}

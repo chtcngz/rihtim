@@ -4,8 +4,8 @@
 // It runs a PostgreSQL, a Redis and a Kafka on a network of their own, none of their ports
 // published, opens each one's explorer through the proxy and checks the tool reaches it; then
 // closes them and removes everything it made. datacc's image comes from the archive in
-// RIHTIM_TOOLS_DIR (datacc.tar.gz) where it is set: the offline path. Rıhtım Kafka's is made by
-// go run ./tools/kafkaimage, before the test is built.
+// RIHTIM_TOOLS_DIR (datacc.tar.gz) where it is set, else from inside the test, as in Rıhtım. Both are
+// made by go run ./tools/kafkaimage and go run ./tools/dataccimage, before the test is built.
 package explorer_test
 
 import (
@@ -22,6 +22,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
+	"github.com/chtcngz/rihtim/internal/pull"
 )
 
 func sh(t *testing.T, args ...string) string {
@@ -274,5 +275,106 @@ func TestE2EDataccUpdate(t *testing.T) {
 		if u.Image == "getccapps/datacc:latest" && (u.Newer || u.Error != "" || u.Remote == "") {
 			t.Fatalf("just pulled, yet %+v", u)
 		}
+	}
+}
+
+// datacc opens a PostgreSQL with no registry in reach: from inside Rıhtım, and, once updated or put
+// back to an older version, from Rıhtım's folder after the engine lost every image of it.
+func TestE2EDataccOffline(t *testing.T) {
+	cl := docker.DefaultManager().ActiveClient()
+	if cl == nil {
+		t.Skip("no Docker engine")
+	}
+	ctx := context.Background()
+	const image, pg = "getccapps/datacc:latest", "xp-offline-pg"
+	exec.Command("docker", "rm", "-f", pg).Run()
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", pg).Run() })
+	sh(t, "run", "-d", "--name", pg, "-e", "POSTGRES_PASSWORD=s3cret", "postgres:16-alpine")
+	m, err := explorer.NewManager(func() (explorer.Engine, error) { return cl, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown()
+	m.KeepDir = t.TempDir()
+	offline := func(on bool) {
+		s := pull.Settings{}
+		if on { // every pull goes to a registry that is not there
+			s = pull.Settings{Strict: true, Rules: []pull.Rule{{Source: "*", Targets: []string{"127.0.0.1:1"}}}}
+		}
+		if _, err := m.Pulls.SetSettings(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Pulls.LoggedIn = func() []string { return nil }
+	statuses := make(chan explorer.SessionInfo, 64)
+	m.OnStatus = func(s explorer.SessionInfo) { statuses <- s }
+	open := func(step string) string {
+		t.Helper()
+		start := time.Now()
+		s, err := m.Open(ctx, pg, nil)
+		if err != nil {
+			t.Fatal(step, err)
+		}
+		for st := range statuses {
+			if st.ID != s.ID || st.Phase != explorer.PhaseReady && st.Phase != explorer.PhaseError {
+				continue
+			}
+			if st.Phase == explorer.PhaseError {
+				t.Fatalf("%s: %s", step, st.Error)
+			}
+			break
+		}
+		took := time.Since(start)
+		m.Close(s.ID)
+		info, err := cl.ImageInfoAPI(ctx, image)
+		if err != nil {
+			t.Fatal(step, err)
+		}
+		t.Logf("%s: datacc %s ready in %s", step, info.Version, took.Round(time.Millisecond))
+		return info.Version
+	}
+	forget := func() { // the engine loses datacc, as with docker image prune -a
+		t.Helper()
+		for i := 0; i < 50; i++ {
+			exec.Command("docker", "rmi", "-f", image).Run()
+			if !cl.ImageExists(ctx, image) {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("the engine still has datacc")
+	}
+	list, err := m.ToolImages(ctx)
+	if err != nil || list[0].Embedded == "" {
+		t.Skipf("no datacc inside (go run ./tools/dataccimage): %v", err)
+	}
+	embedded := list[0].Embedded
+
+	offline(true)
+	forget()
+	if got := open("offline, nothing in the engine"); got != embedded {
+		t.Fatalf("opened %s, want %s", got, embedded)
+	}
+	open("again")
+	offline(false)
+	if us, err := m.CheckUpdates(ctx); err != nil || len(us) != 1 || us[0].Unknown {
+		t.Errorf("the embedded version is not known to the registry: %+v %v", us, err)
+	}
+	if err := m.UseVersion(ctx, "0.13.0"); err != nil {
+		t.Skipf("Docker Hub not reachable: %v", err)
+	}
+	offline(true)
+	forget()
+	if got := open("an older version, chosen, after a prune"); got != "0.13.0" {
+		t.Fatalf("opened %s", got)
+	}
+	offline(false)
+	if err := m.PullImage(ctx, image); err != nil {
+		t.Fatal(err)
+	}
+	offline(true)
+	forget()
+	if got := open("updated, after a prune"); got == "0.13.0" {
+		t.Fatalf("opened %s", got)
 	}
 }
