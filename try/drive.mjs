@@ -24,7 +24,7 @@ function build() {
     .replace("import (", 'import (\n "context"\n "os"\n "path/filepath"\n "time"\n "github.com/wailsapp/wails/v2/pkg/runtime"\n')
     .replace("[]any{app}", "[]any{app, &Bench{}}")
     .replace("rihtim-desktop-7a3d91c2", "rihtim-try-" + process.pid)
-    .replace("OnStartup:", `OnDomReady: func(ctx context.Context){runtime.WindowExecJS(ctx, ${JSON.stringify(`(async()=>{
+    .replace("OnStartup:", `OnDomReady: func(ctx context.Context){benchCtx=ctx;runtime.WindowExecJS(ctx, ${JSON.stringify(`(async()=>{
       window.__errors=[];window.__msgs=[];
       addEventListener("error",e=>__errors.push(String(e.message)));
       addEventListener("unhandledrejection",e=>__errors.push("rejection: "+String(e.reason)));
@@ -34,7 +34,12 @@ function build() {
         try{r=JSON.stringify({ok:await (0,eval)("(async()=>{"+code+"})()")})}catch(e){r=JSON.stringify({err:String(e&&e.stack||e)})}
         await b.Report(id,r)}
     })()`)})},\n OnStartup:`) + `
+var benchCtx context.Context
 type Bench struct{}
+func (*Bench) Dialog(kind, pattern string) (string, error) { var f []runtime.FileFilter; if pattern != "" { f = []runtime.FileFilter{{DisplayName: "x", Pattern: pattern}} }
+  s, o := runtime.SaveDialogOptions{DefaultFilename: "dene.tar.gz", Filters: f}, runtime.OpenDialogOptions{Filters: f}
+  switch kind { case "raw save": return runtime.SaveFileDialog(benchCtx, s); case "raw open": return runtime.OpenFileDialog(benchCtx, o); case "app save": return saveFileDialog(benchCtx, s) }
+  return openFileDialog(benchCtx, o) }
 func (*Bench) Next() []string { dir := os.Getenv("BENCH_DIR")
   for i := 0; i < 100; i++ { files, _ := filepath.Glob(filepath.Join(dir, "*.js"))
     if len(files) > 0 { b, err := os.ReadFile(files[0]); if err == nil && os.Remove(files[0]) == nil { return []string{filepath.Base(files[0]), string(b)} } }
@@ -578,6 +583,19 @@ const scenarios = {
     log(`   nats: ${chosen} chosen, connected in ${((Date.now() - t0) / 1000).toFixed(1)} s`); await sleep(1000); shot("logins-nats");
   },
   // PR 120: a start that hangs is ended with Stop, with Cancel, and by itself.
+  // macOS: which file dialogs open. "raw": as Wails does it, "app": through the app's own fix.
+  async dialogs() {
+    const bad = [];
+    for (const [kind, pattern] of [["raw save", ""], ["raw save", "*.zip"], ["raw save", "*.tar.gz;*.tgz"], ["raw open", "*.tar.gz;*.tgz"], ["raw open", "*"], ["app save", "*.tar.gz;*.tgz"], ["app save", "*.tar.zst;*.tzst"], ["app open", "*.tar;*.tar.gz;*.tgz;*.tar.zst;*.tzst;*.zst"], ["app open", "*"]]) {
+      if (!app || app.exitCode !== null) { app = null; await open(roots.demo.dir); await sleep(1500); }
+      const name = (kind + " " + (pattern || "no filter")).replace(/[^a-z]+/g, "-");
+      await ev(`window.__d="open";window.go.main.Bench.Dialog(${JSON.stringify(kind)},${JSON.stringify(pattern)}).then(p=>window.__d="closed: "+p,e=>window.__d="error: "+e);return 1`).catch(() => {});
+      await sleep(5000); shot("dialog-" + name); let end = "";
+      try { osa(`tell application "System Events" to set frontmost of (first process whose unix id is ${app.pid}) to true`, "delay 0.5", 'tell application "System Events" to key code 53'); await sleep(1500); end = await ev("return window.__d", 10); } catch (e) { end = "NO: " + e.message.split("\n")[0]; }
+      log(`   ${kind} [${pattern || "no filter"}]: ` + (app.exitCode === null ? end : "the app crashed, exit " + app.exitCode)); if (kind.startsWith("app") && !end.startsWith("closed")) bad.push(name);
+      if (app.exitCode === null && !end.startsWith("closed")) await close(); }
+    if (bad.length) throw Error("not opened: " + bad.join());
+  },
   // v0.41.1: what a person starts tells its end once.
   async once() {
     if (!app) await open(roots.hang.dir);
