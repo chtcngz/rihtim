@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/source"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -155,6 +157,11 @@ func composeEnv(ctx context.Context, c *config.Config) []string {
 }
 
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	if changesData(args) {
+		if err := snapshot.Pending(s.Root); err != nil {
+			return err
+		}
+	}
 	if len(args) > 0 && (args[0] == "up" || args[0] == "create") {
 		if err := s.installFresh(ctx, c, st, out); err != nil {
 			return err
@@ -189,6 +196,25 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 		})
 	}
 	return once(ctx, out, nil)
+}
+
+// changesData: the compose command starts containers or deletes volumes, which an unfinished restore
+// of a snapshot rules out.
+func changesData(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return slices.Contains([]string{"up", "create", "start", "restart", "run"}, args[0]) ||
+		slices.Contains([]string{"down", "rm"}, args[0]) && slices.Contains(args, "-v")
+}
+
+// StartAgain starts the containers of services stopped a moment ago, as they were.
+func (s *Stack) StartAgain(ctx context.Context, out io.Writer, services []string) error {
+	c, st, err := s.Load()
+	if err != nil || len(services) == 0 {
+		return err
+	}
+	return s.compose(ctx, c, st, out, append([]string{"start"}, services...)...)
 }
 
 // CheckDocker tells whether Docker answers, in words a developer can act on.

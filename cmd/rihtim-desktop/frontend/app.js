@@ -1936,6 +1936,7 @@ function enterWorkspace(workspace) {
     wsMenuOpen: false, svcMenuOpen: false, cfgExportOpen: false,
   });
   render();
+  if (typeof SNAP === "object") { SNAP.asked.clear(); snapAsk(); }
 }
 
 function configDirty() {
@@ -2781,6 +2782,7 @@ async function deleteWorkspace(root) {
     lines.push(`${__("• The compose project {0}: its containers, networks, volumes (their data) and the images built for it", plan.project)}`);
     lines.push(__("• Its backup jobs (backup files already made are kept)"));
   }
+  if (plan.snapshots) lines.push(__("• Its {0} snapshots, with the data in them", plan.snapshots));
   lines.push(__("• Its place in the workspaces list"));
   let msg = (first.length ? first.join("\n") + __("\n\nThen deleted:\n") : "") + lines.join("\n");
   if (plan.sharedWith) msg += `${__("\n\nIts containers and volumes are kept: {0} runs the same compose project.", plan.sharedWith)}`;
@@ -3211,6 +3213,7 @@ function onTaskStart(t) {
   state.taskOutput[t.id] = "";
   if (state.view !== "activity") state.unseenTasks++;
   if (state.view === "extensions") paintExtensions();
+  if (typeof snapTaskStart === "function") snapTaskStart(t);
   rerenderForTasks();
 }
 
@@ -3244,6 +3247,7 @@ function onTaskDone(t) {
   });
   if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), liveWhy(t), "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
+  if (typeof snapTaskDone === "function") snapTaskDone(t);
   rerenderForTasks();
   // A start can move the gateway to another port: its links follow.
   if (t.service) refreshWorkspace().then(rerenderForTasks).catch(() => {});
@@ -3803,6 +3807,7 @@ async function refreshWorkspace() {
   // An old docker compose is not over when Docker answers; Docker not answering is.
   setBanner(err, /^docker compose/i.test(err) ? "compose" : "docker");
   loadWatchable();
+  if (typeof snapAsk === "function") snapAsk();
 }
 
 document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .banner-close")) setBanner(""); });
@@ -3826,6 +3831,7 @@ async function boot() {
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);
+  if (typeof snapListen === "function") snapListen();
   on("logs:output", ({ id, text }) => { if (id === state.logs.id) receiveLog(text); });
   on("logs:end", ({ id, error }) => {
     if (id !== state.logs.id) return;

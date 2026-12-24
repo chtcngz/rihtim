@@ -5,9 +5,11 @@ const os = require("node:os");
 const http = require("node:http");
 const { spawn } = require("node:child_process");
 
+// Chrome before Edge on Linux: on GitHub's runners Edge took from 10 seconds to over a minute to open
+// a page, and its network service was restarted meanwhile.
 const browser = process.env.NATS_BROWSER || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/microsoft-edge", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].find(fs.existsSync) || "";
 
 // runPage opens the page and returns what it posts to "/", or what went wrong.
@@ -31,7 +33,7 @@ async function runPage(t, page) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   // Ubuntu 24.04 (GitHub's runners) and root have no Chrome sandbox. The page is this test's own.
   const sandbox = process.platform === "linux" ? ["--no-sandbox"] : [];
-  const child = spawn(browser, [...sandbox, "--headless", "--no-first-run", "--disable-background-networking", "--disable-extensions",
+  const child = spawn(browser, [...sandbox, "--headless", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-extensions",
     "--user-data-dir=" + path.join(dir, "profile"), `http://127.0.0.1:${server.address().port}/`], {windowsHide: true, stdio: ["ignore", "ignore", "pipe"]});
   let log = "";
   child.stderr.on("data", x => log += x);

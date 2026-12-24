@@ -3,7 +3,7 @@
 //
 //   if (!(await askConfirm("Remove the volume?", "Its data is removed for good."))) return;
 //
-// opts.ok names the button that says yes, opts.danger paints it red. Left out, both follow the
+// opts.ok names the button that says yes (opts.no the other), opts.danger paints it red. Left out, both follow the
 // title's first word: "Remove …?" gets a red Remove button, "Turn X on?" a Yes button.
 //
 // Layout, as every dialog of the app: Cancel on the left, the action on the right (red when it
@@ -34,7 +34,7 @@ function askConfirm(title, message, opts = {}) {
     back.innerHTML = `<div class="modal cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-title">
       <h2 id="cf-title">${esc(title)}</h2>
       <div class="confirm-message selectable">${body}</div>
-      <div class="row cf-actions"><button class="btn" data-cf="no">${__("Cancel")}</button>
+      <div class="row cf-actions"><button class="btn" data-cf="no">${esc(opts.no || __("Cancel"))}</button>
         <span class="spacer" style="flex:1"></span>
         <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>
     </div>`;

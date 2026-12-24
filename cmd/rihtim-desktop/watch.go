@@ -31,6 +31,7 @@ type watcher struct {
 	// events): every factsEvery, and at once after an operation.
 	factsAt  time.Time
 	factsDue bool
+	held     bool // a snapshot held the app at the last tick
 }
 
 const factsEvery = 10 * time.Second
@@ -109,7 +110,11 @@ func (w *watcher) tick() {
 			return
 		}
 	}
-	if w.last != nil {
+	// Services a snapshot stopped, and started again, are no news.
+	held := w.app.held() != nil
+	quiet := held || w.held
+	w.held = held
+	if w.last != nil && !quiet {
 		for _, change := range changes(w.last, current) {
 			w.app.notify(change.id, change.title, change.body)
 		}

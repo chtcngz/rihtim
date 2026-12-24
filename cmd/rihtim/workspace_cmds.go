@@ -15,6 +15,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/importer"
+	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -403,6 +404,11 @@ func deleteWorkspaceCmd(args []string) error {
 	} else if d.SharedWith != "" {
 		fmt.Printf("  (its containers and volumes are kept: %s runs the same compose project)\n", d.SharedWith)
 	}
+	if s, err := snapshot.For(d.Root); err == nil {
+		if list, _ := s.List(); len(list) > 0 {
+			fmt.Printf("  its %d snapshot(s), with the data in them\n", len(list))
+		}
+	}
 	ctx := context.Background()
 	if d.Project != "" && d.SharedWith == "" {
 		var running []string
@@ -448,6 +454,9 @@ func deleteWorkspaceCmd(args []string) error {
 	}
 	if err := workspaces.DeleteFiles(d); err != nil {
 		return err
+	}
+	if err := snapshot.DeleteAll(d.Root); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: snapshots: %v\n", err)
 	}
 	fmt.Printf("Deleted %s\n", d.Name)
 	return nil
