@@ -513,6 +513,9 @@ func status(ctx context.Context, s *stack.Stack) error {
 		case stack.WhereDone:
 			where = "done (exited 0)"
 		}
+		if ss.Unreached {
+			where += fmt.Sprintf(" (your :%d is on localhost only: Docker cannot reach it)", ss.LocalPort)
+		}
 		container := "-"
 		if ss.Container != nil {
 			container = ss.Container.Status

@@ -835,7 +835,7 @@ func (c *Client) ContainersFilteredAPI(ctx context.Context, withSize bool, filte
 			Networks:   networks,
 			IPs:        ips,
 			Mounts:     mounts,
-			Project:    labels["com.docker.compose.project"],
+			Project:    projectOf(labels),
 			Service:    labels["com.docker.compose.service"],
 			Labels:     labels,
 			Health:     health,

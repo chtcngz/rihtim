@@ -59,7 +59,15 @@ type Config struct {
 	// Ports of the stack's containers published on 127.0.0.1 for the services run on the
 	// developer's machine (a compose workspace's).
 	HostAccess []HostAccess `yaml:"-"`
-	Notes      []string     `yaml:"-"`
+	// Variables of a Kafka broker's container that give it a listener for the developer's machine
+	// (kafkahost.go), by service.
+	HostListeners map[string]Pairs `yaml:"-"`
+	// "service:port" of a broker: this machine's port that reaches it, on another listener.
+	hostVia map[string]int
+	// "service:port" of a broker that sends the developer's machine on to a name only containers
+	// resolve, and that rihtim cannot give a listener: the address it advertises.
+	KafkaNames map[string]string `yaml:"-"`
+	Notes      []string          `yaml:"-"`
 	// The file it was read from (rihtim.yaml, or devenv.yaml in an older workspace).
 	File string `yaml:"-"`
 	// The variables rihtim.yaml was expanded with (process environment over .env over built-ins).

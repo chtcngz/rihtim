@@ -32,3 +32,16 @@ func TestChangesInTurkish(t *testing.T) {
 		}
 	}
 }
+
+// A process Docker cannot reach is told once, when it has been so for a while.
+func TestUnreachableIsTold(t *testing.T) {
+	at := func(unreachable bool) map[string]stack.ServiceStatus {
+		return map[string]stack.ServiceStatus{"ui": {Name: "ui", Label: "ui", LocalPort: 5173, Where: stack.WhereDocker, Unreachable: unreachable}}
+	}
+	if got := changes(at(false), at(true)); len(got) != 1 || got[0].title != "Docker cannot reach your ui" {
+		t.Errorf("%+v", got)
+	}
+	if got := append(changes(at(true), at(true)), changes(at(true), at(false))...); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+}

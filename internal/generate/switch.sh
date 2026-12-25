@@ -24,6 +24,12 @@
 # change at once. The project's own dynamic configuration (GATEWAY_USER_DYNAMIC) is copied next to
 # them: Traefik has one file provider. Traefik Studio's rules (/state/studio) are written into the
 # same file as the routes: a switch that does not know them (an older rihtim) writes it without them.
+#
+# The stack's other services call a switched service by its name (http://catalog-service:8081), and
+# another one on the developer's machine by the port rihtim publishes it on: both are its container's,
+# gone while it is stopped. So meanwhile a stand-in (<project>-<service>-local, the gateway's Traefik
+# image) has them: the service's names on its networks and its published ports, passed on to the
+# developer's machine. It goes before the container starts again, and with the switch.
 set -u
 
 HOST="${SWITCH_HOST:-host.docker.internal}"
@@ -50,8 +56,24 @@ if [ -z "$PROJECT" ]; then
   exit 1
 fi
 
+# Looked at once a round: the route and the container go by the same answer, and rihtim reads from
+# /seen/ports which ports are reached from here. A program that listens on localhost only is not.
 listening() {
-  nc -z -w 1 "$HOST" "$1" > /dev/null 2>&1
+  answer=""
+  [ -f "$WORK/ports/$1" ] && read -r answer < "$WORK/ports/$1"
+  if [ -z "$answer" ]; then
+    if nc -z -w 1 "$HOST" "$1" > /dev/null 2>&1; then answer=yes; else answer=no; fi
+    echo "$answer" > "$WORK/ports/$1"
+  fi
+  [ "$answer" = yes ]
+}
+
+SEEN=none
+write_seen() {
+  [ -d /seen ] || return 0
+  now_seen="$(cd "$WORK/ports" && grep -lx yes -- * 2> /dev/null)"
+  [ "$now_seen" = "$SEEN" ] && return 0
+  echo "$now_seen" > /seen/.new && mv /seen/.new /seen/ports && SEEN="$now_seen"
 }
 
 pinned() {
@@ -118,10 +140,109 @@ act() {
   if [ "$action" = stop ]; then
     docker stop -t "$STOP_TIMEOUT" "$id" > /dev/null &
   else
-    docker start "$id" > /dev/null &
+    { drop_standin "$service"; docker start "$id" > /dev/null; } &
   fi
   echo $! > "$WORK/$service.pid"
 }
+
+STANDIN_LABEL=rihtim.standin.project
+
+# The port a service listens on in its container (SWITCH_STANDINS); nothing: it gets no stand-in.
+standin_port() {
+  for e in ${SWITCH_STANDINS:-}; do
+    [ "${e%%=*}" = "$1" ] && echo "${e#*=}" && return
+  done
+}
+
+drop_standin() {
+  docker rm -f "$PROJECT-$1-local" > /dev/null 2>&1
+  rm -f "$WORK/$1.standin"
+}
+
+# Makes the stand-in of a service whose container ($2) is stopped, for its port $3 on this machine.
+make_standin() {
+  service="$1" id="$2" port="$3" target="$(standin_port "$1")" name="$PROJECT-$1-local"
+  docker rm -f "$name" > /dev/null 2>&1
+  dir="$WORK/$service.d"
+  mkdir -p "$dir"
+  cat > "$dir/standin.yml" <<EOT
+tcp:
+  routers:
+    service: {rule: "HostSNI(${BT}*${BT})", entryPoints: [service], service: local}
+  services:
+    local: {loadBalancer: {servers: [{address: "$HOST:$port"}]}}
+EOT
+  nets="$(docker inspect -f '{{range $n, $c := .NetworkSettings.Networks}}{{$n}}{{range $c.Aliases}} {{.}}{{end}}{{"\n"}}{{end}}' "$id")"
+  own="$(docker inspect -f '{{.Name}}' "$id")"
+  own="${own#/}"
+  # The ports its container publishes its port on, whoever asked for them.
+  publish="$(docker inspect -f '{{range $p, $l := .HostConfig.PortBindings}}{{range $l}}{{$p}} {{.HostPort}} {{.HostIp}}{{"\n"}}{{end}}{{end}}' "$id" |
+    while read -r inner outer ip; do
+      [ "$inner" = "$target/tcp" ] && [ -n "$outer" ] && [ "$outer" != 0 ] || continue
+      case "$ip" in
+        "") echo "-p $outer:$target" ;;
+        *:*) echo "-p [$ip]:$outer:$target" ;;
+        *) echo "-p $ip:$outer:$target" ;;
+      esac
+    done)"
+  # Without the ports when they are held by now: the names are worth having alone.
+  for with in "$publish" ""; do
+    # On the engine's own network first: one of the project's may have no way out (internal).
+    # shellcheck disable=SC2086
+    docker create --rm --name "$name" --network bridge $with \
+      --add-host "$HOST:host-gateway" --label "$STANDIN_LABEL=$PROJECT" --label traefik.enable=false \
+      "$SWITCH_STANDIN_IMAGE" "--entrypoints.service.address=:$target" --providers.file.filename=/standin.yml \
+      --global.checknewversion=false --global.sendanonymoususage=false > /dev/null 2> "$dir/err" || break
+    docker cp "$dir/standin.yml" "$name:/standin.yml" > /dev/null 2>&1
+    if docker start "$name" > /dev/null 2> "$dir/err"; then
+      # Its names once it has read its route: until then Traefik answers 404 by itself, on a
+      # connection a caller's pool would go on using.
+      sleep 1
+      echo "$nets" | while read -r net aliases; do
+        case "$net" in "" | bridge | host | none) continue ;; esac
+        set -- --alias "$own"
+        for a in $aliases; do set -- "$@" --alias "$a"; done
+        docker network connect "$@" "$net" "$name"
+      done 2> "$dir/err"
+      log "$service: the other services reach it on this machine too, by its name"
+      return 0
+    fi
+    docker rm -f "$name" > /dev/null 2>&1
+    [ -n "$with" ] || break
+    log "$service: without its published ports: $(head -n 1 "$dir/err")"
+  done
+  log "$service: the other services cannot reach it by its name now: $(head -n 1 "$dir/err")"
+  return 1
+}
+
+# A stand-in for a service that runs on the developer's machine, its container stopped. In the
+# background, as act; tried once per stop of the container, and again if it is gone since.
+stand_in() {
+  [ -n "${SWITCH_STANDIN_IMAGE:-}" ] && [ -n "$(standin_port "$1")" ] || return 0
+  if [ -f "$WORK/$1.standin" ]; then
+    [ "$(cat "$WORK/$1.standin")" = failed ] && return 0
+    [ "$(docker inspect -f '{{.State.Running}}' "$PROJECT-$1-local" 2> /dev/null)" = true ] && return 0
+  fi
+  echo made > "$WORK/$1.standin"
+  { make_standin "$1" "$2" "$3" || echo failed > "$WORK/$1.standin"; } &
+  echo $! > "$WORK/$1.pid"
+}
+
+# The stand-ins go with the switch: they would hold the project's networks, which `down` removes.
+drop_all() {
+  ids="$(docker ps -aq --filter "label=$STANDIN_LABEL=$PROJECT")"
+  # shellcheck disable=SC2086
+  [ -z "$ids" ] || docker rm -f $ids > /dev/null 2>&1
+}
+leave() {
+  # One being made is waited for, or it would stay.
+  for f in "$WORK"/*.standin; do
+    [ -f "$f" ] && pid="$(cat "${f%.standin}.pid" 2> /dev/null)" && [ -n "$pid" ] && wait "$pid"
+  done
+  drop_all
+  exit 0
+}
+trap leave TERM INT
 
 ROUTES_DIR=/routes
 BT='`'
@@ -272,11 +393,14 @@ log "Switching ${SWITCH_SERVICES:-nothing} in project $PROJECT (grace ${GRACE}s)
 # open its port.
 STARTUP_GRACE="${SWITCH_STARTUP_GRACE:-90}"
 started="$(( $(date +%s) + STARTUP_GRACE - GRACE ))"
+drop_all
 for entry in ${SWITCH_SERVICES:-}; do
   echo "$started" > "$WORK/${entry%%=*}.seen"
 done
 
 while true; do
+  rm -rf "$WORK/ports"
+  mkdir -p "$WORK/ports"
   sync_user_dynamic
   write_routes
   now="$(date +%s)"
@@ -296,11 +420,16 @@ while true; do
 
     if listening "$port"; then
       echo "$now" > "$WORK/$service.seen"
-      [ "$up" = yes ] && act "$service" "$id" stop "a process on the host listens on port $port"
+      if [ "$up" = yes ]; then
+        rm -f "$WORK/$service.standin"
+        act "$service" "$id" stop "a process on the host listens on port $port"
+      else
+        stand_in "$service" "$id" "$port"
+      fi
     elif pinned "$service"; then
       [ "$up" = yes ] && act "$service" "$id" stop "pinned to the host (rihtim local)"
     elif stopped "$service"; then
-      :
+      [ -f "$WORK/$service.standin" ] && drop_standin "$service"
     elif [ $((now - seen)) -lt "$GRACE" ]; then
       :
     elif [ "$up" = no ]; then
@@ -314,5 +443,8 @@ while true; do
       fi
     fi
   done
-  sleep "$INTERVAL"
+  write_seen 2> /dev/null
+  # In the background, so that the switch leaves at once when it is told to (trap).
+  sleep "$INTERVAL" &
+  wait $!
 done
