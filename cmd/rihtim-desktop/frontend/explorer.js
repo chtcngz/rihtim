@@ -318,6 +318,19 @@ function onExplorerStatus(s) {
   panelsChanged();
 }
 
+function explorerHost() {
+  let host = document.getElementById("explorer");
+  if (!host) {
+    host = document.createElement("section");
+    host.id = "explorer";
+    host.className = "xp hidden";
+    host.setAttribute("aria-label", __("Service UI"));
+    host.innerHTML = `<div class="xp-bar"></div><div class="xp-body"><div class="xp-wait"></div></div>`;
+    document.querySelector(".workspace-col").appendChild(host);
+  }
+  return host;
+}
+
 // --- Rıhtım's shortcuts in a panel --------------------------------------------------------------------------
 // A key pressed in a panel's iframe is not heard here. The script the proxy puts into the tool's page
 // (internal/explorer/panelkeys.js) hands over the keys asked for, once the tool itself has not used them.
@@ -360,19 +373,6 @@ function panelKeyMessage(event) {
   return true;
 }
 document.addEventListener("keymap:change", () => panelKeyFrames().forEach(panelKeysSend));
-
-function explorerHost() {
-  let host = document.getElementById("explorer");
-  if (!host) {
-    host = document.createElement("section");
-    host.id = "explorer";
-    host.className = "xp hidden";
-    host.setAttribute("aria-label", __("Service UI"));
-    host.innerHTML = `<div class="xp-bar"></div><div class="xp-body"><div class="xp-wait"></div></div>`;
-    document.querySelector(".workspace-col").appendChild(host);
-  }
-  return host;
-}
 
 // The panel to see (panels.js: panelShown), over the screen; the others stay behind it as they are.
 function paintExplorer() {

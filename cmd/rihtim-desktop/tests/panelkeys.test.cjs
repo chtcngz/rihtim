@@ -50,7 +50,7 @@ function rihtim(type = "redis") {
   };
   const document = { activeElement: frame, querySelectorAll: () => [frame], addEventListener: (t, f) => { doc[t] = f; } };
   const ctx = vm.createContext({ __: (s) => s, document, URL, KeyboardEvent: FakeKey, XP: { sessions: { s1: { id: "s1", type } } } });
-  const part = explorer.slice(explorer.indexOf("// The keys that work anywhere"), explorer.indexOf("function explorerHost"));
+  const part = explorer.slice(explorer.indexOf("// The keys that work anywhere"), explorer.indexOf("// The panel to see ("));
   vm.runInContext(keymap + "\n" + part + "\nthis.h = { KM, kmNames, kmIs, panelKeys, panelKeyMessage };", ctx);
   return { ...ctx.h, frame, document, doc, events, posted, say: (data, origin = ORIGIN, source = frame.contentWindow) => ctx.h.panelKeyMessage({ data, origin, source }) };
 }
