@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 const maxAuditEntries = 2000
@@ -151,7 +153,7 @@ func (l *Logger) rewriteLocked() error {
 		buf = append(buf, line...)
 		buf = append(buf, '\n')
 	}
-	return os.WriteFile(l.path, buf, 0o600)
+	return files.Replace(l.path, buf, 0o600)
 }
 
 // List returns matching entries newest first, up to limit (0 means default 200).

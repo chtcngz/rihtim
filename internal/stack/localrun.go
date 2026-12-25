@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -260,7 +261,7 @@ func (s *Stack) SaveLocalRun(name string, in LocalRunInput) error {
 	if bytes.Equal(updated, data) {
 		return nil
 	}
-	return os.WriteFile(c.File, updated, 0o644)
+	return files.Overwrite(c.File, updated, 0o644)
 }
 
 // SwitchSettings are what of rihtim.yaml the switch and the gateway's routes follow, by service:

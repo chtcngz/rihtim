@@ -29,6 +29,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	portpkg "github.com/chtcngz/rihtim/internal/port"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -242,7 +243,7 @@ func (m *Manager) save(st stateFile) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.statePath(), append(data, '\n'), 0o600)
+	return files.Replace(m.statePath(), append(data, '\n'), 0o600)
 }
 
 func (m *Manager) pluginDir(id string) string { return filepath.Join(m.Dir, id) }

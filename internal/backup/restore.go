@@ -132,19 +132,15 @@ func (m *Manager) RestoreVolume(ctx context.Context, volume, source string, opts
 	}
 
 	m.mu.RLock()
-	stopUsers, start, extract, archive, onAudit := m.stopUsers, m.startContainers, m.extract, m.archive, m.onAudit
+	stopUsers, extract, archive, onAudit := m.stopUsers, m.extract, m.archive, m.onAudit
 	m.mu.RUnlock()
 
 	err := func() error {
 		if stopUsers != nil {
 			ids, err := stopUsers(ctx, volume)
-			if len(ids) > 0 && start != nil {
+			if len(ids) > 0 {
 				res.Restarted = ids
-				defer func() {
-					sctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					defer cancel()
-					_ = start(sctx, ids)
-				}()
+				defer m.startAgain(ctx, ids)
 			}
 			if err != nil {
 				return fmt.Errorf("stop containers using %s: %w", volume, err)
@@ -206,12 +202,31 @@ func checkArchive(path string) error {
 	}
 }
 
-// defaultExtractVolume empties the volume and unpacks the archive read from r into it, in a
-// throwaway container.
+// restoreStage is the folder in the volume a restore unpacks into; one that was cut leaves it behind.
+const restoreStage = ".rihtim-restore"
+
+// extractScript unpacks the archive on its input beside the data of the volume at $1 and only then
+// exchanges the two, by renames: an archive that ends early, a full disk, or Docker or Rıhtım going
+// away midway leaves the data as it was. The volume's own folder gets the archive's owner and mode.
+const extractScript = `set -e
+cd "$1"
+rm -rf .rihtim-restore
+mkdir -p .rihtim-restore/new .rihtim-restore/old
+trap 'rm -rf .rihtim-restore' EXIT
+tar xzf - -C .rihtim-restore/new
+sync
+find . -mindepth 1 -maxdepth 1 ! -name .rihtim-restore -exec mv {} .rihtim-restore/old/ \;
+find .rihtim-restore/new -mindepth 1 -maxdepth 1 -exec mv {} . \;
+chown "$(stat -c %u:%g .rihtim-restore/new)" .
+chmod "$(stat -c %a .rihtim-restore/new)" .
+`
+
+// defaultExtractVolume replaces what the volume holds with the archive read from r, in a throwaway
+// container.
 func defaultExtractVolume(ctx context.Context, volumeName string, r io.Reader) error {
 	var stderr bytes.Buffer
 	cmd := run.Command(ctx, "docker", "run", "--rm", "-i", "-v", volumeName+":/restore-dst", archiveImage,
-		"sh", "-c", "find /restore-dst -mindepth 1 -delete && tar xzf - -C /restore-dst")
+		"sh", "-c", extractScript, "sh", "/restore-dst")
 	cmd.Stdin = r
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

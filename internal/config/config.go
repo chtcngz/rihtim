@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -427,7 +428,9 @@ func Vars(dotenv map[string]string, environ []string) map[string]string {
 func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 	var doc yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	if err := decoder.Decode(&doc); err != nil {
+	if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s is empty", FileName)
+	} else if err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
 	lookup := func(name string) (string, bool) {

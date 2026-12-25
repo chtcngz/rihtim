@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 const (
@@ -188,7 +190,7 @@ func (m *ContextManager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.path, append(data, '\n'), 0o600)
+	return files.Replace(m.path, append(data, '\n'), 0o600)
 }
 
 // List returns all saved Docker contexts.

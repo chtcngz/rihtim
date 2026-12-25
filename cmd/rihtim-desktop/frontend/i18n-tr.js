@@ -2232,6 +2232,7 @@ const I18N_TR = {
   "{0} is {1}% full": "{0} %{1} dolu",
   "{0} it too, {1}.": "bunu da kullanıyor, {1}.",
   "{0} its services": "Servislerini {0}",
+  "… {0} more characters left out": "… {0} karakter daha var, gösterilmedi",
   "{0} lines left out: the log writes faster than they can be shown": "{0} satır atlandı: log gösterilebileceğinden hızlı yazıyor",
   "{0} lines left out: the logs write faster than they can be shown": "{0} satır atlandı: loglar gösterilebileceğinden hızlı yazıyor",
   "{0} link": "{0} bağlantı",

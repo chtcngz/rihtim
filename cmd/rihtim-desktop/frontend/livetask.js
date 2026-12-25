@@ -376,7 +376,8 @@ function liveView(m, t, o) {
       const why = m.rows.get(on[0]).text;
       if (why && /^docker compose /.test(error) && !error.includes("\n")) v.error = /^dependency /.test(why) ? "" : why;
       list.find((r) => r.service === on[0]).failed = true;
-    } else if (lost) { v.big = __("Could not download {0}", liveShort(lost.name)); } else if (broken) v.big = __("Could not build {0}", label(broken.name));
+    } else if (/^Docker (does not answer|yanıt vermiyor)/.test(error)) v.big = __("Docker does not answer"); // the image it stopped at may be here
+    else if (lost) { v.big = __("Could not download {0}", liveShort(lost.name)); } else if (broken) v.big = __("Could not build {0}", label(broken.name));
     else v.big = __("It did not finish");
     if (t.title === "Start the stack") v.acts.push("retry");
     if (v.logsOf) v.acts.push("logs");
