@@ -39,7 +39,8 @@ func TestStudioAccuracyLive(t *testing.T) {
 	web, dash, local := port(), port(), port()
 	project := fmt.Sprintf("studio-accuracy-%d-%d", os.Getpid(), time.Now().UnixNano())
 	root := t.TempDir()
-	const server = `["node","-e","require('http').createServer((q,s)=>setTimeout(()=>s.end(q.url),q.url.includes('slow')?1200:q.url.includes('hang')?6000:0)).listen(3000)"]`
+	// 1250 ms for a slow one, of which 1200 are asked for below: Node's timers can end a little early.
+	const server = `["node","-e","require('http').createServer((q,s)=>setTimeout(()=>s.end(q.url),q.url.includes('slow')?1250:q.url.includes('hang')?6000:0)).listen(3000)"]`
 	cfg := fmt.Sprintf(`project: %s
 gateway:
   port: %d
