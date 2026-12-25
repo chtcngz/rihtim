@@ -1,0 +1,7 @@
+== xmonkey2
+   seed 20
+   page loaded again 2 times; since then 2643 presses on 147 kinds of controls
+   standstill 25 ms; {"goroutines":39,"heapMB":3,"sysMB":16} → {"goroutines":58,"heapMB":7,"sysMB":29}
+   failed tasks: Start the stack: cancelled | Stop the stack: cancelled | Restart the stack: docker compose up -d --force-recreate gateway switch pg red api chat --remove-orphans: exit status 1 | Restart the stack: cancelled
+PASS xmonkey2
+   script errors in the window: []
