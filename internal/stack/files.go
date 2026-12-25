@@ -156,7 +156,9 @@ func filesIn(c *config.Config, name string, walk bool) (ServiceFiles, error) {
 		}
 		if c.Gateway.Kind != config.NoGateway {
 			m := mountOf(c, gen, "", "generated", true, walk)
-			m.Source = "./" + relOf(c.Root, gen)
+			if rel := relOf(c.Root, gen); rel != gen {
+				m.Source = "./" + rel
+			}
 			for i := range m.Files {
 				m.Files[i].Generated = true
 			}
@@ -376,7 +378,7 @@ func (s *Stack) WriteFile(path, content string) error {
 		if err != nil {
 			return err
 		}
-		return replaceChecked(c.Root, path, old, []byte(content), false)
+		return replaceChecked(c.FileDir(), path, old, []byte(content), false)
 	}
 	err = writeInPlace(path, []byte(content))
 	// Only a file docker compose reads (an env file) makes the next load ask it again.
@@ -544,7 +546,7 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 		if err := os.WriteFile(abs, nil, 0o644); err != nil {
 			return "", err
 		}
-		if _, err := config.Parse(out, c.Root, c.Vars); err != nil {
+		if _, err := config.Parse(out, c.FileDir(), c.Vars); err != nil {
 			os.Remove(abs)
 			return "", err
 		}
@@ -608,7 +610,7 @@ func createInCompose(c *config.Config, name string, nf NewFile, abs string) erro
 	if err := os.WriteFile(abs, nil, 0o644); err != nil {
 		return err
 	}
-	if err := replaceChecked(c.Root, file, data, out, false); err != nil {
+	if err := replaceChecked(c.FileDir(), file, data, out, false); err != nil {
 		os.Remove(abs)
 		return err
 	}

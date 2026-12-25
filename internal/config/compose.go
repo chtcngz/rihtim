@@ -34,7 +34,10 @@ import (
 
 // ComposeProject is rihtim.yaml's compose: the files docker compose reads, as -f gives them.
 type ComposeProject struct {
-	// Relative to the workspace (rihtim.yaml's folder), in order; none: compose's own default
+	// The project's own folder, absolute, when rihtim.yaml is not in it (a project opened where it
+	// is, linked.go): its files are read and edited there, Rıhtım's own stay next to rihtim.yaml.
+	Dir string `yaml:"dir"`
+	// Relative to the project's folder (Dir, else rihtim.yaml's), in order; none: compose's own default
 	// (compose.yaml, docker-compose.yml ... of the folder).
 	Files []string `yaml:"files"`
 	// As --env-file: the files compose takes its variables from; none: the folder's .env.
@@ -169,6 +172,15 @@ func parseCompose(doc *yaml.Node, root string, vars map[string]string) (*Config,
 		return nil, fmt.Errorf("%s: %w (a compose workspace: project, compose, gateway, switch, services with route, port, local_port, switch, group...; the services themselves are the compose files')", FileName, err)
 	}
 	c := &Config{Root: root, Home: root, Vars: vars, Project: sc.Project, Compose: sc.Compose, Gateway: sc.Gateway, Switch: sc.Switch}
+	if c.Compose != nil && c.Compose.Dir != "" {
+		c.Root = filepath.Clean(filepath.FromSlash(c.Compose.Dir))
+		if !filepath.IsAbs(c.Root) {
+			return nil, fmt.Errorf("%s: compose.dir: %s is not an absolute path", FileName, c.Compose.Dir)
+		}
+		if info, err := os.Stat(c.Root); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("the project's folder %s is not there: bring it back, or write its new place as compose.dir in %s", c.Root, filepath.Join(root, FileName))
+		}
+	}
 	if c.File = FileIn(root); c.File == "" {
 		c.File = filepath.Join(root, FileName)
 	}

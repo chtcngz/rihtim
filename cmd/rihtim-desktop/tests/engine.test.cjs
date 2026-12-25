@@ -156,13 +156,47 @@ test("compose files are named relative to the project, in Windows whatever the c
 
 const detected = { path: "/p/shop", target: "/home/me/shop", zip: false, detection: { projectDir: "/p/shop", name: "folder-name", candidates: [{ path: "docker-compose.yml", selected: true }] } };
 
-test("a running project becomes a workspace in its own folder, under its own name, with the files it runs with", async () => {
+test("a running project is opened from its own folder, under its own name, with the files it runs with", async () => {
   const { ctx, run } = screen({ containers: [shop("web", composed("/p/shop", "/p/shop/docker-compose.yml,/p/shop/dev.yml"))],
     api: { InspectImport: () => structuredClone(detected), CheckSwitch: () => { throw new Error("no rihtim.yaml"); } } });
   run("replan = () => {}");
   await run('enAdopt("shop")');
   const imp = plain(ctx.state.imp);
-  assert.deepEqual([ctx.state.view, imp.mode, imp.opts.name, imp.opts.source, imp.opts.files], ["import", "inplace", "shop", "/p/shop", ["docker-compose.yml", "dev.yml"]]);
+  assert.deepEqual([ctx.state.view, imp.mode, imp.opts.name, imp.opts.source, imp.opts.files], ["import", "link", "shop", "/p/shop", ["docker-compose.yml", "dev.yml"]]);
+});
+
+const ready = (over) => ({ ...detected, up: { name: "myshop", files: ["docker-compose.yml", "docker-compose.override.yml"], ...over } });
+const openReady = async (source, api = {}) => {
+  const s = screen({ api: { ChooseImportSource: () => "/p/shop", InspectImport: () => structuredClone(source), CheckSwitch: (dir) => { if (dir === "/p/shop") throw new Error("no rihtim.yaml"); return { same: true }; },
+    WorkspaceFolder: (n) => "/home/me/" + n, WorkspacesHome: () => ({ dir: "/home/me" }), ...api } });
+  s.run("this.planned = 0; replan = () => { this.planned++; }");
+  await s.run("openProject()");
+  return s;
+};
+
+test("a ready project is opened as docker compose runs it, and the screen says what happens to it", async () => {
+  const s = await openReady(ready({ running: { project: "myshop", files: [], services: ["db", "web"] } }));
+  const imp = plain(s.ctx.state.imp);
+  assert.deepEqual([s.ctx.state.view, imp.mode, imp.opts.name, imp.opts.files, imp.opts.target], ["import", "link", "myshop", ["docker-compose.yml", "docker-compose.override.yml"], "/home/me/myshop"]);
+  assert.equal(s.ctx.planned, 1);
+  const note = s.run("linkNote(state.imp.source)");
+  assert.match(note, /Nothing is copied, and Rıhtım adds no file/);
+  assert.match(note, /Running now \(2\): db, web/);
+  assert.match((await openReady(ready())).run("linkNote(state.imp.source)"), /No container of it runs now/);
+});
+
+test("the choice is told to the backend: linked, not copied and not in place", async () => {
+  const s = await openReady(ready(), { ApplyImport: () => { throw new Error("stop here"); } });
+  s.run("canLeave = async () => true; openImportProgress = (o) => { this.shown = o; return { fail() {}, finish() {}, closed: Promise.resolve() }; }; state.imp.plan = { target: '/home/me/myshop' };");
+  await s.run("applyImport()");
+  const [, o] = s.calls.find((c) => c[0] === "ApplyImport");
+  assert.deepEqual([o.link, o.inPlace, o.source, o.target, s.ctx.shown.mode], [true, false, "/p/shop", "/home/me/myshop", "link"]);
+});
+
+test("a project that is open as a workspace already opens as that one", async () => {
+  const s = await openReady({ ...ready(), linked: "/home/me/first" });
+  assert.deepEqual(s.calls.filter((c) => c[0] === "CheckSwitch").at(-1), ["CheckSwitch", "/home/me/first"]);
+  assert.equal(s.ctx.planned, 0);
 });
 
 test("a project started inside WSL is explained in Windows, not looked for", async () => {
@@ -177,6 +211,9 @@ test("a project that is a workspace already offers to open it; the open one offe
   assert.match(screen({ containers }).run('enAdoptButton("shop", "btn")'), /data-en-adopt="shop"/);
   assert.match(screen({ containers, workspaces: [{ root: "/p/shop", name: "shop" }] }).run('enAdoptButton("shop", "btn")'), /data-ws-open="\/p\/shop"/);
   assert.equal(screen({ containers, workspace: { root: "/p/shop", error: "" } }).run('enAdoptButton("shop", "btn")'), "");
+  // Linked to the folder: Rıhtım's own files are elsewhere.
+  assert.match(screen({ containers, workspaces: [{ root: "/home/me/shop", dir: "/p/shop", name: "shop" }] }).run('enAdoptButton("shop", "btn")'), /data-ws-open="\/home\/me\/shop"/);
+  assert.equal(screen({ containers, workspace: { root: "/home/me/shop", dir: "/p/shop", error: "" } }).run('enAdoptButton("shop", "btn")'), "");
 });
 
 test("every data-en- button is listened for", () => {

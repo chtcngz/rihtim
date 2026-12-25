@@ -26,6 +26,8 @@ type Entry struct {
 	Missing bool `json:"missing,omitempty"`
 	// A variant's base project.
 	Base string `json:"base,omitempty"`
+	// The project's own folder, for a workspace linked to it (config.LinkedDir).
+	Dir string `json:"dir,omitempty"`
 }
 
 var mu sync.Mutex
@@ -193,13 +195,14 @@ func Add(name, root string, opened bool) error {
 		if same(list[i].Root, root) {
 			list[i].Name = name
 			list[i].Base = base
+			list[i].Dir = config.LinkedDir(root)
 			if opened {
 				list[i].Opened = now
 			}
 			return save(list)
 		}
 	}
-	e := Entry{Name: name, Root: root, Added: now, Base: base}
+	e := Entry{Name: name, Root: root, Added: now, Base: base, Dir: config.LinkedDir(root)}
 	if opened {
 		e.Opened = now
 	}
@@ -225,6 +228,36 @@ func Resolve(name string) string {
 	for _, e := range List() {
 		if e.Name == name && !e.Missing {
 			return e.Root
+		}
+	}
+	return ""
+}
+
+// LinkedTo is the workspace linked to the project folder dir, "" if there is none: a listed one, or
+// one taken off the list whose folder is still under the workspaces folder.
+func LinkedTo(dir string) string {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	seen := map[string]bool{}
+	is := func(root string) bool {
+		if seen[root] {
+			return false
+		}
+		seen[root] = true
+		linked := config.LinkedDir(root)
+		return linked != "" && same(linked, dir)
+	}
+	for _, e := range List() {
+		if e.Dir != "" && is(e.Root) {
+			return e.Root
+		}
+	}
+	entries, _ := os.ReadDir(Home())
+	for _, e := range entries {
+		if root := filepath.Join(Home(), e.Name()); is(root) {
+			return root
 		}
 	}
 	return ""

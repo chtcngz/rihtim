@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,6 +42,10 @@ type Options struct {
 	// In the project's own folder instead: rihtim.yaml next to the compose file, and every edit in
 	// the app goes to the project's files.
 	InPlace bool `json:"inPlace"`
+	// The project is opened where it is and nothing is written into its folder: Target holds only
+	// rihtim.yaml, linked to it (config.LinkedDir), and every edit in the app goes to the project's
+	// files. Its containers that are there already are the workspace's.
+	Link bool `json:"link"`
 	// The compose project name; empty: the project's.
 	Name string `json:"name"`
 	// Replace a rihtim.yaml already in the target.
@@ -77,6 +82,7 @@ type Plan struct {
 	Name       string        `json:"name"`
 	Target     string        `json:"target"`
 	InPlace    bool          `json:"inPlace"`
+	Link       bool          `json:"link"`
 	Files      []string      `json:"files"`
 	Gateway    string        `json:"gateway"`
 	Services   []ServicePlan `json:"services"`
@@ -96,7 +102,16 @@ type Plan struct {
 	Volumes []string `json:"volumes"`
 	// The gateway's port, when the one it would have is held on this computer (0: that one).
 	GatewayPort int `json:"gatewayPort,omitempty"`
+	// Linked: the project's services running now, as docker compose up started them.
+	Running []string `json:"running,omitempty"`
+	// Linked: what makes the workspace have on what the project has on. The profiles .env turns on,
+	// and the running services of a profile.
+	profiles []string
+	enabled  []string
 }
+
+// copies tells whether the project is copied into the target.
+func (p *Plan) copies() bool { return !p.InPlace && !p.Link }
 
 // Make works out the import of opts: the project is read by docker compose itself, as it is; only
 // rihtim.yaml (which files, which services are off, the checkouts to build branches of) is written.
@@ -105,14 +120,27 @@ func Make(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{Options: opts, ProjectDir: d.ProjectDir, Name: d.Name}
+	if opts.Link {
+		opts.InPlace, opts.KeepVolumes = false, true
+	}
+	p := &Plan{Options: opts, ProjectDir: d.ProjectDir, Name: d.Name, Link: opts.Link}
+	var up Up
+	if p.Link {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		up = UpWith(ctx, d)
+		cancel()
+		p.Name = up.Name
+	}
 	p.Target = d.ProjectDir
 	if !opts.InPlace && opts.Target != "" {
 		if p.Target, err = filepath.Abs(opts.Target); err != nil {
 			return nil, err
 		}
 	}
-	p.InPlace = opts.InPlace || (opts.Target != "" && samePath(p.Target, d.ProjectDir))
+	if p.Link && opts.Target != "" && within(d.ProjectDir, p.Target) {
+		return nil, fmt.Errorf("%s is in the project's folder: Rıhtım's own files go to a folder outside it", p.Target)
+	}
+	p.InPlace = opts.InPlace || (!p.Link && opts.Target != "" && samePath(p.Target, d.ProjectDir))
 	// An older workspace imported again in place keeps its name, its services off and its builds.
 	prev := d.Previous
 	if !p.InPlace {
@@ -130,6 +158,9 @@ func Make(opts Options) (*Plan, error) {
 		if f != "" {
 			p.Files = append(p.Files, f)
 		}
+	}
+	if len(p.Files) == 0 && p.Link {
+		p.Files = up.Files
 	}
 	if len(p.Files) == 0 {
 		for _, c := range d.Candidates {
@@ -160,7 +191,11 @@ func Make(opts Options) (*Plan, error) {
 	for _, n := range opts.Off {
 		off[n] = true
 	}
-	c, err := config.Parse([]byte(p.sidecar(off, nil)), d.ProjectDir, vars(d.ProjectDir))
+	at := d.ProjectDir
+	if p.Link {
+		at = p.Target
+	}
+	c, err := config.Parse([]byte(p.sidecar(off, nil)), at, vars(d.ProjectDir))
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +218,7 @@ func Make(opts Options) (*Plan, error) {
 	sort.Strings(p.Options.Off)
 	repos := map[string]config.BuildSettings{}
 	switch {
-	case !p.InPlace:
+	case p.copies():
 		// In a copy, a build context in a git checkout is built from the checkout (the copy has no
 		// .git): a branch of it can be built.
 		for _, s := range c.Services {
@@ -201,7 +236,7 @@ func Make(opts Options) (*Plan, error) {
 			}
 		}
 		if len(repos) > 0 {
-			if c, err = config.Parse([]byte(p.sidecar(off, repos)), d.ProjectDir, vars(d.ProjectDir)); err != nil {
+			if c, err = config.Parse([]byte(p.sidecar(off, repos)), at, vars(d.ProjectDir)); err != nil {
 				return nil, err
 			}
 		}
@@ -215,7 +250,7 @@ func Make(opts Options) (*Plan, error) {
 		if err == nil && held != nil && free > 0 {
 			was := c.Gateway.Port
 			p.GatewayPort = free
-			if c, err = config.Parse([]byte(p.sidecar(off, repos)), d.ProjectDir, vars(d.ProjectDir)); err != nil {
+			if c, err = config.Parse([]byte(p.sidecar(off, repos)), at, vars(d.ProjectDir)); err != nil {
 				return nil, err
 			}
 			p.Warnings = append(p.Warnings, i18n.F("The gateway's %s: it gets port %d instead (gateway.port in %s). Once %d is free, delete that line to have it back.",
@@ -230,9 +265,31 @@ func Make(opts Options) (*Plan, error) {
 	} else {
 		p.Gateway = i18n.F("Traefik, Rıhtım's own, on http://localhost:%d (gateway.port in rihtim.yaml)", c.Gateway.Port)
 	}
+	if p.Link {
+		p.profiles = up.Profiles
+		if slices.Contains(p.profiles, "*") {
+			// Every profile, as COMPOSE_PROFILES=* means.
+			p.profiles = nil
+			for _, s := range c.Services {
+				p.profiles = append(p.profiles, s.Profiles...)
+			}
+			slices.Sort(p.profiles)
+			p.profiles = slices.Compact(p.profiles)
+		}
+		if up.Running != nil && up.Running.Project == p.Name {
+			p.Running = up.Running.Services
+		}
+	}
 	for _, s := range c.Services {
 		sp := ServicePlan{Name: s.Name, Group: s.Group, Image: s.Image, Enabled: !off[s.Name] && len(s.Profiles) == 0,
 			Route: s.Route, Port: s.Port, LocalPort: s.LocalPort, EnvFiles: s.EnvFiles, Profiles: s.Profiles}
+		if p.Link && len(s.Profiles) > 0 && !off[s.Name] {
+			byProfile := slices.ContainsFunc(s.Profiles, func(x string) bool { return slices.Contains(p.profiles, x) })
+			if !byProfile && slices.Contains(p.Running, s.Name) {
+				p.enabled = append(p.enabled, s.Name)
+			}
+			sp.Enabled = byProfile || slices.Contains(p.Running, s.Name)
+		}
 		if s.File != "" {
 			sp.File = relTo(d.ProjectDir, s.File)
 		}
@@ -264,7 +321,7 @@ func Make(opts Options) (*Plan, error) {
 	if opts.NoPreview {
 		return p, nil
 	}
-	if !p.InPlace {
+	if p.copies() {
 		if err := p.listCopy(); err != nil {
 			return nil, err
 		}
@@ -304,7 +361,12 @@ func (p *Plan) sidecar(off map[string]bool, repos map[string]config.BuildSetting
 # local_port (where it listens when run from your IDE; the gateway prefers it there), switch: true
 # (its container stops meanwhile), group, enabled: false (kept out of the stack until turned on).
 `)
-	fmt.Fprintf(&b, "project: %s\ncompose:\n  files:\n", p.Name)
+	fmt.Fprintf(&b, "project: %s\ncompose:\n", p.Name)
+	if p.Link {
+		b.WriteString("  # The project stays in its own folder: its files are read and edited there.\n")
+		fmt.Fprintf(&b, "  dir: %s\n", yamlScalar(strings.ReplaceAll(filepath.ToSlash(p.ProjectDir), "$", "$$")))
+	}
+	b.WriteString("  files:\n")
 	for _, f := range p.Files {
 		fmt.Fprintf(&b, "    - %s\n", yamlScalar(f))
 	}
@@ -414,7 +476,7 @@ func ApplyWith(ctx context.Context, p *Plan, report func(Progress)) (root string
 			}
 		}()
 	}
-	if !p.InPlace {
+	if p.copies() {
 		if err := p.copyTo(ctx, report); err != nil {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
@@ -438,6 +500,19 @@ func ApplyWith(ctx context.Context, p *Plan, report func(Progress)) (root string
 	}
 	if p.Fresh {
 		if err := state.MarkFresh(p.Target); err != nil {
+			return "", err
+		}
+	}
+	if len(p.profiles) > 0 || len(p.enabled) > 0 {
+		if _, err := state.NewStore(p.Target).Update(func(st *state.State) {
+			st.Profiles = p.profiles
+			for _, n := range p.enabled {
+				if st.Enabled == nil {
+					st.Enabled = map[string]bool{}
+				}
+				st.Enabled[n] = true
+			}
+		}); err != nil {
 			return "", err
 		}
 	}

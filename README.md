@@ -64,7 +64,7 @@ In the desktop app (`rihtim-desktop`), click **Workspaces → ＋ New workspace�
 ## How It Works
 
 1. **Compose stays in charge:** Rıhtım reads your project via `docker compose config` and runs `docker compose -f <your files> -f .rihtim/generated/override.yaml up -d`. The generated override holds only additions (disabled services, gateway config, `switch` container, env overrides, and branch builds).
-2. **Non-destructive by default:** Importing copies your project into `Documents\Rihtim\<name>` (excluding `.git`, `node_modules`, etc.) so edits in Rıhtım never touch your original folder. Use `--in-place` (or **This folder itself** in the app) if you want `rihtim.yaml` right next to your Compose file.
+2. **Non-destructive by default:** Importing copies your project into `Documents\Rihtim\<name>` (excluding `.git`, `node_modules`, etc.) so edits in Rıhtım never touch your original folder. Use `--link` (or **Open a ready project** in the app) for a project you already run with `docker compose up -d`: it is used from its own folder, nothing is copied or added there, its containers go on, and your edits go to its files. Use `--in-place` (or **This folder itself** in the app) if you want `rihtim.yaml` right next to your Compose file.
 3. **Gateway & IDE switch:** If your project already has a `traefik` service, Rıhtım reuses it (keeping its entrypoints, mounts, dynamic files, and labels); otherwise it adds one. A lightweight `switch` container polls your `local_port` every 2 seconds and updates Traefik routes live with zero restarts. While a switched service runs in your IDE, the other containers still reach it by its name.
 
 For deeper details on the desktop UI, Docker Engine view, extensions, tray behavior, local domains, Traefik internals, and migrating legacy workspaces, see the **[Detailed Guide](docs/guide.md)**.
@@ -118,7 +118,7 @@ services:
 
 | Command | Description |
 |---|---|
-| `rihtim import <path\|zip>` | Import a Compose project or `.zip` bundle into a workspace (`--in-place`, `--dry-run`, `--json`) |
+| `rihtim import <path\|zip>` | Import a Compose project or `.zip` bundle into a workspace (`--link`, `--in-place`, `--dry-run`, `--json`) |
 | `rihtim export zip\|compose <target>` | Export workspace as a `.zip` bundle or standalone Compose project |
 | `rihtim workspaces [home <folder>]` | List workspaces or configure the workspaces directory |
 | `rihtim up [service...]` / `down` / `reset [-y]` | Start / stop (keeps data) / stop and wipe volumes |

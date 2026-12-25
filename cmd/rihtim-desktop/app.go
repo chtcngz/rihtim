@@ -359,6 +359,8 @@ type WorkspaceInfo struct {
 	Migratable bool `json:"migratable"`
 	// A restore of a snapshot was interrupted: its recovery comes before anything else (snapshots.go).
 	Interrupted bool `json:"interrupted"`
+	// The project's own folder, where the workspace is linked to it (nothing of Rıhtım's is in it).
+	Dir string `json:"dir"`
 }
 
 func (a *App) Workspace() WorkspaceInfo {
@@ -373,6 +375,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	}
 	info.Root = s.Root
 	info.Interrupted = interrupted(s.Root)
+	info.Dir = config.LinkedDir(s.Root)
 	// Docker is asked while the configuration is read: neither waits for the other.
 	dockerErr := make(chan error, 1)
 	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
@@ -1261,8 +1264,9 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 		file = filepath.Base(there)
 	}
 	out := ConfigFiles{Root: s.Root, File: file}
-	for name, into := range map[string]*string{file: &out.Main, config.EnvFile: &out.Env, config.EnvExample: &out.Example} {
-		if *into, _, err = read(filepath.Join(s.Root, name)); err != nil {
+	dir := config.ProjectDir(s.Root)
+	for path, into := range map[string]*string{filepath.Join(s.Root, file): &out.Main, filepath.Join(dir, config.EnvFile): &out.Env, filepath.Join(dir, config.EnvExample): &out.Example} {
+		if *into, _, err = read(path); err != nil {
 			return ConfigFiles{}, err
 		}
 	}
@@ -1341,13 +1345,18 @@ func (a *App) SaveConfig(rihtim, env string, root string) error {
 	if _, err := parseConfig(s.Root, rihtim, env); err != nil {
 		return err
 	}
-	for name, content := range map[string]string{filepath.Base(config.FileIn(s.Root)): rihtim, config.EnvFile: env} {
+	for path, content := range map[string]string{config.FileIn(s.Root): rihtim, filepath.Join(config.ProjectDir(s.Root), config.EnvFile): env} {
+		// Only what changed is written: no .env is made in a project that has none, and none is
+		// touched for an edit of rihtim.yaml.
+		if old, err := os.ReadFile(path); err == nil && string(old) == content || errors.Is(err, os.ErrNotExist) && content == "" {
+			continue
+		}
 		// .env holds keys: readable by its owner only.
 		perm := os.FileMode(0o644)
-		if name == config.EnvFile {
+		if filepath.Base(path) == config.EnvFile {
 			perm = 0o600
 		}
-		if err := files.Overwrite(filepath.Join(s.Root, name), []byte(content), perm); err != nil {
+		if err := files.Overwrite(path, []byte(content), perm); err != nil {
 			return err
 		}
 	}
@@ -1928,8 +1937,11 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 }
 
 // ChooseImportSource asks for what a new workspace is made from: a project folder (kind "folder"; one
-// that is a workspace already is opened) or a compose file or bundle (kind "file").
+// that is a workspace already is opened; kind "link": it is opened where it is) or a compose file or bundle (kind "file").
 func (a *App) ChooseImportSource(kind string) (string, error) {
+	if kind == "link" {
+		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("The project's folder (the one with docker-compose.yml)")})
+	}
 	if kind == "folder" {
 		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("A docker compose project, or a workspace to open")})
 	}
@@ -1954,6 +1966,10 @@ type ImportSource struct {
 	// The new workspace's folder, by default: under the workspaces folder.
 	Target string `json:"target"`
 	Home   string `json:"home"`
+	// Opened where it is: what docker compose up runs in the folder, and what of it runs now; and the
+	// workspace that is linked to the folder already.
+	Up     *importer.Up `json:"up,omitempty"`
+	Linked string       `json:"linked,omitempty"`
 }
 
 // InspectImport tells what a path to import is: a bundle, or a project and its compose files.
@@ -1966,7 +1982,14 @@ func (a *App) InspectImport(path string) (ImportSource, error) {
 	if err != nil {
 		return ImportSource{Path: path, Detection: d}, err
 	}
-	return ImportSource{Path: path, Detection: d, Target: workspaces.FreeFolder(workspaces.Home(), d.Name), Home: workspaces.Home()}, nil
+	src := ImportSource{Path: path, Detection: d, Target: workspaces.FreeFolder(workspaces.Home(), d.Name), Home: workspaces.Home()}
+	if len(d.Candidates) > 0 {
+		ctx, cancel := a.withTimeout(10 * time.Second)
+		defer cancel()
+		up := importer.UpWith(ctx, d)
+		src.Up, src.Linked = &up, workspaces.LinkedTo(d.ProjectDir)
+	}
+	return src, nil
 }
 
 // WorkspaceFolder is the folder a new workspace named name is made in, by default: a free folder of
@@ -2080,7 +2103,7 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 	if err := ctx.Err(); err != nil {
 		return a.Workspace(), err
 	}
-	if plan.InPlace {
+	if plan.InPlace || plan.Link {
 		begin("write", i18n.F("Writing rihtim.yaml into %s", plan.Target))
 	} else {
 		begin("list", i18n.F("Listing the files to copy into %s", plan.Target))

@@ -43,6 +43,8 @@ type Snapshot struct {
 	Safety  bool `json:",omitempty"`
 	Project string
 	Root    string
+	// The project's folder, where the workspace is linked to one: its files are of there.
+	Dir     string            `json:",omitempty"`
 	Engine  string            `json:",omitempty"`
 	Files   map[string]string // the settings files, relative to the root, and their SHA-256
 	Volumes []Volume
@@ -170,12 +172,19 @@ func settings(c *config.Config) (names []string, outside []Outside, err error) {
 	files = append(files, config.EnvFile, filepath.Join(state.Dir, "state.json"))
 	for _, p := range files {
 		abs := c.Abs(p)
+		root := c.Root
+		if ownFile(p) || p == c.File {
+			root = c.HomeDir()
+			if p != c.File {
+				abs = filepath.Join(root, p)
+			}
+		}
 		if _, err := os.Stat(abs); errors.Is(err, os.ErrNotExist) {
 			continue // an optional env file
 		} else if err != nil {
 			return nil, nil, err
 		}
-		rel, err := filepath.Rel(c.Root, abs)
+		rel, err := filepath.Rel(root, abs)
 		if err != nil || !filepath.IsLocal(rel) {
 			outside = append(outside, Outside{Type: "file", Source: abs})
 			continue
@@ -184,6 +193,29 @@ func settings(c *config.Config) (names []string, outside []Outside, err error) {
 	}
 	slices.Sort(names)
 	return slices.Compact(names), slices.Compact(outside), nil
+}
+
+// ownFile tells Rıhtım's own files of a workspace (by their names in a snapshot) from the project's:
+// in a linked workspace they are in another folder.
+func ownFile(name string) bool {
+	return name == config.FileName || name == config.LegacyName || strings.HasPrefix(filepath.ToSlash(name), state.Dir+"/")
+}
+
+// placeOf is where a snapshot's file is in a workspace: home is rihtim.yaml's folder, dir the
+// project's ("": the same).
+func placeOf(home, dir, name string) string {
+	if dir == "" || ownFile(name) {
+		dir = home
+	}
+	return filepath.Join(dir, filepath.FromSlash(name))
+}
+
+// linkedDir is the project's folder of a linked workspace, "" for any other.
+func linkedDir(c *config.Config) string {
+	if c.Root == c.HomeDir() {
+		return ""
+	}
+	return c.Root
 }
 
 func hashFile(path string) (string, error) {
@@ -253,7 +285,7 @@ func (s Store) Take(ctx context.Context, c *config.Config, o Options) (Snapshot,
 		return Snapshot{}, err
 	}
 	defer release()
-	if err = Pending(c.Root); err != nil {
+	if err = Pending(c.HomeDir()); err != nil {
 		return Snapshot{}, err
 	}
 	ctx = run.PinDocker(ctx)
@@ -270,14 +302,14 @@ func errVariant() error {
 // snapshot is given the files the restore replaces; those there are saved whether or not the
 // configuration names them now.
 func (s Store) take(ctx context.Context, c *config.Config, o Options, replaced ...string) (m Snapshot, stamps map[string]string, err error) {
-	m = Snapshot{Version: version, Created: time.Now().UTC(), Note: o.Note, Safety: len(replaced) > 0, Project: c.Project, Root: c.Root, Data: o.Data, Files: map[string]string{}, Volumes: []Volume{}}
+	m = Snapshot{Version: version, Created: time.Now().UTC(), Note: o.Note, Safety: len(replaced) > 0, Project: c.Project, Root: c.HomeDir(), Dir: linkedDir(c), Data: o.Data, Files: map[string]string{}, Volumes: []Volume{}}
 	names, outside, err := settings(c)
 	if err != nil {
 		return m, nil, err
 	}
 	m.Outside = outside
 	for _, n := range replaced {
-		if _, err := os.Stat(filepath.Join(c.Root, filepath.FromSlash(n))); err == nil && !slices.Contains(names, n) {
+		if _, err := os.Stat(placeOf(c.HomeDir(), c.Root, n)); err == nil && !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
@@ -288,7 +320,7 @@ func (s Store) take(ctx context.Context, c *config.Config, o Options, replaced .
 	defer os.RemoveAll(tmp)
 	for _, n := range names {
 		to := filepath.Join(tmp, filesDir, filepath.FromSlash(n))
-		if err = copyFile(filepath.Join(c.Root, filepath.FromSlash(n)), to, 0o600); err != nil {
+		if err = copyFile(placeOf(c.HomeDir(), c.Root, n), to, 0o600); err != nil {
 			return m, nil, err
 		}
 		if m.Files[n], err = hashFile(to); err != nil {
@@ -301,7 +333,7 @@ func (s Store) take(ctx context.Context, c *config.Config, o Options, replaced .
 		}
 	}
 	for n, sum := range m.Files {
-		if now, err := hashFile(filepath.Join(c.Root, filepath.FromSlash(n))); err != nil || now != sum {
+		if now, err := hashFile(placeOf(c.HomeDir(), c.Root, n)); err != nil || now != sum {
 			return m, nil, errors.New(i18n.F("%s changed while the snapshot was taken. Try again", n))
 		}
 	}

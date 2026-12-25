@@ -283,7 +283,7 @@ func atRest(ctx context.Context, c *config.Config) (project, error) {
 		}
 		for _, m := range ct.mounts {
 			// Nor Docker's socket and the files Rıhtım writes anew at each start.
-			if p.volumes[m.Name] != "" || m.Type == "tmpfs" || strings.HasSuffix(m.Source, "/docker.sock") || within(filepath.Join(c.Root, state.Dir), m.Source) {
+			if p.volumes[m.Name] != "" || m.Type == "tmpfs" || strings.HasSuffix(m.Source, "/docker.sock") || within(filepath.Join(c.HomeDir(), state.Dir), m.Source) {
 				continue
 			}
 			if m.Type == "volume" {

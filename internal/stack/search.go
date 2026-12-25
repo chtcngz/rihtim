@@ -142,10 +142,11 @@ func (s *Stack) WorkspaceFiles() ([]WorkspaceFile, error) {
 		return WorkspaceFile{Path: path, Rel: relOf(c.Root, path), Size: size,
 			Text: size <= MaxTextSize && !binaryExt[strings.ToLower(filepath.Ext(path))], ReadOnly: !within(c.Root, path)}
 	}
-	for _, cf := range []struct{ path, id string }{{config.FileIn(c.Root), "rihtim"}, {filepath.Join(c.Root, config.EnvFile), "env"}} {
+	for _, cf := range []struct{ path, id string }{{c.File, "rihtim"}, {filepath.Join(c.Root, config.EnvFile), "env"}} {
 		if info, err := os.Stat(cf.path); err == nil && !info.IsDir() {
 			f := fileAt(cf.path, info.Size())
 			f.Config = cf.id
+			f.ReadOnly = false // Configuration saves them, also those of a linked workspace
 			add(f)
 		}
 	}

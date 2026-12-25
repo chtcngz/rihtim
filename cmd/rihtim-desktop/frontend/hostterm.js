@@ -233,7 +233,7 @@ function htThemeSwatchHTML(id) {
 }
 
 function htWorkspaceDir() {
-  return (typeof state === "object" && state.workspace && state.workspace.root) || "";
+  return (typeof state === "object" && state.workspace && (state.workspace.dir || state.workspace.root)) || "";
 }
 
 function htDirName(dir) {

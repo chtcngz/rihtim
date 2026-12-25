@@ -152,7 +152,7 @@ func (s *Stack) SaveYAML(name, id, text string, check bool) error {
 		return err
 	}
 	if sec.ID == "rihtim" {
-		if _, err := config.Parse(out, c.Root, c.Vars); err != nil {
+		if _, err := config.Parse(out, c.FileDir(), c.Vars); err != nil {
 			return err
 		}
 		if check {
@@ -163,7 +163,7 @@ func (s *Stack) SaveYAML(name, id, text string, check bool) error {
 	if !within(c.Root, sec.File) {
 		return errOutside(sec.File)
 	}
-	return replaceChecked(c.Root, sec.File, data, out, check)
+	return replaceChecked(c.FileDir(), sec.File, data, out, check)
 }
 
 // CheckYAMLText tells whether text reads as YAML in place of one of the service's entries (id:

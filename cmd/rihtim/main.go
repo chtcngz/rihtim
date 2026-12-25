@@ -30,12 +30,14 @@ var version = "dev"
 const usage = `Usage: rihtim [-C <workspace>] <command> [arguments]
 
 Workspaces
-  import <folder | compose file | bundle.zip> [--to <folder> | --in-place] [--name <project>]
+  import <folder | compose file | bundle.zip> [--to <folder>] [--link | --in-place] [--name <project>]
          [-f <compose file>]... [--off <service>]... [--keep-volumes] [--dry-run | --json] [--force]
                            make a workspace of a docker compose project: the project is copied
                            into a new folder (default: <workspaces folder>/<name>), the original
                            is not touched; --in-place: rihtim.yaml next to its compose file, edits
-                           go to the project's own files. docker compose reads the project as it
+                           go to the project's own files; --link: nothing is copied or written
+                           into the project, edits go to its files, rihtim.yaml is in a folder of
+                           its own (for a project docker compose up runs already). docker compose reads the project as it
                            is (-f: its compose files, default the main one); rihtim.yaml only
                            names them and holds what compose has no word for. --off keeps a
                            service out of the stack until it is turned on. The first start of a
@@ -430,6 +432,15 @@ func workspace(flagDir string) (string, error) {
 	if wd, err := os.Getwd(); err == nil {
 		if root, err := stack.Find(wd); err == nil {
 			return root, nil
+		}
+		// In the folder of a project opened where it is: its workspace is elsewhere.
+		for dir := wd; ; dir = filepath.Dir(dir) {
+			if root := workspaces.LinkedTo(dir); root != "" {
+				return root, nil
+			}
+			if filepath.Dir(dir) == dir {
+				break
+			}
 		}
 	}
 	if exe, err := os.Executable(); err == nil {

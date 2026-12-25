@@ -28,9 +28,11 @@ type journal struct {
 	Root, Project  string
 	Engine         string
 	Target, Safety string
-	Committed      bool
-	Volumes        []journalVolume
-	Files          []journalFile
+	// The project's folder, where the workspace is linked to one.
+	Dir       string `json:",omitempty"`
+	Committed bool
+	Volumes   []journalVolume
+	Files     []journalFile
 }
 
 type journalVolume struct {
@@ -159,14 +161,14 @@ func (s Store) Restore(ctx context.Context, c *config.Config, id string, o Resto
 	if err != nil {
 		return res, err
 	}
-	if target.Root != c.Root || target.Project != c.Project {
+	if target.Root != c.HomeDir() || target.Project != c.Project {
 		return res, errors.New(i18n.F("The snapshot is of the project %s in %s", target.Project, target.Root))
 	}
 	if err = s.check(ctx, target, o.Progress); err != nil {
 		return res, err
 	}
 	e := s.engine()
-	j := &journal{Started: time.Now().UTC(), Root: c.Root, Project: c.Project, Target: id}
+	j := &journal{Started: time.Now().UTC(), Root: c.HomeDir(), Dir: linkedDir(c), Project: c.Project, Target: id}
 	var before project
 	var watch *mountWatch
 	if target.Data {
@@ -207,7 +209,7 @@ func (s Store) Restore(ctx context.Context, c *config.Config, id string, o Resto
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(target.Files)) {
-		now, err := hashIfThere(filepath.Join(c.Root, filepath.FromSlash(n)))
+		now, err := hashIfThere(placeOf(c.HomeDir(), c.Root, n))
 		if err != nil {
 			return res, err
 		}
@@ -347,7 +349,7 @@ func (s Store) exchange(ctx context.Context, c *config.Config, j *journal, targe
 	}
 	progress.at("files", "", 0)
 	for _, f := range j.Files {
-		path := filepath.Join(j.Root, filepath.FromSlash(f.Path))
+		path := placeOf(j.Root, j.Dir, f.Path)
 		if now, err := hashIfThere(path); err != nil {
 			return err
 		} else if now != f.Before {
@@ -358,14 +360,14 @@ func (s Store) exchange(ctx context.Context, c *config.Config, j *journal, targe
 		}
 		reached("file " + f.Path)
 	}
-	restored, err := config.Load(c.Root)
+	restored, err := config.Load(c.HomeDir())
 	if err != nil {
 		return err
 	}
 	if restored.Project != c.Project {
-		return errors.New(i18n.F("The snapshot is of the project %s in %s", restored.Project, c.Root))
+		return errors.New(i18n.F("The snapshot is of the project %s in %s", restored.Project, c.HomeDir()))
 	}
-	if err := installed(c.Root); err != nil {
+	if err := installed(c.HomeDir()); err != nil {
 		return err
 	}
 	if err := alone(); err != nil {
@@ -389,7 +391,17 @@ func (s Store) Unread(root, id string) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &config.Config{Root: root, Project: m.Project, File: config.FileIn(root)}, nil
+	c := projectAt(root, m.Dir, m.Project)
+	c.File = config.FileIn(root)
+	return c, nil
+}
+
+// projectAt is what is known of a workspace without reading its rihtim.yaml.
+func projectAt(root, dir, project string) *config.Config {
+	if dir == "" {
+		dir = root
+	}
+	return &config.Config{Root: dir, Home: root, Project: project}
 }
 
 // installed: the workspace has its data. Marked fresh, its first start would delete the volumes.
@@ -467,7 +479,7 @@ func (s Store) Recover(ctx context.Context, anyEngine bool, progress Progress) (
 		if err = s.engine().clear(ctx); err != nil {
 			return Restored{}, err
 		}
-		if _, err = atRest(ctx, &config.Config{Root: j.Root, Project: j.Project}); err != nil {
+		if _, err = atRest(ctx, projectAt(j.Root, j.Dir, j.Project)); err != nil {
 			return Restored{}, err
 		}
 	}
@@ -503,7 +515,7 @@ func (s Store) settle(ctx context.Context, j *journal, progress Progress) (Resto
 		reached("undone " + v.Key)
 	}
 	for _, f := range j.Files {
-		path := filepath.Join(j.Root, filepath.FromSlash(f.Path))
+		path := placeOf(j.Root, j.Dir, f.Path)
 		now, err := hashIfThere(path)
 		if err != nil {
 			return res, err

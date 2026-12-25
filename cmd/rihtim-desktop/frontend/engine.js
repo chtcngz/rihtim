@@ -314,8 +314,9 @@ function enRelative(file, folder) {
 
 function enAdoptButton(project, cls) {
   const { folder } = enSource(project);
-  if (!folder || (state.workspace && enSamePath(state.workspace.root, folder))) return "";
-  const known = (state.workspaces || []).find((w) => !w.missing && enSamePath(w.root, folder));
+  const at = (w) => enSamePath(w.root, folder) || (!!w.dir && enSamePath(w.dir, folder));
+  if (!folder || (state.workspace && at(state.workspace))) return "";
+  const known = (state.workspaces || []).find((w) => !w.missing && at(w));
   const full = cls === "btn";
   return known
     ? `<button class="${cls}" data-ws-open="${esc(known.root)}" title="${__("It is a workspace already: open it")}">${IC.anchor}${full ? __("Open the workspace") : ""}</button>`

@@ -132,6 +132,9 @@ function compactMem(mem) {
   return String(mem).replace(/\s*(MiB|MB)$/i, "M").replace(/\s*(GiB|GB)$/i, "G").replace(/\s*(KiB|KB)$/i, "K").replace(/\.0([KMG])$/, "$1");
 }
 
+// The folder the Configuration screen shows: the project's own, where the workspace is linked to it.
+const cfgDir = () => (state.workspace && state.workspace.dir) || state.config.root;
+
 function shortPath(p) {
   if (!p) return "";
   const parts = String(p).replace(/[\\/]+$/, "").split(/[\\/]/);
@@ -298,7 +301,7 @@ function renderWorkspaceSwitcher() {
   const curRoot = (ws.root || "").toLowerCase();
   const wsKey = kmShort("nav.workspaces");
   const list = state.workspaces || [];
-  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${none ? __("Docker's own view: no workspace is open") : __("Active workspace: {0}", esc(ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
+  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${none ? __("Docker's own view: no workspace is open") : __("Active workspace: {0}", esc(ws.dir || ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
       <span class="dot ${none ? "missing" : dotCls}"></span>
       <span class="ws-switch-info">
         <span class="ws-switch-name">${esc(name)}</span>
@@ -322,11 +325,12 @@ function renderWorkspaceSwitcher() {
           <span class="dot ${isCur ? dotCls : w.missing ? "off" : "missing"}"></span>
           <span class="ws-menu-body">
             <span class="ws-menu-top"><b>${esc(w.name)}</b>${w.base ? `<span class="tag">${__("from {0}", esc(w.base))}</span>` : ""}${isCur ? `<span class="tag on" style="margin-left:auto">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("missing")}</span>` : ""}</span>
-            <span class="ws-menu-path">${esc(shortPath(w.root))}</span>
+            <span class="ws-menu-path">${esc(shortPath(w.dir || w.root))}</span>
           </span>
         </button>`;
       }).join("") : `<div class="small dim" style="padding:6px 8px">${__("No workspaces saved yet.")}</div>`}
       <div class="ws-menu-sep"></div>
+      <button class="ws-menu-act accent" data-action="open-project">${IC.anchor}${__("Open a ready project…")}</button>
       <button class="ws-menu-act accent" data-action="new-workspace">${IC.plus}${__("New workspace…")}</button>
       <button class="ws-menu-act" data-view="workspaces">${IC.folder}${__("Manage workspaces…")}</button>
     </div>` : ""}`;
@@ -623,6 +627,8 @@ function leaveWelcome() {
   return true;
 }
 
+const LINK_TIP = __("A docker compose project you already have, running or not: it is opened from its own folder, and nothing is copied or added there");
+
 function renderWelcome(main) {
   const ws = state.workspace || {};
   if (!ws.error) {
@@ -636,7 +642,8 @@ function renderWelcome(main) {
     ${__("Rıhtım reads the services and lets you manage them here.")}</p>
     ${problem}
     <div class="row" style="justify-content:center;margin-top:18px">
-      <button class="btn primary" data-action="new-workspace">${__("＋ New workspace…")}</button>
+      <button class="btn primary" data-action="open-project" title="${LINK_TIP}">${__("Open a ready project…")}</button>
+      <button class="btn" data-action="new-workspace">${__("＋ New workspace…")}</button>
       <button class="btn" data-view="workspaces">${__("Workspaces")}</button>
       <button class="btn" data-view="docker" title="${__("Containers, images, volumes, disk and CPU of the whole engine")}">${__("Docker")}</button>
       ${ws.root ? `<button class="btn" data-view="config">${__("Open the configuration")}</button>` : ""}
@@ -1886,7 +1893,7 @@ async function renderConfig(main) {
   const ws = state.workspace || {};
   main.innerHTML = `<div class="head">
       <div class="title-row"><h1>${__("Configuration")}</h1>
-        <button class="path-pill" data-reveal="${esc(state.config.root)}" title="${__("Open folder: {0}", esc(state.config.root))}">${IC.folder}<span>${esc(shortPath(state.config.root))}</span>${IC.external}</button>
+        <button class="path-pill" data-reveal="${esc(cfgDir())}" title="${__("Open folder: {0}", esc(cfgDir()))}">${IC.folder}<span>${esc(shortPath(cfgDir()))}</span>${IC.external}</button>
         <span class="spacer"></span>
         <div class="pop-wrap">
           <button class="btn" data-cfg-export aria-haspopup="menu" aria-expanded="${!!state.cfgExportOpen}">${IC.download}${__("Export ▾")}</button>
@@ -2232,7 +2239,7 @@ function treePane(s) {
       <button class="icon-btn" data-new-in="" title="${__("New file")}">＋</button>
       <button class="icon-btn" data-files-reload title="${__("Read the files again")}">↻</button>
       <button class="icon-btn" data-files-collapse title="${__("Collapse all")}">⊟</button></div>
-    <div class="tn root">${SVG_FOLDER}<b>${esc(ws.project || "workspace")}</b><span class="hint selectable">${esc(ws.root || "")}</span></div>
+    <div class="tn root">${SVG_FOLDER}<b>${esc(ws.project || "workspace")}</b><span class="hint selectable">${esc(ws.dir || ws.root || "")}</span></div>
     ${empty ? `<div class="tn more" style="--d:1">${__("{0} reads no file of the workspace yet. ＋ makes one: mounted into its container, or an env file.", esc(s.label))}</div>` : treeHTML(f, treeOf(f.data), 1)}
     ${volumes.length ? `<div class="tree-sep">${__("Docker volumes")}</div>${volumes.map((v) => `<div class="tn vol" style="--d:1"><span class="chev-box"></span><span class="fi vol">◍</span><span class="n">${esc(v.split(": ")[0])}</span><span class="hint">→ ${esc(v.split(": ")[1] || "")}</span></div>`).join("")}` : ""}`;
 }
@@ -2741,9 +2748,9 @@ async function renderWorkspaces(main) {
   if (state.view !== "workspaces") return;
   const cur = (state.workspace && state.workspace.root || "").toLowerCase();
   main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("Workspaces")}</h1>
-      <span class="full-name">${__("Every compose project you work on, each with its own gateway, state and env files")}</span>
-      <span class="spacer"></span>
-      <button class="btn primary" data-action="new-workspace" title="${__("From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens")}">${IC.plus}${__("New workspace…")}</button></div></div>
+      <span class="full-name ws-about">${__("Every compose project you work on, each with its own gateway, state and env files")}</span>
+      <button class="btn primary" data-action="open-project" title="${LINK_TIP}">${IC.anchor}${__("Open a ready project…")}</button>
+      <button class="btn" data-action="new-workspace" title="${__("From a project folder, a compose file, a bundle or the open workspace; a folder that is a workspace already opens")}">${IC.plus}${__("New workspace…")}</button></div></div>
     <div class="scroll">
       ${state.home ? `<div class="ws-home">
         <div><b>${__("Workspaces folder")}</b> <span class="dim">${__("· an import copies the project here, a bundle is unpacked here")}</span></div>
@@ -2762,17 +2769,18 @@ async function renderWorkspaces(main) {
         </div></div>
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
-          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">${__("from {0}", esc(w.base))}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("folder missing")}</span>` : ""}</div>
+          <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">${__("from {0}", esc(w.base))}</span>` : ""}${w.dir ? `<span class="tag" title="${__("The project is used from its own folder; Rıhtım's files are in {0}", esc(w.root))}">${__("in its own folder")}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("folder missing")}</span>` : ""}</div>
           <div class="acts">
             ${w.missing || w.root.toLowerCase() === cur ? "" : `<button class="btn primary" data-ws-open="${esc(w.root)}">${__("Open")}</button>`}
-            <button class="btn" data-reveal="${esc(w.root)}" ${w.missing ? "disabled" : ""}>${IC.folder}${__("Folder")}</button>
+            <button class="btn" data-reveal="${esc(w.dir || w.root)}" ${w.missing ? "disabled" : ""}>${IC.folder}${__("Folder")}</button>
             <button class="btn ghost" data-ws-remove="${esc(w.root)}" title="${__("Take it off this list; the folder stays")}">${__("Remove")}</button>
             <button class="btn danger" data-ws-delete="${esc(w.root)}" title="${__("Delete it and all it left: its folder, containers, volumes, built images and backup jobs")}">${IC.trash}${__("Delete…")}</button>
           </div>
-          <div class="p selectable">${esc(w.root)}</div>
+          <div class="p selectable">${esc(w.dir || w.root)}</div>
         </div>`).join("")}</div>` : `<div class="note">${__("No workspaces yet. <b>New workspace</b> makes the first one from a docker compose project.")}</div>`}
       <h2 style="margin-top:26px">${__("How it works")}</h2>
       <div class="note">
+        ${__("<b>Open a ready project</b> is for a compose project you already have, started with <code>docker compose up -d</code> or not. Its files stay in their folder and are not copied, nothing of Rıhtım's is added there, and its running containers go on. What you edit in Rıhtım is saved to the files in that folder; Rıhtım's own files are kept in the workspaces folder.<br><br>")}
         ${__("<b>New workspace</b> reads a project's compose files (anchors, <code>include</code>, <code>extends</code>, every <code>-f</code> file), its env files and mounts,")}
         ${__("and its Traefik (entry points, static configuration, dynamic files, labels). It copies the project into a new folder of the workspaces folder")}
         ${__("and writes a small <b>rihtim.yaml</b> there that names the compose files: docker compose reads them as they are, and runs them with Rıhtım's override on top")}
@@ -2827,6 +2835,7 @@ async function deleteWorkspace(root) {
   const lines = [];
   if (plan.wholeFolder) lines.push(`${__("• The folder {0}, with all in it", plan.root)}`);
   else if ((plan.files || []).length) lines.push(`${__("• Rıhtım's files in {0} ({1}); the project's own files are kept", plan.root, plan.files.map(baseName).join(", "))}`);
+  if (plan.dir) first.push(__("The project's own folder, {0}, is kept: no file in it is deleted.", plan.dir));
   if (plan.project && !plan.sharedWith) {
     lines.push(`${__("• The compose project {0}: its containers, networks, volumes (their data) and the images built for it", plan.project)}`);
     lines.push(__("• Its backup jobs (backup files already made are kept)"));
@@ -2878,15 +2887,26 @@ function newImport() {
   state.imp = { source: null, opts: { source: "", files: [], off: [], target: "", name: "", overwrite: false, inPlace: false, keepVolumes: true }, mode: "copy", plan: null, error: "", planning: false, applying: false };
 }
 
+// openProject: the choice of a project's folder comes at once; the screen under it says what will be
+// and will not be done to it.
+function openProject() {
+  state.wsMenuOpen = false;
+  newImport();
+  state.view = "import";
+  render();
+  return pickImportSource("link");
+}
+
 async function pickImportSource(kind) {
   let path;
   try { path = await api().ChooseImportSource(kind); } catch (e) { return toast(__("Could not open the dialog"), String(e), "error"); }
   if (!path) return;
-  if (kind === "folder" && await isWorkspaceFolder(path)) return openWorkspace(path);
+  if ((kind === "folder" || kind === "link") && await isWorkspaceFolder(path)) return openWorkspace(path);
   // rihtim.yaml itself picked: its workspace.
   const own = path.match(/^(.*)[\\/](rihtim|devenv)\.yaml$/i);
   if (own) return openWorkspace(own[1]);
-  await inspectImport(path);
+  await inspectImport(path, false, null, kind === "link");
+  if (kind === "link") return;
   const name = $("#imp-name");
   if (name) { name.focus(); name.select(); }
 }
@@ -2914,9 +2934,19 @@ async function startMigrate() {
   await inspectImport(ws.root, true);
 }
 
-// adopt: a compose project that runs already ({project, files}): made a workspace where it is, under
-// its own name, so that its containers stay as they are.
-async function inspectImport(path, migrate, adopt) {
+// linkMode: the project is opened where it is, as the docker compose project a plain up runs there: under
+// the same name, so that its containers are the workspace's.
+function linkMode(imp) {
+  const up = imp.source.up, o = imp.opts;
+  imp.mode = "link";
+  if (!up) return;
+  o.name = up.name;
+  o.files = [...(up.files || [])];
+}
+
+// adopt: a compose project that runs already ({project, files}): opened where it is, under its own
+// name, so that its containers stay as they are. link: the same for a folder picked by hand.
+async function inspectImport(path, migrate, adopt, link) {
   const imp = state.imp;
   imp.error = "";
   imp.plan = null;
@@ -2931,6 +2961,8 @@ async function inspectImport(path, migrate, adopt) {
     return render();
   }
   const src = imp.source, o = imp.opts;
+  // Opened where it is before: that workspace, not a second one.
+  if ((link || adopt) && src.linked) return openWorkspace(src.linked);
   o.source = src.path;
   o.target = src.target;
   // The folder follows the name until another one is chosen.
@@ -2950,13 +2982,14 @@ async function inspectImport(path, migrate, adopt) {
       o.name = d.previous.project || d.name;
       o.off = null;
     }
-    if (adopt) {
-      imp.mode = "inplace";
+    if (link || adopt) linkMode(imp);
+    if (adopt && !(src.up && src.up.running)) {
       o.name = adopt.project;
       if (adopt.files.length) o.files = adopt.files;
     }
   }
   render();
+  if (imp.mode === "link") return followName(imp, true);
   if (!src.zip) replan();
 }
 
@@ -2971,11 +3004,12 @@ async function suggestedFolder(name) {
 }
 
 // followName: the import's folder is named after the workspace while it is the suggested one.
-async function followName(imp) {
-  if (!imp.autoTarget || !imp.source || imp.mode === "inplace") return;
+async function followName(imp, plan) {
+  if (!imp.autoTarget || !imp.source || imp.mode === "inplace") return plan ? replan() : undefined;
   const name = (imp.opts.name || "").trim();
   const dir = name ? await suggestedFolder(name) : imp.source.target;
-  if (!dir || imp !== state.imp || !imp.autoTarget) return;
+  if (imp !== state.imp) return;
+  if (!dir || !imp.autoTarget) return plan ? replan() : undefined;
   imp.opts.target = dir;
   const f = $("#imp-target");
   if (f) f.value = dir;
@@ -2994,7 +3028,7 @@ function replan() {
   replanTimer = setTimeout(async () => {
     if (imp !== state.imp) return;
     try {
-      const plan = await api().PlanImport({ ...imp.opts, inPlace: imp.mode === "inplace" });
+      const plan = await api().PlanImport({ ...imp.opts, inPlace: imp.mode === "inplace", link: imp.mode === "link" });
       if (imp !== state.imp || imp.revision !== revision) return;
       imp.plan = plan;
       if (imp.opts.off === null) imp.opts.off = imp.plan.options.off || [];
@@ -3009,6 +3043,20 @@ function replan() {
   }, 250);
 }
 
+// linkNote: what opening a project where it is does and does not do, before it is done.
+function linkNote(src) {
+  const run = src.up && src.up.running;
+  const n = run ? run.services.length : 0;
+  return `${src.linked ? `<div class="note warn">${__("This folder is open as a workspace already.")} <button class="link" data-imp-open="${esc(src.linked)}">${__("Open it")}</button></div>` : ""}
+    <div class="note info imp-link"><b>${__("What happens to your project")}</b><ul>
+      <li>${__("<b>Your files stay where they are.</b> Nothing is copied, and Rıhtım adds no file of its own to the folder.")}</li>
+      <li>${__("<b>Edits are saved there.</b> When you change a compose file, .env or another file of the project in Rıhtım, the file in this folder changes.")}</li>
+      <li>${n ? __("<b>What runs goes on.</b> Running now ({0}): {1}. Opening the project does not stop or restart them.", n, esc(run.services.join(", ")))
+        : __("<b>No container of it runs now.</b> Opening the project starts nothing; Start all does.")}</li>
+      <li>${__("<b>The first Start all</b> makes the containers again, with Rıhtım's gateway in front of them. The data in the volumes stays.")}</li>
+    </ul></div>`;
+}
+
 function renderImport(main) {
   if (!state.imp) newImport();
   const imp = state.imp, src = imp.source, o = imp.opts;
@@ -3017,7 +3065,8 @@ function renderImport(main) {
   let body;
   if (!src) {
     body = `<div class="choices">
-        <button class="choice" data-imp-pick="folder"><b>${IC.folder} ${__("A folder")}</b><span>${__("A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.")}</span></button>
+        <button class="choice first" data-imp-pick="link"><b>${IC.anchor} ${__("Open a ready project")}</b><span>${__("A docker compose project you already have, started with docker compose up -d or not. Show its folder: Rıhtım works on the files there. Nothing is copied, nothing is added to the folder, and running containers go on.")}</span></button>
+        <button class="choice" data-imp-pick="folder"><b>${IC.folder} ${__("A copy of a folder")}</b><span>${__("A project with docker-compose.yml (and ymls/, envs/, imports/…): every compose file in it is found. A folder with rihtim.yaml is a workspace already: it opens.")}</span></button>
         <button class="choice" data-imp-pick="file"><b>${IC.file} ${__("A compose file or a bundle")}</b><span>${__("One docker-compose.yml, or a .zip exported by Rıhtım on another machine.")}</span></button>
         ${base ? `<button class="choice" data-action="new-variant"><b>${IC.anchor} ${__("From {0}", esc(base))}</b><span>${__("The same services, files and gateway as the open workspace, with other profiles, other image versions and its own data.")}</span></button>` : ""}
       </div>${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}`;
@@ -3037,6 +3086,7 @@ function renderImport(main) {
       ${d.workspace && !imp.migrate && imp.mode === "inplace" ? `<div class="note warn">${__("This folder is already a workspace (rihtim.yaml).")} <button class="link" data-imp-open="${esc(d.projectDir)}">${__("Open it")}</button>${__(", or import again to replace its rihtim.yaml:")}
         <label class="check" style="margin-left:8px"><input type="checkbox" id="imp-overwrite" ${o.overwrite ? "checked" : ""}> ${__("replace")}</label></div>` : ""}
       ${d.workspace && imp.mode === "copy" ? `<div class="note info">${__("This folder is already a workspace (rihtim.yaml):")} <button class="link" data-imp-open="${esc(d.projectDir)}">${__("open it")}</button>${__(", or copy the project into a new one below (its rihtim.yaml is not carried over).")}</div>` : ""}
+      ${imp.mode === "link" ? linkNote(src) : ""}
       <h2>${__("Compose files <span class=\"hint\">What docker compose reads, as its -f: the project stays as it is, Rıhtım only adds its override on top.</span>")}</h2>
       <table class="grid"><tr><th>${__("File")}</th><th>${__("Services")}</th><th style="width:70px">-f</th></tr>
         ${d.candidates.map((c) => {
@@ -3045,11 +3095,16 @@ function renderImport(main) {
           <td class="dim">${esc((c.services || []).join(", "))}</td>
           <td>${through ? "" : `<input type="checkbox" data-imp-file="${esc(c.path)}" ${o.files.includes(c.path) ? "checked" : ""}>`}</td></tr>`;
         }).join("")}
+        ${o.files.filter((f) => !d.candidates.some((c) => c.path === f)).map((f) => `<tr><td class="mono">${esc(f)}</td><td></td><td><input type="checkbox" data-imp-file="${esc(f)}" checked></td></tr>`).join("")}
       </table>
       <h2>${__("Workspace")}</h2>
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
-      <div class="field"><span></span><span class="small dim">${__("The compose project: its containers are named after it ({0}-postgres-1…). Give another to run the same project twice.", esc(o.name || d.name))}</span></div>
+      ${imp.mode === "link" ? `<div class="field"><span></span><span class="small dim">${__("The name docker compose runs the project under. Keep it, so that its containers and data are recognised; with another name a second copy of the containers is started.")}</span></div>`
+        : `<div class="field"><span></span><span class="small dim">${__("The compose project: its containers are named after it ({0}-postgres-1…). Give another to run the same project twice.", esc(o.name || d.name))}</span></div>`}
       <div class="field" style="align-items:start"><span>${__("Where")}</span><div>
+        <label class="radio"><input type="radio" name="imp-mode" value="link" ${imp.mode === "link" ? "checked" : ""}> <span>${__("<b>From its own folder</b>: nothing is copied or added there; every edit in Rıhtım changes the project's own files")}</span></label>
+        ${imp.mode === "link" ? `<div class="small dim" style="margin:4px 0 2px 22px">${__("Rıhtım's own files (rihtim.yaml, .rihtim) go to:")}</div>
+          <div class="row" style="margin:0 0 8px 22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>${__("Choose…")}</button></div>` : ""}
         <label class="radio"><input type="radio" name="imp-mode" value="copy" ${imp.mode === "copy" ? "checked" : ""}> <span>${__("<b>A new workspace</b>: the project is copied into it, the original is not touched")}</span></label>
         ${imp.mode === "copy" ? `<div class="row" style="margin-left:22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>${__("Choose…")}</button></div>
           <div class="small dim" style="margin:4px 0 8px 22px">${homeLine(src.home)}</div>` : ""}
@@ -3057,7 +3112,7 @@ function renderImport(main) {
       </div></div>
       <div id="imp-preview"></div>
       <div class="row" style="margin-top:16px">
-        <button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Creating…") : __("Create the workspace")}</button>
+        <button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Creating…") : imp.mode === "link" ? __("Open the project") : __("Create the workspace")}</button>
         <button class="btn" data-imp-reset>${__("Back")}</button>
       </div>`;
   }
@@ -3065,7 +3120,7 @@ function renderImport(main) {
   const prev = main.querySelector("#imp-scroll");
   const top = prev && imp.scrolledFor === src ? prev.scrollTop : 0;
   imp.scrolledFor = src;
-  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${__("New workspace")}</h1>
+  main.innerHTML = `<div class="head plain"><div class="title-row"><h1>${imp.mode === "link" && src ? __("Open a ready project") : __("New workspace")}</h1>
       <span class="full-name">${src ? __("A docker compose project becomes a Rıhtım workspace") : __("What is it made from?")}</span></div></div>
     <div class="scroll" id="imp-scroll">${body}</div>`;
   paintImportPreview();
@@ -3088,7 +3143,8 @@ function paintImportPreview() {
   if (!p) { el.innerHTML = `<h2>${__("Preview")}</h2><div class="note">${imp.planning ? __("Reading the project…") : ""}</div>`; return; }
   el.innerHTML = `<h2>${__("Preview")} ${imp.planning ? `<span class="hint">${__("updating…")}</span>` : ""}</h2>
     <div class="note info"><b>${__("Gateway:")}</b> ${esc(p.gateway)}<br><b>${__("Workspace:")}</b> <span class="selectable">${esc(p.target)}</span>
-      ${p.inPlace ? `<br><span class="dim">${__("In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.")}</span>`
+      ${p.link ? `<br><b>${__("Project files:")}</b> <span class="selectable">${esc(p.projectDir)}</span> <span class="dim">${__("· used from there, not copied")}</span>`
+        : p.inPlace ? `<br><span class="dim">${__("In place: rihtim.yaml is written into the project, and every edit in Rıhtım changes the project's own files.")}</span>`
         : `<br>${__("<b>Copied:</b> {0} files, {1}: {2}", p.copyFiles, KB(p.copySize), esc((p.copies || []).join(", ")))}${(p.skipped || []).length ? `<span class="dim"> ${__("· left out: {0}", esc(p.skipped.join(", ")))}</span>` : ""}
            <br><span class="dim">${__("The original project is not touched: edits go to the copy. Build folders and repositories are read where they are.")}</span>`}</div>
     <table class="grid imp-svcs"><tr><th style="width:44px" title="${__("In the stack: Start all starts it. Off: turned on later in the app")}">${__("On")}</th><th>${__("Service")}</th><th>${__("Group")}</th><th>${__("From")}</th><th>${__("Gateway")}</th><th>${__("Env files")}</th><th>${__("Notes")}</th></tr>
@@ -3113,6 +3169,7 @@ async function applyImport() {
   if (!await canLeave(true) || imp !== state.imp || imp.planning || imp.applying) return;
   const o = { ...imp.opts };
   o.inPlace = !!(imp.source && !imp.source.zip && imp.mode === "inplace");
+  o.link = !!(imp.source && !imp.source.zip && imp.mode === "link");
   imp.applying = true;
   imp.error = "";
   const btn = $("[data-imp-apply]");
@@ -3125,14 +3182,16 @@ async function applyImport() {
   const prog = openImportProgress({
     name: o.name || (imp.plan && imp.plan.name) || "",
     target: o.inPlace ? (imp.plan && imp.plan.target) || o.source : o.target,
-    mode: imp.source.zip ? "zip" : o.inPlace ? "inplace" : "copy",
+    mode: imp.source.zip ? "zip" : o.link ? "link" : o.inPlace ? "inplace" : "copy",
   });
   try {
     const ws = await api().ApplyImport(o);
     if (ws.error) throw new Error(ws.error);
     prog.finish();
     enterWorkspace(ws);
-    toast(__("Workspace ready"), `${state.workspace.project}${__(": Start all to run it.")}`);
+    const run = o.link && imp.plan && imp.plan.running || [];
+    toast(__("Workspace ready"), run.length ? __("{0}: its {1} running services are taken over as they are.", state.workspace.project, run.length)
+      : `${state.workspace.project}${__(": Start all to run it.")}`);
 
     await refreshWorkspace();
     api().Workspaces().then((list) => { state.workspaces = list || []; renderWorkspaceSwitcher(); }).catch(() => {});
@@ -3576,6 +3635,7 @@ document.addEventListener("click", async (ev) => {
     case "new-variant": return openVariantModal();
     case "down": return stackTask("Down");
     case "update-all": return stackTask("UpdateAll");
+    case "open-project": return openProject();
     case "new-workspace": state.wsMenuOpen = false; newImport(); state.view = "import"; return render();
     case "migrate": return startMigrate();
     case "export-zip": {
@@ -3755,7 +3815,8 @@ document.addEventListener("change", (ev) => {
   if (t.name === "imp-mode" && state.imp) {
     state.imp.mode = t.value;
     if (t.value === "copy" && !state.imp.opts.target) state.imp.opts.target = state.imp.source.target;
-    if (t.value === "copy") followName(state.imp);
+    if (t.value === "link") linkMode(state.imp);
+    if (t.value !== "inplace") followName(state.imp);
     render();
     return replan();
   }

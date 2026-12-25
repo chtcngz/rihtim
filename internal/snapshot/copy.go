@@ -172,6 +172,8 @@ func renameProject(dir, project string) error {
 		return fmt.Errorf("%s has no settings", file)
 	}
 	root := doc.Content[0]
+	// The copy holds the project's files itself: it is not linked to the original's folder.
+	config.Unlink(root)
 	i := 0
 	for i < len(root.Content) && root.Content[i].Value != "project" {
 		i += 2
