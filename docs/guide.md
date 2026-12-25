@@ -145,6 +145,7 @@ Press **Open NATS Studio** on a NATS service's page (or its container's), or ope
 - The form shows when none of this works, after **Disconnect**, and under **Another address**. Client certificates are always given by hand.
 - **Allow changes**, beside Disconnect, connects again with changes allowed.
 - **Found in the workspace** looks for the server's login: see [Logins found in the workspace](#logins-found-in-the-workspace). You type a login only when none works.
+- **A server that uses JWTs** takes a `.creds` file. Rıhtım looks for one in the workspace's folder and, when none there is the server's, inside the workspace's containers (reading only). A file whose account the server's configuration names is used by itself; expired files and the system account's never are. Other files found are listed under **Credentials file**: click one to connect with it, or press **Choose file…**.
 - For a remote host, use TLS. Use the server's DNS name matching its certificate. The CA, client certificate, key and credentials fields accept local file paths. Choose the sign-in method first. Only the fields on screen are sent. Select **TLS handshake first** only for servers that require that handshake mode.
 - Saved endpoints include the host, port, domain and TLS switches. They exclude credentials, file paths and write access. The default API prefix is `$JS.API`. A domain selects `$JS.<domain>.API`.
 - Start with read-only access. Limit the NATS user's server permissions independently. Studio requires an account from `$SYS.REQ.USER.INFO` and **Allow changes in this session** before allowing a write. The server tab requests individual node reports over `$SYS`. Many require a separate system account. No monitoring HTTP port is opened.
@@ -226,7 +227,7 @@ A running PostgreSQL, Redis or Kafka service has an **Open datacc** / **Open Rı
 Where a service's own environment and command line hold no login, or a wrong one, Rıhtım looks for it where the workspace already says it:
 
 - **Kafka:** the broker's JAAS file, then the settings of the services that connect to it (a JAAS line, `KAFKA_SASL_USERNAME` with `KAFKA_SASL_PASSWORD`…).
-- **NATS Studio:** the server's flags, environment and configuration file (its includes and `$VARIABLES` too), then its clients' addresses, settings and `.creds` files. The system account's login is never chosen for you.
+- **NATS Studio:** the server's flags, environment and configuration file (its includes and `$VARIABLES` too), then its clients' addresses, settings and `.creds` files. For a server that uses JWTs, also the `.creds` files in the workspace's folder and containers. The system account's login is never chosen for you.
 - **Redis:** a password in a file (`REDIS_PASSWORD_FILE`, `$(cat /run/secrets/…)`), its configuration and ACL file, then its clients' settings. A Redis that asks for no password is given none.
 - **PostgreSQL:** `POSTGRES_PASSWORD_FILE` and the image's other `_FILE` settings.
 

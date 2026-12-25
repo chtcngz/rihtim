@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/natsstudio"
@@ -72,6 +74,9 @@ func natsPublished(c docker.Container, port int) int {
 }
 
 func (a *App) NATSOpen(p natsstudio.Profile) (natsstudio.Connection, error) {
+	if p.CredsIn != "" { // chosen for a server in a container, not for an address typed since
+		return natsstudio.Connection{}, errors.New("missing")
+	}
 	return a.natsStudio.Open(a.ctx, p)
 }
 
@@ -99,6 +104,12 @@ func (a *App) NATSOpenIn(containerID string, found bool, p natsstudio.Profile) (
 	}
 	w := explorer.LoadWorkspace(ctx, cl, t)
 	server := w.NATSServer()
+	if !found && p.CredsIn != "" {
+		if p.CredsText = w.CredsText(p.CredsIn, p.Creds); p.CredsText == "" {
+			return zero, errors.New("missing")
+		}
+		p.Creds = ""
+	}
 	p.Host, p.Port = "127.0.0.1", natsPublished(now[0], server.Port)
 	if !p.TLS {
 		p.TLS, p.First, p.Pinned = server.TLS, server.First, server.Cert
@@ -117,7 +128,11 @@ func (a *App) NATSOpenIn(containerID string, found bool, p natsstudio.Profile) (
 	open := func(p natsstudio.Profile) (natsstudio.Connection, error) { return a.natsStudio.Open(a.ctx, p) }
 	var conn natsstudio.Connection
 	if found {
-		conn, err = natsOpenFound(p, containerID, w.NATSLogins(), &a.natsRefusals, open)
+		var files []explorer.CredsFile
+		if w.UsesJWT() {
+			files = a.credsFor(ctx, cl, w)
+		}
+		conn, err = natsOpenFound(p, containerID, w.NATSLoginsWith(files), &a.natsRefusals, open)
 	} else {
 		conn, err = open(p)
 	}
@@ -125,6 +140,51 @@ func (a *App) NATSOpenIn(containerID string, found bool, p natsstudio.Profile) (
 		go p.Via.Close()
 	}
 	return conn, err
+}
+
+// findCreds looks for .creds files in the open workspace's folder, and in the folder of the container's
+// compose project where that is another one.
+func (a *App) findCreds(ctx context.Context, t explorer.Target) []explorer.CredsFile {
+	var roots []string
+	if s, err := a.current(); err == nil {
+		roots = append(roots, config.ProjectDir(s.Root), s.Root)
+	}
+	if dir := t.Labels["com.docker.compose.project.working_dir"]; dir != "" {
+		roots = append(roots, dir)
+	}
+	return explorer.FindCreds(ctx, roots...)
+}
+
+// credsFor are the .creds files for a server: those of the folders, and where none of them is known to
+// be the server's, those inside the workspace's containers too.
+func (a *App) credsFor(ctx context.Context, cl *docker.Client, w explorer.Workspace) []explorer.CredsFile {
+	files := a.findCreds(ctx, w.Target)
+	if !w.HasCreds(files) {
+		files = append(files, w.FindCredsInside(ctx, cl)...)
+	}
+	return w.MatchCreds(files)
+}
+
+// NATSCredsFiles are the .creds files to choose from in the form, those known to be the server's first.
+// containerID: the server's container, "" for an address that was typed.
+func (a *App) NATSCredsFiles(containerID string) []explorer.CredsFile {
+	ctx, cancel := a.withTimeout(20 * time.Second)
+	defer cancel()
+	if cl := a.contexts.ActiveClient(); cl != nil && containerID != "" {
+		if t, err := cl.ContainerDetailsAPI(ctx, containerID); err == nil {
+			w := explorer.LoadWorkspace(ctx, cl, t)
+			if w.RefusesJWT() {
+				return nil
+			}
+			return a.credsFor(ctx, cl, w)
+		}
+	}
+	return a.findCreds(ctx, explorer.Target{})
+}
+
+// NATSPickCreds asks for a .creds file; "" where none was chosen.
+func (a *App) NATSPickCreds() (string, error) {
+	return openFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "NATS (*.creds)", Pattern: "*.creds"}, {DisplayName: "*", Pattern: "*"}}})
 }
 
 // natsOpenFound tries the logins found, then none: a server with a no_auth_user lets anyone in, with
