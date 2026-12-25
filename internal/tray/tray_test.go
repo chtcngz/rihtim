@@ -48,6 +48,20 @@ func TestSummarizeCountsAsTheSidebar(t *testing.T) {
 	}
 }
 
+// A project started without rihtim runs with no gateway and no switch: nothing is to be started.
+func TestIdleGatewayIsNotMissing(t *testing.T) {
+	gw := svc("traefik", stack.WhereMissing, true, "")
+	gw.Idle = true
+	v := Make(Input{Workspace: "shop", Read: true, Services: []stack.ServiceStatus{svc("web", stack.WhereDocker, true, "running"), gw}})
+	if v.CanStart || !v.CanStop || v.Stack != "shop: 1 of 1 up" {
+		t.Fatalf("view %+v", v)
+	}
+	v = Make(Input{Workspace: "shop", Read: true, Services: []stack.ServiceStatus{svc("web", stack.WhereDocker, true, "running"), svc("db", stack.WhereStopped, true, "exited"), gw}})
+	if !v.CanStart {
+		t.Fatalf("a stopped service is there to start: %+v", v)
+	}
+}
+
 func TestMakeWorkspace(t *testing.T) {
 	v := Make(Input{
 		Workspace: "shop", Read: true, Containers: 4,

@@ -320,7 +320,7 @@ function enAdoptButton(project, cls) {
   const full = cls === "btn";
   return known
     ? `<button class="${cls}" data-ws-open="${esc(known.root)}" title="${__("It is a workspace already: open it")}">${IC.anchor}${full ? __("Open the workspace") : ""}</button>`
-    : `<button class="${cls}" data-en-adopt="${esc(project)}" title="${__("Make it a workspace: gateway, IDE switching, snapshots. It keeps running; the first Start all makes its containers again, with their data.")}">${IC.anchor}${full ? __("Make it a workspace…") : ""}</button>`;
+    : `<button class="${cls}" data-en-adopt="${esc(project)}" title="${__("Make it a workspace: gateway, IDE switching, snapshots. It keeps running as it is; Restart puts it behind the gateway, with its data.")}">${IC.anchor}${full ? __("Make it a workspace…") : ""}</button>`;
 }
 
 async function enAdopt(project) {
