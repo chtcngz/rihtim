@@ -69,7 +69,7 @@ func Summarize(services []stack.ServiceStatus) Summary {
 		if c := svc.Container; c != nil && (c.State == "running" || c.State == "restarting" || c.State == "paused") {
 			s.AnyRunning = true
 		}
-		if !svc.Enabled {
+		if !svc.Enabled || svc.Idle {
 			continue
 		}
 		s.On++

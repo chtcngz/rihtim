@@ -17,7 +17,7 @@ New workspaces are created inside the **workspaces folder** (default: `Documents
 If the folder is inside a cloud-synced directory (such as OneDrive), Rıhtım warns you to keep mounted files *"always available on this device"*.
 
 - **New workspace (default):** Copies the project into `<workspaces>/<name>` (`<name>-2` if taken, or `--to <folder>`), excluding `.git`, `node_modules`, `.idea`, `.gradle`, `.venv`, old `.rihtim/`, and `rihtim.yaml`. Edits in the app only affect the copy — the original project is untouched. Services whose build context is inside a Git repository are built from that repo (`build.repo`).
-- **From its own folder (`--link` / "Open a ready project"):** For a project you already have, running or not. Nothing is copied and nothing is written into its folder: `rihtim.yaml` (with `compose.dir` naming the folder) and `.rihtim/` are kept under the workspaces folder. The project keeps the name, compose files (`COMPOSE_FILE` and `*.override.yml` too) and profiles `docker compose up` runs it with, so its running containers are recognised and go on; the first *Start all* makes them again with the gateway, their volumes kept. Edits in the app are saved to the project's own files. Deleting such a workspace never deletes a file of the project (its containers and volumes are deleted, as the question says).
+- **From its own folder (`--link` / "Open a ready project"):** For a project you already have, running or not. Nothing is copied and nothing is written into its folder: `rihtim.yaml` (with `compose.dir` naming the folder) and `.rihtim/` are kept under the workspaces folder. The project keeps the name, compose files (`COMPOSE_FILE` and `*.override.yml` too) and profiles `docker compose up` runs it with, so its running containers are recognised and go on; *Start all* starts only what does not run and leaves them as they are (with everything running there is nothing to start), and *Restart* of the stack makes them again with the gateway, their volumes kept. Edits in the app are saved to the project's own files. Deleting such a workspace never deletes a file of the project (its containers and volumes are deleted, as the question says).
 - **In-place (`--in-place` / "This folder itself"):** Writes `rihtim.yaml` next to your Compose file. Edits in the app modify the project's own files directly.
 
 Workspaces are tracked in `%APPDATA%\rihtim\workspaces.json` (on Windows) or your user config directory. Use `rihtim workspaces` to list them and `-C <name>` to target one by name.
@@ -77,7 +77,7 @@ Clicking any service opens:
 
 **A start that hangs:** when a service never gets ready, Docker Compose waits for it with no limit. **Stop** works during a start: it ends the start, then stops the stack. A service's page and the bar at the bottom also have a button that ends only the start. Rıhtım says which container it waits for, and ends the start by itself after 5 minutes in which nothing moves (no output, no new log line from that container; a container that keeps restarting does not count as moving), or after 30 minutes of waiting for the same container. A longer `start_period` in its healthcheck is respected. Pulls and builds have no limit. What runs is left running.
 
-One-shot init containers that exit with code `0` display as **Completed** and do not keep **Start all** enabled.
+One-shot init containers that exit with code `0` display as **Completed** and do not keep **Start all** enabled. A server (it publishes a port, has a healthcheck, or its image listens on one) that was stopped and exited with `0` displays as **Stopped**.
 
 ---
 
@@ -92,7 +92,7 @@ With none open, Rıhtım starts on **Docker Engine → Containers** and the left
 - **A project's page:** Click its name: its containers, and their logs together.
 - **`Ctrl+K` / double `Shift`:** Finds containers, projects and what can be done to them: `web stop`, `db terminal`, a port number.
 - **Networks:** Shown beside the project, and a filter in the **Containers** toolbar. Containers are not grouped by network, since one can be in several.
-- **⚓ Make it a workspace:** On a Compose project's page and row. Opens the new workspace form filled in with the project's own folder, name and the Compose files it runs with. Nothing stops meanwhile: the workspace takes over the running containers. The first **Start all** makes them again behind the gateway; named volumes, so their data, stay. For a project started inside WSL while Rıhtım runs in Windows, or on another computer's engine, the folder has to be picked by hand.
+- **⚓ Make it a workspace:** On a Compose project's page and row. Opens the new workspace form filled in with the project's own folder, name and the Compose files it runs with. Nothing stops meanwhile: the workspace takes over the running containers. **Start all** leaves what runs as it is; **Restart** of the stack makes the containers again behind the gateway; named volumes, so their data, stay. For a project started inside WSL while Rıhtım runs in Windows, or on another computer's engine, the folder has to be picked by hand.
 
 The gateway, IDE switching, Workspace Tools, snapshots and the live database backup belong to a workspace.
 

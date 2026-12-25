@@ -283,7 +283,7 @@ function renderWorkspaceSwitcher() {
   const host = $("#ws-switcher");
   if (!host) return;
   const ws = state.workspace || {};
-  const enabled = state.services.filter((s) => s.enabled && !profileHidden(s));
+  const enabled = state.services.filter((s) => s.enabled && !s.idle && !profileHidden(s));
   const up = enabled.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
   const anyFail = enabled.some((s) => ["down", "restarting"].includes(displayWhere(s)));
   const dotCls = ws.error ? "down" : anyFail ? "down" : up > 0 ? "docker" : enabled.length ? "stopped" : "missing";
@@ -457,7 +457,8 @@ function renderSidebar() {
   if (typeof htSyncSidebar === "function") htSyncSidebar();
   const blocked = !ws || !!ws.error || busy("*");
   // Everything that is on answers (in Docker, or on the developer's machine): nothing to start.
-  const allUp = state.services.length > 0 && state.services.every((s) => !s.enabled || ["docker", "host", "pinned", "done", "paused"].includes(s.where));
+  const allUp = nothingToStart(state.services);
+  const idle = allUp && state.services.some((s) => s.idle);
   const anyRunning = state.services.some((s) => s.container && (s.container.state === "running" || s.container.state === "restarting" || s.container.state === "paused"));
   const up = $("[data-action=up]"), upd = $("[data-action=update-all]"), down = $("[data-action=down]");
   const startingStack = state.tasks.some((t) => t.running && t.title === "Start the stack");
@@ -465,7 +466,7 @@ function renderSidebar() {
   const stoppingStack = state.tasks.some((t) => t.running && t.title === "Stop the stack");
   up.disabled = blocked || allUp;
   up.innerHTML = startingStack ? `<span class="spinner"></span>${__("Starting…")}` : allUp ? `${__("✓ All running")}` : `${IC.play}${__("Start all")}`;
-  up.title = allUp ? __("All enabled services are already running") : __("Start every service that is on; builds images it lacks");
+  up.title = idle ? __("Your services are all running, as docker compose started them. Restart makes them again behind Rıhtım's gateway") : allUp ? __("All enabled services are already running") : __("Start every service that is on; builds images it lacks");
   upd.disabled = blocked;
   upd.innerHTML = updatingStack ? `<span class="spinner"></span>${__("Updating…")}` : `${IC.update}${__("Update")}`;
   paintWatch(blocked);
@@ -477,6 +478,12 @@ function renderSidebar() {
   down.innerHTML = stoppingStack ? `<span class="spinner"></span>` : IC.stop;
   down.title = starting ? __("End the start and stop the stack, keeping its data") : anyRunning ? __("Stop the stack, keeping its data") : __("Nothing runs");
   if (typeof paintPanels === "function") paintPanels();
+}
+
+// nothingToStart: everything that is on answers. The gateway and the switch of a project started
+// without Rıhtım are not missing (s.idle).
+function nothingToStart(services) {
+  return services.length > 0 && services.every((s) => !s.enabled || s.idle || ["docker", "host", "pinned", "done", "paused"].includes(s.where));
 }
 
 // The running docker compose watch, if any.
@@ -3053,7 +3060,8 @@ function linkNote(src) {
       <li>${__("<b>Edits are saved there.</b> When you change a compose file, .env or another file of the project in Rıhtım, the file in this folder changes.")}</li>
       <li>${n ? __("<b>What runs goes on.</b> Running now ({0}): {1}. Opening the project does not stop or restart them.", n, esc(run.services.join(", ")))
         : __("<b>No container of it runs now.</b> Opening the project starts nothing; Start all does.")}</li>
-      <li>${__("<b>The first Start all</b> makes the containers again, with Rıhtım's gateway in front of them. The data in the volumes stays.")}</li>
+      <li>${n ? __("<b>Start all</b> starts only what does not run. <b>Restart</b> makes the containers again, with Rıhtım's gateway in front of them. The data in the volumes stays.")
+        : __("<b>Start all</b> makes the containers again, with Rıhtım's gateway in front of them. The data in the volumes stays.")}</li>
     </ul></div>`;
 }
 

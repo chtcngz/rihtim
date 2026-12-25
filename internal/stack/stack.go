@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -303,7 +304,8 @@ func IsLocal(svc *config.Service, st state.State) bool {
 // Up starts the given services, all that are on when none is given, with the gateway and the
 // switch. Images a service lacks are built first. A service on the developer's machine is only
 // created, so the switch has a container to start once theirs stops. Starting a service the
-// developer stopped makes the switch look after it again.
+// developer stopped makes the switch look after it again. A container that runs and was made without
+// rihtim (docker compose up in the project's folder) goes on as it is.
 func (s *Stack) Up(ctx context.Context, out io.Writer, names ...string) error {
 	return s.up(ctx, out, false, names...)
 }
@@ -335,6 +337,16 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 	}
 
+	started := targets
+	keep, err := s.keeps(ctx, c, targets, recreate)
+	if err != nil {
+		return err
+	}
+	if len(keep) > 0 {
+		targets = slices.DeleteFunc(slices.Clone(targets), func(svc *config.Service) bool { return keep[svc.Name] })
+		fmt.Fprintf(out, "Running already, left as they are: %s\n", strings.Join(slices.Sorted(maps.Keys(keep)), ", "))
+	}
+
 	var missing []string
 	for _, svc := range targets {
 		if svc.Build != nil && !imageExists(ctx, generate.ImageOf(c, svc)) {
@@ -360,7 +372,7 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 	}
 	st, err = s.Store.Update(func(st *state.State) {
-		for _, svc := range targets {
+		for _, svc := range started {
 			st.Stopped = state.Set(st.Stopped, svc.Name, false)
 		}
 	})
@@ -381,6 +393,8 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 			here = append(here, svc.Name)
 		}
 	}
+	// The project's own Traefik, taken in as the gateway, can be one that goes on.
+	here = slices.DeleteFunc(here, func(name string) bool { return keep[name] })
 	// A port held by a program or another project's container stops docker compose at that
 	// service's container, and with it every service still waiting for a dependency (a database's
 	// healthcheck on a first start): those are left out, the others start in compose's order.
@@ -407,7 +421,7 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		}
 		announce(out, Plan{Project: c.Project, Services: startsOf(c, targets, skip)})
 	}
-	args := []string{"up", "-d"}
+	var args []string
 	if recreate {
 		args = append(args, "--force-recreate")
 	}
@@ -424,13 +438,26 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		if err := s.unpause(ctx, c, out, here); err != nil {
 			return err
 		}
-		if err := s.compose(ctx, c, st, out, args...); err != nil {
+		if len(keep) > 0 {
+			// Compose makes a container again when its configuration differs, and rihtim's override makes
+			// it differ; also that of a dependency. So those to start are made first, without their
+			// dependencies, and then started with no container made again.
+			if err := s.compose(ctx, c, st, out, append([]string{"up", "--no-start", "--no-deps"}, args...)...); err != nil {
+				return err
+			}
+			args = append([]string{"--no-recreate"}, here...)
+		}
+		if err := s.compose(ctx, c, st, out, append([]string{"up", "-d"}, args...)...); err != nil {
 			return err
 		}
 		s.recordConfigHashes(ctx, c, here)
 	}
 	if len(there) > 0 {
-		if err := s.compose(ctx, c, st, io.Discard, append([]string{"create"}, there...)...); err != nil {
+		create := []string{"create"}
+		if len(keep) > 0 {
+			create = append(create, "--no-recreate")
+		}
+		if err := s.compose(ctx, c, st, io.Discard, append(create, there...)...); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "On your machine, not started here: %s\n", strings.Join(there, ", "))
@@ -442,6 +469,22 @@ func (s *Stack) up(ctx context.Context, out io.Writer, recreate bool, names ...s
 		fmt.Fprintf(out, "Gateway: http://localhost:%d\n", c.Gateway.Port)
 	}
 	return nil
+}
+
+// keeps are the services whose containers a start leaves as they are: made without rihtim, and
+// running. recreate: those asked for are made again nevertheless.
+func (s *Stack) keeps(ctx context.Context, c *config.Config, targets []*config.Service, recreate bool) (map[string]bool, error) {
+	cs, err := containers(ctx, c.Project)
+	if err != nil {
+		return nil, dockerProblem(ctx, err)
+	}
+	keep := adopted(cs)
+	if recreate {
+		for _, svc := range targets {
+			delete(keep, svc.Name)
+		}
+	}
+	return keep, nil
 }
 
 // heldPorts are the services of here that cannot start for a port held elsewhere (heldServices).

@@ -43,6 +43,9 @@ type Container struct {
 	// Of an exited container.
 	ExitCode int    `json:"exitCode"`
 	Image    string `json:"image"`
+	// Made by docker compose without rihtim's override (docker compose up in the project's folder):
+	// a start leaves it as it is (adopted), a restart of the stack makes it again.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 type Image struct {
@@ -86,6 +89,11 @@ type ServiceStatus struct {
 	EnvOverrides int  `json:"envOverrides"`
 	Generated    bool `json:"generated"` // the gateway or the switch
 	Gateway      bool `json:"gateway"`   // the gateway (the project's Traefik service, or rihtim's)
+	// The gateway or the switch of a project whose containers were started without rihtim, before it
+	// has one: nothing that is missing.
+	Idle bool `json:"idle,omitempty"`
+	// Something that serves until it is stopped (a web server, a database), not a one-shot job.
+	serves bool
 }
 
 // Status tells, per service, where it answers and what runs.
@@ -158,7 +166,10 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			}
 		}
 	}
-	for i := range out {
+	for i, svc := range c.Services {
+		if ct := out[i].Container; ct != nil && ct.State == "exited" && ct.ExitCode == 0 {
+			out[i].serves = serves(ctx, c, svc, ct.ID)
+		}
 		out[i].Where = where(out[i])
 	}
 	for _, name := range generated(c) {
@@ -175,6 +186,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 				ss.Group = config.GroupOfFile(c.ServiceFiles[name])
 			}
 		}
+		ss.Idle = ss.Container == nil && len(adopted(containers)) > 0
 		ss.Where = where(ss)
 		out = append(out, ss)
 	}
@@ -217,6 +229,10 @@ func where(s ServiceStatus) string {
 	case s.Container == nil:
 		return WhereMissing
 	case s.Container.State == "exited" && s.Container.ExitCode == 0:
+		// docker compose stop: a server that ends cleanly leaves the same code as a job.
+		if s.serves {
+			return WhereStopped
+		}
 		return WhereDone
 	// Created, not started yet: a start under way (waiting for a dependency), not a failure.
 	case s.Container.State == "created":
@@ -227,6 +243,48 @@ func where(s ServiceStatus) string {
 	default:
 		return WhereDown
 	}
+}
+
+// serves tells a server from a one-shot job, for a container that exited with 0. The compose file says
+// it: a job is waited for until it completes; a server publishes ports or has a healthcheck. Else it
+// is one when its image listens on a port and runs with the image's own command (a job made from a
+// server's image, creating a topic say, has a command of its own).
+func serves(ctx context.Context, c *config.Config, svc *config.Service, container string) bool {
+	healthy := false
+	for _, other := range c.Services {
+		for _, n := range needsOf(other) {
+			if n.Name != svc.Name {
+				continue
+			}
+			if n.Until == "done" {
+				return false
+			}
+			healthy = healthy || n.Until == "healthy"
+		}
+	}
+	if healthy || svc.Compose["ports"] != nil || svc.Compose["healthcheck"] != nil {
+		return true
+	}
+	if svc.Compose["command"] != nil || svc.Compose["entrypoint"] != nil {
+		return false
+	}
+	return exposesPorts(ctx, container)
+}
+
+// exposed: container id -> whether it exposes a port, which a container never changes.
+var exposed sync.Map
+
+func exposesPorts(ctx context.Context, container string) bool {
+	if v, ok := exposed.Load(container); ok {
+		return v.(bool)
+	}
+	out, err := run.Output(ctx, "", "docker", "inspect", "--format", "{{len .Config.ExposedPorts}}", container)
+	if err != nil {
+		return false
+	}
+	is := strings.TrimSpace(out) != "0"
+	exposed.Store(container, is)
+	return is
 }
 
 // stoppedBySignal: the exit codes of a process ended by SIGTERM or SIGINT, as docker stop does.
@@ -251,34 +309,51 @@ func dockerProblem(ctx context.Context, err error) error {
 var exitCodeRe = regexp.MustCompile(`Exited \((-?\d+)\)`)
 
 // containers are the project's containers by service.
+// adopted are the services that run in a container made without rihtim.
+func adopted(cs map[string]*Container) map[string]bool {
+	out := map[string]bool{}
+	for name, c := range cs {
+		if c.Adopted && (c.State == "running" || c.State == "restarting" || c.State == "paused") {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// madeWithoutRihtim tells it from the compose files the container was made from (compose's label):
+// one that rihtim generates is among them otherwise. Without the label nothing is told.
+func madeWithoutRihtim(files string) bool {
+	return files != "" && !strings.Contains(strings.ReplaceAll(files, `\`, "/"), "/"+state.Dir+"/generated/")
+}
+
 func containers(ctx context.Context, project string) (map[string]*Container, error) {
 	out, err := run.Output(ctx, "", "docker", "ps", "-a",
 		"--filter", "label=com.docker.compose.project="+project,
-		"--format", `{{.ID}}	{{.Label "com.docker.compose.service"}}	{{.State}}	{{.Status}}	{{.Image}}`)
+		"--format", `{{.ID}}	{{.Label "com.docker.compose.service"}}	{{.State}}	{{.Status}}	{{.Image}}	{{.Label "com.docker.compose.project.config_files"}}`)
 	if err != nil {
 		return nil, err
 	}
 	result := map[string]*Container{}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+	for _, line := range strings.Split(strings.Trim(out, "\r\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 5 {
+		if len(f) < 6 {
 			continue
 		}
-		c := &Container{ID: f[0], State: f[2], Status: f[3], Image: f[4]}
+		ct := &Container{ID: f[0], State: f[2], Status: f[3], Image: f[4], Adopted: madeWithoutRihtim(strings.TrimSpace(f[5]))}
 		switch {
-		case strings.Contains(c.Status, "(healthy)"):
-			c.Health = "healthy"
-		case strings.Contains(c.Status, "(unhealthy)"):
-			c.Health = "unhealthy"
-		case strings.Contains(c.Status, "(health: starting)"):
-			c.Health = "starting"
+		case strings.Contains(ct.Status, "(healthy)"):
+			ct.Health = "healthy"
+		case strings.Contains(ct.Status, "(unhealthy)"):
+			ct.Health = "unhealthy"
+		case strings.Contains(ct.Status, "(health: starting)"):
+			ct.Health = "starting"
 		}
-		if m := exitCodeRe.FindStringSubmatch(c.Status); m != nil {
-			c.ExitCode, _ = strconv.Atoi(m[1])
+		if m := exitCodeRe.FindStringSubmatch(ct.Status); m != nil {
+			ct.ExitCode, _ = strconv.Atoi(m[1])
 		}
 		// One container per service; a leftover second one (scaled, renamed) is not ours to show.
 		if _, seen := result[f[1]]; !seen {
-			result[f[1]] = c
+			result[f[1]] = ct
 		}
 	}
 	return result, nil

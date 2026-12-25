@@ -18,8 +18,9 @@ import (
 )
 
 // A project started with docker compose up -d is opened where it is: its containers go on, the same
-// ones, and are shown running; the first Start all makes them again over the same data; and the
-// project's folder has nothing new in it at the end.
+// ones, and are shown running; Start all starts what does not run and leaves them alone, also as a
+// dependency; a restart of the stack makes them again over the same data; and the project's folder has
+// nothing new in it at the end.
 func TestE2ELinkRunningProject(t *testing.T) {
 	if docker.DefaultManager().ActiveClient() == nil {
 		t.Skip("no Docker engine")
@@ -46,6 +47,11 @@ func TestE2ELinkRunningProject(t *testing.T) {
     command: ["sleep", "1000"]
     profiles: [tools]
     stop_grace_period: 1s
+  late:
+    image: busybox:latest
+    command: ["sleep", "1000"]
+    depends_on: [web]
+    stop_grace_period: 1s
   off:
     image: busybox:latest
     command: ["sleep", "1000"]
@@ -70,7 +76,7 @@ volumes: {data: {}}
 		defer cancel()
 		_, _ = docker.PurgeProject(ctx, name, nil)
 	})
-	compose("up", "-d", "web", "tool")
+	compose("up", "-d", "web", "tool", "late")
 	compose("exec", "-T", "web", "sh", "-c", "echo kept > /data/x")
 	ids := func() []string {
 		out := strings.Fields(compose("--profile", "tools", "ps", "-q", "web", "tool"))
@@ -84,7 +90,7 @@ volumes: {data: {}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != name || !slices.Equal(p.Running, []string{"tool", "web"}) {
+	if p.Name != name || !slices.Equal(p.Running, []string{"late", "tool", "web"}) {
 		t.Fatalf("plan %s, running %v", p.Name, p.Running)
 	}
 	root, err := Apply(p)
@@ -118,17 +124,50 @@ volumes: {data: {}}
 		t.Errorf("opening it changed the containers: %v, were %v", now, was)
 	}
 
+	idle := func() bool {
+		t.Helper()
+		list, err := s.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range list {
+			if x.Generated && x.Idle {
+				n++
+			}
+		}
+		return n == 2
+	}
+	if !idle() {
+		t.Error("the gateway and the switch are shown as missing though everything of the project runs")
+	}
+
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	var out bytes.Buffer
+	// One of them stopped: Start all starts it, and neither what it depends on nor the rest is touched.
+	compose("stop", "late")
 	if err := s.Up(ctx, &out); err != nil {
 		t.Fatalf("Start all: %v\n%s", err, out.String())
+	}
+	if now := ids(); !slices.Equal(now, was) {
+		t.Errorf("Start all made running containers again: %v, were %v\n%s", now, was, out.String())
+	}
+	if st := status(); st["late"] != "docker true" || st["web"] != "docker true" || idle() {
+		t.Errorf("after Start all %v\n%s", st, out.String())
+	}
+	out.Reset()
+	if err := s.RestartAll(ctx, &out, false); err != nil {
+		t.Fatalf("restart: %v\n%s", err, out.String())
+	}
+	if now := ids(); len(now) != 2 || slices.Contains(was, now[0]) || slices.Contains(was, now[1]) {
+		t.Errorf("a restart of the stack did not make them again: %v, were %v", now, was)
 	}
 	if got := compose("exec", "-T", "web", "cat", "/data/x"); got != "kept" {
 		t.Errorf("the volume's data: %q", got)
 	}
 	if st := status(); st["web"] != "docker true" || st["tool"] != "docker true" {
-		t.Errorf("after Start all %v\n%s", st, out.String())
+		t.Errorf("after the restart %v\n%s", st, out.String())
 	}
 	if got := changed(before, tree(t, project)); len(got) != 0 {
 		t.Errorf("changed in the project: %v", got)

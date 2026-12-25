@@ -28,6 +28,7 @@ func TestWhere(t *testing.T) {
 		{"a one-shot job that finished", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 0}}, WhereDone},
 		{"never started", ServiceStatus{Enabled: true}, WhereMissing},
 		{"created, waiting for a dependency", ServiceStatus{Enabled: true, Container: &Container{State: "created"}}, WhereMissing},
+		{"a server stopped cleanly", ServiceStatus{Enabled: true, serves: true, Container: &Container{State: "exited", ExitCode: 0}}, WhereStopped},
 		{"stopped by docker stop", ServiceStatus{Enabled: true, Container: &Container{State: "exited", ExitCode: 143}}, WhereStopped},
 		{"in a crash loop", ServiceStatus{Enabled: true, Container: &Container{State: "restarting", ExitCode: 1}}, WhereRestarting},
 		{"a restarting container still yields to the developer's process", ServiceStatus{Enabled: true, Switch: true, LocalPort: 1, Listening: true, Container: &Container{State: "restarting"}}, WhereHost},
@@ -63,5 +64,64 @@ func TestFormatEnv(t *testing.T) {
 	env := config.Pairs{{Key: "A", Value: "1"}, {Key: "B", Value: "x=y"}}
 	if got := FormatEnv(env, ";"); got != "A=1;B=x=y" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestMadeWithoutRihtim(t *testing.T) {
+	for files, want := range map[string]bool{
+		"":                             false, // no label: nothing is told
+		"/src/shop/docker-compose.yml": true,
+		`C:\src\shop\compose.yml`:      true,
+		"/shop/a.yml,/shop/b.yml":      true,
+		"/shop/a.yml,/ws/shop/.rihtim/generated/override.yaml":          false,
+		`C:\src\compose.yml,C:\ws\shop\.rihtim\generated\override.yaml`: false,
+		"/ws/shop/.rihtim/generated/compose.yaml":                       false,
+	} {
+		if got := madeWithoutRihtim(files); got != want {
+			t.Errorf("madeWithoutRihtim(%q) = %v", files, got)
+		}
+	}
+}
+
+func TestAdopted(t *testing.T) {
+	got := adopted(map[string]*Container{
+		"web":    {State: "running", Adopted: true},
+		"paused": {State: "paused", Adopted: true},
+		"db":     {State: "exited", Adopted: true},
+		"api":    {State: "running"},
+	})
+	if len(got) != 2 || !got["web"] || !got["paused"] {
+		t.Errorf("adopted: %v", got)
+	}
+}
+
+func TestServes(t *testing.T) {
+	exposed.Store("listens", true)
+	exposed.Store("silent", false)
+	svc := func(name string, compose map[string]any) *config.Service {
+		return &config.Service{Name: name, Compose: compose}
+	}
+	waits := svc("app", map[string]any{"depends_on": map[string]any{
+		"migrate": map[string]any{"condition": "service_completed_successfully"},
+		"cache":   map[string]any{"condition": "service_healthy"},
+		"init":    map[string]any{"condition": "service_started"},
+	}})
+	for _, x := range []struct {
+		svc       *config.Service
+		container string
+		want      bool
+	}{
+		{svc("web", map[string]any{"ports": []any{"80:80"}}), "silent", true},
+		{svc("db", map[string]any{"healthcheck": map[string]any{}}), "silent", true},
+		{svc("cache", nil), "silent", true},
+		{svc("db", nil), "listens", true},
+		{svc("init", nil), "silent", false},
+		{svc("topics", map[string]any{"command": "create"}), "listens", false},
+		{svc("migrate", map[string]any{"ports": []any{"80:80"}}), "listens", false},
+	} {
+		c := &config.Config{Services: []*config.Service{x.svc, waits}}
+		if got := serves(t.Context(), c, x.svc, x.container); got != x.want {
+			t.Errorf("serves(%s, %s) = %v", x.svc.Name, x.container, got)
+		}
 	}
 }
