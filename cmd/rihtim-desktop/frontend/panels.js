@@ -31,8 +31,9 @@ const panelSameId = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a))
 function panelList() {
   const list = XP.order.map((id) => XP.sessions[id]).filter(Boolean).map((s) => ({ id: s.id, type: s.type, tool: s.tool, phase: s.phase, target: s.target, container: s.targetId }));
   const conn = typeof nsActive === "object" && nsActive && nsActive.conn;
-  // A NATS Studio that is not connected is only a form: it counts while it is looked at.
-  if (PN.panes.nats && (conn || nsActive?.busy || panelOnFree("nats"))) list.push({ id: "nats", type: "nats", tool: "NATS Studio", phase: "ready", target: conn ? conn.address : "", container: conn ? nsActive.target : "" });
+  // A NATS Studio that is not connected is only a form: it counts while it is looked at, or where it was
+  // opened for a server that could not be connected to.
+  if (PN.panes.nats && (conn || nsActive?.busy || nsActive?.target || panelOnFree("nats"))) list.push({ id: "nats", type: "nats", tool: "NATS Studio", phase: "ready", target: conn ? conn.address : "", container: nsActive?.target || "" });
   if (PN.panes.traefik) list.push({ id: "traefik", type: "traefik", tool: "Traefik Studio", phase: "ready", target: "Traefik", gateway: true });
   return list;
 }
@@ -137,13 +138,15 @@ function closePane(id) {
   panelForget(id);
 }
 
-function openNATS() {
+// Opens NATS Studio connected: to the server in the container, without one to the server that is meant.
+function openNATS(id = "") {
+  const go = id ? { id } : true, conn = nsActive?.conn;
   if (!PN.panes.nats) {
     const el = document.createElement("div");
     el.className = "ns-pane";
     openPane("nats", el);
-    renderNATS(el);
-  } else if (!nsActive?.conn && !nsActive?.busy && !panelOnFree("nats")) natsReset(); // the servers that run now
+    renderNATS(el, false, go);
+  } else if (id ? !((conn || nsActive?.busy) && panelSameId(nsActive.target, id)) : !conn && !nsActive?.busy && !panelOnFree("nats")) renderNATS(PN.panes.nats, true, go);
   return panelGo("nats");
 }
 // NATS Studio connected or disconnected: the server it is on, so its page, is another one.
@@ -157,6 +160,18 @@ function natsMoved() {
   } else if (seen && seen.id === "nats") return panelGo("nats");
   panelsChanged();
 }
+// The window went to the tray, which keeps no connection, and came back: the server it was on is connected
+// to again where that takes no typing. Changes have to be allowed again.
+let natsBack = "";
+function natsHide() {
+  natsBack = (nsActive?.conn && nsActive.found && nsActive.target) || "";
+  natsReset();
+}
+function natsShow() {
+  const id = natsBack;
+  natsBack = "";
+  if (id && PN.panes.nats && !nsActive?.conn && !nsActive?.busy) renderNATS(PN.panes.nats, true, { id });
+}
 // The connection is not kept: the window went to the tray, or another engine was chosen.
 function natsReset() {
   if (PN.panes.nats) renderNATS(PN.panes.nats, true);
@@ -164,6 +179,7 @@ function natsReset() {
 
 // Another workspace: its panels are closed by the app (explorer.js) and by their own screens.
 function resetPanels() {
+  natsBack = "";
   PN.menu = false;
   if (PN.panes.nats) { natsLeave(); PN.panes.nats.remove(); delete PN.panes.nats; }
   PN.front = {};

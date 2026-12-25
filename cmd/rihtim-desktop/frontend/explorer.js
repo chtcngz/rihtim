@@ -42,12 +42,17 @@ const expKind = (type) => EXP_KINDS[type] || { label: type, icon: IC.external };
 // Kafka's details also offer its connection settings (TLS, a login, a Schema Registry, changes).
 function explorerButton(c, cls = "icon-btn") {
   if (!c || !c.explorerType || c.state !== "running") return "";
-  const k = expKind(c.explorerType);
+  const nats = c.explorerType === "nats";
+  const k = nats ? { label: "NATS", icon: panelIcon("nats") } : expKind(c.explorerType);
   const kafka = c.explorerType === "kafka";
-  const tool = kafka ? "Rıhtım Kafka" : "datacc";
+  const tool = expTool(c.explorerType);
   const settings = kafka && cls === "btn" ? `<button class="btn" data-xp-settings="${esc(c.id)}">${__("Connection settings")}</button>` : "";
-  return `<button class="${cls} xp-open tool-${kafka ? "kafka" : "datacc"}" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
+  return `<button class="${cls} xp-open tool-${kafka ? "kafka" : nats ? "nats" : "datacc"}" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : nats ? 'data-xp-nats="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
 }
+
+// What a service opens in, by the kind the backend found (explorerType).
+const expTool = (type) => ({ kafka: "Rıhtım Kafka", nats: "NATS Studio" })[type] || "datacc";
+const openTool = (id, type) => (type === "nats" ? openNATS(id) : openExplorer(id, type === "kafka"));
 
 const isKafka = (s) => s.type === "kafka";
 
@@ -392,7 +397,7 @@ document.addEventListener("click", (ev) => {
   if (d.xpOpen) {
     // From the container's dialog: the panel takes its place.
     if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();
-    return openExplorer(d.xpOpen, !!d.xpKafka);
+    return d.xpNats ? openNATS(d.xpOpen) : openExplorer(d.xpOpen, !!d.xpKafka);
   }
   if (d.xpSettings !== undefined) {
     if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();

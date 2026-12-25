@@ -49,6 +49,7 @@ function natsProblem(error) {
     case "denied": return __("Permission denied for this operation.");
     case "disabled": return __("JetStream is disabled for this server or account.");
     case "unavailable": return __("No JetStream responder for this account and API prefix.");
+    case "unreachable": return __("Its port is not published, and Rıhtım could not join its Docker network.");
     case "timeout": return __("Request timed out. No result verified.");
     case "closed": return __("Session closed. Connect again.");
     case "missing": return __("Record not found or expired.");
@@ -112,7 +113,8 @@ function nsTable(output, report, port, conn, open) {
   page(0);
 }
 
-function renderNATS(main, reset = false) {
+// go: connect without asking, to the container {id, write}, or (true) to the one NATS that is meant.
+function renderNATS(main, reset = false, go = false) {
   if (!reset && main.querySelector(".nats-panel")) return;
   natsLeave();
   main.innerHTML = `<div class="scroll"><div class="nats-panel">
@@ -123,7 +125,7 @@ function renderNATS(main, reset = false) {
     <p class="ns-hint">${__("Lists the streams once, without signing in or keeping a connection.")}</p>
     <div class="nats-result" aria-live="polite"></div></details></div></div>`;
   const bench = main.querySelector(".ns-workbench");
-  if (bench) natsWorkspace(bench);
+  if (bench) natsWorkspace(bench, go);
   const form = main.querySelector(".ns-quick form");
   const output = main.querySelector(".ns-quick .nats-result");
   const input = form.querySelector("input");

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
@@ -37,7 +38,22 @@ type Profile struct {
 	CredsText string `json:"-"`
 	Domain    string `json:"domain"`
 	Write     bool   `json:"write"`
+	// Pinned is the certificate the server's own container holds: that very one is trusted, whoever
+	// signed it and whatever names it has.
+	Pinned *x509.Certificate `json:"-"`
+	// Via reaches a server whose port is not published here.
+	Via *Via `json:"-"`
 }
+
+// Via is the way to a server that this computer cannot reach by itself. Host is a loopback address then.
+type Via struct {
+	Address string // what the server is called on screen
+	Connect func() (net.Conn, error)
+	Close   func() // called once the session it is used by has ended; Open's failure leaves it open
+}
+
+// Dial makes it a nats.CustomDialer.
+func (v *Via) Dial(string, string) (net.Conn, error) { return v.Connect() }
 
 type Connection struct {
 	Account  string `json:"account"`
@@ -94,6 +110,7 @@ type session struct {
 	nc       *nats.Conn
 	dial     func() (*nats.Conn, error)
 	critical *sync.Mutex
+	via      *Via
 	jet      js.JetStream
 	prefix   string
 	busy     atomic.Bool
@@ -123,7 +140,17 @@ func options(p Profile) (string, []nats.Option, error) {
 	}
 	opts := []nats.Option{nats.Name("Rihtim NATS Studio"), nats.NoReconnect(), nats.IgnoreDiscoveredServers(), nats.Timeout(3 * time.Second)}
 	if p.TLS {
-		opts = append(opts, nats.Secure(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: p.Host}))
+		conf := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: p.Host}
+		if p.Pinned != nil {
+			conf.InsecureSkipVerify = true // VerifyConnection is stricter: one certificate, on every handshake
+			conf.VerifyConnection = func(cs tls.ConnectionState) error {
+				if len(cs.PeerCertificates) == 0 || !cs.PeerCertificates[0].Equal(p.Pinned) {
+					return errors.New("not the server's certificate")
+				}
+				return nil
+			}
+		}
+		opts = append(opts, nats.Secure(conf))
 		if p.First {
 			opts = append(opts, nats.TLSHandshakeFirst())
 		}
@@ -133,6 +160,9 @@ func options(p Profile) (string, []nats.Option, error) {
 		if p.Cert != "" {
 			opts = append(opts, nats.ClientCert(p.Cert, p.Key))
 		}
+	}
+	if p.Via != nil {
+		opts = append(opts, nats.SetCustomDialer(p.Via))
 	}
 	modes := 0
 	if p.User != "" {
@@ -176,6 +206,7 @@ func (m *Manager) closeLocked(id string) {
 
 func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	addr, opts, err := options(p)
+	dialed := addr
 	if err != nil {
 		return Connection{}, err
 	}
@@ -183,7 +214,10 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 	m.closeLocked("")
 	epoch := m.epoch
 	m.mu.Unlock()
-	s := &session{prefix: "$JS.API.", critical: &m.critical}
+	s := &session{prefix: "$JS.API.", critical: &m.critical, via: p.Via}
+	if p.Via != nil {
+		addr = p.Via.Address
+	}
 	opts = append(opts, nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) {
 		if errors.Is(e, nats.ErrPermissionViolation) {
 			s.denied.Add(1)
@@ -195,7 +229,7 @@ func (m *Manager) Open(parent context.Context, p Profile) (Connection, error) {
 			s.slow.Add(1)
 		}
 	}))
-	s.dial = func() (*nats.Conn, error) { return nats.Connect("nats://"+addr, opts...) }
+	s.dial = func() (*nats.Conn, error) { return nats.Connect("nats://"+dialed, opts...) }
 	nc, err := s.dial()
 	if err != nil {
 		if errors.Is(err, nats.ErrAuthorization) || errors.Is(err, nats.ErrAuthExpired) || errors.Is(err, nats.ErrAuthRevoked) {

@@ -124,9 +124,10 @@ function nsRows(rows, single) {
   }).join("")}</div>`;
 }
 
-function natsWorkspace(root) {
+function natsWorkspace(root, go = false) {
   // target: the container the server runs in, where it is known (panels.js shows the studio on its page).
-  const model = nsActive = { conn: null, busy: false, target: "" };
+  // found: its login was found, so it can be connected to again without asking.
+  const model = nsActive = { conn: null, busy: false, target: go.id || "", found: false };
   const again = () => renderNATS(root.closest(".ns-pane") || $("#main"), true);
   const current = () => nsActive === model && root.isConnected;
   const ask = (name, label, value = "", type = "text", extra = "") =>
@@ -194,9 +195,12 @@ function natsWorkspace(root) {
   }
   field("login").onchange=()=>{for(const k of ["user","password","token","creds"])field(k).value="";sync();};
   let candidates = [], container = null, touched = false;
-  // A container's login is looked for in its workspace by the backend (NATSOpenFound). It never comes here.
+  // The backend connects to a container (NATSOpenIn): at its own address, published here or not, with a
+  // login it looks for in its workspace. Neither comes here.
   function pick(candidate) {
     container = candidate;
+    // A port that is not published is no address of this computer to show or to save.
+    for (const el of [wrap("host"),wrap("port"),root.querySelector("[data-ns-save]")]) el.hidden = !!candidate && !candidate.port;
     const found = field("login").querySelector('[value="found"]');
     found.hidden = found.disabled = !candidate;
     if (candidate) field("login").value = "found";
@@ -204,7 +208,7 @@ function natsWorkspace(root) {
   }
   function choices(chosen) {
     const chip=(id,label,title)=>`<button type="button" class="chip ${id===chosen?"on":""}" data-ns-end="${id}" title="${esc(title)}">${esc(label)}</button>`;
-    ends.innerHTML=(candidates.length?`<div class="ns-end"><span class="ns-label">${__("Found in Docker")}</span><div>`+candidates.map((p,i)=>chip("d"+i,`${p.name} :${p.port}`,"127.0.0.1:"+p.port)).join("")+"</div></div>":"")+
+    ends.innerHTML=(candidates.length?`<div class="ns-end"><span class="ns-label">${__("Found in Docker")}</span><div>`+candidates.map((p,i)=>chip("d"+i,p.port?`${p.name} :${p.port}`:p.name,p.port?"127.0.0.1:"+p.port:__("Its port is not published: Rıhtım reaches it over its Docker network."))).join("")+chip("other",__("Another address"),__("Enter a host and port"))+"</div></div>":"")+
       (profiles.length?`<div class="ns-end"><span class="ns-label">${__("Saved endpoints")}</span><div>`+profiles.map((p,i)=>{
         const name=`${p.host}:${p.port}${p.domain?" / "+p.domain:""}${p.tls?" TLS":""}`;
         return `<span class="ns-saved">${chip("p"+i,name,name)}<button type="button" class="icon-btn" data-ns-forget="${i}" title="${__("Forget")}" aria-label="${__("Forget")} ${esc(name)}">×</button></span>`;
@@ -216,12 +220,22 @@ function natsWorkspace(root) {
     if(forget)return save(profiles.filter((_,i)=>i!==Number(forget.dataset.nsForget)));
     if(!end)return;
     touched=true;
-    choose(end.dataset.nsEnd);
+    const key=end.dataset.nsEnd;
+    if (key==="other") {
+      form.reset();
+      pick(null);
+      sync();
+      choices(key);
+      return field("host").focus();
+    }
+    choose(key);
+    // A server in Docker is connected to at once, to read. A saved endpoint may need a login.
+    if (container) return connect();
     form.querySelector('[type="submit"]').focus();
   };
   function choose(key) {
     const i=Number(key.slice(1));
-    const p=key[0]==="p"?profiles[i]:{host:"127.0.0.1",port:candidates[i].port};
+    const p=key[0]==="p"?profiles[i]:{host:"127.0.0.1",port:candidates[i].port||4222};
     form.reset();
     for (const k of ["host","port","domain"]) field(k).value = p[k] || "";
     for (const k of ["tls","first"]) field(k).checked = !!p[k];
@@ -232,14 +246,30 @@ function natsWorkspace(root) {
   choices();
   sync();
   form.addEventListener("input", () => { touched = true; });
-  api().NATSCandidates().then(list => {
+  const say=text=>{content.innerHTML=`<p class="note">${esc(text)}</p>`;};
+  const waiting=on=>{
+    form.hidden=on;
+    root.classList.toggle("ns-connected",on);
+    if (on) content.innerHTML=loadingNote(__("Connecting…"));
+  };
+  if (go) { model.busy=true; waiting(true); }
+  api().NATSCandidates().catch(() => []).then(list => {
     if (!current()) return;
+    if (go) { model.busy=false; waiting(false); content.replaceChildren(); }
     candidates = list || [];
-    // The workspace's own server is ready to connect to, unless the developer is at another already.
-    const own = candidates.filter(c => c.workspace);
-    if (own.length === 1 && !touched && !model.busy) choose("d" + candidates.indexOf(own[0]));
-    else choices();
-  }).catch(() => {});
+    // The one that is meant: asked for, else the workspace's only one, else the only one there is.
+    // Between several nothing is guessed, and nothing is changed where the developer is typing already.
+    const own = candidates.filter(c => c.workspace), few = own.length ? own : candidates;
+    const meant = go.id ? candidates.find(c => c.id && (c.id.startsWith(go.id) || go.id.startsWith(c.id))) : few.length === 1 ? few[0] : null;
+    if (meant && !touched && !model.busy) {
+      choose("d" + candidates.indexOf(meant));
+      field("write").checked = !!go.write;
+      if (go) return connect();
+    } else choices();
+    if (go) say(go.id ? __("This server cannot be reached: it stopped, or its Docker is on another computer. Start it, or enter its address.")
+      : few.length > 1 ? __("More than one NATS is running. Choose the one to open.")
+      : __("No running NATS was found in Docker. Start it, or enter its address."));
+  });
   function save(list,chosen) {
     try { localStorage.setItem(profileKey, JSON.stringify(list)); profiles = list; choices(chosen); }
     catch { problem(__("Could not save endpoint.")); }
@@ -251,27 +281,25 @@ function natsWorkspace(root) {
     content.replaceChildren();
     save([p, ...profiles.filter(x => JSON.stringify(x)!==JSON.stringify(p))].slice(0,32),"p0");
   };
-  form.onsubmit = async ev => {
-    ev.preventDefault();
+  form.onsubmit = ev => { ev.preventDefault(); return connect(); };
+  async function connect() {
     if (model.busy) return;
-    const p=profile(), found=field("login").value==="found"?container:null;
-    if (!p.tls && !loopback(p.host)) { sync(); field("tls").focus(); return; }
+    const p=profile(), within=container, found=!!within&&field("login").value==="found";
+    if (!within && !p.tls && !loopback(p.host)) { sync(); field("tls").focus(); return; }
     model.busy=true;
-    form.hidden=true;
-    root.classList.add("ns-connected");
-    content.innerHTML=loadingNote(__("Connecting…"));
+    waiting(true);
     try {
-      const conn=found?await api().NATSOpenFound(found.id,p):await api().NATSOpen(p);
+      const conn=within?await api().NATSOpenIn(within.id,found,p):await api().NATSOpen(p);
       if (!current()) { await api().NATSClose(conn.id); return; }
       model.conn=conn;
-      model.target=(found||loopback(p.host)&&candidates.find(c=>c.port===p.port))?.id||"";
+      model.found=found;
+      model.target=(within||loopback(p.host)&&candidates.find(c=>c.port===p.port))?.id||"";
       form.reset();
       connected(conn);
       if (typeof natsMoved === "function") natsMoved();
     } catch (e) {
       if (current()) {
-        form.hidden=false;
-        root.classList.remove("ns-connected");
+        waiting(false);
         if (found && nsCode(e)==="auth") {
           field("login").value="user";
           sync();
@@ -280,7 +308,7 @@ function natsWorkspace(root) {
         } else problem(natsProblem(e));
       }
     } finally { if (!model.conn) model.busy=false; }
-  };
+  }
 
   function connected(conn) {
     const groups=nsCatalog();
@@ -292,7 +320,7 @@ function natsWorkspace(root) {
       <details class="ns-about"><summary>${__("Connection details")}</summary><dl class="kv">
         <dt>${__("Server")}</dt><dd>${esc(conn.name)} v${esc(conn.version)}</dd><dt>${__("Server ID")}</dt><dd>${esc(conn.serverID)}</dd>
         <dt>${__("Cluster")}</dt><dd>${esc(conn.cluster || "—")}</dd><dt>${__("JetStream domain")}</dt><dd>${esc(conn.domain || __("Default"))}</dd></dl></details>
-      <span class="ns-gap"></span><button class="btn" data-ns-close>${__("Disconnect")}</button></div>
+      <span class="ns-gap"></span>${model.found&&!conn.write?`<button class="btn" data-ns-write title="${__("Connects again, with changes allowed until you disconnect.")}">${__("Allow changes")}</button>`:""}<button class="btn" data-ns-close>${__("Disconnect")}</button></div>
       <div class="tabs ns-tabs" role="tablist">${groups.map(([title],i)=>`<button type="button" class="tab" role="tab" data-ns-tab="${i}">${title}</button>`).join("")}</div></div>
       <div class="ns-split"><nav class="ns-ops" aria-label="${__("Operations")}"></nav>
       <div class="ns-work"><div class="ns-op"></div><div class="ns-feedback" aria-live="polite"></div></div></div>
@@ -302,6 +330,8 @@ function natsWorkspace(root) {
     const about=content.querySelector(".ns-about");
     content.onclick=e=>{if(!about.contains(e.target))about.open=false;};
     content.querySelector("[data-ns-close]").onclick=again;
+    const arm=content.querySelector("[data-ns-write]");
+    if (arm) arm.onclick=()=>renderNATS(root.closest(".ns-pane")||$("#main"),true,{id:model.target,write:true});
     const labels={
       server:__("Server name"),peerID:__("Peer ID"),
       stream:__("Stream"),bucket:__("Bucket"),consumer:__("Consumer"),object:__("Object"),key:__("Key"),subject:__("Subject"),until:__("Until (UTC)"),

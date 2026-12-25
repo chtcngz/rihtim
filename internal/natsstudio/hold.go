@@ -253,13 +253,20 @@ func (m *Manager) Shutdown(limit time.Duration) {
 func (s *session) disconnect() {
 	s.cancel()
 	if s.critical.TryLock() {
-		s.nc.Close()
+		s.leave()
 		s.critical.Unlock()
 		return
 	}
 	go func(lock *sync.Mutex) {
 		lock.Lock()
 		defer lock.Unlock()
-		s.nc.Close()
+		s.leave()
 	}(s.critical)
+}
+
+func (s *session) leave() {
+	s.nc.Close()
+	if s.via != nil && s.via.Close != nil {
+		go s.via.Close() // the engine takes seconds to remove a helper
+	}
 }
