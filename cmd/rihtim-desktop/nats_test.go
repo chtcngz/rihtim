@@ -25,8 +25,10 @@ func TestNATSCandidates(t *testing.T) {
 	got := natsCandidates([]docker.Container{
 		{Name: "old", State: "exited", Ports: ports},
 		{ID: "c1", Project: "dev", Name: "broker", State: "running", Ports: ports},
+		{ID: "c2", Name: "inner", Image: "nats:2", State: "running"},
+		{ID: "c3", Name: "web", Image: "nginx", State: "running"},
 	}, "dev")
-	if len(got) != 1 || got[0].Port != 5244 || got[0].Name != "dev / broker" || got[0].ID != "c1" || !got[0].Workspace {
+	if len(got) != 2 || got[1] != (NATSCandidate{Name: "inner", ID: "c2"}) || got[0].Port != 5244 || got[0].Name != "dev / broker" || got[0].ID != "c1" || !got[0].Workspace {
 		t.Fatal(got)
 	}
 }
@@ -54,9 +56,36 @@ func TestNATSSaveNew(t *testing.T) {
 // A port on a remote engine is not on this computer. Offering it as 127.0.0.1
 // could lead to another server that happens to listen there.
 func TestNATSCandidatesOnlyOfThisComputer(t *testing.T) {
-	a, _ := engineApp(t, nil)
+	a, asked := engineApp(t, map[string]reply{"GET /containers/json": {200, `[{"Id":"c1","Names":["/bus"],"Image":"nats:2","State":"running"}]`}})
+	if got := a.NATSCandidates(); len(got) != 1 || got[0].ID != "c1" {
+		t.Fatal("this computer's engine over TCP", got, asked())
+	}
+	c, err := a.contexts.Upsert(docker.DockerContext{Name: "far", Host: "tcp://192.0.2.1:2375", Type: docker.ContextTCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.contexts.Switch(c.ID); err != nil {
+		t.Fatal(err)
+	}
 	if got := a.NATSCandidates(); got != nil {
 		t.Fatal("offered ports of a remote engine", got)
+	}
+	if _, err := a.NATSOpenIn("c1", true, natsstudio.Profile{}); err == nil || err.Error() != "changed" {
+		t.Fatal("opened on a remote engine", err)
+	}
+}
+
+// Nothing is sent where the container is not the one that was shown, or has stopped.
+func TestNATSOpenInChanged(t *testing.T) {
+	for name, body := range map[string]string{
+		"gone":    `[]`,
+		"stopped": `[{"Id":"c1","Names":["/bus"],"Image":"nats:2","State":"exited"}]`,
+		"another": `[{"Id":"c12","Names":["/bus"],"Image":"nats:2","State":"running"}]`,
+	} {
+		a, _ := engineApp(t, map[string]reply{"GET /containers/json": {200, body}})
+		if _, err := a.NATSOpenIn("c1", true, natsstudio.Profile{}); err == nil || err.Error() != "changed" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

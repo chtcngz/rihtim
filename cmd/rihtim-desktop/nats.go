@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,20 +12,29 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// NATSCandidate is a NATS server that runs in a container.
 type NATSCandidate struct {
 	Name string `json:"name"`
-	Port int    `json:"port"`
-	// ID names the container to NATSOpenFound; Workspace: it is the open workspace's.
+	// Port is the one it is published on here, 0: none. NATSOpenIn reaches it either way.
+	Port int `json:"port"`
+	// ID names the container to NATSOpenIn; Workspace: it is the open workspace's.
 	ID        string `json:"id"`
 	Workspace bool   `json:"workspace"`
 }
 
+// NATSCandidates asks the engine, not the last snapshot: a server that just started is there.
 func (a *App) NATSCandidates() []NATSCandidate {
 	cl := a.contexts.ActiveClient()
-	if cl == nil || a.contexts.Active().Type != docker.ContextLocal || cl.HostAddress() != "localhost" {
+	if cl == nil || !cl.IsLocal() {
 		return nil
 	}
-	return natsCandidates(a.collector.Latest().Containers, a.projectName())
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	list, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"status": {"running"}})
+	if err != nil {
+		return nil
+	}
+	return natsCandidates(list, a.projectName())
 }
 
 // projectName is the compose project of the open workspace; "" with none.
@@ -44,50 +52,79 @@ func (a *App) projectName() string {
 
 func natsCandidates(containers []docker.Container, project string) []NATSCandidate {
 	var list []NATSCandidate
-	seen := map[int]bool{}
 	for _, c := range containers {
-		if c.State != "running" {
+		if c.State != "running" || !explorer.IsNATS(explorer.TargetOfListed(c)) {
 			continue
 		}
-		for _, p := range c.Ports {
-			if p.Private != 4222 || p.Protocol != "tcp" || p.Public < 1 || seen[p.Public] || (p.Host != "" && p.Host != "0.0.0.0" && p.Host != "127.0.0.1") {
-				continue
-			}
-			seen[p.Public] = true
-			list = append(list, NATSCandidate{strings.Trim(c.Project+" / "+c.Name, " /"), p.Public, c.ID, project != "" && c.Project == project})
-		}
+		list = append(list, NATSCandidate{strings.Trim(c.Project+" / "+c.Name, " /"), natsPublished(c, 4222), c.ID, project != "" && c.Project == project})
 	}
 	return list
+}
+
+// natsPublished is the port a container's own is published on at this computer's loopback; 0: none.
+func natsPublished(c docker.Container, port int) int {
+	for _, p := range c.Ports {
+		if p.Private == port && p.Protocol == "tcp" && p.Public > 0 && (p.Host == "" || p.Host == "0.0.0.0" || p.Host == "127.0.0.1") {
+			return p.Public
+		}
+	}
+	return 0
 }
 
 func (a *App) NATSOpen(p natsstudio.Profile) (natsstudio.Connection, error) {
 	return a.natsStudio.Open(a.ctx, p)
 }
 
-// NATSOpenFound connects to a container's published port with the login its workspace holds. The
-// engine is asked now whether the port is that container's, so that no login goes anywhere else.
-// "auth": none of them works, and the developer has to type one.
-func (a *App) NATSOpenFound(containerID string, p natsstudio.Profile) (natsstudio.Connection, error) {
+// NATSOpenIn connects to the server in a container, at the address the engine and the server's own
+// settings give now, so that no login goes anywhere else. found: with the login its workspace holds
+// ("auth": none of them works, and the developer has to type one), else with the one in p.
+func (a *App) NATSOpenIn(containerID string, found bool, p natsstudio.Profile) (natsstudio.Connection, error) {
 	var zero natsstudio.Connection
 	cl := a.contexts.ActiveClient()
-	if cl == nil || containerID == "" || p.Host != "127.0.0.1" || a.contexts.Active().Type != docker.ContextLocal || cl.HostAddress() != "localhost" {
+	if cl == nil || containerID == "" || !cl.IsLocal() {
 		return zero, errors.New("changed")
 	}
-	ctx, cancel := a.withTimeout(10 * time.Second)
+	ctx, cancel := a.withTimeout(time.Minute) // the helper's image may have to be loaded first
 	defer cancel()
 	now, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"id": {containerID}})
 	if err != nil {
 		return zero, errors.New("connection")
 	}
-	if !slices.ContainsFunc(natsCandidates(now, ""), func(c NATSCandidate) bool { return c.ID == containerID && c.Port == p.Port }) {
+	if len(now) != 1 || now[0].ID != containerID || now[0].State != "running" {
 		return zero, errors.New("changed")
 	}
 	t, err := cl.ContainerDetailsAPI(ctx, containerID)
 	if err != nil {
 		return zero, errors.New("connection")
 	}
-	return natsOpenFound(p, containerID, explorer.LoadWorkspace(ctx, cl, t).NATSLogins(), &a.natsRefusals,
-		func(p natsstudio.Profile) (natsstudio.Connection, error) { return a.natsStudio.Open(a.ctx, p) })
+	w := explorer.LoadWorkspace(ctx, cl, t)
+	server := w.NATSServer()
+	p.Host, p.Port = "127.0.0.1", natsPublished(now[0], server.Port)
+	if !p.TLS {
+		p.TLS, p.First, p.Pinned = server.TLS, server.First, server.Cert
+	}
+	if p.Port == 0 {
+		if a.explorers == nil {
+			return zero, errors.New("connection")
+		}
+		way, err := a.explorers.Forward(ctx, cl, t, server.Port)
+		if err != nil {
+			runtime.LogErrorf(a.ctx, "NATS Studio: no way to %s: %v", t.Name, err)
+			return zero, errors.New("unreachable")
+		}
+		p.Port, p.Via = server.Port, &natsstudio.Via{Address: way.Address, Connect: way.Connect, Close: way.Close}
+	}
+	open := func(p natsstudio.Profile) (natsstudio.Connection, error) { return a.natsStudio.Open(a.ctx, p) }
+	var conn natsstudio.Connection
+	if found {
+		conn, err = natsOpenFound(p, containerID, w.NATSLogins(), &a.natsRefusals, open)
+	} else {
+		conn, err = open(p)
+	}
+	if err != nil && p.Via != nil {
+		go p.Via.Close()
+	}
+	return conn, err
 }
 
 // natsOpenFound tries the logins found, then none: a server with a no_auth_user lets anyone in, with

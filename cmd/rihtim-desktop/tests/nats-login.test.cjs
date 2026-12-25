@@ -1,5 +1,6 @@
 // Run with node --test cmd/rihtim-desktop/tests/nats-login.test.cjs
-// NATS Studio signs in with the login the backend finds in the workspace, and asks only where none works.
+// NATS Studio connects by itself, with the address and login the backend finds, and asks only where that
+// does not work or several servers run.
 // Needs a Chromium browser (NATS_BROWSER), like nats-ui.test.cjs.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -17,7 +18,7 @@ test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, a
     const bridge = {
       NATSCandidates: () => late ? new Promise(r => late = () => r(list)) : Promise.resolve(list),
       NATSOpen: async p => { calls.push(["typed", p]); throw Error("auth"); },
-      NATSOpenFound: async (id, p) => { calls.push(["found", id, p]); if (answer) throw Error(answer); return {id:"1", address:"127.0.0.1:4222", account:"A"}; },
+      NATSOpenIn: async (id, found, p) => { calls.push([found ? "found" : "in", id, p]); if (answer) throw Error(answer); return {id:"1", address:"127.0.0.1:4222", account:"A", write:p.write}; },
       NATSRun: async () => ({text:"{}"}), NATSClose: async () => {},
     };
     const api = () => bridge;
@@ -38,7 +39,7 @@ test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, a
       expect(calls.at(-1)[0] === "found" && calls.at(-1)[1] === "n1" && !calls.at(-1)[2].user && !calls.at(-1)[2].write, "found login used");
       expect(f.elements.login.value === "user" && f.elements.user === document.activeElement && /Enter it here/.test($(".ns-content").textContent), "asked where none works");
       f.elements.user.value = "u"; f.elements.password.value = "p"; f.requestSubmit(); await wait();
-      expect(calls.at(-1)[0] === "typed" && calls.at(-1)[1].user === "u", "typed login used");
+      expect(calls.at(-1)[0] === "in" && calls.at(-1)[1] === "n1" && calls.at(-1)[2].user === "u", "typed login used, for the same server");
 
       // Another problem is told as it is.
       answer = "connection";
@@ -62,7 +63,53 @@ test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, a
       f = await open();
       expect(f.elements.login.value === "" && !$(".ns-end .on"), "guessed between two");
 
-      list = [list[1]]; answer = "";
+      // Opened to connect (panels.js): nothing is asked where one server is meant.
+      const go = async (to = true) => { calls.length = 0; renderNATS($("#main"), true, to); expect(!$(".ns-connect").offsetParent, "the form flashed"); await wait(); return $(".ns-connect"); };
+      const found = id => calls.length === 1 && calls[0][0] === "found" && calls[0][1] === id && !calls[0][2].write;
+      answer = "";
+      f = await go();
+      expect(!calls.length && f.offsetParent && /More than one/.test($(".ns-content").textContent), "several: asked which");
+      $('[data-ns-end="d0"]').click(); await wait();
+      expect(found("n0") && $(".ns-top"), "a server in Docker is connected to by one click");
+      await go({id: "n1"});
+      expect(found("n1") && $(".ns-top") && nsActive.target === "n1", "the server asked for");
+      list = [{name:"other",port:4300,id:"n0"},{name:"shop / nats",port:0,id:"n1",workspace:true}];
+      await go();
+      expect(found("n1") && $(".ns-top"), "the workspace's own, its port not published");
+
+      // Changes are allowed by a click of their own; disconnected, nothing connects by itself.
+      calls.length = 0;
+      $("[data-ns-write]").click(); await wait();
+      expect(calls.length === 1 && calls[0][0] === "found" && calls[0][1] === "n1" && calls[0][2].write && $(".ns-armed") && !$("[data-ns-write]"), "changes allowed");
+      calls.length = 0;
+      $("[data-ns-close]").click(); await wait();
+      f = $(".ns-connect");
+      expect(!calls.length && f.offsetParent && f.elements.login.value === "found" && !f.elements.write.checked, "connected again by itself");
+      expect(!f.elements.host.offsetParent && !$("[data-ns-save]").offsetParent, "an address that is not one");
+      $('[data-ns-end="other"]').click();
+      expect(!calls.length && f.elements.host === document.activeElement && f.elements.port.offsetParent && f.elements.login.value === "" && $("[data-ns-save]").offsetParent, "another address");
+
+      // What did not work is told, with the form.
+      for (const [error, text] of [["auth", /Enter it here/], ["unreachable", /not published/], ["connection", /Could not connect/]]) {
+        answer = error;
+        f = await go();
+        expect(found("n1") && f.offsetParent && text.test($(".ns-content").textContent), "told: " + error);
+      }
+      answer = "";
+      f = await go({id: "gone"});
+      expect(!calls.length && f.offsetParent && /cannot be reached/.test($(".ns-content").textContent), "a server that stopped");
+      list = [{name:"alone",port:4222,id:"n9"}];
+      await go();
+      expect(found("n9"), "the only one there is");
+      for (const none of [() => Promise.resolve(null), () => Promise.reject(Error("x"))]) {
+        const before = bridge.NATSCandidates;
+        bridge.NATSCandidates = none;
+        f = await go();
+        bridge.NATSCandidates = before;
+        expect(!calls.length && f.offsetParent && /No running NATS/.test($(".ns-content").textContent), "none runs");
+      }
+      list = [{name:"shop / nats",port:4222,id:"n1",workspace:true}];
+
       f = await open(); f.requestSubmit(); await wait();
       expect($(".ns-top"), "connected");
       return "LOGIN_OK";

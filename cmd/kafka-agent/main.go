@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/fault"
+	"github.com/chtcngz/rihtim/internal/forward"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
@@ -87,6 +88,14 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	// And the way to a NATS whose port is not published (internal/explorer, Forward).
+	if len(os.Args) == 3 && os.Args[1] == "forward" {
+		ln, err := net.Listen("tcp", ":8080")
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Fatal(forward.Serve(ln, os.Getenv("RIHTIM_TOKEN"), os.Args[2]))
 	}
 	opts, err := options()
 	if err != nil {

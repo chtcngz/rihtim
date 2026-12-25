@@ -74,6 +74,60 @@ jetstream {store_dir:"/tmp/store"}
 	}
 }
 
+// A server whose certificate no authority signed for this address, on a port this computer reaches only
+// through Via: its own certificate alone is trusted, and the way is closed with the session.
+func TestPinnedCertificateVia(t *testing.T) {
+	dir := t.TempDir()
+	issue := func() (*x509.Certificate, []byte) {
+		pub, key, e := ed25519.GenerateKey(rand.Reader)
+		if e != nil {
+			t.Fatal(e)
+		}
+		cert := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "nats"}, DNSNames: []string{"nats"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		der, e := x509.CreateCertificate(rand.Reader, cert, cert, pub, key)
+		if e != nil {
+			t.Fatal(e)
+		}
+		raw, _ := x509.MarshalPKCS8PrivateKey(key)
+		cert, _ = x509.ParseCertificate(der)
+		return cert, append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw})...)
+	}
+	own, both := issue()
+	other, _ := issue()
+	if e := os.WriteFile(filepath.Join(dir, "s.pem"), both, 0600); e != nil {
+		t.Fatal(e)
+	}
+	port := testServer(t, []string{"-v", dir + ":/test:ro"}, []string{"--tls", "--tlscert=/test/s.pem", "--tlskey=/test/s.pem"})
+	closed := make(chan bool, 2)
+	via := &Via{Address: "shop-nats-1:4222", Close: func() { closed <- true }, Connect: func() (net.Conn, error) {
+		return net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	}}
+	var m Manager
+	defer m.Close("")
+	p := Profile{Host: "127.0.0.1", Port: 1, TLS: true, Pinned: other, Via: via}
+	if _, e := m.Open(context.Background(), p); e == nil {
+		t.Fatal("another certificate was trusted")
+	}
+	p.Pinned = nil
+	if _, e := m.Open(context.Background(), p); e == nil {
+		t.Fatal("a certificate for another name was trusted")
+	}
+	p.Pinned = own
+	c, e := m.Open(context.Background(), p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if c.Address != "shop-nats-1:4222" || len(closed) != 0 {
+		t.Fatal(c.Address, len(closed))
+	}
+	m.Close(c.ID)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the way was left open")
+	}
+}
+
 // An operator-mode server with accounts and a user signed in the test.
 func TestCredentialsFile(t *testing.T) {
 	pair := func(create func() (nkeys.KeyPair, error)) (nkeys.KeyPair, string) {

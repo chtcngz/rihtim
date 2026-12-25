@@ -180,13 +180,18 @@ func natsText(m map[string]any, names ...string) string {
 	return ""
 }
 
+// natsConfig reads a server's configuration file.
+func natsConfig(file string, env map[string]string, read func(string) string) map[string]any {
+	file = path.Join("/", file)
+	p := &natsConf{s: read(file), dir: path.Dir(file), env: env, read: read}
+	return p.fields(map[string]any{}, false, 0)
+}
+
 // natsConfigLogins are the logins of a server's configuration file: its own users, then those of
 // its accounts. A user with narrowed permissions comes after the others. The system account's are
 // left out: it sees no application's data, and is for the developer to choose.
 func natsConfigLogins(file string, env map[string]string, read func(string) string) []Credential {
-	file = path.Join("/", file)
-	p := &natsConf{s: read(file), dir: path.Dir(file), env: env, read: read}
-	conf := p.fields(map[string]any{}, false, 0)
+	conf := natsConfig(file, env, read)
 	var full, narrow []Credential
 	users := func(v any) {
 		list, _ := v.([]any)

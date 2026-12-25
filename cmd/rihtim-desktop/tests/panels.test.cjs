@@ -153,6 +153,38 @@ test("Traefik Studio is on the gateway's page, NATS Studio on its server's once 
   assert.equal(s.run("panelList().length"), 0);
 });
 
+test("A NATS service opens NATS Studio connected to it, and again after the tray", async () => {
+  const s = screen({ services: [...SERVICES(), service("nats", "ffff6666"), service("bus", "eeee7777")] });
+  s.run(`var rendered = []; openPane = (id, el) => (PN.panes[id] = el);
+    document.createElement = () => ({ remove() {} });
+    renderNATS = (el, reset, go) => { rendered.push(go || false); nsActive = { conn: null, busy: !!go, target: go && go.id || "", found: false }; natsMoved(); };`);
+  const rendered = () => JSON.parse(s.run("JSON.stringify(rendered.splice(0))"));
+  const button = s.run('explorerButton({ id: "ffff6666", state: "running", explorerType: "nats" }, "btn")');
+  assert.match(button, /tool-nats" data-xp-open="ffff6666" data-xp-nats="1".*Open NATS Studio/);
+  s.select("nats");
+  await s.run('openTool("ffff6666", "nats")');
+  assert.deepEqual(rendered(), [{ id: "ffff6666" }]);
+  assert.deepEqual(s.seen(), ["service", "nats", "nats"], "on its page from the start");
+  await s.run('openNATS("ffff6666")');
+  assert.deepEqual(rendered(), [], "it is being connected to already");
+  s.run('nsActive = { conn: null, busy: false, target: "ffff6666" }');
+  assert.deepEqual(s.seen(), ["service", "nats", "nats"], "the form stays where it was opened");
+  s.run('nsActive = { conn: { id: "1", address: "a" }, busy: true, target: "ffff6666", found: true }');
+  await s.run("openNATS()");
+  assert.deepEqual(rendered(), [], "connected, it is only shown");
+
+  s.run("natsHide()");
+  assert.deepEqual(rendered(), [false], "the tray keeps no connection");
+  s.run("natsShow(); natsShow()");
+  assert.deepEqual(rendered(), [{ id: "ffff6666" }], "connected again, once");
+  s.run('nsActive = { conn: { id: "1", address: "a" }, target: "ffff6666", found: false }; natsHide(); natsShow()');
+  assert.deepEqual(rendered(), [false], "a login that was typed is not kept");
+
+  s.run('nsActive = { conn: { id: "1", address: "a" }, busy: true, target: "ffff6666", found: true }');
+  await s.run('openNATS("eeee7777")');
+  assert.deepEqual(rendered(), [{ id: "eeee7777" }], "another server takes its place");
+});
+
 test("Escape stays with a dialog, a panel that used it, and NATS Studio's forms", async () => {
   const s = screen();
   await s.open("p", "postgres", "aaaa1111");

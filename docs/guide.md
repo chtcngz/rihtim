@@ -135,12 +135,15 @@ Docker Desktop is not required on Linux — standard Docker Engine (including ro
 
 ## NATS Studio
 
-Open **Extensions → NATS Studio**. The panel uses an in-process Go client. It starts no helper container and does no background polling. The quick local read connects to loopback once. Connected, the panel stays [open behind other screens](#open-panels) with its one connection, until you close it, disconnect, hide the window to the tray, or switch workspace or Docker context. Reconnect explicitly after a network failure.
+Press **Open NATS Studio** on a NATS service's page (or its container's), or open **Extensions → NATS Studio**. It connects by itself, to read. The panel uses an in-process Go client and does no background polling. It starts a small helper container only for a server whose port is not published, and removes it when you disconnect. The quick local read connects to loopback once. Connected, the panel stays [open behind other screens](#open-panels) with its one connection, until you close it, disconnect, hide the window to the tray, or switch workspace or Docker context. Back from the tray, it connects again by itself, read-only, unless you had typed the login. Reconnect explicitly after a network failure.
 
 ### Connect
 
-- Select a port found in Docker or enter a host and port. Docker suggestions are candidates based on container port 4222. Check the server ID, cluster, domain and account after connecting. An unexposed container port is unreachable from the desktop client.
-- For a server found in Docker, **Found in the workspace** looks for its login: see [Logins found in the workspace](#logins-found-in-the-workspace). The open workspace's own server is chosen for you. You type a login only when none works.
+- **Nothing to fill in for a server in Docker.** Opened from a service, Studio connects to that server. Opened from Extensions, it connects to the workspace's only NATS, or to the only one running. Where several run, click the one you want. The address, port and TLS come from the container and its configuration file. The server's own certificate, read from its container, is the only one trusted then. A container counts as NATS by its image name (`nats`, `nats-server`) or port 4222.
+- **A port that is not published** is reached through a helper container on the server's Docker network. It passes on to that one port, only for this Rıhtım. A container on the host's network, or on none, cannot be reached this way.
+- The form shows when none of this works, after **Disconnect**, and under **Another address**. Client certificates are always given by hand.
+- **Allow changes**, beside Disconnect, connects again with changes allowed.
+- **Found in the workspace** looks for the server's login: see [Logins found in the workspace](#logins-found-in-the-workspace). You type a login only when none works.
 - For a remote host, use TLS. Use the server's DNS name matching its certificate. The CA, client certificate, key and credentials fields accept local file paths. Choose the sign-in method first. Only the fields on screen are sent. Select **TLS handshake first** only for servers that require that handshake mode.
 - Saved endpoints include the host, port, domain and TLS switches. They exclude credentials, file paths and write access. The default API prefix is `$JS.API`. A domain selects `$JS.<domain>.API`.
 - Start with read-only access. Limit the NATS user's server permissions independently. Studio requires an account from `$SYS.REQ.USER.INFO` and **Allow changes in this session** before allowing a write. The server tab requests individual node reports over `$SYS`. Many require a separate system account. No monitoring HTTP port is opened.

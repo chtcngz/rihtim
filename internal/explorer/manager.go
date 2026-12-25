@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,6 +137,7 @@ type Manager struct {
 	sessions map[string]*session // by id
 	proxy    *proxyServer
 	loading  map[string]*sync.Mutex // image -> its load, one at a time
+	forwards map[*Forward]bool      // the ways open to a NATS (nats.go)
 	resolved map[string]string      // image -> the tag loaded in its place (an archive of another tag)
 }
 
@@ -188,7 +191,14 @@ func DefaultDirs() []string {
 
 // Detect names the explorer of a listed container ("": none): docker.SetExplorerDetector.
 func (m *Manager) Detect(c docker.Container) string {
-	return DetectType(m.providers, TargetOfListed(c))
+	t := TargetOfListed(c)
+	if kind := DetectType(m.providers, t); kind != "" {
+		return kind
+	}
+	if IsNATS(t) {
+		return "nats" // NATS Studio, the window's own (natsstudio): no session here
+	}
+	return ""
 }
 
 func toolName(p ExplorerProvider) string {
@@ -657,8 +667,12 @@ func (m *Manager) CloseAll() {
 	for id := range m.sessions {
 		ids = append(ids, id)
 	}
+	forwards := slices.Collect(maps.Keys(m.forwards))
 	m.mu.Unlock()
 	var wg sync.WaitGroup
+	for _, f := range forwards {
+		wg.Go(f.Close) // one being closed already is waited for
+	}
 	for _, id := range ids {
 		wg.Add(1)
 		go func(id string) { defer wg.Done(); m.Close(id) }(id)
