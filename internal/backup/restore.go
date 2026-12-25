@@ -207,18 +207,36 @@ const restoreStage = ".rihtim-restore"
 
 // extractScript unpacks the archive on its input beside the data of the volume at $1 and only then
 // exchanges the two, by renames: an archive that ends early, a full disk, or Docker or Rıhtım going
-// away midway leaves the data as it was. The volume's own folder gets the archive's owner and mode.
+// away midway leaves the data as it was. An exchange that fails is taken back; one that was cut (the
+// machine went off within those renames) leaves the old data in old/, and the next restore puts it back
+// before it begins. The volume's own folder gets the archive's owner and mode.
+//
+// "exchanged" is there once all of the old data is in old/: what is beside the stage is then new.
 const extractScript = `set -e
 cd "$1"
-rm -rf .rihtim-restore
-mkdir -p .rihtim-restore/new .rihtim-restore/old
-trap 'rm -rf .rihtim-restore' EXIT
-tar xzf - -C .rihtim-restore/new
+stage=.rihtim-restore
+putback() {
+	[ -d $stage/old ] || return 0
+	if [ -e $stage/exchanged ]; then
+		find . -mindepth 1 -maxdepth 1 ! -name $stage -exec rm -rf {} + || return 1
+	fi
+	find $stage/old -mindepth 1 -maxdepth 1 -exec mv {} . \; || return 1
+	[ -z "$(ls -A $stage/old)" ]
+}
+putback
+rm -rf $stage
+mkdir -p $stage/new $stage/old
+trap 'if putback; then rm -rf $stage; fi' EXIT
+tar xzf - -C $stage/new
 sync
-find . -mindepth 1 -maxdepth 1 ! -name .rihtim-restore -exec mv {} .rihtim-restore/old/ \;
-find .rihtim-restore/new -mindepth 1 -maxdepth 1 -exec mv {} . \;
-chown "$(stat -c %u:%g .rihtim-restore/new)" .
-chmod "$(stat -c %a .rihtim-restore/new)" .
+find . -mindepth 1 -maxdepth 1 ! -name $stage -exec mv {} $stage/old/ \;
+[ -z "$(find . -mindepth 1 -maxdepth 1 ! -name $stage)" ]
+touch $stage/exchanged
+find $stage/new -mindepth 1 -maxdepth 1 -exec mv {} . \;
+[ -z "$(ls -A $stage/new)" ]
+chown "$(stat -c %u:%g $stage/new)" .
+chmod "$(stat -c %a $stage/new)" .
+mv $stage/old $stage/replaced
 `
 
 // defaultExtractVolume replaces what the volume holds with the archive read from r, in a throwaway

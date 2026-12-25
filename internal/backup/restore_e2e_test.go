@@ -47,6 +47,20 @@ func TestE2EExtractReplacesAllOrNothing(t *testing.T) {
 	if got := sh(to, look); got != before {
 		t.Errorf("a cut restore changed the volume:\n%s\nbefore:\n%s", got, before)
 	}
+	// A restore the machine's end cut within its renames, before and after all of the old data was put
+	// aside: the next one, itself cut here, puts that data back.
+	for where, script := range map[string]string{
+		"putting aside": "mkdir -p .rihtim-restore/new .rihtim-restore/old; echo new >.rihtim-restore/new/f; mv f .rihtim-restore/old/",
+		"moving in":     "mkdir -p .rihtim-restore/new .rihtim-restore/old; mv f .was .rihtim-restore/old/; touch .rihtim-restore/exchanged; echo new >f; echo new >only-new",
+	} {
+		sh(to, script)
+		if err := defaultExtractVolume(ctx, to, bytes.NewReader(archive.Bytes()[:archive.Len()/2])); err == nil {
+			t.Error("half an archive was restored")
+		}
+		if got := sh(to, look); got != before {
+			t.Errorf("cut while %s:\n%s\nbefore:\n%s", where, got, before)
+		}
+	}
 	// One that Docker's end cut left its folder: it is no obstacle, and in no backup.
 	sh(to, "mkdir -p .rihtim-restore/new; echo half >.rihtim-restore/new/f")
 	var again bytes.Buffer
