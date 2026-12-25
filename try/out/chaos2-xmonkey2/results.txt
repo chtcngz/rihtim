@@ -1,3 +1,0 @@
-== xmonkey2
-   seed 20
-FAIL xmonkey2: no answer from the window to: return !window.__clicks

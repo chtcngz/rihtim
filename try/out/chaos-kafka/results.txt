@@ -1,8 +1,0 @@
-== kafka
-   ready in 2.3 s
-   the page in the frame runs and read the cluster: {"type":"kafka-load","cluster":"5L6g3nShT-eMCtK--X86sw"}
-   frame {"w":812,"h":700}
-   (no mouse: Command failed: xdotool mousemove 267 157 click 1)
-   its helper after closing: gone
-PASS kafka
-   script errors in the window: []

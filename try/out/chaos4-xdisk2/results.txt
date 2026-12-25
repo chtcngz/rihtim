@@ -1,9 +1,0 @@
-== xdisk
-   DiskPart successfully assigned the drive letter or mount point.
-   a backup onto a full drive: error Error: write R:\yedek\try-xdisk-my2mclh6_data-20261225-063833.tar.gz.partial: There is not enough space on the disk.; left there: nothing
-   saving rihtim.yaml on the full drive: error Error: write R:\is\rihtim.yaml: There is not enough space on the disk.; it had 156 characters, has 156
-   saving the compose file: error Error: write R:\is\docker-compose.yml: There is not enough space on the disk.
-   files there: .rihtim, docker-compose.yml, rihtim.yaml, .rihtim\config-hashes.json, .rihtim\generated, .rihtim\state, .rihtim\state.json, .rihtim\generated\override.yaml, .rihtim\generated\switch, .rihtim\generated\traefik, .rihtim\state\pinned, .rihtim\state\stopped, .rihtim\generated\switch\switch.sh, .rihtim\generated\traefik\traefik.yml
-   Recreate on a full drive: {"id":"t3","title":"Recreate api","running":false,"error":""}
-   window full: standstill 226 ms, 2 toasts (0 errors), script errors []
-PASS xdisk

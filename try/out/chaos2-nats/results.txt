@@ -1,6 +1,0 @@
-== nats
-   connected, SIPARIS is listed
-   backed up to stream.rnats (2229 B): SIPARIS Read at 2026-12-25 06:22:28 Raw server answer { "sha256": "cf287137c268069f01304535a8b2cbf515887b989e8cee7b1a930e220896c8a6", "snapshot_bytes": 1504, "state": { "messages": 20, "bytes": 1171, "first_seq": 1, "first_ts": "2026-12-25T06:22:22.756114031Z", "last_seq": 20, "last_ts": "2026-12-25
-   restored: 20 messages, the last: siparis 20 İzmir · SIPARIS Read at 2026-12-25 06:22:38 Done. The server confirmed the change. Raw server answer { "type": "io.nats.jetstream.api.v1.stream_info_response", "total": 0, "offset": 0, "limit": 0, "config": { "name": "SIPARIS", "subjects": [ "siparis.>" ], "retention": "limits", "max_consumers": -1, "max_ms
-PASS nats
-   script errors in the window: []
