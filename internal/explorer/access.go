@@ -28,7 +28,13 @@ func (m *Manager) Access(ctx context.Context, eng Engine, containerID string) (T
 		return t, Access{}, fmt.Errorf("%s is not running", t.Name)
 	}
 	kind := DetectType(m.providers, t)
-	t = m.withLogin(ctx, eng, kind, t)
+	if kind == "postgres" {
+		// Not a client's login: it may see less than the server's own user, whom the server lets in from
+		// inside its container without a password.
+		t = withPostgresFiles(ctx, eng, t)
+	} else {
+		t = m.withLogin(ctx, eng, kind, t)
+	}
 	switch kind {
 	case "postgres":
 		c := postgresConn(t, "")

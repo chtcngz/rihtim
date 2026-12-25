@@ -81,7 +81,7 @@ func postgresEnv(t Target, host string) []string {
 }
 
 // postgresConn is the connection, from the official image's settings, then bitnami's. Where the
-// password is not in them, nor in a file they name (withPostgresFiles), datacc's own Connect dialog asks for it.
+// password is not in them, nor in a file they name, nor with its clients (withLogin), datacc's own Connect dialog asks for it.
 func postgresConn(t Target, host string) pgConn {
 	user := envOf(t, "POSTGRES_USER", "POSTGRESQL_USERNAME")
 	password := envOf(t, "POSTGRES_PASSWORD", "POSTGRESQL_PASSWORD")
