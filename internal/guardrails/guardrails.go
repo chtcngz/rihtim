@@ -191,6 +191,9 @@ func (m *Manager) MarkUserAction(id string) {
 	m.mu.Unlock()
 }
 
+// UserStopped tells whether the user stopped the container from the app just now (MarkUserAction).
+func (m *Manager) UserStopped(id string) bool { return m.isUserStopped(id) }
+
 func (m *Manager) isUserStopped(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -80,6 +80,7 @@ const state = {
 
 // Shared crisp 14px stroke SVG icons (used across sidebar, service header, Docker tables, logs, modals).
 const IC = {
+  docker: `<svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="12" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
   user: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4zM2.9 13.4c.5-2.3 2.5-3.5 5.1-3.5s4.6 1.2 5.1 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
   signout: `<svg class="ic" viewBox="0 0 16 16"><path d="M6.5 3H3.6v10h2.9M7 8h6M10.6 5.4L13.2 8l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   play: `<svg class="ic" viewBox="0 0 16 16"><path d="M4.5 3l8.5 5-8.5 5z" fill="currentColor"/></svg>`,
@@ -283,7 +284,7 @@ function renderWorkspaceSwitcher() {
   const up = enabled.filter((s) => ["docker", "host", "done"].includes(displayWhere(s))).length;
   const anyFail = enabled.some((s) => ["down", "restarting"].includes(displayWhere(s)));
   const dotCls = ws.error ? "down" : anyFail ? "down" : up > 0 ? "docker" : enabled.length ? "stopped" : "missing";
-  const name = ws.project || (ws.root ? baseName(ws.root) : __("No workspace"));
+  const name = ws.project || (ws.root ? baseName(ws.root) : __("Docker"));
   const subParts = [];
   if (ws.baseProject) subParts.push(`${__("from {0}", ws.baseProject)}`);
   if (ws.error) subParts.push(__("cannot load"));
@@ -297,7 +298,7 @@ function renderWorkspaceSwitcher() {
   const curRoot = (ws.root || "").toLowerCase();
   const wsKey = kmShort("nav.workspaces");
   const list = state.workspaces || [];
-  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${__("Active workspace: {0}", esc(ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
+  host.innerHTML = `<button class="ws-switch-btn ${state.wsMenuOpen ? "open" : ""}" data-ws-menu title="${none ? __("Docker's own view: no workspace is open") : __("Active workspace: {0}", esc(ws.root || "none"))}${wsKey ? ` (${wsKey})` : ""}">
       <span class="dot ${none ? "missing" : dotCls}"></span>
       <span class="ws-switch-info">
         <span class="ws-switch-name">${esc(name)}</span>
@@ -306,6 +307,14 @@ function renderWorkspaceSwitcher() {
       <span class="ws-switch-chev">▾</span>
     </button>
     ${state.wsMenuOpen ? `<div class="ws-switch-menu" role="menu">
+      <button class="ws-menu-item ${none ? "current" : ""}" data-docker-view>
+        <span class="ws-menu-ic">${IC.docker}</span>
+        <span class="ws-menu-body">
+          <span class="ws-menu-top"><b>${__("Docker")}</b>${none ? `<span class="tag on" style="margin-left:auto">${__("open")}</span>` : ""}</span>
+          <span class="ws-menu-note">${__("All containers, without a workspace")}</span>
+        </span>
+      </button>
+      <div class="ws-menu-sep"></div>
       <div class="ws-menu-head">${__("Workspaces")}</div>
       ${list.length ? list.map((w) => {
         const isCur = w.root.toLowerCase() === curRoot;
@@ -2746,6 +2755,11 @@ async function renderWorkspaces(main) {
         ${state.home.synced ? `<div class="note warn small">${__("This folder is synced by OneDrive (or the like). Containers mount files from the workspaces: keep them on this device")}
           ${__("(right click → <i>Always keep on this device</i>) or pick a folder outside the sync, so a file is not locked or offloaded while a container uses it.")}</div>` : ""}
       </div>` : ""}
+      <div class="ws-list ws-docker"><div class="ws ${enOn() ? "current" : ""}">
+          <div class="n">${__("Docker")} ${enOn() ? `<span class="tag on">${__("open")}</span>` : ""}</div>
+          <div class="acts">${enOn() ? "" : `<button class="btn primary" data-docker-view>${__("Open")}</button>`}</div>
+          <div class="p">${__("All containers, without a workspace")}</div>
+        </div></div>
       ${state.workspaces.length ? `<div class="ws-list">${state.workspaces.map((w) => `
         <div class="ws ${w.root.toLowerCase() === cur ? "current" : ""} ${w.missing ? "missing" : ""}">
           <div class="n">${esc(w.name)} ${w.base ? `<span class="tag" title="Made from ${esc(w.base)}: its services, files and gateway">${__("from {0}", esc(w.base))}</span>` : ""}${w.root.toLowerCase() === cur ? `<span class="tag on">${__("open")}</span>` : ""}${w.missing ? `<span class="tag">${__("folder missing")}</span>` : ""}</div>
@@ -3158,6 +3172,26 @@ async function openWorkspace(root) {
   render();
 }
 
+// Docker's own view (engine.js): every container of the engine, with no workspace open. The one left
+// keeps running, so nothing is asked but what unsaved edits ask.
+async function openDockerView() {
+  state.wsMenuOpen = false;
+  if (!enOn()) {
+    try {
+      if (!await canLeave(true)) return renderWorkspaceSwitcher();
+      enterWorkspace(await api().CloseWorkspace());
+    } catch (e) {
+      renderWorkspaceSwitcher();
+      return toast(__("Could not open it"), String(e), "error");
+    }
+    await refreshWorkspace();
+    enFirst();
+  }
+  state.view = "docker";
+  dk.tab = "containers";
+  render();
+}
+
 // The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
 // Who holds a port: a container (with its project), or a program on this computer.
 function heldBy(c) {
@@ -3470,6 +3504,7 @@ document.addEventListener("click", async (ev) => {
     }
     return traceURL();
   }
+  if ("dockerView" in d) return openDockerView();
   if (d.wsOpen) { state.wsMenuOpen = false; return openWorkspace(d.wsOpen); }
   if (d.groupToggle !== undefined) return toggleGroup(d.groupToggle);
   if (d.groupBy) return setGroupBy(d.groupBy);

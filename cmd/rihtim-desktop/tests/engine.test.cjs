@@ -184,3 +184,40 @@ test("every data-en- button is listened for", () => {
   const listened = src.slice(src.indexOf('document.addEventListener("click"'));
   for (const [, name] of all.matchAll(/[\s`]data-en-([a-z]+)=/g)) assert.ok(listened.includes(`[data-en-${name}]`), name);
 });
+
+const open = { root: "/p/shop", project: "shop", error: "" };
+const none = { root: "", error: "no workspace is open" };
+
+test("the workspace menu offers Docker, and marks it when it is what is shown", () => {
+  const menu = (workspace) => {
+    const s = screen({ workspace, workspaces: [{ root: "/p/shop", name: "shop" }] });
+    s.elements["#ws-switcher"] = {};
+    s.run("state.wsMenuOpen = true; renderWorkspaceSwitcher()");
+    return s.elements["#ws-switcher"].innerHTML;
+  };
+  const inShop = menu(open), inDocker = menu(none);
+  assert.match(inShop, /ws-menu-item "\s+data-docker-view/);
+  assert.ok(!inShop.includes("data-ws-open")); // the open one closes the menu
+  assert.match(inDocker, /ws-menu-item current"\s+data-docker-view/);
+  assert.match(inDocker, /ws-switch-name">Docker</);
+  assert.match(inDocker, /data-ws-open="\/p\/shop"/);
+});
+
+test("Docker leaves the open workspace for its containers; asked again it only shows them", async () => {
+  const { ctx, calls, run } = screen({ workspace: open, api: { CloseWorkspace: () => none, Workspace: () => none, DockerSnapshot: () => ({ containers: [] }) } });
+  run("canLeave = async () => true; enterWorkspace = (w) => { state.workspace = w; }; setBanner = () => {}; loadWatchable = () => {}; applyDockerSnapshot = () => {}; dkLoadDomains = async () => {};");
+  await run("openDockerView()");
+  assert.deepEqual([ctx.state.workspace.root, ctx.state.view, ctx.dk.tab], ["", "docker", "containers"]);
+  ctx.state.view = "activity";
+  await run("openDockerView()");
+  assert.equal(ctx.state.view, "docker");
+  assert.equal(calls.filter((c) => c[0] === "CloseWorkspace").length, 1);
+});
+
+test("unsaved edits that are kept keep the workspace open", async () => {
+  const { ctx, calls, run } = screen({ workspace: open });
+  run("canLeave = async () => false; renderWorkspaceSwitcher = () => {}; state.view = 'config'");
+  await run("openDockerView()");
+  assert.deepEqual([ctx.state.workspace.root, ctx.state.view], ["/p/shop", "config"]);
+  assert.ok(!calls.some((c) => c[0] === "CloseWorkspace"));
+});

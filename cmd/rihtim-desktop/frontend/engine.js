@@ -28,7 +28,7 @@ function enContainer() {
   return s ? all.find((c) => c.id === s.id) || all.find((c) => c.name === s.name) : undefined;
 }
 
-// What the title bar says beside "No workspace".
+// What the title bar says beside "Docker" with no workspace open.
 function enSummary() {
   if (dk.error) return __("Docker does not answer");
   if (!dk.containers) return __("loading…");
