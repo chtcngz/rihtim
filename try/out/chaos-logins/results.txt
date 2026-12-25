@@ -1,0 +1,19 @@
+== logins
+   redis: ready in 2.5 s; the tool was given: REDIS_PASSWORD=r3dis PG_USER=shop PG_PASSWORD=p0stgres
+   db: ready in 1.2 s; the tool was given: PG_USER=shop PG_PASSWORD=p0stgres
+   kafka: ready in 2.2 s; the tool was given: KAFKA_SASL_USERNAME=app KAFKA_SASL_PASSWORD=right
+   kafka refused: 0
+   kafkabad: login in 3.7 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+   kafkabad: login in 0.4 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+   kafkabad: 2 wrong logins sent in 3.7 s; opened again: 0 more, 0.4 s
+   kafkabad: login in 3.7 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+      new container 1: 2 wrong logins sent
+   kafkabad: login in 3.4 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+      new container 2: 2 wrong logins sent
+   kafkabad: login in 3.4 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+      new container 3: 2 wrong logins sent
+   kafkabad: login in 4.1 s (The broker asks for a SASL login (SCRAM-SHA-512) and its settings hold none.); the tool was given: -
+      new container 4: 2 wrong logins sent
+   nats: 127.0.0.1:14333 chosen, connected in 0.5 s
+PASS logins
+   script errors in the window: []
