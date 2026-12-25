@@ -5,7 +5,7 @@ permissions: {contents: write} # the screenshots go to this branch
 jobs:
   windows:
     runs-on: windows-2025
-    strategy: {fail-fast: false, matrix: {run: ['xfiles','xmonkey2']}}
+    strategy: {fail-fast: false, matrix: {run: ['xdisk','xdisk2','xmonkey']}}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -26,11 +26,14 @@ jobs:
             docker pull -q $i
             if ($LASTEXITCODE) { $m = 'mirror.gcr.io/' + $(if ($i -match '/') {$i} else {"library/$i"}); docker pull -q $m; docker tag $m $i } }
           exit 0
+      - name: The changed packages
+        shell: bash
+        run: mkdir -p out && go test ./internal/files ./internal/state ./internal/config ./internal/backup -v 2>&1 | grep -E '^(---|ok|FAIL|panic)|_test.go' | tee out/go.txt
       - run: go run ./tools/kafkaimage && go run ./tools/dataccimage
       - name: The window
         shell: pwsh
         env: {TRY_MB: 700, TRY_DISK: 'D:\docker-disk'}
-        run: node try/drive.mjs out ${{ matrix.run }}
+        run: node try/drive.mjs out $('${{ matrix.run }}'.Replace('xdisk2','xdisk'))
       - name: Keep the screenshots on this branch
         if: always()
         shell: bash
@@ -39,4 +42,4 @@ jobs:
           git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f try/out && git commit -qm "test: screenshots of $JOB [skip ci]"
           for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
-        env: {JOB: "chaos3-${{ matrix.run }}"}
+        env: {JOB: "chaos4-${{ matrix.run }}"}
