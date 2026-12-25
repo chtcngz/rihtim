@@ -1,0 +1,14 @@
+== xmid
+   ok {"volume":"try-xmid-my2lsxft_data","location":"C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\rihtim-try-FBHn7Q\\yedekler\\try-xmid-my2lsxft_data-20261225-062320.tar.gz","size":629247827,"createdAt":"2
+   during a backup: try-xmid-my2lsxft_data-20261225-062320.tar.gz, try-xmid-my2lsxft_data-20261225-062401.tar.gz.partial
+   Docker killed in it: 2.6 s error Error: archive volume try-xmid-my2lsxft_data: exit status 125: time="2026-12-25T06:24:04Z" level=error msg="error waiting for container: unexpected EOF"; files: try-xmid-my2lsxft_data-20261225-062320.tar.gz
+   Docker killed in a restore: 1.9 s error Error: restore volume try-xmid-my2lsxft_data: exit status 125: time="2026-12-25T06:24:34Z" level=error msg="error waiting for container: unexpected EOF"
+   the volume after it: dump.rdb f yeni
+   containers: try-xmid-my2lsxft-api-1 Up 2 seconds | try-xmid-my2lsxft-chat-1 Up 5 seconds | try-xmid-my2lsxft-pg-1 Up 5 seconds (healthy) | try-xmid-my2lsxft-red-1 Up 8 seconds | try-xmid-my2lsxft-switch-1 Up 10 seconds | try-xmid-my2lsxft-gateway-1 Up 10 seconds
+   Docker killed under a build: over in 1.8 s: Start the stack: docker compose build chat: exit status 1
+   docker programs left: none
+   window after it: standstill 339 ms, 9 toasts (1 errors), script errors []
+   opened without Docker in 1.6 s
+   window at the end: standstill 54 ms, 1 toasts (0 errors), script errors []
+PASS xmid
+   script errors in the window: []

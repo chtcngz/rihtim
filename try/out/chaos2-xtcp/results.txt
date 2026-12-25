@@ -1,0 +1,20 @@
+== xtcp
+   tcp://localhost:12375: {"id":"tcp-localhost-12375","name":"tcp localhost:12375","host":"tcp://localhost:12375","type":"tcp","environment":"local"}
+     datacc on db: ok {"id":"a350f3b6aafc79e0ff6f64e9","type":"redis","tool":"datacc","image":"getccapps/datacc:latest","target":"try-free-my2lsl61-db-1","targetId":"fffd67db86c408daffec6cc827836c604026f3d2eb2f62d0f2da863968ce5c11","phase":"preparing","text":"Preparing the UI…"}
+     ready 
+     its page: 200 <!doctype html> <html lang="en" data-theme="dark"> <head> <meta charset="U
+     datacc on pg: ok {"id":"dd9a625e2ead9623a7e0ef6a","type":"postgres","tool":"datacc","image":"getccapps/datacc:latest","target":"try-free-my2lsl61-pg-1","targetId":"77b01139a038bc8286467a79fa5b8f00c0c329ca6d762d62dec8a490bfd24498","phase":"preparing","text":"Preparing the UI
+     ready 
+     its page: 200 <!doctype html> <html lang="en" data-theme="dark"> <head> <meta charset="U
+   tcp://127.0.0.1:12375: {"id":"tcp-127-0-0-1-12375","name":"tcp 127.0.0.1:12375","host":"tcp://127.0.0.1:12375","type":"tcp","environment":"local"}
+     datacc on db: ok {"id":"6df54ad46f780f44c8883343","type":"redis","tool":"datacc","image":"getccapps/datacc:latest","target":"try-free-my2lsl61-db-1","targetId":"fffd67db86c408daffec6cc827836c604026f3d2eb2f62d0f2da863968ce5c11","phase":"preparing","text":"Preparing the UI…"}
+     ready 
+     its page: 200 <!doctype html> <html lang="en" data-theme="dark"> <head> <meta charset="U
+     datacc on pg: ok {"id":"d66cb98b27b0f3137115b713","type":"postgres","tool":"datacc","image":"getccapps/datacc:latest","target":"try-free-my2lsl61-pg-1","targetId":"77b01139a038bc8286467a79fa5b8f00c0c329ca6d762d62dec8a490bfd24498","phase":"preparing","text":"Preparing the UI
+     ready 
+     its page: 200 <!doctype html> <html lang="en" data-theme="dark"> <head> <meta charset="U
+   the connection cut: Error: Get "http://docker/containers/json?all=1": read tcp 127.0.0.1:65352->127.0.0.1:12375: wsarecv: An existing connection was forcibly closed by the remote host.
+   back: 3 containers
+   window at the end: standstill 17 ms, 0 toasts (0 errors), script errors []
+PASS xtcp
+   script errors in the window: []
