@@ -34,6 +34,8 @@ type Profile struct {
 	Password string `json:"password"`
 	Token    string `json:"token"`
 	Creds    string `json:"creds"`
+	// CredsIn is the container Creds is a path in, "" for this computer: read by who opens the profile.
+	CredsIn string `json:"credsIn"`
 	// CredsText is a .creds file's content, found in a container.
 	CredsText string `json:"-"`
 	Domain    string `json:"domain"`

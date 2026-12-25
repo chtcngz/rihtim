@@ -59,6 +59,7 @@ type ContainerDetails struct {
 	ExposedPort []int // the container's own ports (tcp)
 	NetworkMode string
 	Networks    map[string]NetworkEndpoint
+	Mounts      []string // where volumes and folders are mounted in it
 	// Auth is the login found for the service it runs (internal/explorer); nil: its own settings say.
 	Auth *ServiceLogin
 }
@@ -95,6 +96,9 @@ func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerD
 		HostConfig struct {
 			NetworkMode string `json:"NetworkMode"`
 		} `json:"HostConfig"`
+		Mounts []struct {
+			Destination string `json:"Destination"`
+		} `json:"Mounts"`
 		NetworkSettings struct {
 			Networks map[string]struct {
 				IPAddress string   `json:"IPAddress"`
@@ -117,6 +121,9 @@ func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerD
 		Labels:      raw.Config.Labels,
 		NetworkMode: raw.HostConfig.NetworkMode,
 		Networks:    map[string]NetworkEndpoint{},
+	}
+	for _, m := range raw.Mounts {
+		d.Mounts = append(d.Mounts, m.Destination)
 	}
 	for _, kv := range raw.Config.Env {
 		k, v, _ := strings.Cut(kv, "=")

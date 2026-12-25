@@ -13,12 +13,14 @@ const load = name => fs.readFileSync(path.join(__dirname, "../frontend", name), 
 test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, async t => {
   const page = `<!DOCTYPE html><meta charset="utf-8"><style>${load("style.css")}</style><main id="main"></main><script>
     const state = {view:"nats"}, $ = q => document.querySelector(q), __ = x => x, esc = x => String(x).replaceAll("<","&lt;"), loadingNote = () => "Loading";
-    const calls = [];
+    const calls = [], asked = [];
+    let files = null, picked = "";
     let list = [{name:"other",port:4300,id:"n0"},{name:"shop / nats",port:4222,id:"n1",workspace:true}], answer = "auth", late = null;
     const bridge = {
       NATSCandidates: () => late ? new Promise(r => late = () => r(list)) : Promise.resolve(list),
       NATSOpen: async p => { calls.push(["typed", p]); throw Error("auth"); },
       NATSOpenIn: async (id, found, p) => { calls.push([found ? "found" : "in", id, p]); if (answer) throw Error(answer); return {id:"1", address:"127.0.0.1:4222", account:"A", write:p.write}; },
+      NATSCredsFiles: async id => { asked.push(id); return files; }, NATSPickCreds: async () => picked,
       NATSRun: async () => ({text:"{}"}), NATSClose: async () => {},
     };
     const api = () => bridge;
@@ -112,6 +114,37 @@ test("NATS Studio uses the login found in the workspace", {skip: !hasBrowser}, a
 
       f = await open(); f.requestSubmit(); await wait();
       expect($(".ns-top"), "connected");
+
+      // None is known to work, but the workspace's folder has .creds files: one click on the right one.
+      answer = "auth";
+      files = [{path:"C:\\\\p\\\\app.creds",name:"app.creds",user:"app"},{path:"/p/<sys>.creds",name:"keys/<sys>.creds",system:true,expired:true,container:"c7"}];
+      f = await go();
+      const chips = [...document.querySelectorAll("[data-ns-creds]")];
+      expect(found("n1") && asked.at(-1) === "n1" && f.elements.login.value === "creds" && chips.length === 2 && chips[0].offsetParent && !f.elements.user.offsetParent, "the files found");
+      expect(chips[1].textContent === "keys/<sys>.creds (system account, expired)" && /Choose its .creds/.test($(".ns-content").textContent), "what is told of a file");
+      chips[0].click(); await wait();
+      expect(calls.length === 2 && calls[1][0] === "in" && calls[1][1] === "n1" && calls[1][2].creds === files[0].path && !calls[1][2].credsIn && !calls[1][2].write, "the file chosen");
+      expect(f.offsetParent && /refused this .creds/.test($(".ns-content").textContent) && chips[0].offsetParent, "a file refused can be followed by another");
+      answer = "";
+      chips[1].click(); await wait();
+      expect(calls.at(-1)[2].creds === files[1].path && calls.at(-1)[2].credsIn === "c7" && $(".ns-top") && !$("[data-ns-write]"), "connected with a file");
+
+      // Another way to sign in hides them; for a typed address a file is only filled in.
+      renderNATS($("#main"), true); await wait();
+      f = $(".ns-connect");
+      $('[data-ns-end="other"]').click();
+      f.elements.login.value = "creds"; f.elements.login.onchange(); await wait();
+      calls.length = 0;
+      $("[data-ns-creds]").click(); await wait();
+      expect(asked.at(-1) === "" && !calls.length && f.elements.creds.value === files[0].path, "filled in, not sent");
+      picked = "/home/me/x.creds";
+      $("[data-ns-pick]").click(); await wait();
+      expect(f.elements.creds.value === picked && !$("[data-ns-creds].on"), "a file chosen from the computer");
+      picked = "";
+      $("[data-ns-pick]").click(); await wait();
+      expect(f.elements.creds.value === "/home/me/x.creds", "cancelled");
+      f.elements.login.value = "user"; f.elements.login.onchange(); await wait();
+      expect(!$("[data-ns-creds]").offsetParent && !$("[data-ns-pick]").offsetParent && !f.elements.creds.value, "hidden with another way");
       return "LOGIN_OK";
     }
     check().catch(e => "LOGIN_ERROR " + e.stack).then(text => fetch("/", {method: "POST", body: text}));

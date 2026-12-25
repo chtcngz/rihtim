@@ -610,6 +610,7 @@ func (w Workspace) NATSLogins() []Credential {
 			add(c)
 		}
 	}
+	system := w.natsTrust().system
 	for _, p := range w.Peers {
 		hosts := hostNames(t, p)
 		for _, c := range peerURLs(p, natsURL, hosts) {
@@ -625,7 +626,9 @@ func (w Workspace) NATSLogins() []Credential {
 		for _, k := range envKeys(p) {
 			up := strings.ToUpper(k)
 			if v := p.Env[k]; strings.HasSuffix(v, ".creds") && (strings.Contains(up, "NATS") || strings.Contains(up, "CRED")) {
-				if text := w.read(p, v); strings.Contains(text, "BEGIN NATS USER JWT") {
+				// The system account sees no application's data, and is for the developer to choose.
+				text := w.read(p, v)
+				if f, ok := parseCreds(text); strings.Contains(text, "BEGIN NATS USER JWT") && (!ok || f.account != system) {
 					out = append(out, Credential{Creds: text})
 				}
 			}

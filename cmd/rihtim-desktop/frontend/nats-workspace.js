@@ -148,7 +148,8 @@ function natsWorkspace(root, go = false) {
         <option value="token">${__("Token")}</option><option value="creds">${__("Credentials file")}</option>
         <option value="found" hidden disabled>${__("Found in the workspace")}</option></select></label>
       ${ask("user",__("User"))}${ask("password",__("Password"),"","password")}
-      ${ask("token",__("Token"),"","password")}${ask("creds",__("Path of the .creds file"))}</div>
+      ${ask("token",__("Token"),"","password")}${ask("creds",__("Path of the .creds file"))}<button type="button" class="btn" data-ns-pick>${__("Choose file…")}</button></div>
+    <div class="ns-ends ns-files" hidden></div>
     <div class="ns-row">${check("tls",__("Use TLS"))}${check("first",__("TLS handshake first"))}</div>
     <div class="ns-row" data-ns-tls>${ask("ca",__("CA certificate path (optional)"))}${ask("cert",__("Client certificate path (optional)"))}${ask("key",__("Client key path (optional)"))}</div>
     <p class="ns-hint ns-remote" hidden>${__("Remote hosts require TLS.")}</p>
@@ -157,7 +158,7 @@ function natsWorkspace(root, go = false) {
       <button class="btn primary" type="submit">${__("Connect")}</button></div>
     <p class="ns-hint">${__("Reading is the default. Saved endpoints never include sign-in details or permission to change.")}</p></form>
     <div class="ns-content" aria-live="polite"></div>`;
-  const form = root.querySelector("form"), fields = form.elements, content = root.querySelector(".ns-content"), ends = root.querySelector(".ns-ends");
+  const form = root.querySelector("form"), fields = form.elements, content = root.querySelector(".ns-content"), ends = root.querySelector(".ns-ends"), files = root.querySelector(".ns-files");
   const field = k => fields.namedItem(k);
   const wrap = k => form.querySelector(`[data-ns-field="${k}"]`);
   const secrets = ["user","token","password","creds","cert","key","ca"];
@@ -165,9 +166,12 @@ function natsWorkspace(root, go = false) {
   function sync() {
     const login=field("login").value, tls=field("tls").checked;
     for (const [k,on] of [["user",login==="user"],["password",login==="user"],["token",login==="token"],["creds",login==="creds"],["first",tls]]) wrap(k).hidden=!on;
+    form.querySelector("[data-ns-pick]").hidden=login!=="creds";
+    files.hidden=login!=="creds"||!files.childElementCount;
     form.querySelector("[data-ns-tls]").hidden=!tls;
     form.querySelector(".ns-remote").hidden=tls||!field("host").value.trim()||loopback(field("host").value);
   }
+  let inside = {};
   const profile = () => {
     const p = Object.fromEntries(new FormData(form));
     const login = p.login;
@@ -177,6 +181,8 @@ function natsWorkspace(root, go = false) {
     if (login!=="user") p.user=p.password="";
     if (login!=="token") p.token="";
     if (login!=="creds") p.creds="";
+    // A path in a container is no path of this computer once it was edited.
+    p.credsIn = p.creds && p.creds===inside.path ? inside.container : "";
     if (!p.tls) { p.first=false; p.ca=p.cert=p.key=""; }
     p.host = p.host.trim();
     if (!p.tls && /^localhost$/i.test(p.host)) p.host="127.0.0.1";
@@ -193,8 +199,38 @@ function natsWorkspace(root, go = false) {
       sync();
     });
   }
-  field("login").onchange=()=>{for(const k of ["user","password","token","creds"])field(k).value="";sync();};
+  field("login").onchange=()=>{for(const k of ["user","password","token","creds"])field(k).value="";sync();if(field("login").value==="creds")listFiles();};
   let candidates = [], container = null, touched = false;
+  // The .creds files of the workspace's folder. One known to be the server's was tried already, so a click
+  // is the developer's word that the file is this server's.
+  async function listFiles() {
+    const at=container;
+    const list=await api().NATSCredsFiles(at?.id||"").catch(()=>[])||[];
+    if (!current() || model.conn || container!==at) return [];
+    files.innerHTML=list.length?`<div class="ns-end"><span class="ns-label">${__("Found in the workspace")}</span><div>`+list.map(f=>{
+      const notes=[f.system&&__("system account"),f.expired&&__("expired")].filter(Boolean).join(", ");
+      return `<button type="button" class="chip" data-ns-creds="${esc(f.path)}" data-ns-in="${esc(f.container||"")}" title="${esc(f.container?f.name:f.path)}${f.user?` · ${__("User")} ${esc(f.user)}`:""}">${esc(f.name)}${notes?` (${esc(notes)})`:""}</button>`;
+    }).join("")+"</div></div>":"";
+    sync();
+    return list;
+  }
+  const useFile=(path,container="")=>{
+    touched=true;
+    field("creds").value=path;
+    inside=container?{path,container}:{};
+    files.querySelectorAll("[data-ns-creds]").forEach(b=>b.classList.toggle("on",b.dataset.nsCreds===path&&b.dataset.nsIn===container));
+  };
+  files.onclick=ev=>{
+    const file=ev.target.closest("[data-ns-creds]");
+    if (!file) return;
+    useFile(file.dataset.nsCreds,file.dataset.nsIn);
+    if (container) return connect();
+    form.querySelector('[type="submit"]').focus();
+  };
+  form.querySelector("[data-ns-pick]").onclick=async()=>{
+    const path=await api().NATSPickCreds().catch(()=>"");
+    if (path && current()) useFile(path);
+  };
   // The backend connects to a container (NATSOpenIn): at its own address, published here or not, with a
   // login it looks for in its workspace. Neither comes here.
   function pick(candidate) {
@@ -299,13 +335,18 @@ function natsWorkspace(root, go = false) {
       if (typeof natsMoved === "function") natsMoved();
     } catch (e) {
       if (current()) {
+        const refused=nsCode(e)==="auth";
+        if (found && refused) field("login").value="creds";
+        const list=found && refused ? await listFiles() : [];
+        if (!current()) return;
         waiting(false);
-        if (found && nsCode(e)==="auth") {
+        if (found && refused) {
+          if (list.length) return problem(__("No login that is known to be this server's works. Choose its .creds file, or another way to sign in."));
           field("login").value="user";
           sync();
           problem(__("No login that works was found in the workspace. Enter it here."));
           field("user").focus();
-        } else problem(natsProblem(e));
+        } else problem(p.creds && refused ? __("The server refused this .creds file. It may be another server's, or expired.") : natsProblem(e));
       }
     } finally { if (!model.conn) model.busy=false; }
   }
