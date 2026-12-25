@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +18,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/pull"
 )
 
-// The service explorers (internal/explorer): a PostgreSQL's, a Redis' or a Kafka's own UI, in a
+// The service explorers (internal/explorer): a PostgreSQL, a Redis, a Kafka or a NATS in datacc, in a
 // panel of the window (explorer.js). Their progress comes as explorer:status events.
 
 // explorerEngine is the engine the tools run on: the active one, where it publishes ports on this
@@ -45,6 +48,8 @@ func (a *App) startExplorers(ctx context.Context) {
 		m.Pulls = a.pulls
 	}
 	m.KeepDir = explorer.DefaultKeepDir()
+	m.CredsRoots = a.credsRoots
+	m.OnSave = a.saveFromPanel
 	a.explorers = m
 	docker.SetExplorerDetector(m.Detect)
 	go a.watchDatacc(ctx, m, time.Minute, time.Hour)
@@ -85,7 +90,7 @@ func (a *App) OpenExplorer(containerID string) (explorer.SessionInfo, error) {
 	})
 }
 
-// OpenKafka opens a Kafka in Rıhtım Kafka with the connection settings the developer typed (none:
+// OpenKafka opens a Kafka in datacc with the connection settings the developer typed (none:
 // the container's own); with no container, the brokers at the addresses in them.
 func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.SessionInfo, error) {
 	return a.openExplorer(containerID, func(ctx context.Context, m *explorer.Manager) (explorer.SessionInfo, error) {
@@ -96,11 +101,55 @@ func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.Sess
 	})
 }
 
-// closeKafkaAgents closes the Kafka sessions: they belong to the workspace that was open.
-func (a *App) closeKafkaAgents() {
+// closeBrokerPanels closes the panels of a Kafka and a NATS: they belong to the workspace that was open.
+func (a *App) closeBrokerPanels() {
 	if a.explorers != nil {
-		a.explorers.CloseKafkaAgents()
+		a.explorers.CloseTypes("kafka", "nats")
 	}
+}
+
+// saveFromPanel saves a file a panel's page gives, where the developer says. A file it takes the place
+// of goes only once the new one is whole.
+func (a *App) saveFromPanel(name string, file io.Reader) (err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, explorer.ErrNotSaved) {
+			emit(a.ctx, "explorer:savefailed", err.Error())
+		}
+	}()
+	to, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: panelFileName(name)})
+	if err != nil {
+		return err
+	}
+	if to == "" {
+		return explorer.ErrNotSaved
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(to), ".rihtim-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, file)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), to)
+}
+
+// panelFileName is the name to propose for a page's file: a name alone, whatever the page gives.
+func panelFileName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, name)
+	if name = strings.Trim(name, ". "); name == "" {
+		return "file"
+	}
+	return name
 }
 
 func (a *App) openExplorer(containerID string, open func(context.Context, *explorer.Manager) (explorer.SessionInfo, error)) (explorer.SessionInfo, error) {

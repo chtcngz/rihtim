@@ -134,48 +134,6 @@ Docker Desktop is not required on Linux — standard Docker Engine (including ro
 
 ---
 
-## NATS Studio
-
-Press **Open NATS Studio** on a NATS service's page (or its container's), or open **Extensions → NATS Studio**. It connects by itself, to read. The panel uses an in-process Go client and does no background polling. It starts a small helper container only for a server whose port is not published, and removes it when you disconnect. The quick local read connects to loopback once. Connected, the panel stays [open behind other screens](#open-panels) with its one connection, until you close it, disconnect, hide the window to the tray, or switch workspace or Docker context. Back from the tray, it connects again by itself, read-only, unless you had typed the login. Reconnect explicitly after a network failure.
-
-### Connect
-
-- **Nothing to fill in for a server in Docker.** Opened from a service, Studio connects to that server. Opened from Extensions, it connects to the workspace's only NATS, or to the only one running. Where several run, click the one you want. The address, port and TLS come from the container and its configuration file. The server's own certificate, read from its container, is the only one trusted then. A container counts as NATS by its image name (`nats`, `nats-server`) or port 4222.
-- **A port that is not published** is reached through a helper container on the server's Docker network. It passes on to that one port, only for this Rıhtım. A container on the host's network, or on none, cannot be reached this way.
-- The form shows when none of this works, after **Disconnect**, and under **Another address**. Client certificates are always given by hand.
-- **Allow changes**, beside Disconnect, connects again with changes allowed.
-- **Found in the workspace** looks for the server's login: see [Logins found in the workspace](#logins-found-in-the-workspace). You type a login only when none works.
-- **A server that uses JWTs** takes a `.creds` file. Rıhtım looks for one in the workspace's folder and, when none there is the server's, inside the workspace's containers (reading only). A file whose account the server's configuration names is used by itself; expired files and the system account's never are. Other files found are listed under **Credentials file**: click one to connect with it, or press **Choose file…**.
-- For a remote host, use TLS. Use the server's DNS name matching its certificate. The CA, client certificate, key and credentials fields accept local file paths. Choose the sign-in method first. Only the fields on screen are sent. Select **TLS handshake first** only for servers that require that handshake mode.
-- Saved endpoints include the host, port, domain and TLS switches. They exclude credentials, file paths and write access. The default API prefix is `$JS.API`. A domain selects `$JS.<domain>.API`.
-- Start with read-only access. Limit the NATS user's server permissions independently. Studio requires an account from `$SYS.REQ.USER.INFO` and **Allow changes in this session** before allowing a write. The server tab requests individual node reports over `$SYS`. Many require a separate system account. No monitoring HTTP port is opened.
-
-### Inspect
-
-Select a stream name for its details. KV and object streams open their own index. Buttons above the answer lead to its messages, consumers, subjects and snapshot. Streams, consumers and messages show a readable summary with the complete server answer under **Raw server answer**. Values the server did not send are left out. Sizes are rounded, times are local and durations use days to nanoseconds. Point at them for the exact bytes, UTC and nanoseconds. Digits are grouped by spacing only, so a copied number has no separators. The server, account and write mode stay in sight while scrolling, with an amber line when changes are allowed. Text left out of a summary is always announced. Sequences and filters are not carried to another operation. An answer turns pale when you edit the fields it came from.
-
-**Browse messages** starts at or after the supplied sequence and returns up to 20 retained messages. **Message by sequence** looks up one record. Sequences can have gaps. Message bodies and stored headers include their original Base64 representation. UTF-8 is a convenience view. Save payloads to a new file to preserve the bytes.
-
-KV history uses stream sequences. The latest entry can be a delete or purge marker. Object reads verify the chunk data against the metadata size and digest. Links and deleted objects return metadata only. For other operations the raw server JSON is shown as text, preserving large integers. The read time comes from this computer's clock. Answers longer than 65,536 characters are cut on screen with a notice and a **Show all** button. Saving a payload always uses the full data of the answer on screen. Key and object indexes list up to 1,000 entries per page. On a stream with more than 200,000 subjects Studio does not list all of them, because the server makes the stream's writers wait meanwhile. Use a narrower subject filter, or read a key by its name. KV entries name their operation: PUT, DEL or PURGE. Refresh manually. Pages are separate observations and cannot establish a single atomic view of a changing cluster.
-
-Core live samples stop after four seconds, 50 messages or 512 KiB. A disconnected or slow observer can miss messages. A subscription can change request/reply interest. Use a narrow subject filter. The advisory sample subscribes to JetStream advisory events.
-
-### Change data
-
-Allow changes when connecting. **Preview change** changes nothing. Review the target, previous state and submitted command, then type the displayed code within 90 seconds. Editing a field drops the preview. It names the exact key, object or message sequence. Another operation invalidates the plan. Studio rechecks the target before execution. Concurrent edits can still race operations without a server-side precondition. If the result is uncertain, inspect the server before retrying.
-
-- A Core flush confirms a server round trip. It cannot confirm subscriber delivery. JetStream publishing requires a message ID, stream and expected last sequence. Replay republishes one payload with a new ID. It excludes original headers and reply subjects.
-- For KV updates provide the current revision, or zero for a new key. Typed or pasted text is sent with LF line breaks, and the preview says so. Load a file to keep every byte. File inputs use Base64 and accept up to 1 MiB. Object replacement lacks atomic compare-and-swap. Avoid concurrent writers.
-- Stream creation accepts subjects, description, storage, retention, max_msgs, max_bytes, max_age, num_replicas and discard. Existing streams support description changes and, through **Retention limits**, max_msgs, max_bytes, max_age and max_msgs_per_subject. Lower limits can expire messages immediately. Pull consumer changes cover description, max_ack_pending, ack_wait and max_deliver. Durations in raw configuration use nanoseconds. To replay from a sequence, create a separate pull consumer with `{"deliver_policy":"by_start_sequence","opt_start_seq":42}` where the retention policy permits. Existing consumers are never implicitly recreated.
-- On file streams, limits, purge, message, stream and consumer deletion and consumer reset require a snapshot taken in the same session. Only the latest snapshot counts, and any change to the stream since then requires a new one. Deleting a stream also requires every consumer to be where the snapshot left it. Deleting or resetting a consumer requires that for the consumer itself, so stop its readers first. The server cannot snapshot memory streams. They continue with a warning. KV and object deletions have no backup requirement.
-- NATS cannot delete a stream only if it is unchanged, so Studio closes it to writers first: for a moment its subjects are replaced with one nobody else knows, then the state is compared once more. If a message arrived or a consumer moved, nothing is deleted and the config is put back, on a new connection if the first one was lost. This needs permission for `STREAM.UPDATE`. If the server stays unreachable, or Rıhtım is killed in that moment, the stream can keep the subject `_RIHTIM_HOLD.…`: set its own subjects back on the server. Mirrors take no messages from clients and are only compared again.
-- **Reset position** needs NATS 2.15 or later, no active readers or unacknowledged messages, and an existing sequence. It can skip or redeliver messages.
-- Snapshot a stream before destructive work. Studio stores a private, unencrypted `.rnats` archive with server metadata, snapshot bytes and a SHA-256 checksum. The limit is 64 MiB. The server reads the whole stream for a snapshot, so a stream above 256 MiB is turned down before that. Choose a new file. If the stream changes while the snapshot is taken, the operation fails and the file is removed. Restore only trusted archives into an absent stream of the same name. A checksum detects damage and does not authenticate the source. Restore may reactivate consumers. NATS 2.15 gives the restored stream a new creation time, with any client. Records, sequences and consumer positions are kept. Purge uses the previewed last sequence as an upper bound.
-- Leader stepdown requests an election. Read the stream or consumer again to see the elected leader.
-- **Retire offline peer** needs the system account on the metadata leader in the default domain. The name and peer ID must match one offline member, and at least three healthy members must remain. Streams kept as a single replica on that peer lose their data. NATS can recreate them empty on another peer with the same name and creation time, so the loss is easy to miss. If placement rules allow no other peer, they stay missing and the stream list stays incomplete. Studio cannot list them. Check every account first.
-
-The [verification checklist](nats-studio-concerns.md) records tested cases and remaining boundaries.
-
 ## Extensions
 
 The **Extensions** page installs shared tools in an independent `rihtim-common` project (bound to `127.0.0.1` only, stored under `%APPDATA%\rihtim\common\`):
@@ -195,49 +153,48 @@ The **Extensions** page installs shared tools in an independent `rihtim-common` 
 
 ---
 
-## Rıhtım Kafka
+## Service Explorers (PostgreSQL, Redis, Kafka, NATS)
 
-Open a running Kafka (or Redpanda) service or container and choose **Open Rıhtım Kafka**. It opens connected, with the listener and login found in the container's settings or [in the workspace](#logins-found-in-the-workspace); where none works, a sign-in form asks. The desktop launches a disposable agent on the service network: closing its tab, opening another workspace or quitting removes it, hiding the panel does not. The session is read-only unless you allow changes in **Connection settings**. The agent's image comes inside the desktop app: nothing is downloaded, offline included. When building from source, run `go run ./tools/kafkaimage` from the repository root before building the app, and again after changing the agent. The AKHQ extension is separate and stays available. A broker that advertises only `localhost` (the images' default) opens too: the agent reaches its container for that address.
+A running PostgreSQL, Redis, Kafka or NATS service has an **Open datacc** button in its workspace service page, and an **Open UI** button in **Docker Engine → Containers** (also in its details dialog). It opens the service in [datacc](https://github.com/chtcngz/datacc), in a panel inside Rıhtım, already signed in with the connection taken from the container's settings:
 
-- **Reading.** Select a topic and partition, then use **Earliest**, **Last 50**, **Go** or **Next page**. The scale above the records shows the partition from its first to its end offset, with the page on screen marked on it; click a place on the scale to read there. **Follow** continues from the next offset and keeps the newest record in view until you scroll up. Times are local; a time's tooltip and the exports are UTC. Open a record to see its key, headers and value as JSON, text, a tree or Base64. Reads use direct assignment and read-committed isolation, and never join or commit a consumer group. The cluster and topic ids are checked on each page, so a topic deleted and made again is never mixed with the old one. Brokers that give topics no id (Redpanda, Kafka before 2.8) are read by name only; the topic's tooltip says so. If an open transaction holds back newer records, the page says how many offsets are waiting. A ⚠ marks a topic with a partition that has no leader. Its other partitions stay readable.
-- **Search & export.** **Go to time** starts at a date. **Scan all partitions** reads every partition up to its end at the start of the scan and keeps the records that match a text, regex or JSONPath (`$.field`, `[0]`, `['field']`, `[*]`). It stops with a visible error at 500 matches or about 12 MiB, or when any partition cannot be read. Export the visible records as JSON or CSV, or tick two of them to compare. Exports keep keys and values in Base64.
-- **Consumer groups** shows members, committed partitions, and high watermark minus committed offset with a short history. This is an offset distance. Compaction and transactions can leave gaps. A partition whose lag is unknown says why, one that a member reads but never committed included; no total is given then.
-- **Cluster** shows broker status, under-replicated partitions, disk use including replicas, and an estimated message rate from offset changes. It pauses during a scan.
-- **Management.** Tick **Allow changes in this session** in **Connection settings** to create, configure, expand or delete topics, produce or edit and resend a record, reset or delete an empty consumer group, and add or remove topic ACLs. Every change needs the exact operation and target typed. Internal topics are refused and writes are never retried automatically.
-- **Favorites, saved filters and saved connections** stay on this computer. Saved connections hold addresses only, never certificates or passwords.
-- **Shortcuts:** `/` topic filter, `n` next page, `f` follow, `r` refresh cluster, `Esc` stop a scan.
-- For local TLS, choose **Connection settings** and **TLS**, enter the broker's internal TLS port and paste a trusted CA in PEM format or read it from a file. Choose **mTLS** to add a client certificate and key. The container name and advertised broker names must match certificate SANs.
-- For an external listener, including Strimzi, open **Tools → Service UI Images → Connect to a Kafka by its address…**. Use the listener's bootstrap host and port, with multiple seeds separated by commas. Choose **TLS** or **mTLS** and enter the CA. With **Plaintext**, messages and passwords travel unencrypted. If the connection fails, **Connection settings** opens them as you typed them; they are kept in memory only, until the tab is closed. `host.docker.internal` is this computer. The agent must resolve and reach every advertised broker from Docker. Kubernetes-only DNS typically needs additional network access. No kubeconfig is read.
-- Optional Schema Registry decoding supports Confluent-framed keys and values with Avro, Protobuf and JSON schemas, including schema references. Enter the registry URL reachable from the agent, with a username and password if it needs them and, for an https registry with a certificate of your own CA, that CA; then enable decoding on the topic. Original bytes remain available. Use read-only credentials. Docker administrators can inspect the agent environment.
+| Service | Connection taken from |
+|---|---|
+| PostgreSQL | `POSTGRES_USER` (default `postgres`), `POSTGRES_PASSWORD`, `POSTGRES_DB` (default: the user), bitnami's `POSTGRESQL_*` |
+| Redis / Valkey | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
+| Kafka / Redpanda | the listener other containers use, or the `localhost` one where it is the only one (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`): `PLAINTEXT`, or `SASL_PLAINTEXT` with `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` (login from the listener's JAAS config, `user_<name>` entries, or bitnami's `KAFKA_CLIENT_USERS`/`KAFKA_CLIENT_PASSWORDS`) |
+| NATS | the port, login and TLS of the command line and the configuration file; the server's own certificate, read from its container, is the only one trusted then |
 
-## Service Explorers (PostgreSQL, Redis, Kafka)
+What datacc does with each of them is in its own [README](https://github.com/chtcngz/datacc#readme), with a page for [Kafka](https://github.com/chtcngz/datacc/blob/main/docs/kafka.md) and one for [NATS](https://github.com/chtcngz/datacc/blob/main/docs/nats.md). Kafka and NATS need datacc 0.15.0 or newer.
 
-A running PostgreSQL, Redis or Kafka service has an **Open datacc** / **Open Rıhtım Kafka** button in its workspace service page, and an **Open UI** button in **Docker Engine → Containers** (also in its details dialog). It opens the service's own management UI in a panel inside Rıhtım, already signed in with the connection taken from the container's settings:
+### Kafka and NATS
 
-| Service | Tool | Connection taken from |
-|---|---|---|
-| PostgreSQL | datacc (`getccapps/datacc`) | `POSTGRES_USER` (default `postgres`), `POSTGRES_PASSWORD`, `POSTGRES_DB` (default: the user), bitnami's `POSTGRESQL_*` |
-| Redis / Valkey | datacc | `--requirepass` in the command (a `$VAR` is read from the environment) or `REDIS_PASSWORD` |
-| Kafka / Redpanda | Rıhtım Kafka (built in, see above) | the listener other containers use, or the `localhost` one where it is the only one (`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS`, else `9092`): `PLAINTEXT`, or `SASL_PLAINTEXT` with `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512` (login from the listener's JAAS config, `user_<name>` entries, or bitnami's `KAFKA_CLIENT_USERS`/`KAFKA_CLIENT_PASSWORDS`) |
+- **Only read at first.** Changes are allowed in datacc's **Connection settings** (NATS: also with **Allow changes** on its screen), for that panel only.
+- **A broker that advertises only `localhost`** (the Kafka images' default) opens too: datacc reaches its container for that address. Another `localhost` port is another broker: the error says so, nothing is guessed.
+- **Elsewhere:** **Tools → Service UI Images → Connect to a Kafka by its address…** or **Connect to a NATS by its address…**. `host.docker.internal` is this computer. For Strimzi, use the external listener's bootstrap address with its CA; every advertised broker must be reachable from Docker. No kubeconfig is read.
+- **Extensions → NATS** opens the workspace's only NATS, or the only one running. Where several run, click the one you want.
+- **A NATS that uses JWTs** takes a `.creds` file. Rıhtım looks for one in the workspace's folder and, when none there is the server's, inside the workspace's containers (reading only). A file whose account the server's configuration names is used by itself; expired files and the system account's never are. The others are listed in datacc's form under **Credentials file**.
+- A NATS on a computer without Docker Desktop that listens on `127.0.0.1` outside Docker cannot be reached from datacc's container: let it listen on the Docker bridge's address too.
+- **Files** (snapshots, exports) are saved through the system's save dialog.
+- The **API client**'s requests stay on this computer, shared by all datacc panels; passwords and tokens in them are not kept.
 
-**PostgreSQL and Redis together.** datacc opens both engines at once: a PostgreSQL's datacc also connects to the workspace's running Redis (and a Redis' to its PostgreSQL), so datacc's engine switch goes from one to the other in the same panel. It opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of each kind the first by name is taken, and only one the tool can reach on that network.
+**All of them together.** datacc also connects to the workspace's other running services of these kinds, so its rail goes from one to the other in the same panel. It opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of each kind the first by name is taken, and only one the tool can reach on that network.
 
 ### Logins found in the workspace
 
 Where a service's own environment and command line hold no login, or a wrong one, Rıhtım looks for it where the workspace already says it:
 
 - **Kafka:** the broker's JAAS file, then the settings of the services that connect to it (a JAAS line, `KAFKA_SASL_USERNAME` with `KAFKA_SASL_PASSWORD`…).
-- **NATS Studio:** the server's flags, environment and configuration file (its includes and `$VARIABLES` too), then its clients' addresses, settings and `.creds` files. For a server that uses JWTs, also the `.creds` files in the workspace's folder and containers. The system account's login is never chosen for you.
+- **NATS:** the server's flags, environment and configuration file (its includes and `$VARIABLES` too), then its clients' addresses, settings and `.creds` files. For a server that uses JWTs, also the `.creds` files in the workspace's folder and containers. The system account's login is never chosen for you.
 - **Redis:** a password in a file (`REDIS_PASSWORD_FILE`, `$(cat /run/secrets/…)`), its configuration and ACL file, then its clients' settings. A Redis that asks for no password is given none.
 - **PostgreSQL:** `POSTGRES_PASSWORD_FILE` and the image's other `_FILE` settings.
 
 A login goes only to the service it is kept for: its setting has to name that service's address, or stand beside one that does. A setting that could be of another server is left alone. At most three logins are tried, two for one user, and one that was refused is not tried again for 15 minutes, so that no account gets locked. A login found stays in Rıhtım's backend and is saved nowhere.
 
-**When none works,** nothing fails: PostgreSQL and Redis open in datacc with host, user, database and port set, and datacc's **Connect** dialog takes the password. Kafka shows a sign-in form in the panel (mechanism, username, password) that is tried again on **Connect**, and NATS Studio asks for a user and password. A Kafka listener with TLS needs its CA certificate: give it in **Connection settings**.
+**When none works,** nothing fails: PostgreSQL and Redis open in datacc with host, user, database and port set, and datacc's **Connect** dialog takes the password. For a Kafka the panel shows a sign-in form (mechanism, username, password) that is tried again on **Connect**, and for a NATS datacc's form opens with the address filled in. A Kafka listener with TLS needs its CA certificate: give it in **Connection settings**.
 
 The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `rihtim.helper=explorer`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only: Docker Desktop, also at `tcp://localhost:2375`, or an engine in WSL. With another computer's engine (SSH, or a TCP address elsewhere) they do not open.
 
-**Offline (air-gapped) use.** Both tools come inside the desktop app. Nothing is loaded at start: the first time a tool is needed, Rıhtım loads its image into the engine from its own executable, with no internet.
+**Offline (air-gapped) use.** datacc comes inside the desktop app. Nothing is loaded at start: the first time it is needed, Rıhtım loads its image into the engine from its own executable, with no internet.
 
 **datacc's versions.** datacc is updated on its own, like an IDE's plugin, under **Tools → Service UI Images**:
 
@@ -260,12 +217,12 @@ An archive next to the executable still works, where Docker and Rıhtım's folde
 
 ## Open panels
 
-datacc, Rıhtım Kafka, NATS Studio and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page.
+datacc and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page.
 
 - **Another service clicked:** its page is shown, and the panel goes on behind it. Go back to the first service and the panel is as you left it: the query you typed, the table you had open.
-- **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: datacc blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.
+- **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: PostgreSQL and Redis blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.
 - **In the title bar** the count of open panels lists them all, also those of no service here, such as a Kafka reached by its address.
-- **Closing:** only the **×** on the tab or in the list closes a panel. Its helper container, if it has one, is removed; the service and its data are not touched. **Esc** goes back to the page's own tabs and leaves the panel open (not in NATS Studio, whose forms use the key).
+- **Closing:** only the **×** on the tab or in the list closes a panel. Its helper container, if it has one, is removed; the service and its data are not touched. **Esc** goes back to the page's own tabs and leaves the panel open.
 - **Shortcuts:** Rıhtım's own (`Ctrl+K`, `Ctrl+T`, `Ctrl+Shift+F`…, as set in the Keymap) work while you type in a panel too. A key the tool uses itself stays the tool's: in datacc `Ctrl+E` is its recent items, and on PostgreSQL double `Shift` is its own search.
 
 Opening another workspace closes the panels of the one before.

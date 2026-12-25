@@ -36,7 +36,22 @@ const (
 	dataccOldest = "0.5.0"
 	// dataccStartsWith is the first version that opens with the service's own screen (DEFAULT_ENGINE).
 	dataccStartsWith = "0.13.0"
+	// dataccOpensAll is the first version with a Kafka's and a NATS' screens.
+	dataccOpensAll = "0.15.0"
 )
+
+// knowsKind tells of a datacc that has no screen for this kind of service: an older one was chosen, or
+// loaded from a file. One that names no version is taken to be new.
+func knowsKind(ctx context.Context, eng Engine, image, kind string) error {
+	if kind != "kafka" && kind != "nats" {
+		return nil
+	}
+	info, err := eng.ImageInfoAPI(ctx, image)
+	if err != nil || info.Version == "" || !newerVersion(dataccOpensAll, info.Version) {
+		return nil
+	}
+	return fmt.Errorf("datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images", info.Version, dataccOpensAll)
+}
 
 // DefaultKeepDir is the folder the kept version is in, next to Rıhtım's settings ("": none).
 func DefaultKeepDir() string {

@@ -13,7 +13,6 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -30,7 +29,6 @@ import (
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/lab"
-	"github.com/chtcngz/rihtim/internal/natsstudio"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -42,14 +40,10 @@ import (
 // App is what the frontend calls (window.go.main.App). Long operations return at once with a task
 // id; their output and end arrive as events (task:output, task:done).
 type App struct {
-	natsReading atomic.Bool
-	// The logins found that a NATS refused (NATSOpenFound).
-	natsRefusals explorer.Refusals
 	// The tasks at work, until all that follows a task's end is done too (the activity log written).
-	working    sync.WaitGroup
-	natsStudio natsstudio.Manager
-	chaos      lab.Chaos
-	ctx        context.Context
+	working sync.WaitGroup
+	chaos   lab.Chaos
+	ctx     context.Context
 
 	mu    sync.Mutex
 	stack *stack.Stack
@@ -150,7 +144,6 @@ func (a *App) startup(ctx context.Context) {
 	a.startPulls(ctx)
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
-		a.natsStudio.Close("")
 		go a.chaos.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
@@ -201,8 +194,6 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	a.stopWatch()
 	a.chaos.Close()
-	// A stream deletion that is under way is finished or undone first.
-	a.natsStudio.Shutdown(5 * time.Second)
 	closeAllHostTerminals()
 	closeAllTerminals()
 	closeAllTools()
@@ -286,7 +277,6 @@ func (a *App) open(root string) error {
 		return err
 	}
 	a.mu.Lock()
-	a.natsStudio.Close("")
 	changed := a.stack == nil || a.stack.Root != s.Root
 	s.KeepVolumesOnStart = true
 	a.stack, a.left = s, nil
@@ -294,7 +284,7 @@ func (a *App) open(root string) error {
 	settings := a.settings
 	a.mu.Unlock()
 	if changed {
-		a.closeKafkaAgents()
+		a.closeBrokerPanels()
 		a.chaos.Close()
 		lab.CleanChaos(s.Store.Dir())
 	}
@@ -1802,12 +1792,11 @@ func (a *App) closeWorkspace() {
 // leaveWorkspace: no workspace is open after it, and what was opened into it is closed.
 func (a *App) leaveWorkspace() {
 	a.chaos.Close()
-	a.natsStudio.Close("")
 	a.mu.Lock()
 	a.stack = nil
 	settings := a.settings
 	a.mu.Unlock()
-	a.closeKafkaAgents()
+	a.closeBrokerPanels()
 	saveSettings(settings)
 	windowTitle(a.ctx, "Rıhtım")
 	a.trayWorkspace("")

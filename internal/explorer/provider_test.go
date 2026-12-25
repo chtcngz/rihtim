@@ -217,8 +217,8 @@ func TestKafkaOnlyOnLocalhost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if e := envMap(t, cfg); e["KAFKA_BROKERS"] != c.broker || e["RIHTIM_OWN_BROKER"] != c.own {
-			t.Errorf("%s: %q %q", c.name, e["KAFKA_BROKERS"], e["RIHTIM_OWN_BROKER"])
+		if e := envMap(t, cfg); e["KAFKA_BROKERS"] != c.broker || e["KAFKA_OWN_BROKER"] != c.own {
+			t.Errorf("%s: %q %q", c.name, e["KAFKA_BROKERS"], e["KAFKA_OWN_BROKER"])
 		}
 	}
 	// Its login and its TLS are asked for as those of any other listener.
@@ -272,7 +272,7 @@ func TestKafkaSASL(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		e := envMap(t, cfg)
-		if e["KAFKA_SASL_ENABLED"] != "true" || e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass {
+		if e["KAFKA_SASL_MECHANISM"] != c.mech || e["KAFKA_SASL_USERNAME"] != c.user || e["KAFKA_SASL_PASSWORD"] != c.pass {
 			t.Errorf("%s: %v", c.name, e)
 		}
 	}
@@ -281,7 +281,7 @@ func TestKafkaSASL(t *testing.T) {
 		"KAFKA_ADVERTISED_LISTENERS":           "SASL_PLAINTEXT://kafka:9092,INTERNAL://kafka:29092",
 		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "SASL_PLAINTEXT:SASL_PLAINTEXT,INTERNAL:PLAINTEXT",
 	}), "shop_default")
-	if e := envMap(t, cfg); e["KAFKA_SASL_ENABLED"] != "" || e["KAFKA_BROKERS"] != "shop-db-1:29092" {
+	if e := envMap(t, cfg); e["KAFKA_SASL_MECHANISM"] != "" || e["KAFKA_BROKERS"] != "shop-db-1:29092" {
 		t.Errorf("plaintext preferred: %v", e)
 	}
 	// SASL with no login anywhere: the panel asks for one (LoginNeeded), with the mechanisms.

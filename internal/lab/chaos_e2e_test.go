@@ -58,12 +58,12 @@ func TestE2EChaosInContainers(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	dir := t.TempDir()
-	build := exec.Command("go", "run", "./tools/kafkaimage", dir)
+	build := exec.Command("go", "run", "./tools/relayimage", dir)
 	build.Dir = "../.."
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	_, image, _ := strings.Cut(sh("docker", "load", "-i", filepath.Join(dir, "kafka-agent.tar.gz")), "Loaded image: ")
+	_, image, _ := strings.Cut(sh("docker", "load", "-i", filepath.Join(dir, "relay.tar.gz")), "Loaded image: ")
 
 	project := fmt.Sprintf("rihtim-chaos-%d", time.Now().UnixNano())
 	file := filepath.Join(dir, "compose.yaml")

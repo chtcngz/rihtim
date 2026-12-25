@@ -1,6 +1,5 @@
-// Service explorers (explorer.go, internal/explorer): a PostgreSQL's or a Redis' datacc, a Kafka's
-// Rıhtım Kafka (cmd/kafka-agent), run beside the service and shown in a panel over the screen, in an iframe of
-// the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
+// Service explorers (explorer.go, internal/explorer): datacc for a PostgreSQL, a Redis, a Kafka or a NATS,
+// run beside the service and shown in a panel over the screen, in an iframe of the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
 // closing the panel stops and removes the tool's container. Which one shows, and where the open ones are
 // listed: panels.js.
 "use strict";
@@ -9,6 +8,7 @@ const EXP_KINDS = {
   postgres: { label: "PostgreSQL", icon: `<svg class="ic" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="1.9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 4v8c0 1 2.2 1.9 5 1.9s5-.9 5-1.9V4M3 8c0 1 2.2 1.9 5 1.9S13 9 13 8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>` },
   redis: { label: "Redis", icon: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.2l5.8 2.6L8 7.4 2.2 4.8zM2.2 8L8 10.6 13.8 8M2.2 11.2L8 13.8l5.8-2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
   kafka: { label: "Kafka", icon: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="2.8" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="13.2" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="5.4" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="10.6" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.1v2.1M8 9.8v2.1M9.6 7.1l1.9-1.1M9.6 8.9l1.9 1.1" stroke="currentColor" stroke-width="1.3"/></svg>` },
+  nats: { label: "NATS", icon: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 2.5h11v8.5H9.6L7 13.6V11H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.3 8.8V4.9l5.4 3.9V4.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
 };
 
 // sessions: id -> {id, type, tool, target, targetId, phase, text, url, error}; order: as they were opened;
@@ -42,53 +42,108 @@ const expKind = (type) => EXP_KINDS[type] || { label: type, icon: IC.external };
 // Kafka's details also offer its connection settings (TLS, a login, a Schema Registry, changes).
 function explorerButton(c, cls = "icon-btn") {
   if (!c || !c.explorerType || c.state !== "running") return "";
-  const nats = c.explorerType === "nats";
-  const k = nats ? { label: "NATS", icon: panelIcon("nats") } : expKind(c.explorerType);
-  const kafka = c.explorerType === "kafka";
-  const tool = expTool(c.explorerType);
+  const k = expKind(c.explorerType), kafka = c.explorerType === "kafka";
   const settings = kafka && cls === "btn" ? `<button class="btn" data-xp-settings="${esc(c.id)}">${__("Connection settings")}</button>` : "";
-  return `<button class="${cls} xp-open tool-${kafka ? "kafka" : nats ? "nats" : "datacc"}" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : nats ? 'data-xp-nats="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, tool))}">${k.icon}${cls === "btn" ? __("Open {0}", tool) : ""}</button>` + settings;
+  return `<button class="${cls} xp-open tool-${panelTool(c.explorerType)}" data-xp-open="${esc(c.id)}" ${kafka ? 'data-xp-kafka="1" ' : ""}title="${esc(__("Open {0} in {1}, inside Rıhtım, already connected", k.label, "datacc"))}">${k.icon}${cls === "btn" ? __("Open {0}", "datacc") : ""}</button>` + settings;
 }
 
-// What a service opens in, by the kind the backend found (explorerType).
-const expTool = (type) => ({ kafka: "Rıhtım Kafka", nats: "NATS Studio" })[type] || "datacc";
-const openTool = (id, type) => (type === "nats" ? openNATS(id) : openExplorer(id, type === "kafka"));
+const openTool = (id, type) => openExplorer(id, type === "kafka");
 
 const isKafka = (s) => s.type === "kafka";
 
-function kafkaUIAddress(url) {
-  const root = document.documentElement;
-  const css = getComputedStyle(root);
-  const params = new URLSearchParams({lang:LANG, theme:root.dataset.theme || "dark"});
-  for (const key of ["bg","panel","border","text","muted","accent"]) params.set(key, css.getPropertyValue("--"+key).trim());
+// The address of a datacc's page: with the window's language, colors and text size for its Kafka and NATS,
+// and where the files it saves go (internal/explorer/proxy.go).
+function panelAddress(url) {
+  const root = document.documentElement, css = getComputedStyle(root), theme = root.dataset.theme || "dark";
+  const params = new URLSearchParams({ lang: LANG, theme });
+  for (const key of ["bg", "panel", "border", "text", "muted", "accent"]) params.set(key, css.getPropertyValue("--" + key).trim());
   params.set("fs", css.getPropertyValue("--fs").trim() || "1");
-  return url + "#" + params;
+  params.set("save", "./__rihtim/save");
+  const to = new URL(url);
+  to.searchParams.set("theme", theme);
+  to.hash = params;
+  return String(to);
 }
-// The proxy gets a fresh port on every app startup. Retain only filters
-// and favorites in the desktop origin, keyed by the Kafka cluster ID.
-window.addEventListener("message", event => {
-  if (panelKeyMessage(event)) return;
-  for (const frame of document.querySelectorAll("#explorer iframe[data-xp-frame]")) {
-    if (frame.contentWindow !== event.source || event.origin !== new URL(frame.src).origin) continue;
-    const s = XP.sessions[frame.dataset.xpFrame];
-    if (!s || !isKafka(s)) return;
-    const msg = event.data;
-    if (typeof msg?.cluster !== "string" || !msg.cluster || msg.cluster.length > 256) return;
-    if(msg.type==="kafka-reopen"){
-      closeExplorer(s.id);
-      configureKafka(s.targetId.startsWith("external-")?"":s.targetId);
+
+// What datacc's page asks of Rıhtım (its SPEC, 5.12). It keeps nothing itself, and the proxy has a fresh
+// port at every start: its filters, addresses and requests stay here. None of them holds a login.
+const XP_KEEP = { nats: "rihtim.nats.endpoints.v1", http: "rihtim.http.v1" };
+const xpKept = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
+function xpKeep(key, value, max) {
+  const data = JSON.stringify(value);
+  if (!data || data.length > max) return false;
+  try { localStorage.setItem(key, data); } catch { return false; }
+  return true;
+}
+// Saved NATS addresses: these fields alone, whatever else is sent.
+function natsEndpoints(list) {
+  return (Array.isArray(list) ? list : []).filter((e) => e && typeof e.host === "string" && e.host.length <= 256).slice(0, 32)
+    .map((e) => ({ host: e.host, port: Number(e.port) || 4222, domain: String(e.domain || "").slice(0, 256), tls: !!e.tls, first: !!e.first }));
+}
+let xpHttpFull = false;
+const XP_ASKED = {
+  "kafka-load": (msg, s, say) => xpCluster(msg) && say({ type: "kafka-settings", cluster: msg.cluster, prefs: xpKept(xpCluster(msg)) }),
+  "kafka-save": (msg) => { if (xpCluster(msg)) xpKeep(xpCluster(msg), msg.prefs, 65536); },
+  "nats-endpoints-load": (msg, s, say) => say({ type: "nats-endpoints", list: natsEndpoints(xpKept(XP_KEEP.nats)) }),
+  "nats-endpoints-save": (msg) => { xpKeep(XP_KEEP.nats, natsEndpoints(msg.list), 65536); },
+  "nats-done": (msg) => api().NATSDone(String(msg.op), String(msg.status)).catch(() => {}),
+  "nats-creds-load": async (msg, s, say) => {
+    const files = await api().NATSCredsFiles(s.id).catch(() => []) || [];
+    say({ type: "nats-creds", files: files.map((f) => ({ id: `${f.container || ""}:${f.path}`, name: f.name, user: f.user, system: f.system, expired: f.expired })) });
+  },
+  "nats-creds-read": async (msg, s, say) => say({ type: "nats-creds-text", id: msg.id, text: await api().NATSCredsText(s.id, String(msg.id)).catch(() => "") }),
+  // Asked before anything is saved: an answer comes also where there is nothing.
+  "http-load": (msg, s, say) => say({ type: "http-store", store: xpKept(XP_KEEP.http) }),
+  "http-save": (msg, s) => {
+    if (!msg.store || typeof msg.store !== "object" || JSON.stringify(msg.store) === localStorage.getItem(XP_KEEP.http)) return;
+    if (!xpKeep(XP_KEEP.http, msg.store, 4 << 20)) {
+      if (!xpHttpFull) toast(__("The API client's requests could not be kept"), __("There are too many to keep in Rıhtım. Export them before you close the panel."), "error");
+      xpHttpFull = true;
       return;
     }
-    const key = "rihtim.kafka.ui." + msg.cluster;
-    try {
-      if (msg.type === "kafka-load") event.source.postMessage({type:"kafka-settings",cluster:msg.cluster,prefs:JSON.parse(localStorage.getItem(key)||"null")},event.origin);
-      if (msg.type === "kafka-save") {
-        const data = JSON.stringify(msg.prefs);
-        if (data && data.length < 65536) localStorage.setItem(key,data);
-      }
-    } catch {}
-  }
+    xpHttpFull = false;
+    // The other open panels show the same requests.
+    for (const frame of panelKeyFrames()) if (frame.dataset.xpFrame !== s.id) frame.contentWindow?.postMessage({ type: "http-store", store: msg.store }, new URL(frame.src).origin);
+  },
+};
+const xpCluster = (msg) => (typeof msg.cluster === "string" && msg.cluster && msg.cluster.length <= 256 ? "rihtim.kafka.ui." + msg.cluster : "");
+window.addEventListener("message", (event) => {
+  if (panelKeyMessage(event)) return;
+  const type = event.data?.type;
+  if (typeof type !== "string" || !Object.hasOwn(XP_ASKED, type)) return;
+  const frame = panelKeyFrames().find((f) => f.contentWindow === event.source && event.origin === new URL(f.src).origin);
+  const s = frame && XP.sessions[frame.dataset.xpFrame];
+  if (s) XP_ASKED[type](event.data, s, (answer) => event.source.postMessage(answer, event.origin));
 });
+
+// NATS from its card, no container named: the workspace's only one, else the only one there is. Between
+// several nothing is guessed; with none, datacc's own form asks for an address.
+async function openNATS() {
+  const all = await api().NATSCandidates().catch(() => []) || [];
+  const own = all.filter((c) => c.workspace), few = own.length ? own : all;
+  if (few.length === 1) return openExplorer(few[0].id);
+  if (!all.length) return openNATSAddress();
+  const dialog = document.createElement("dialog");
+  dialog.className = "xp-kafka-settings xp-nats-pick";
+  dialog.setAttribute("aria-labelledby", "np-title");
+  dialog.innerHTML = `<form method="dialog"><header><h2 id="np-title">${__("Which NATS?")}</h2><p>${__("More than one NATS is running. Choose the one to open.")}</p></header>
+    <div class="kc-body np-list">${all.map((c, i) => `<button class="btn" value="${i}">${EXP_KINDS.nats.icon}${esc(c.name)}</button>`).join("")}</div>
+    <footer><button class="btn" value="address">${__("Another address…")}</button><button class="btn" value="">${__("Cancel")}</button></footer></form>`;
+  document.body.append(dialog);
+  dialog.onclose = () => {
+    const chosen = dialog.returnValue;
+    dialog.remove();
+    if (chosen === "address") openNATSAddress();
+    else if (chosen && all[chosen]) openExplorer(all[chosen].id);
+  };
+  dialog.showModal();
+}
+async function openNATSAddress() {
+  let s;
+  try { s = await api().OpenNATS(); } catch (e) { return toast(__("Could not open the UI"), String(e), "error"); }
+  return showSession(s);
+}
+
 const pendingKafka = new Set();
 // Saved connections hold addresses only, never certificates or logins.
 function kafkaProfiles(raw) {
@@ -284,6 +339,10 @@ async function openExplorer(containerID, kafka = false, login = null) {
   } finally {
     if (kafka) pendingKafka.delete(containerID);
   }
+  return showSession(s);
+}
+
+function showSession(s) {
   // Its status may have come first.
   XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
   if (!XP.order.includes(s.id)) XP.order.push(s.id);
@@ -394,7 +453,7 @@ function paintExplorer() {
       frame.className = "xp-frame";
       frame.title = `${t.tool}: ${t.target}`;
       frame.referrerPolicy = "no-referrer";
-      frame.src = isKafka(t) ? kafkaUIAddress(t.url) : t.url;
+      frame.src = panelAddress(t.url);
       body.appendChild(frame);
     }
     if (frame) frame.classList.toggle("hidden", !s || id !== s.id);
@@ -428,20 +487,21 @@ function paintExplorer() {
     ? `<div class="xp-msg err"><h3>${esc(expText(s.text) || __("The UI could not be opened"))}</h3><pre class="xp-err">${esc(s.error || "")}</pre>
         <div class="row">${/was not found next to Rıhtım/.test(s.error || "") && s.image ? `<button class="btn primary" data-xp-loadfile="${esc(s.image)}" data-xp-then="${esc(s.targetId)}">${IC.upload}${__("Load image from file…")}</button>` : ""}<button class="btn ${/was not found next to Rıhtım/.test(s.error || "") ? "" : "primary"}" data-xp-retry="${esc(s.targetId)}">${IC.restart}${__("Try again")}</button>${isKafka(s) ? `<button class="btn" data-xp-settings="${esc(s.targetId)}">${__("Connection settings")}</button>` : ""}<button class="btn" data-xp-close="${esc(s.id)}">${__("Close")}</button></div></div>`
     : `<div class="xp-msg"><span class="spinner"></span><h3>${esc(expText(s.text) || __("Preparing the UI…"))}</h3>
-        <div class="dim small">${isKafka(s) ? esc(__("{0} for {1}. It comes with Rıhtım: nothing is downloaded.", s.tool, s.target)) : esc(__("{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.", s.tool, s.target))}</div></div>`;
+        <div class="dim small">${esc(__("{0} for {1}. The first time, its image is loaded from the archive next to Rıhtım: it can take a minute.", s.tool, s.target))}</div></div>`;
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-external],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
+  const el = ev.target.closest("[data-xp-external],[data-xp-external-nats],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
   ev.stopPropagation();
   if (d.xpExternal !== undefined) return configureKafka("");
+  if (d.xpExternalNats !== undefined) return openNATSAddress();
   if (d.xpOpen) {
     // From the container's dialog: the panel takes its place.
     if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();
-    return d.xpNats ? openNATS(d.xpOpen) : openExplorer(d.xpOpen, !!d.xpKafka);
+    return openExplorer(d.xpOpen, !!d.xpKafka);
   }
   if (d.xpSettings !== undefined) {
     if (el.closest(".modal") && typeof closeModalDk === "function") closeModalDk();
@@ -460,13 +520,14 @@ document.addEventListener("click", (ev) => {
   if (d.xpRetry) {
     const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry);
     if (s) closeExplorer(s.id);
+    if (s && s.type === "nats" && d.xpRetry.startsWith("external-")) return openNATSAddress();
     const kafka = !!s && isKafka(s), typed = kafka ? kafkaDraft(d.xpRetry) : null;
     if (kafka && d.xpRetry.startsWith("external-") && !typed) return configureKafka("");
     return openExplorer(kafka ? kafkaDraftKey(d.xpRetry) : d.xpRetry, kafka, typed);
   }
   if (d.xpReload !== undefined) {
     const f = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(XP.active)}"]`);
-    if (f) { const s = XP.sessions[XP.active]; f.src = isKafka(s) ? kafkaUIAddress(s.url) : s.url; }
+    if (f) { f.remove(); paintExplorer(); } // the same address again would only be a jump inside the page
   }
 }, true);
 
@@ -693,10 +754,10 @@ function xpImagesHTML() {
         ${t.installed ? `<button class="btn danger" data-xp-rmi="${esc(t.image)}" title="${__("Remove it from Docker; it is loaded again when next needed")}">${IC.trash}${__("Remove")}</button>` : ""}`}</div>${xpVersionsHTML(XI.versions, t.image, !!b)}</div>`;
   }).join("");
   return `<div class="scroll"><div class="xp-imgs">
-    <div class="card xp-img"><div class="row"><h2 style="margin:0">Rıhtım Kafka</h2><span class="dim small">${esc(__("for {0}", "Kafka"))}</span></div>
-      <div class="dim small">${__("It comes inside Rıhtım: nothing to download or prepare. A Kafka in your containers opens from its own page; one elsewhere, by its address.")}</div>
-      <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button></div></div>
-    <p class="dim">${__("The images of the tools Rıhtım opens a PostgreSQL or a Redis with (Open UI). They come inside Rıhtım and are updated on their own: what you update to stays, also under a later Rıhtım. On a computer without internet, load a newer one from a file.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
+    <div class="card xp-img"><div class="row"><h2 style="margin:0">${__("A Kafka or a NATS elsewhere")}</h2></div>
+      <div class="dim small">${__("One in your containers opens from its own page, already connected. One elsewhere opens by its address.")}</div>
+      <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button><button class="btn" data-xp-external-nats>${__("Connect to a NATS by its address…")}</button></div></div>
+    <p class="dim">${__("The image of datacc, which Rıhtım opens a PostgreSQL, a Redis, a Kafka or a NATS with (Open UI). It comes inside Rıhtım and is updated on its own: what you update to stays, also under a later Rıhtım. On a computer without internet, load a newer one from a file.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
     ${xpSourcesHTML()}
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;
@@ -704,6 +765,7 @@ function xpImagesHTML() {
 
 if (window.runtime) {
   window.runtime.EventsOn("explorer:status", onExplorerStatus);
+  window.runtime.EventsOn("explorer:savefailed", (e) => toast(__("The file could not be saved"), String(e), "error"));
   // A new version of datacc, told once: the card says so where it is open.
   window.runtime.EventsOn("explorer:newversion", () => { if (state.view === "tools") xpCheckUpdates(); });
   // A pull of a tool's image: where from, how far (Tools → Service UI Images).

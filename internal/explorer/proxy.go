@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/subtle"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -29,7 +30,7 @@ import (
 //     itself (?rihtim_token=…), which is checked and then kept in an HttpOnly SameSite=Strict
 //     cookie, sent where the window allows it; a token given (cookie, header, query) must be right.
 //
-// The answers lose X-Frame-Options and Content-Security-Policy, so the tool shows in the iframe,
+// The answers lose X-Frame-Options and a Content-Security-Policy that forbids frames, so the tool shows in the iframe,
 // and their cookies, which the proxy keeps for the session (the window would not keep them). A
 // tool that serves at its root gets its requests with the base path taken off, and one that takes
 // a token of its own (TokenAuther) gets it in its header from the proxy alone. Their pages get a
@@ -141,6 +142,10 @@ func (m *Manager) Handler(port int) http.Handler {
 			servePanelKeys(w)
 			return
 		}
+		if rest == segment+savePath {
+			m.saveFile(w, r)
+			return
+		}
 		h.ServeHTTP(w, r)
 	})
 }
@@ -178,12 +183,8 @@ func (m *Manager) tokenOK(r *http.Request) bool {
 // newReverseProxy forwards a session's requests (WebSockets and streams too) to its tool.
 func newReverseProxy(s *session) http.Handler {
 	upstream := s.upstream
-	var transport http.RoundTripper
-	if s.info.Image == agentImage {
-		transport = agentTransport{http.DefaultTransport}
-	}
 	return &httputil.ReverseProxy{
-		Transport: transport,
+		Transport: retryTransport{http.DefaultTransport},
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
 			// The tool serves at its root (relative paths): the base path is the proxy's.
@@ -223,7 +224,8 @@ func newReverseProxy(s *session) http.Handler {
 			h := resp.Header
 			h.Del("Set-Cookie")
 			h.Del("X-Frame-Options")
-			if s.info.Image != agentImage {
+			// Kept where it does not speak of frames: the pages of a Kafka and a NATS have one.
+			if strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors") {
 				h.Del("Content-Security-Policy")
 			}
 			h.Del("Content-Security-Policy-Report-Only")
@@ -236,11 +238,39 @@ func newReverseProxy(s *session) http.Handler {
 	}
 }
 
+// savePath takes the files a tool's page saves (datacc's save=, frontend/explorer.js): a window that is
+// no browser may drop a download without a word, and a NATS' stream can be deleted once its snapshot was
+// saved.
+const savePath = "/__rihtim/save"
+
+// ErrNotSaved: the developer chose no place for the file.
+var ErrNotSaved = errors.New("not saved")
+
+func (m *Manager) saveFile(w http.ResponseWriter, r *http.Request) {
+	// A form of another page could be sent here, this type not without being asked about first.
+	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/octet-stream" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if m.OnSave == nil {
+		http.Error(w, "no place to save to", http.StatusNotImplemented)
+		return
+	}
+	switch err := m.OnSave(r.URL.Query().Get("name"), r.Body); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, ErrNotSaved):
+		http.Error(w, "not saved", http.StatusConflict)
+	default:
+		http.Error(w, "not saved", http.StatusInternalServerError)
+	}
+}
+
 // A Docker port can briefly drop an idle upstream socket. Retry only
 // idempotent reads. Never replay a write after an ambiguous response.
-type agentTransport struct{ base http.RoundTripper }
+type retryTransport struct{ base http.RoundTripper }
 
-func (a agentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (a retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for i := 0; ; i++ {
 		res, err := a.base.RoundTrip(req.Clone(req.Context()))
 		if err == nil || req.Method != http.MethodGet || i >= 2 || req.Context().Err() != nil {

@@ -67,9 +67,24 @@
   }, true);
   window.addEventListener("mousedown", function () { tap.key = ""; }, true);
 
+  // A page inside the tool's own (datacc's Kafka and NATS screens) has this script too. It asks here, and
+  // its keys go on from here.
+  function tell(page) { page.postMessage({ type: "rihtim-keys", keys: wanted }, location.origin); }
+  function inside(page) {
+    for (var i = 0; i < window.length; i++) if (window[i] === page) return true;
+    return false;
+  }
   window.addEventListener("message", function (ev) {
-    if (ev.source !== window.parent || !ev.data || ev.data.type !== "rihtim-keys" || !Array.isArray(ev.data.keys)) return;
-    wanted = ev.data.keys;
+    var msg = ev.data;
+    if (!msg) return;
+    if (ev.source === window.parent) {
+      if (msg.type !== "rihtim-keys" || !Array.isArray(msg.keys)) return;
+      wanted = msg.keys;
+      for (var i = 0; i < window.length; i++) tell(window[i]);
+    } else if (ev.origin === location.origin && inside(ev.source)) {
+      if (msg.type === "rihtim-keys-ask") tell(ev.source);
+      if (msg.type === "rihtim-key" && wanted.indexOf(msg.name) >= 0) window.parent.postMessage(msg, "*");
+    }
   });
   window.parent.postMessage({ type: "rihtim-keys-ask" }, "*");
 })();

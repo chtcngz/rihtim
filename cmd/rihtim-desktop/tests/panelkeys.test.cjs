@@ -25,17 +25,19 @@ const press = (key, code, mods = "") => ({
 function toolPage() {
   const on = { true: [], false: [] }, sent = [], heard = [];
   const parent = { postMessage: (m) => sent.push(m) };
+  const child = { got: [], postMessage: (m, to) => { assert.equal(to, ORIGIN); child.got.push(m); } };
   const window = {
-    parent,
+    parent, length: 1, 0: child,
     addEventListener(type, fn, capture = false) {
       if (type === "message") heard.push(fn);
       if (type === "keydown") on[capture].push(fn);
     },
     removeEventListener(type, fn, capture = false) { if (type === "keydown") on[capture] = on[capture].filter((f) => f !== fn); },
   };
-  vm.runInContext(script, vm.createContext({ window }));
+  vm.runInContext(script, vm.createContext({ window, location: { origin: ORIGIN } }));
   return {
-    window, sent,
+    window, sent, child,
+    hear: (data, source, origin = ORIGIN) => heard.forEach((f) => f({ source, data, origin })),
     want: (keys, source = parent) => heard.forEach((f) => f({ source, data: { type: "rihtim-keys", keys } })),
     key(ev) { for (const phase of [true, false]) for (const f of [...on[phase]]) f(ev); return ev; },
   };
@@ -134,6 +136,21 @@ test("only the panel in front, from its own origin, with a key it was asked for"
   page.want(["Ctrl+K"], {}); // not from its parent
   page.key(press("k", "KeyK", "C"));
   assert.deepEqual(page.sent, []);
+});
+
+test("a page inside the tool's page gets the keys, and hands them over through it", () => {
+  const page = toolPage(), key = { type: "rihtim-key", name: "Ctrl+K", key: "k", code: "KeyK", ctrlKey: true };
+  page.sent.length = 0;
+  page.hear({ type: "rihtim-keys-ask" }, page.child);
+  page.want(["Ctrl+K"]);
+  assert.deepEqual(page.child.got.map((m) => [...m.keys]), [[], ["Ctrl+K"]], "also those that come after it asked");
+  page.hear(key, page.child);
+  assert.deepEqual(page.sent, [key]);
+  page.hear({ ...key, name: "Ctrl+S" }, page.child); // not asked for
+  page.hear(key, page.child, "https://evil.example");
+  page.hear(key, {});
+  page.hear({ type: "rihtim-keys", keys: ["A"] }, page.child); // no parent of its
+  assert.equal(page.sent.length, 1);
 });
 
 test("the focus leaves the panel, but not for the text size", () => {

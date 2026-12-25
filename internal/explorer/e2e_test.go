@@ -5,7 +5,7 @@
 // published, opens each one's explorer through the proxy and checks the tool reaches it; then
 // closes them and removes everything it made. datacc's image comes from the archive in
 // RIHTIM_TOOLS_DIR (datacc.tar.gz) where it is set, else from inside the test, as in Rıhtım. Both are
-// made by go run ./tools/kafkaimage and go run ./tools/dataccimage, before the test is built.
+// made by go run ./tools/dataccimage, before the test is built.
 package explorer_test
 
 import (
@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,10 +180,19 @@ func TestE2EExplorers(t *testing.T) {
 			if code != 200 || !strings.Contains(body, `"database":"shop"`) {
 				t.Fatalf("xp-pg schema: %d %.300s", code, body)
 			}
-			// The workspace's Redis (on the same network) is connected in the same datacc: its
+			// The workspace's Kafka and Redis (on the same network) are connected in the same datacc: its
 			// engine switch needs no second panel.
-			if len(s.Companions) != 1 || s.Companions[0] != "xp-redis" {
+			if !slices.Equal(s.Companions, []string{"xp-kafka", "xp-redis"}) {
 				t.Fatalf("xp-pg companions %v", s.Companions)
+			}
+			// Its panel does not wait for a broker that is still starting.
+			for end := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+				if code, body = get(base + "api/kafka/cluster"); code == 200 || time.Now().After(end) {
+					break
+				}
+			}
+			if code != 200 || !strings.Contains(body, `"Host":"xp-kafka"`) {
+				t.Fatalf("xp-pg's Kafka: %d %.300s", code, body)
 			}
 			code, body = get(base + "api/redis/keys?pattern=*&cursor=0&count=10")
 			if code != 200 {
@@ -196,7 +206,7 @@ func TestE2EExplorers(t *testing.T) {
 		}
 		if s.Type == "kafka" {
 			// Ready means that the brokers answered, with the login found in the settings.
-			code, body = get(base + "cluster")
+			code, body = get(base + "api/kafka/cluster")
 			if code != 200 || !strings.Contains(body, `"Host":"`+name+`"`) {
 				t.Fatalf("%s: %d %.400s", name, code, body)
 			}

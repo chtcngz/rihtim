@@ -241,7 +241,7 @@ func sleep(d time.Duration, changed <-chan struct{}) {
 	}
 }
 
-// Run is the relay inside a client's container (kafka-agent relay): it tells its address on out,
+// Run is the relay inside a client's container (cmd/relay): it tells its address on out,
 // then reads a fault a line from in. The end of in, which is the end of the Rıhtım that started it
 // however it ended, ends the relay.
 func Run(ctx context.Context, in io.Reader, out io.Writer, target string) error {

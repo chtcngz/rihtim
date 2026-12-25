@@ -164,10 +164,18 @@ func runningIn(list []docker.Container, dir string) *Running {
 	return best
 }
 
-// inProject is a compose file's path as rihtim.yaml names it.
+// inProject is a compose file's path as rihtim.yaml names it. Docker keeps the folder as it was typed:
+// through a link, or by Windows' short name (RUNNER~1), it is still the project's.
 func inProject(dir, file string) string {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, file)
+	}
+	if !within(dir, file) {
+		real, err := filepath.EvalSymlinks(dir)
+		from, err2 := filepath.EvalSymlinks(filepath.Dir(file))
+		if at := filepath.Join(from, filepath.Base(file)); err == nil && err2 == nil && within(real, at) {
+			return relTo(real, at)
+		}
 	}
 	return relTo(dir, file)
 }

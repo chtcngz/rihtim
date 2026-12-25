@@ -1,18 +1,11 @@
 package explorer
 
 import (
-	"bufio"
-	"context"
 	"encoding/pem"
-	"fmt"
-	"net"
 	"net/http/httptest"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/docker"
-	"github.com/chtcngz/rihtim/internal/forward"
 )
 
 // A NATS is told by its image or its port, published or not; it opens in no tool of the explorers.
@@ -71,75 +64,6 @@ func TestNATSServer(t *testing.T) {
 		if got.Port != c.port || got.TLS != c.tls || got.First != c.first || (got.Cert != nil) != c.cert {
 			t.Errorf("%s: %+v", name, got)
 		}
-	}
-}
-
-// The helper joins the service's network, passes on to its port alone, and goes once it is not needed.
-func TestForward(t *testing.T) {
-	m, eng := newTestManager(t)
-	eng.loads = agentTag("b")
-	m.agent = agentFS(t, "manifest.json", agentTag("b"))
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	eng.tool = &httptest.Server{URL: "http://" + ln.Addr().String()}
-	target := service("nats", "nats:2", nil)
-	f, err := m.Forward(context.Background(), eng, target, 4223)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := eng.specs[0]
-	if spec.Image != agentTag("b") || spec.Network != "shop_default" || !slices.Equal(spec.Cmd, []string{"forward", "shop-nats-1:4223"}) ||
-		spec.Labels[ownerLabel] == "" || spec.Memory == 0 || f.Address != "shop-nats-1:4223" {
-		t.Fatalf("%+v %q", spec, f.Address)
-	}
-	back, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer back.Close()
-	go func() {
-		for {
-			c, err := back.Accept()
-			if err != nil {
-				return
-			}
-			fmt.Fprintln(c, "INFO")
-			c.Close()
-		}
-	}()
-	secret, _ := strings.CutPrefix(spec.Env[0], "RIHTIM_TOKEN=")
-	go forward.Serve(ln, secret, back.Addr().String())
-	for range 2 {
-		c, err := f.Connect()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if line, _ := bufio.NewReader(c).ReadString('\n'); line != "INFO\n" {
-			t.Fatalf("%q", line)
-		}
-		c.Close()
-	}
-	f.Close()
-	f.Close()
-	if !slices.Equal(eng.removed, []string{"helper-1"}) || len(m.forwards) != 0 {
-		t.Fatal(eng.removed, len(m.forwards))
-	}
-
-	// One left open goes with the sessions.
-	if _, err = m.Forward(context.Background(), eng, target, 4222); err != nil {
-		t.Fatal(err)
-	}
-	m.CloseAll()
-	if len(eng.running) != 0 {
-		t.Fatal("left running", eng.running)
-	}
-
-	target.NetworkMode = "host"
-	if _, err = m.Forward(context.Background(), eng, target, 4222); err == nil || len(eng.specs) != 2 {
-		t.Fatal("a helper for the host's network")
 	}
 }
 

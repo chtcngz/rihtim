@@ -3,7 +3,7 @@
 !examples/compose-sample/.env
 .rihtim/
 .dev/
-/internal/explorer/agentimage/kafka-agent.tar.gz
+/internal/explorer/relayimage/relay.tar.gz
 /internal/explorer/dataccimage/datacc.tar
 /internal/explorer/dataccimage/datacc.json
 # Binaries built here (go build -o bin/...).

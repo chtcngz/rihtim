@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// datacc (getccapps/datacc) opens a PostgreSQL or a Redis, connected at start from its environment
-// (PG_*, REDIS_*): no login of its own to sign in to. It serves its UI with relative paths, so it
+// datacc (getccapps/datacc) opens a PostgreSQL, a Redis, a Kafka or a NATS, connected at start from its
+// environment (PG_*, REDIS_*, KAFKA_*, NATS_*): no login of its own to sign in to. It serves its UI with relative paths, so it
 // is given its requests with the proxy's base path taken off (it is no BasePather), and it wants
 // its AUTH_TOKEN in a header on its API, which the proxy adds (TokenAuther): the tool's port, on
 // the engine's loopback, answers no one else.
@@ -188,8 +188,9 @@ func redisEnv(t Target, host string) []string {
 	return env
 }
 
-// CompanionEnv connects datacc to the workspace's other engine too: a PostgreSQL's datacc to its
-// Redis, a Redis' to its PostgreSQL, so that its engine switch has both at hand.
+// CompanionEnv connects datacc to the workspace's other services too, one of each kind, so that its
+// engine switch has them at hand. A Kafka that asks for a login its settings do not hold is left out.
+// (A NATS is the Manager's: companions.)
 func (dataccBase) CompanionEnv(kind string, t Target, network string) ([]string, bool) {
 	host, err := hostOn(t, network)
 	if err != nil {
@@ -200,10 +201,13 @@ func (dataccBase) CompanionEnv(kind string, t Target, network string) ([]string,
 		return postgresEnv(t, host), true
 	case "redis":
 		return redisEnv(t, host), true
+	case "kafka":
+		env, err := kafkaEnv(t, network, nil)
+		return env, err == nil
 	}
 	return nil, false
 }
 
-// DataccImage is the image of the PostgreSQL and Redis UI (datacc): where a pull of it goes is where
+// DataccImage is the image of the services' UI (datacc): where a pull of it goes is where
 // the tools' pulls go.
 func DataccImage() string { return dataccImage }

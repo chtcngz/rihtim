@@ -1,5 +1,5 @@
-// Package explorer opens a service's own management UI inside Rıhtım, offline: datacc for a
-// PostgreSQL or a Redis, Rıhtım Kafka (cmd/kafka-agent) for a Kafka. The tool runs as a helper container next to
+// Package explorer opens a service's own management UI inside Rıhtım, offline: datacc, for a
+// PostgreSQL, a Redis, a Kafka or a NATS. The tool runs as a helper container next to
 // the service, on the service's Docker network (its port needs not be published), with the
 // connection already set from the service's own settings; Rıhtım shows it in a panel through a
 // reverse proxy on the loopback that only Rıhtım's window can use (proxy.go).
@@ -31,14 +31,13 @@ type ContainerConfig struct {
 
 // ExplorerProvider supports one kind of service.
 type ExplorerProvider interface {
-	// Type is the service's kind: "postgres", "redis", "kafka".
+	// Type is the service's kind: "postgres", "redis", "kafka", "nats".
 	Type() string
 	// Detect tells whether the container runs this kind of service, from its image, ports and
 	// environment. It is also asked of a listed container, with no environment.
 	Detect(target Target) bool
 	// ImageSpec is the tool's image and the archive it is loaded from where the engine has not got
 	// it ("tools/datacc.tar.gz"), relative to Rıhtım's own folder (or absolute): Manager.archive.
-	// No archive: the image comes inside Rıhtım (agent.go), with nothing to download or prepare.
 	ImageSpec() (imageName string, archivePath string)
 	// BuildContainerConfig is the tool's configuration for the target, which it reaches on the
 	// network named (the tool's container joins it).
@@ -55,8 +54,8 @@ type TokenAuther interface {
 	AuthToken(token string) (env []string, header string)
 }
 
-// Companioner is a provider whose tool can open more than one service at a time (datacc: a
-// PostgreSQL and a Redis): the Manager hands it the other running services of the target's
+// Companioner is a provider whose tool can open more than one service at a time (datacc: one of
+// each kind): the Manager hands it the other running services of the target's
 // workspace (its compose project, else its network) it detects, one of each kind, and the tool is
 // given their connections too. ok is false for a kind it does not open.
 type Companioner interface {
@@ -92,7 +91,7 @@ type LoginNeeded struct {
 func (e *LoginNeeded) Error() string { return e.Reason }
 
 // LoginTaker is a provider whose tool's login Rıhtım asks the developer for where it cannot find
-// it (Rıhtım Kafka). datacc needs none: its own Connect dialog asks.
+// it (a Kafka). The others need none: datacc's own Connect dialog asks.
 type LoginTaker interface {
 	WithLogin(login Login) ExplorerProvider
 }
@@ -107,7 +106,7 @@ type Verifier interface {
 // Providers are the services supported, asked in order: the first that detects a container opens
 // it.
 func Providers() []ExplorerProvider {
-	return []ExplorerProvider{kafkaProvider{}, postgresProvider{}, redisProvider{}}
+	return []ExplorerProvider{kafkaProvider{}, postgresProvider{}, redisProvider{}, natsProvider{}}
 }
 
 // DetectType names the provider that opens a target ("": none).

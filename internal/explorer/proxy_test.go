@@ -69,6 +69,7 @@ func (f *fakeEngine) ReadTextAPI(_ context.Context, id, path string, _ int64) (s
 	return "", errors.New("no such file")
 }
 
+func (f *fakeEngine) FindFilesAPI(context.Context, string, string, []string) []string { return nil }
 func (f *fakeEngine) ExecOutputAPI(_ context.Context, id string, cmd, env []string) (string, error) {
 	if f.exec == nil {
 		return "", errors.New("no such program")

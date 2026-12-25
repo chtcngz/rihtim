@@ -38,45 +38,6 @@ test("addresses that carry credentials are refused", () => {
     assert.equal(ctx.kafkaAddressOK(registry, bootstrap), false, registry + bootstrap);
 });
 
-function agentRequests(replies) {
-  const paths = [];
-  const ctx = {AbortController, TypeError, setTimeout: fn => { setImmediate(fn); return 1; },
-    fetch: async path => { paths.push(path); const [status, body] = replies.shift(); return {ok: status === 200, status, text: async () => body, json: async () => body}; }};
-  vm.runInNewContext(cut(read("../../kafka-agent/ui.js"), "async function fetchJSON", "async function load("), ctx);
-  return {ctx, paths};
-}
-test("background reads survive a busy agent but never repeat a definite refusal", async () => {
-  const busy = agentRequests([[429, "Busy"], [502, "EOF"], [200, {ok:1}]]);
-  assert.deepEqual(await busy.ctx.fetchJSON("end"), {ok:1});
-  assert.equal(busy.paths.length, 3);
-  for (const text of ["topic or cluster changed, refresh", "offset outside [1, 2]", "SASL_AUTHENTICATION_FAILED", "read incomplete (offsets may be compacted)"]) {
-    const refused = agentRequests([[502, text], [200, {}]]);
-    await assert.rejects(refused.ctx.fetchJSON("records"), e => e.message === text);
-    assert.equal(refused.paths.length, 1, text);
-  }
-  const down = agentRequests([[502, "EOF"], [502, "EOF"], [502, "EOF"], [200, {}]]);
-  await assert.rejects(down.ctx.fetchJSON("end"));
-  assert.equal(down.paths.length, 3);
-});
-
-test("automatic refreshes wait for a scan or a read and then resume", () => {
-  const timers = [];
-  const ctx = {setTimeout: fn => timers.push(fn)};
-  vm.runInNewContext(cut(read("../../kafka-agent/actions.js"), "function whenIdle", "function resetMonitor"), ctx);
-  let busy = true, live = true, runs = 0;
-  ctx.whenIdle(5000, () => live, () => busy, () => {}, () => runs++);
-  timers.shift()();
-  assert.equal(runs, 0);
-  assert.equal(timers.length, 1, "still scheduled while busy");
-  busy = false;
-  timers.shift()();
-  assert.equal(runs, 1);
-  ctx.whenIdle(5000, () => live, () => busy, () => {}, () => runs++);
-  live = false;
-  timers.shift()();
-  assert.equal(runs + timers.length, 1, "a closed panel stops for good");
-});
-
 function explorerPanel(open) {
   const calls = [];
   const ctx = {pendingKafka: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, panelGo: id => { ctx.seen = id; }, closeExplorer() {},
@@ -109,7 +70,7 @@ function connection() {
   vm.runInNewContext(cut(read("../frontend/explorer.js"), "function kafkaBrokersProblem", "function configureKafka") + "\nthis.drafts = kafkaDrafts;", ctx);
   return ctx;
 }
-test("a broker address the agent would refuse is explained before connecting", () => {
+test("a broker address datacc would refuse is explained before connecting", () => {
   const {kafkaBrokersProblem: problem} = connection();
   for (const ok of ["a:9092", "a:9092, b.example.org:9093", "[2001:db8::1]:9092", "host.docker.internal:9092"]) assert.equal(problem(ok), "", ok);
   for (const [bad, why] of [["kafka", /port/], ["a:0", /port/], ["a:70000", /port/], ["a:9092,", /port/], ["http://a:1", /scheme/], ["u:p@a:1", /scheme/], ["localhost:9092", /localhost/], ["127.0.0.1:9092", /localhost/]])
@@ -140,7 +101,7 @@ test("what was typed is found again by its container until it is dropped", () =>
 });
 test("a login asked for later goes to the same broker with its certificates", async () => {
   const calls = [], handlers = {}, ctx = connection();
-  const old = {id: "s1", type: "kafka", targetId: "external-9", tool: "Rıhtım Kafka"};
+  const old = {id: "s1", type: "kafka", targetId: "external-9", tool: "datacc"};
   Object.assign(ctx, {document: {addEventListener: (k, f) => { handlers[k] = f; }}, XP: {sessions: {s1: old}, order: ["s1"]}, isKafka: () => true, toast() {}, closeExplorer() {}, panelGo() {},
     FormData: class { get(k) { return {mechanism: "PLAIN", username: "new", password: "right"}[k]; }},
     api: () => ({OpenKafka: async (id, login) => { calls.push([id, plain(login)]); return {id: "s2"}; }})});

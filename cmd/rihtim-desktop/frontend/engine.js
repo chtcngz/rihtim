@@ -365,7 +365,7 @@ function enJumpItems(typed) {
     const on = c.state === "running", n = enLabel(c);
     add(`${n}: ${__("Logs")}`, c.project, () => enOpen(c.id, "logs"));
     if (on) add(`${n}: ${__("Terminal")}`, c.project, () => enOpen(c.id, "terminal"));
-    if (on && c.explorerType) add(`${n}: ${__("Open {0}", expTool(c.explorerType))}`, c.project, () => openTool(c.id, c.explorerType));
+    if (on && c.explorerType) add(`${n}: ${__("Open {0}", "datacc")}`, c.project, () => openTool(c.id, c.explorerType));
     if (on) add(`${n}: ${__("Restart")}`, c.project, () => enDo("restart", c.id));
     add(`${n}: ${on ? __("Stop") : __("Start")}`, c.project, () => enDo(on ? "stop" : c.state === "paused" ? "unpause" : "start", c.id));
   }

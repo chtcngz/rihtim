@@ -152,7 +152,7 @@ func (a *App) relayImage(ctx context.Context) (string, error) {
 	if a.explorers == nil {
 		return "", errors.New(i18n.T("Docker is not running"))
 	}
-	return a.explorers.AgentImage(ctx)
+	return a.explorers.RelayImage(ctx)
 }
 
 // LabChaos is the chaos test's address open now, with the test under way.
