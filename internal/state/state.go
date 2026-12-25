@@ -4,6 +4,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 const (
@@ -90,6 +93,11 @@ func (s *Store) load() (State, error) {
 	if err != nil {
 		return st, err
 	}
+	// A power cut can leave the file with its name and size and nothing in it. There is nothing to
+	// lose then, and an error would keep the workspace from starting until someone deletes the file.
+	if len(bytes.Trim(data, "\x00 \t\r\n")) == 0 {
+		return st, nil
+	}
 	if err := json.Unmarshal(data, &st); err != nil {
 		return st, fmt.Errorf("%s: %w", s.path(), err)
 	}
@@ -149,11 +157,7 @@ func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return files.Replace(path, data, 0o644)
 }
 
 func (st *State) normalize() {

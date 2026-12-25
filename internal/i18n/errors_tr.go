@@ -231,6 +231,7 @@ var trErrors = map[string]string{
 	"backups need the %s image to read the volume, and it is not on this machine and could not be pulled (%s). Connect to the internet or a registry mirror and run \"docker pull %s\" once, then try again": "yedekler birimi okumak için %s imajını kullanır; imaj bu makinede yok ve çekilemedi (%s). İnternete ya da bir imaj deposu yansısına bağlanıp bir kez \"docker pull %s\" çalıştırın, sonra yeniden deneyin",
 	"backups need the %s image to read the volume, and it is not on this machine and could not be pulled (%v). Connect to the internet or a registry, or load it from a file, then try again":                "yedekler birimi okumak için %s imajını kullanır; imaj bu makinede yok ve çekilemedi (%v). İnternete ya da bir imaj deposuna bağlanın ya da imajı dosyadan yükleyin, sonra yeniden deneyin",
 	"bootstrap address required":                            "bootstrap adresi gerekli",
+	"%s is empty":                                           "%s boş",
 	"builders.%s.dockerfile is empty":                       "builders.%s.dockerfile boş",
 	"cancelled: what was written is removed":                "iptal edildi: yazılanlar kaldırıldı",
 	"cannot delete a builtin environment":                   "yerleşik bir ortam silinemez",

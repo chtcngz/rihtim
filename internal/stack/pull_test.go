@@ -59,8 +59,9 @@ func pullWorkspace(t *testing.T, fail func(always bool) error) (*Stack, *[]strin
 		t.Fatal(err)
 	}
 	var asked []string
-	old := EnsureImage
-	t.Cleanup(func() { EnsureImage = old })
+	old, oldAnswers := EnsureImage, engineAnswers
+	t.Cleanup(func() { EnsureImage, engineAnswers = old, oldAnswers })
+	engineAnswers = func(context.Context) error { return nil }
 	EnsureImage = func(_ context.Context, image, reason string, always bool, out io.Writer) error {
 		mode := "missing"
 		if always {
@@ -83,6 +84,17 @@ func TestUpEnsuresImagesFirst(t *testing.T) {
 	}
 	if len(*asked) != 1 || (*asked)[0] != "alpine:3.20 missing for workspace rihtim-pull-test" {
 		t.Fatalf("asked %v", *asked)
+	}
+}
+
+// Docker stopped: every image looks missing and none can be pulled. The error is about Docker, not
+// about a download of an image that is there.
+func TestUpWithoutDockerSaysSo(t *testing.T) {
+	s, _ := pullWorkspace(t, func(bool) error { return errors.New("Docker Hub: open the pipe: no such file") })
+	gone := errors.New("Docker does not answer")
+	engineAnswers = func(context.Context) error { return gone }
+	if err := s.Up(context.Background(), io.Discard); !errors.Is(err, gone) {
+		t.Fatalf("err %v, want %v", err, gone)
 	}
 }
 
@@ -137,8 +149,9 @@ func TestUpPullsThroughTheServiceE2E(t *testing.T) {
 	}
 	svc.LoggedIn = func() []string { return nil } // Docker Hub, whatever this computer logged in to
 	var phases []string
-	old := EnsureImage
-	t.Cleanup(func() { EnsureImage = old })
+	old, oldAnswers := EnsureImage, engineAnswers
+	t.Cleanup(func() { EnsureImage, engineAnswers = old, oldAnswers })
+	engineAnswers = func(context.Context) error { return nil }
 	EnsureImage = func(ctx context.Context, image, reason string, always bool, out io.Writer) error {
 		return svc.Ensure(ctx, cl, image, reason, func(st pull.Status) {
 			if st.Image == "busybox:1.36.1" && (len(phases) == 0 || phases[len(phases)-1] != st.Phase) {

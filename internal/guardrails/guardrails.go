@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
@@ -266,7 +267,7 @@ func (m *Manager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.path, append(data, '\n'), 0o600)
+	return files.Replace(m.path, append(data, '\n'), 0o600)
 }
 
 // Config returns a copy of the current guardrails configuration.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 type Entry struct {
@@ -101,7 +102,7 @@ func SetHome(dir string) error {
 		return err
 	}
 	data, _ := json.MarshalIndent(s, "", "  ")
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	return files.Replace(path, append(data, '\n'), 0o644)
 }
 
 // Synced tells whether a folder is under a cloud-synced one (OneDrive, Dropbox, iCloud): the sync
@@ -146,7 +147,7 @@ func save(list []Entry) error {
 		return err
 	}
 	data, _ := json.MarshalIndent(list, "", "  ")
-	return os.WriteFile(path, data, 0o644)
+	return files.Replace(path, data, 0o644)
 }
 
 // List is every workspace, the last opened first.

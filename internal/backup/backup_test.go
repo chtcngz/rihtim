@@ -178,6 +178,22 @@ func TestFailedArchiveLeavesNoFile(t *testing.T) {
 	}
 }
 
+// The drive fills up: that is what is told, not what the archiver saw of it (a broken pipe).
+func TestArchiveTellsWhyTheDriveRefused(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "a.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close() // refuses what is written
+	_, err = writeArchive(context.Background(), f, "v", func(_ context.Context, _ string, w io.Writer) error {
+		_, _ = w.Write([]byte("x"))
+		return errors.New("exit status 1: write /dev/stdout: broken pipe")
+	})
+	if !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("err %v, want the file's own", err)
+	}
+}
+
 func TestS3BackupStreamsThroughDisk(t *testing.T) {
 	payload := strings.Repeat("0123456789", 100_000) // 1 MB
 	var got []byte

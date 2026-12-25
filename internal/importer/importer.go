@@ -433,7 +433,7 @@ func ApplyWith(ctx context.Context, p *Plan, report func(Progress)) (root string
 			_ = os.WriteFile(path+".bak", old, 0o644)
 		}
 	}
-	if err := os.WriteFile(path, []byte(p.YAML), 0o644); err != nil {
+	if err := files.Overwrite(path, []byte(p.YAML), 0o644); err != nil {
 		return "", err
 	}
 	if p.Fresh {
@@ -610,7 +610,7 @@ func Rename(root, name string) error {
 	if !projectLine.Match(data) {
 		return fmt.Errorf("%s has no project line", path)
 	}
-	return os.WriteFile(path, projectLine.ReplaceAll(data, []byte("project: "+name)), 0o644)
+	return files.Overwrite(path, projectLine.ReplaceAll(data, []byte("project: "+name)), 0o644)
 }
 
 func samePath(a, b string) bool {

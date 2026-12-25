@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -157,7 +158,7 @@ func (s *Stack) SaveYAML(name, id, text string, check bool) error {
 		if check {
 			return nil
 		}
-		return os.WriteFile(sec.File, out, 0o644)
+		return files.Overwrite(sec.File, out, 0o644)
 	}
 	if !within(c.Root, sec.File) {
 		return errOutside(sec.File)
@@ -197,13 +198,13 @@ func replaceChecked(root, file string, old, data []byte, check bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(file, data, info.Mode().Perm()); err != nil {
+	if err := files.Overwrite(file, data, info.Mode().Perm()); err != nil {
 		return err
 	}
 	config.ForgetModel()
 	_, loadErr := config.Load(root)
 	if loadErr != nil || check {
-		if err := os.WriteFile(file, old, info.Mode().Perm()); err != nil {
+		if err := files.Overwrite(file, old, info.Mode().Perm()); err != nil {
 			return err
 		}
 		config.ForgetModel()

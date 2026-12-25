@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 // Paths are the files the settings are in; "" where there is none.
@@ -342,7 +344,7 @@ func (m *Manager) Apply(ctx context.Context, c Change, distros []Distro, out io.
 			if err := os.MkdirAll(filepath.Dir(e.path), 0o755); err != nil {
 				return err
 			}
-			if err := os.WriteFile(e.path, e.data, 0o644); err != nil {
+			if err := files.Overwrite(e.path, e.data, 0o644); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "Wrote %s\n", e.path)

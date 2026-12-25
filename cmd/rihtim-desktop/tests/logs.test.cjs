@@ -43,3 +43,14 @@ test("Traefik's and zerolog's short level names", () => {
     "2026-12-17T17:05:09Z ERR error=\"x\"",
   ])), ["warn", "info", "error"]);
 });
+
+test("a line of millions of characters is kept and shown only in part", () => {
+  const huge = (n) => "2026-12-17T17:05:09.123456789Z " + `{"level":"error","msg":"dump","data":"${"x".repeat(n)}"}`;
+  const [json, plain, usual] = parse([huge(3e6), "y".repeat(25000), huge(100)]);
+  assert.equal(json.level, "error"); // read whole, then cut
+  assert.equal(json.text.length, 20000);
+  assert.equal(json.parts.map(([, text]) => text).join(""), json.text);
+  assert.equal(json.text.length + json.more, huge(3e6).length - 31);
+  assert.deepEqual([plain.text.length, plain.more], [20000, 5000]);
+  assert.equal(usual.more, undefined);
+});

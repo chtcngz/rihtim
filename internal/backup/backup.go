@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 )
@@ -88,6 +89,7 @@ type Manager struct {
 	// startContainers starts them again.
 	stopUsers       func(ctx context.Context, volumeName string) ([]string, error)
 	startContainers func(ctx context.Context, ids []string) error
+	engineAnswers   func(ctx context.Context) bool
 	// extract empties volumeName and unpacks the tar.gz read from r into it.
 	extract func(ctx context.Context, volumeName string, r io.Reader) error
 
@@ -126,6 +128,7 @@ func NewManager(path string, ctxMgr *docker.ContextManager) *Manager {
 	m.archive = defaultArchiveVolume
 	m.stopUsers = defaultStopVolumeUsers
 	m.startContainers = defaultStartContainers
+	m.engineAnswers = defaultEngineAnswers
 	m.extract = defaultExtractVolume
 	m.load()
 	return m
@@ -167,7 +170,7 @@ func (m *Manager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.path, append(data, '\n'), 0o600)
+	return files.Replace(m.path, append(data, '\n'), 0o600)
 }
 
 // List returns all configured backup jobs.
@@ -577,6 +580,10 @@ func (m *Manager) backupVolume(ctx context.Context, volume string, dest BackupDe
 func writeArchive(ctx context.Context, f *os.File, volume string, archiveFn archiveFunc) (int64, error) {
 	cw := &countingWriter{w: f}
 	err := archiveFn(ctx, volume, cw)
+	if cw.err != nil {
+		// Why it failed (the drive is full): the archiver saw only a broken pipe.
+		err = cw.err
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -587,13 +594,17 @@ func writeArchive(ctx context.Context, f *os.File, volume string, archiveFn arch
 }
 
 type countingWriter struct {
-	w io.Writer
-	n int64
+	w   io.Writer
+	n   int64
+	err error // the first write that failed
 }
 
 func (c *countingWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
+	if err != nil && c.err == nil {
+		c.err = err
+	}
 	return n, err
 }
 
@@ -652,22 +663,62 @@ func (m *Manager) withStoppedUsers(archive archiveFunc, stop bool) archiveFunc {
 	if !stop || m.stopUsers == nil {
 		return archive
 	}
-	stopUsers, start := m.stopUsers, m.startContainers
+	stopUsers := m.stopUsers
 	return func(ctx context.Context, volume string, w io.Writer) error {
 		ids, err := stopUsers(ctx, volume)
-		if len(ids) > 0 && start != nil {
-			defer func() {
-				// The job's context may be over by now: the containers must come back regardless.
-				sctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				defer cancel()
-				_ = start(sctx, ids)
-			}()
+		if len(ids) > 0 {
+			defer m.startAgain(ctx, ids)
 		}
 		if err != nil {
 			return fmt.Errorf("stop containers using %s: %w", volume, err)
 		}
 		return archive(ctx, volume, w)
 	}
+}
+
+// How long the containers a backup or a restore stopped are kept in mind once Docker is gone, and how
+// often it is asked whether it is back.
+var (
+	engineWait  = 30 * time.Minute
+	engineEvery = 5 * time.Second
+)
+
+// startAgain starts the containers stopped for a backup or a restore. ctx may be over by then: they
+// must come back regardless. Where Docker went down meanwhile, they are started when it is back,
+// without keeping the caller: nothing else would, as they were stopped when it went.
+func (m *Manager) startAgain(ctx context.Context, ids []string) {
+	start, answers := m.startContainers, m.engineAnswers
+	if start == nil {
+		return
+	}
+	ctx = run.PinDocker(context.WithoutCancel(ctx))
+	try := func() error {
+		sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return start(sctx, ids)
+	}
+	if try() == nil || answers == nil {
+		return
+	}
+	go func() {
+		for end := time.Now().Add(engineWait); time.Now().Before(end); {
+			select {
+			case <-m.stopCh:
+				return
+			case <-time.After(engineEvery):
+			}
+			if answers(ctx) {
+				_ = try()
+				return
+			}
+		}
+	}()
+}
+
+func defaultEngineAnswers(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return run.Command(ctx, "docker", "version", "--format", "{{.Server.Version}}").Run() == nil
 }
 
 func defaultStopVolumeUsers(ctx context.Context, volumeName string) ([]string, error) {
@@ -721,7 +772,7 @@ func defaultArchiveVolume(ctx context.Context, volumeName string, w io.Writer) e
 		return err
 	}
 	var stderr bytes.Buffer
-	cmd := run.Command(ctx, "docker", "run", "--rm", "-v", volumeName+":/backup-src:ro", archiveImage, "tar", "czf", "-", "-C", "/backup-src", ".")
+	cmd := run.Command(ctx, "docker", "run", "--rm", "-v", volumeName+":/backup-src:ro", archiveImage, "tar", "czf", "-", "-C", "/backup-src", "--exclude", "./"+restoreStage, ".")
 	cmd.Stdout = w
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

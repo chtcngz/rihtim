@@ -47,6 +47,14 @@ func TestInterpolate(t *testing.T) {
 	}
 }
 
+func TestAnEmptyConfigSaysSo(t *testing.T) {
+	for _, text := range []string{"", "\n# nothing yet\n"} {
+		if _, err := Parse([]byte(text), t.TempDir(), nil); err == nil || err.Error() != "rihtim.yaml is empty" {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 func TestParseDotenv(t *testing.T) {
 	values, err := ParseDotenv(strings.NewReader("\ufeff# comment\r\nA=1\r\nexport B = two words # note\nC='lit $x # no'\nD=\"q\\\"n\\n\"\nE=\n"))
 	if err != nil {

@@ -25,6 +25,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
@@ -1239,22 +1240,38 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 	if err != nil {
 		return ConfigFiles{}, err
 	}
-	read := func(name string) string {
-		data, _ := os.ReadFile(filepath.Join(s.Root, name))
-		return string(data)
+	// A file that is there and cannot be read (another program holds it) must not look empty: saved
+	// again from the editor, it would be.
+	read := func(path string) (text string, missing bool, err error) {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", true, nil
+		}
+		return string(data), false, err
 	}
-	file := filepath.Base(config.FileIn(s.Root))
-	out := ConfigFiles{Main: read(file), Env: read(config.EnvFile), Example: read(config.EnvExample), Root: s.Root, File: file}
+	file := config.FileName
+	if there := config.FileIn(s.Root); there != "" {
+		file = filepath.Base(there)
+	}
+	out := ConfigFiles{Root: s.Root, File: file}
+	for name, into := range map[string]*string{file: &out.Main, config.EnvFile: &out.Env, config.EnvExample: &out.Example} {
+		if *into, _, err = read(filepath.Join(s.Root, name)); err != nil {
+			return ConfigFiles{}, err
+		}
+	}
 	if c, _, err := s.Load(); err == nil {
 		index := map[string]int{}
 		for _, svc := range c.Services {
 			for _, f := range svc.EnvFiles {
 				i, ok := index[f]
 				if !ok {
-					data, err := os.ReadFile(c.Abs(f))
+					text, missing, err := read(c.Abs(f))
+					if err != nil {
+						return ConfigFiles{}, err
+					}
 					i = len(out.EnvFiles)
 					index[f] = i
-					out.EnvFiles = append(out.EnvFiles, EnvFile{Path: f, Content: string(data), Missing: err != nil})
+					out.EnvFiles = append(out.EnvFiles, EnvFile{Path: f, Content: text, Missing: missing})
 				}
 				out.EnvFiles[i].Services = append(out.EnvFiles[i].Services, svc.Name)
 			}
@@ -1285,7 +1302,7 @@ func (a *App) SaveEnvFile(path, content string, root string) error {
 					return fmt.Errorf("%s: %w", path, err)
 				}
 				defer a.watcher.poke()
-				return os.WriteFile(c.Abs(f), []byte(content), 0o644)
+				return files.Overwrite(c.Abs(f), []byte(content), 0o644)
 			}
 		}
 	}
@@ -1323,7 +1340,7 @@ func (a *App) SaveConfig(rihtim, env string, root string) error {
 		if name == config.EnvFile {
 			perm = 0o600
 		}
-		if err := os.WriteFile(filepath.Join(s.Root, name), []byte(content), perm); err != nil {
+		if err := files.Overwrite(filepath.Join(s.Root, name), []byte(content), perm); err != nil {
 			return err
 		}
 	}
@@ -2135,7 +2152,7 @@ func saveSettings(s Settings) {
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	data, _ := json.MarshalIndent(s, "", "  ")
-	_ = os.WriteFile(path, data, 0o644)
+	_ = files.Replace(path, data, 0o644)
 }
 
 // --- switch: how a service runs on the developer's machine ------------------------------------------

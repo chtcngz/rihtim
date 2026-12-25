@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 )
 
@@ -438,19 +439,9 @@ func CheckText(path, content string, env bool) error {
 	return nil
 }
 
-// writeInPlace truncates and writes the file itself, not a new one renamed over it: a container's
-// bind mount of the file sees the change.
-func writeInPlace(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
-}
+// writeInPlace writes the file itself, not a new one renamed over it: a container's bind mount of the
+// file sees the change.
+func writeInPlace(path string, data []byte) error { return files.Overwrite(path, data, 0o644) }
 
 // A file to make for a service.
 type NewFile struct {
@@ -557,7 +548,7 @@ func (s *Stack) CreateFile(name string, nf NewFile) (string, error) {
 			os.Remove(abs)
 			return "", err
 		}
-		if err := os.WriteFile(c.File, out, 0o644); err != nil {
+		if err := writeInPlace(c.File, out); err != nil {
 			os.Remove(abs)
 			return "", err
 		}

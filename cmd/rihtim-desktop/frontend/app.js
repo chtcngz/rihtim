@@ -1046,6 +1046,21 @@ function jsonLine(text) {
   return { text, level, next: level, parts: parts.filter(([, s]) => s) };
 }
 
+// The most characters of a line that are kept and shown: one row of some million (a file or a whole
+// answer logged in one line) holds the window up for minutes. line.more: how many were left out.
+const MAX_LINE = 20000;
+
+function cutLine(line) {
+  line.more = line.text.length - MAX_LINE;
+  line.text = line.text.slice(0, MAX_LINE);
+  let room = MAX_LINE;
+  line.parts = line.parts.map(([cls, text]) => {
+    const kept = text.slice(0, room);
+    room -= kept.length;
+    return [cls, kept];
+  }).filter(([, text]) => text);
+}
+
 // Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.
 function parseLines(raws, before) {
   return raws.map((raw) => {
@@ -1055,6 +1070,7 @@ function parseLines(raws, before) {
     const line = parseLine(stamp ? clean.slice(stamp[0].length) : clean, before);
     line.at = stamp ? stamp[1] : "";
     before = line.next;
+    if (line.text.length > MAX_LINE) cutLine(line);
     return line;
   });
 }
@@ -1184,7 +1200,7 @@ function lineHTML(l, line) {
     return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
   }).join("");
   const time = l.time ? `<span class="l-at">${line.at ? clock(line.at) : ""}</span>` : "";
-  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}">${time}${src}${html || " "}</div>`;
+  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}">${time}${src}${html || " "}${line.more ? `<span class="l-dim"> ${__("… {0} more characters left out", line.more.toLocaleString())}</span>` : ""}</div>`;
 }
 
 // A note is a line too: lines are dropped and added by their count.
@@ -1443,6 +1459,7 @@ function prependLog(raws) {
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
   const changed = [];
   for (const line of l.lines) {
+    if (line.more) break; // cut: what it was read as whole holds
     const now = { ...parseLine(line.text, before), at: line.at, src: line.src };
     if (now.level === line.level && now.next === line.next) break;
     changed.push(now);

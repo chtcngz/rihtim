@@ -111,6 +111,41 @@ func TestRestoreVolumeStartsContainersAgainWhenExtractFails(t *testing.T) {
 	}
 }
 
+// Docker goes down under a backup or a restore that stopped the containers: they are started once it is
+// back, and the caller is not kept waiting for that.
+func TestStoppedContainersComeBackWithDocker(t *testing.T) {
+	old := engineEvery
+	engineEvery = time.Millisecond
+	t.Cleanup(func() { engineEvery = old })
+	m := NewManager("", nil)
+	var asked int
+	started := make(chan string, 9)
+	up := false
+	m.startContainers = func(_ context.Context, ids []string) error {
+		if !up {
+			return errors.New("open the pipe: no such file")
+		}
+		started <- strings.Join(ids, ",")
+		return nil
+	}
+	m.engineAnswers = func(context.Context) bool {
+		asked++
+		up = asked == 3
+		return up
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the backup is over
+	m.startAgain(ctx, []string{"c1", "c2"})
+	select {
+	case got := <-started:
+		if got != "c1,c2" || asked != 3 {
+			t.Fatalf("started %q after %d questions", got, asked)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the containers stay stopped")
+	}
+}
+
 func TestArchivesListsTheVolumesBackupsNewestFirst(t *testing.T) {
 	m, _ := restoreManager(t)
 	dir := t.TempDir()

@@ -3,6 +3,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,44 @@ func TestUpdateWritesTheSwitchFiles(t *testing.T) {
 	stopped, _ := os.ReadFile(filepath.Join(root, Dir, SwitchDir, StoppedFile))
 	if len(stopped) != 0 {
 		t.Errorf("stopped file %q", stopped)
+	}
+}
+
+func TestAnEmptiedFileIsAnEmptyState(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "blank": "\r\n", "zeros": strings.Repeat("\x00", 200)} {
+		s := NewStore(t.TempDir())
+		if _, err := s.Update(func(st *State) { st.Pinned = []string{"api"} }); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.path(), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := s.Load(); err != nil || len(st.Pinned) != 0 {
+			t.Errorf("%s: %+v, %v", name, st, err)
+		}
+		if _, err := s.Update(func(st *State) { st.Stopped = []string{"db"} }); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if st, err := s.Load(); err != nil || !st.IsStopped("db") {
+			t.Errorf("%s, written again: %+v, %v", name, st, err)
+		}
+	}
+}
+
+// What a person can still repair is not thrown away.
+func TestABrokenFileIsAnErrorAndIsKept(t *testing.T) {
+	s := NewStore(t.TempDir())
+	if _, err := s.Update(func(st *State) {}); err != nil {
+		t.Fatal(err)
+	}
+	const broken = `{"env": {"api": {"KEY": "value"}`
+	if err := os.WriteFile(s.path(), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(func(st *State) { st.Pinned = []string{"api"} }); err == nil {
+		t.Error("no error")
+	}
+	if data, _ := os.ReadFile(s.path()); string(data) != broken {
+		t.Errorf("now %q", data)
 	}
 }

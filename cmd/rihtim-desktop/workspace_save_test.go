@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/stack"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 func TestServiceEnvCheckAndSaveRejectInvalidDraft(t *testing.T) {
@@ -49,5 +50,25 @@ func TestRejectStaleWorkspaceSave(t *testing.T) {
 				t.Fatalf("save from %q: %v", old, err)
 			}
 		}
+	}
+}
+
+// A file that is there and cannot be read is no empty one: the editor would save it empty.
+func TestReadConfigTellsAFileItCannotRead(t *testing.T) {
+	root := t.TempDir()
+	yaml := "project: demo\nservices:\n  api:\n    image: alpine\n"
+	if err := os.WriteFile(filepath.Join(root, "rihtim.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{stack: &stack.Stack{Root: root, Store: state.NewStore(root)}}
+	if c, err := a.ReadConfig(); err != nil || c.Main != yaml || c.Env != "" {
+		t.Fatalf("without .env: %+v, %v", c, err)
+	}
+	// A folder of that name: there, and not to be read, on every system.
+	if err := os.Mkdir(filepath.Join(root, ".env"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := a.ReadConfig(); err == nil {
+		t.Errorf(".env cannot be read, and was given as %q", c.Env)
 	}
 }

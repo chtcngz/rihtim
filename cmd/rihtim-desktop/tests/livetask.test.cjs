@@ -155,6 +155,8 @@ test("images: how far each is, the ones in line, another registry", () => {
   L.livePull(m, st("kafka:3", "error", 0, 0, "denied"), 5000);
   const e = view(m, { running: false, error: "could not pull kafka:3: denied" });
   assert.equal(e.big, "Could not download kafka:3");
+  // Docker stopped: no image looks like it is here, and that is not a download that failed.
+  for (const error of ["Docker does not answer: start Docker Desktop", "Docker yanıt vermiyor: Docker Desktop'ı başlatın"]) assert.equal(view(m, { running: false, error }).big, "Docker does not answer");
   assert.equal(rows(e)["db"][1], "not started");
 });
 

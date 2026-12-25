@@ -221,11 +221,21 @@ func (s *Stack) StartAgain(ctx context.Context, out io.Writer, services []string
 func CheckDocker(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if _, err := run.Output(ctx, "", "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
-		return fmt.Errorf("Docker does not answer: start Docker Desktop (or the Docker engine) and try again (%v)", err)
+	if err := engineAnswers(ctx); err != nil {
+		return err
 	}
 	if _, err := config.ComposeVersion(ctx); err != nil {
 		return err
+	}
+	return nil
+}
+
+// engineAnswers is CheckDocker's question to the engine alone; replaced in tests.
+var engineAnswers = func(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := run.Output(ctx, "", "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
+		return fmt.Errorf("Docker does not answer: start Docker Desktop (or the Docker engine) and try again (%v)", err)
 	}
 	return nil
 }
@@ -887,6 +897,12 @@ func ensureImages(ctx context.Context, c *config.Config, out io.Writer, always b
 	announceImages(ctx, c, out, always, images)
 	for _, image := range images {
 		if err := EnsureImage(ctx, image, "workspace "+c.Project, always, out); err != nil {
+			// With Docker gone no image looks like it is here: that is what to tell, not a download.
+			if ctx.Err() == nil {
+				if gone := engineAnswers(ctx); gone != nil {
+					return gone
+				}
+			}
 			return fmt.Errorf("could not pull %s: %w", image, err)
 		}
 	}

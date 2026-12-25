@@ -132,19 +132,15 @@ func (m *Manager) RestoreVolume(ctx context.Context, volume, source string, opts
 	}
 
 	m.mu.RLock()
-	stopUsers, start, extract, archive, onAudit := m.stopUsers, m.startContainers, m.extract, m.archive, m.onAudit
+	stopUsers, extract, archive, onAudit := m.stopUsers, m.extract, m.archive, m.onAudit
 	m.mu.RUnlock()
 
 	err := func() error {
 		if stopUsers != nil {
 			ids, err := stopUsers(ctx, volume)
-			if len(ids) > 0 && start != nil {
+			if len(ids) > 0 {
 				res.Restarted = ids
-				defer func() {
-					sctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					defer cancel()
-					_ = start(sctx, ids)
-				}()
+				defer m.startAgain(ctx, ids)
 			}
 			if err != nil {
 				return fmt.Errorf("stop containers using %s: %w", volume, err)
@@ -206,12 +202,49 @@ func checkArchive(path string) error {
 	}
 }
 
-// defaultExtractVolume empties the volume and unpacks the archive read from r into it, in a
-// throwaway container.
+// restoreStage is the folder in the volume a restore unpacks into; one that was cut leaves it behind.
+const restoreStage = ".rihtim-restore"
+
+// extractScript unpacks the archive on its input beside the data of the volume at $1 and only then
+// exchanges the two, by renames: an archive that ends early, a full disk, or Docker or Rıhtım going
+// away midway leaves the data as it was. An exchange that fails is taken back; one that was cut (the
+// machine went off within those renames) leaves the old data in old/, and the next restore puts it back
+// before it begins. The volume's own folder gets the archive's owner and mode.
+//
+// "exchanged" is there once all of the old data is in old/: what is beside the stage is then new.
+const extractScript = `set -e
+cd "$1"
+stage=.rihtim-restore
+putback() {
+	[ -d $stage/old ] || return 0
+	if [ -e $stage/exchanged ]; then
+		find . -mindepth 1 -maxdepth 1 ! -name $stage -exec rm -rf {} + || return 1
+	fi
+	find $stage/old -mindepth 1 -maxdepth 1 -exec mv {} . \; || return 1
+	[ -z "$(ls -A $stage/old)" ]
+}
+putback
+rm -rf $stage
+mkdir -p $stage/new $stage/old
+trap 'if putback; then rm -rf $stage; fi' EXIT
+tar xzf - -C $stage/new
+sync
+find . -mindepth 1 -maxdepth 1 ! -name $stage -exec mv {} $stage/old/ \;
+[ -z "$(find . -mindepth 1 -maxdepth 1 ! -name $stage)" ]
+touch $stage/exchanged
+find $stage/new -mindepth 1 -maxdepth 1 -exec mv {} . \;
+[ -z "$(ls -A $stage/new)" ]
+chown "$(stat -c %u:%g $stage/new)" .
+chmod "$(stat -c %a $stage/new)" .
+mv $stage/old $stage/replaced
+`
+
+// defaultExtractVolume replaces what the volume holds with the archive read from r, in a throwaway
+// container.
 func defaultExtractVolume(ctx context.Context, volumeName string, r io.Reader) error {
 	var stderr bytes.Buffer
 	cmd := run.Command(ctx, "docker", "run", "--rm", "-i", "-v", volumeName+":/restore-dst", archiveImage,
-		"sh", "-c", "find /restore-dst -mindepth 1 -delete && tar xzf - -C /restore-dst")
+		"sh", "-c", extractScript, "sh", "/restore-dst")
 	cmd.Stdin = r
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
