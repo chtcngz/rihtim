@@ -295,10 +295,13 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 		"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
 		"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
 	}
+	standins(c, enabled, switchEnv)
 	switchVolumes := []any{
 		DockerSocket + ":/var/run/docker.sock",
 		bind(filepath.Dir(files.Switch), "/switch"),
 		bind(filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir), "/state"),
+		// Where the switch says what it reaches: the one folder of the workspace it writes to.
+		map[string]any{"type": "bind", "source": filepath.Join(c.HomeDir(), state.Dir, state.SeenDir), "target": "/seen", "bind": map[string]any{"create_host_path": true}},
 	}
 	volumes := map[string]any{}
 	for k, v := range c.Volumes {
@@ -597,3 +600,42 @@ func Caddyfile(c *config.Config, st state.State) string {
 	b.WriteString("}\n")
 	return b.String()
 }
+
+// standins tells the switch which services get a stand-in, by the port each listens on in its
+// container, and the image it runs: the gateway's Traefik, which the stack has anyway.
+func standins(c *config.Config, enabled map[string]bool, env map[string]string) {
+	if c.Gateway.Kind != config.Traefik {
+		return
+	}
+	var list []string
+	for _, s := range c.Services {
+		if port := standinPort(c, s); s.Switch && enabled[s.Name] && port > 0 {
+			list = append(list, fmt.Sprintf("%s=%d", s.Name, port))
+		}
+	}
+	if len(list) > 0 {
+		env["SWITCH_STANDINS"] = strings.Join(list, " ")
+		env["SWITCH_STANDIN_IMAGE"] = c.Gateway.Image
+	}
+}
+
+// standinPort is the port others reach a service on in its container: its route's, else the only one
+// it is known to have, else the only one another service's environment names; 0: not known.
+func standinPort(c *config.Config, s *config.Service) int {
+	if s.Port > 0 {
+		return s.Port
+	}
+	if ports := s.ContainerPorts(); len(ports) > 0 {
+		if len(ports) == 1 {
+			return ports[0]
+		}
+		return 0
+	}
+	if access := c.HostAccessOf(s.Name); len(access) == 1 {
+		return access[0].Port
+	}
+	return 0
+}
+
+// StandinName is the container of a service's stand-in, as switch.sh names it.
+func StandinName(project, service string) string { return project + "-" + service + "-local" }

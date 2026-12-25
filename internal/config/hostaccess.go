@@ -293,6 +293,13 @@ func (c *Config) hostAccessFor() error {
 			}
 		}
 	}
+	named := map[string]map[int]bool{}
+	for service, ports := range wanted {
+		named[service] = map[int]bool{}
+		for p := range ports {
+			named[service][p] = true
+		}
+	}
 	taken := map[int]bool{c.Gateway.Port: true}
 	if c.Gateway.DashboardPort > 0 {
 		taken[c.Gateway.DashboardPort] = true
@@ -361,6 +368,7 @@ func (c *Config) hostAccessFor() error {
 	if len(errs) > 0 {
 		return fmt.Errorf("%s:\n  %s", FileName, strings.Join(errs, "\n  "))
 	}
+	c.kafkaAccess(named, taken)
 	return nil
 }
 
@@ -398,6 +406,9 @@ func (c *Config) HostAccessOf(service string) []HostAccess {
 // HostAddress is where the developer's machine reaches a port of a service's container: the port
 // the stack publishes it on, else the one rihtim does; 0 if neither.
 func (c *Config) HostAddress(service string, port int) int {
+	if n := c.hostVia[fmt.Sprintf("%s:%d", service, port)]; n > 0 {
+		return n
+	}
 	if svc := c.Service(service); svc != nil {
 		if n := svc.Published(port); n > 0 {
 			return n

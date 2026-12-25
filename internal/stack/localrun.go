@@ -49,6 +49,10 @@ type LocalRun struct {
 	Env       []LocalEnv     `json:"env"`
 	// The stack's services its environment names, and where this machine reaches them.
 	Reach []LocalReach `json:"reach"`
+	// Its environment there has localhost for the services of Reach by itself (IDEValues).
+	Auto bool `json:"auto"`
+	// What that environment leaves to the developer.
+	Needs []LocalNeed `json:"needs"`
 	// rihtim.yaml as it was read (Stamp): a save over a newer one is refused.
 	Stamp string `json:"stamp"`
 }
@@ -73,6 +77,8 @@ type LocalReach struct {
 	HostPort  int      `json:"hostPort"`
 	Published bool     `json:"published"`
 	Keys      []string `json:"keys"`
+	// A Kafka that sends its clients on to this address, which only containers resolve.
+	SendsTo string `json:"sendsTo"`
 }
 
 // LocalRunInput is what the Switch tab saves. Env is host_env, in order; a variable not in it is
@@ -185,10 +191,10 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 		if reach[k] == nil {
 			n := c.HostAddress(r.Service, r.Port)
 			published := false
-			if o := c.Service(r.Service); o != nil && o.Published(r.Port) > 0 {
+			if o := c.Service(r.Service); o != nil && o.Published(r.Port) == n && n > 0 {
 				published = true
 			}
-			reach[k] = &LocalReach{Service: r.Service, Port: r.Port, HostPort: n, Published: published}
+			reach[k] = &LocalReach{Service: r.Service, Port: r.Port, HostPort: n, Published: published, SendsTo: c.KafkaNames[k]}
 		}
 		if !slices.Contains(reach[k].Keys, r.Key) {
 			reach[k].Keys = append(reach[k].Keys, r.Key)
@@ -201,7 +207,9 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 		a, b := out.Reach[i], out.Reach[j]
 		return a.Service < b.Service || a.Service == b.Service && a.Port < b.Port
 	})
-	suggest := c.HostValues(svc, docker)
+	out.Auto = c.IsCompose()
+	out.Needs = localNeeds(c, svc, docker, set.HostEnv, port)
+	suggest := machineValues(c, svc, docker)
 	seen := map[string]bool{}
 	for _, p := range docker {
 		e := LocalEnv{Key: p.Key, Docker: p.Value, InDocker: true, Suggest: suggest[p.Key]}

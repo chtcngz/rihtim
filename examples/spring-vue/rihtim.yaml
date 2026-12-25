@@ -1,0 +1,10 @@
+# Rıhtım workspace of docker-compose.yml. Routes and container ports come from its Traefik labels;
+# here is only what running a service from the IDE needs.
+project: spring-vue
+compose:
+  files:
+    - docker-compose.yml
+services:
+  catalog-service: {switch: true}
+  order-service: {switch: true}
+  ui: {local_port: 5173, switch: true}

@@ -21,8 +21,11 @@ const (
 	Dir      = ".rihtim"
 	fileName = "state.json"
 	// Read by the switch container, one service per line.
-	SwitchDir   = "state"
-	PinnedFile  = "pinned"
+	SwitchDir  = "state"
+	PinnedFile = "pinned"
+	// Written by the switch: the local ports it reaches on the developer's machine now, one a line.
+	SeenDir     = "seen"
+	SeenFile    = "ports"
 	StoppedFile = "stopped"
 )
 
@@ -136,6 +139,10 @@ func (s *Store) WriteSwitchFiles() error {
 func (s *Store) writeSwitchFiles(st State) error {
 	dir := filepath.Join(s.Dir(), SwitchDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// Made here: Docker would make it as root's.
+	if err := os.MkdirAll(filepath.Join(s.Dir(), SeenDir), 0o755); err != nil {
 		return err
 	}
 	if err := writeFile(filepath.Join(dir, PinnedFile), lines(st.Pinned)); err != nil {

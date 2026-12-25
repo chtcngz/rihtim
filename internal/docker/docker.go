@@ -218,13 +218,26 @@ func Containers(ctx context.Context) ([]Container, error) {
 			ID: r.ID, Name: strings.Split(r.Names, ",")[0], Image: r.Image, Command: strings.Trim(r.Command, `"`),
 			State: r.State, Status: r.Status, Created: r.CreatedAt, Ports: parsePorts(r.Ports),
 			Networks: splitList(r.Networks), Mounts: splitList(r.Mounts),
-			Project: labels["com.docker.compose.project"], Service: labels["com.docker.compose.service"], Labels: labels,
+			Project: projectOf(labels), Service: labels["com.docker.compose.service"], Labels: labels,
 			Health: parseHealthFromStatus(r.Status),
 		})
 		list[len(list)-1].ExplorerType = detectExplorer(list[len(list)-1])
 	}
 	sortContainers(list)
 	return list, nil
+}
+
+// StandinLabel holds the compose project of a stand-in (internal/generate/switch.sh): the container
+// that has a switched service's names and ports while the service runs on the developer's machine.
+const StandinLabel = "rihtim.standin.project"
+
+// projectOf is the compose project a container belongs to. Compose itself does not know a stand-in:
+// it would take it for an orphan.
+func projectOf(labels map[string]string) string {
+	if p := labels["com.docker.compose.project"]; p != "" {
+		return p
+	}
+	return labels[StandinLabel]
 }
 
 func sortContainers(list []Container) {

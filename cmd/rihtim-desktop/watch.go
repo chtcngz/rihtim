@@ -264,6 +264,11 @@ func changes(before, after map[string]stack.ServiceStatus) []change {
 	sort.Strings(names)
 	for _, name := range names {
 		now, was := after[name], before[name]
+		if was.Name != "" && now.Unreachable && !was.Unreachable {
+			out = append(out, change{fmt.Sprintf("%s-%d", name, time.Now().UnixNano()), i18n.F("Docker cannot reach your %s", now.Label),
+				i18n.F("Something listens on port %d of this computer, but on localhost only, so its container goes on. The Switch tab says what to do.", now.LocalPort), ""})
+			continue
+		}
 		if was.Name == "" || now.Where == was.Where {
 			continue
 		}

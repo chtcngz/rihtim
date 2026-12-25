@@ -67,8 +67,12 @@ type ServiceStatus struct {
 	Stopped   bool     `json:"stopped"`
 	LocalPort int      `json:"localPort"`
 	Listening bool     `json:"listening"`
-	Route     string   `json:"route"`
-	URL       string   `json:"url"`
+	// It listens on this machine, but Docker does not reach it there: the container goes on.
+	Unreached bool `json:"unreached"`
+	// Unreached for some seconds: not only a process that has just opened its port.
+	Unreachable bool   `json:"unreachable"`
+	Route       string `json:"route"`
+	URL         string `json:"url"`
 	// The service that gets the route instead of this one, when several have the same.
 	RouteTo string `json:"routeTo"`
 	// Built from a repository: what it is to be built from, and what its image was built from.
@@ -146,6 +150,14 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 		}(i, svc)
 	}
 	wg.Wait()
+	if sw := containers[c.SwitchName()]; sw != nil && sw.State == "running" {
+		if ports, known := s.switchSees(); known {
+			for i := range out {
+				out[i].Unreached = out[i].Listening && !ports[out[i].LocalPort]
+				out[i].Unreachable = unreachedLong(s.Root+"\n"+out[i].Name, out[i].Unreached, time.Now())
+			}
+		}
+	}
 	for i := range out {
 		out[i].Where = where(out[i])
 	}
@@ -169,13 +181,26 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 	return out, nil
 }
 
+// unreachedSince: when each service was first found unreached.
+var unreachedSince sync.Map
+
+// unreachedLong tells whether a service has been unreached for longer than the switch takes to look.
+func unreachedLong(key string, unreached bool, now time.Time) bool {
+	if !unreached {
+		unreachedSince.Delete(key)
+		return false
+	}
+	since, _ := unreachedSince.LoadOrStore(key, now)
+	return now.Sub(since.(time.Time)) >= 6*time.Second
+}
+
 func where(s ServiceStatus) string {
 	paused := s.Container != nil && s.Container.State == "paused"
 	restarting := s.Container != nil && s.Container.State == "restarting"
 	running := s.Container != nil && s.Container.State == "running"
 	switch {
 	// The gateway tries the developer's machine first.
-	case s.LocalPort != 0 && s.Listening && (s.Switch || (s.Route != "" && s.RouteTo == "") || !(running || restarting || paused)):
+	case s.LocalPort != 0 && s.Listening && !s.Unreached && (s.Switch || (s.Route != "" && s.RouteTo == "") || !(running || restarting || paused)):
 		return WhereHost
 	case !s.Enabled:
 		return WhereOff

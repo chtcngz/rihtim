@@ -178,6 +178,9 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 			fmt.Fprintf(out, "Extensions taken off %s, so the stack can remove it\n", strings.Join(nets, ", "))
 		}
 	}
+	if len(args) > 0 && (args[0] == "up" || args[0] == "start" || args[0] == "restart") {
+		dropStandins(ctx, c, args[1:])
+	}
 	once := func(ctx context.Context, out io.Writer, env []string) error {
 		cmd := run.Command(ctx, "docker", full...)
 		cmd.Dir = s.Root
@@ -196,6 +199,20 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 		})
 	}
 	return once(ctx, out, nil)
+}
+
+// dropStandins removes the stand-ins (switch.sh) of the services about to start: they hold the ports
+// their containers publish. One whose service still runs on the developer's machine is made again.
+func dropStandins(ctx context.Context, c *config.Config, names []string) {
+	var args []string
+	for _, svc := range c.Services {
+		if svc.Switch && slices.Contains(names, svc.Name) {
+			args = append(args, generate.StandinName(c.Project, svc.Name))
+		}
+	}
+	if len(args) > 0 {
+		_, _ = run.Output(ctx, "", "docker", append([]string{"rm", "-f"}, args...)...)
+	}
 }
 
 // changesData: the compose command starts containers or deletes volumes, which an unfinished restore
@@ -245,12 +262,34 @@ func Listening(port int) bool {
 	if port == 0 {
 		return false
 	}
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 300*time.Millisecond)
-	if err != nil {
-		return false
+	// Both at once: a dev server told "localhost" listens on one of them only (Vite on Windows: ::1).
+	found := make(chan bool, 2)
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		go func() {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 300*time.Millisecond)
+			if err == nil {
+				conn.Close()
+			}
+			found <- err == nil
+		}()
 	}
-	conn.Close()
-	return true
+	return <-found || <-found
+}
+
+// switchSees are the ports of this machine that the switch reaches from its container
+// (state.SeenFile); known is false when it has not said (it does not run, or an older one does).
+func (s *Stack) switchSees() (ports map[int]bool, known bool) {
+	data, err := os.ReadFile(filepath.Join(s.Store.Dir(), state.SeenDir, state.SeenFile))
+	if err != nil {
+		return nil, false
+	}
+	ports = map[int]bool{}
+	for _, line := range strings.Fields(string(data)) {
+		if n, err := strconv.Atoi(line); err == nil {
+			ports[n] = true
+		}
+	}
+	return ports, true
 }
 
 // IsLocal: the service runs on the developer's machine, or is to (pinned); the switch keeps its
@@ -1021,9 +1060,9 @@ func IDEValues(c *config.Config, st state.State, svc *config.Service) config.Pai
 		return svc.HostEnv
 	}
 	// The container's, a value naming another service of the stack with localhost and the port
-	// this machine reaches it on in its place, host_env over it.
+	// this machine reaches it on in its place (machineValues), host_env over it.
 	docker := svc.Env.With(st.Env[svc.Name])
-	host := c.HostValues(svc, docker)
+	host := machineValues(c, svc, docker)
 	for _, p := range svc.HostEnv {
 		host[p.Key] = p.Value
 	}

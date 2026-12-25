@@ -65,7 +65,7 @@ In the desktop app (`rihtim-desktop`), click **Workspaces → ＋ New workspace�
 
 1. **Compose stays in charge:** Rıhtım reads your project via `docker compose config` and runs `docker compose -f <your files> -f .rihtim/generated/override.yaml up -d`. The generated override holds only additions (disabled services, gateway config, `switch` container, env overrides, and branch builds).
 2. **Non-destructive by default:** Importing copies your project into `Documents\Rihtim\<name>` (excluding `.git`, `node_modules`, etc.) so edits in Rıhtım never touch your original folder. Use `--in-place` (or **This folder itself** in the app) if you want `rihtim.yaml` right next to your Compose file.
-3. **Gateway & IDE switch:** If your project already has a `traefik` service, Rıhtım reuses it (keeping its entrypoints, mounts, dynamic files, and labels); otherwise it adds one. A lightweight `switch` container polls your `local_port` every 2 seconds and updates Traefik routes live with zero restarts.
+3. **Gateway & IDE switch:** If your project already has a `traefik` service, Rıhtım reuses it (keeping its entrypoints, mounts, dynamic files, and labels); otherwise it adds one. A lightweight `switch` container polls your `local_port` every 2 seconds and updates Traefik routes live with zero restarts. While a switched service runs in your IDE, the other containers still reach it by its name.
 
 For deeper details on the desktop UI, Docker Engine view, extensions, tray behavior, local domains, Traefik internals, and migrating legacy workspaces, see the **[Detailed Guide](docs/guide.md)**.
 
@@ -145,6 +145,7 @@ services:
 - [`examples/compose-sample`](examples/compose-sample) — Multi-file Compose project with Traefik, `envs/`, `imports/`, and `ymls/` (`include` and `extends`). Try `rihtim import examples/compose-sample --dry-run`.
 - [`examples/event-platform`](examples/event-platform) — 19-service Compose project behind Traefik: Kafka (+ Kafka UI), Redis, MinIO, Keycloak on Postgres, and workers that never stop writing logs (Kafka producers/consumers, Redis pub/sub, MinIO uploads, a log generator). Public images only, nothing to build: `rihtim -C examples/event-platform up`.
 - [`examples/data-playground`](examples/data-playground) — PostgreSQL, Redis and Kafka that come full of data (60,000 orders, thousands of keys of every type, 60,000 messages and a lagging consumer group), to try datacc and the Kafka screen on: `rihtim -C examples/data-playground up`.
+- [`examples/spring-vue`](examples/spring-vue) — Two Spring Boot services that call each other, a Vue UI, PostgreSQL and Kafka behind Traefik, with no service port open: to try the IDE switch on. See its [README](examples/spring-vue/README.md).
 - [`examples/microservices`](examples/microservices) — Standalone `rihtim.yaml` example with repo-built services, IDE switching, Kafka/Postgres, and optional services.
 
 ---

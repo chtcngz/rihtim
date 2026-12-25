@@ -76,6 +76,9 @@ func TestComposeOfTheRepositoryConfig(t *testing.T) {
 	if sw["SWITCH_SERVICES"] != "catalog-service=8081 order-service=8082" {
 		t.Errorf("switched services: %v", sw["SWITCH_SERVICES"])
 	}
+	if sw["SWITCH_STANDINS"] != "catalog-service=8081 order-service=8082" || sw["SWITCH_STANDIN_IMAGE"] == "" {
+		t.Errorf("stand-ins: %v, of %v", sw["SWITCH_STANDINS"], sw["SWITCH_STANDIN_IMAGE"])
+	}
 	if len(warnings) != 0 {
 		t.Errorf("warnings %v", warnings)
 	}
@@ -180,5 +183,39 @@ func TestTraefikLogsAtInfo(t *testing.T) {
 	}
 	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "/logs/traefik.log") {
 		t.Errorf("warnings: %v", plan.Warnings)
+	}
+}
+
+// A stand-in needs the one port others reach the service on.
+func TestStandinPort(t *testing.T) {
+	c := &config.Config{HostAccess: []config.HostAccess{{Service: "named", Port: 7000, HostPort: 27000}}}
+	for name, x := range map[string]struct {
+		svc  config.Service
+		want int
+	}{
+		"its route's":             {config.Service{Name: "a", Port: 8080}, 8080},
+		"the only one it exposes": {config.Service{Name: "a", Compose: map[string]any{"expose": []any{"9000"}}}, 9000},
+		"several: not known":      {config.Service{Name: "a", Compose: map[string]any{"expose": []any{"9000", "9001"}}}, 0},
+		"the one another names":   {config.Service{Name: "named"}, 7000},
+		"none: a consumer, say":   {config.Service{Name: "worker"}, 0},
+	} {
+		if got := standinPort(c, &x.svc); got != x.want {
+			t.Errorf("%s: %d, want %d", name, got, x.want)
+		}
+	}
+}
+
+// A broker's listener for the developer's machine goes into its container's environment, unless they
+// set its listeners themselves: half of each would not start.
+func TestListenerInTheEnvironment(t *testing.T) {
+	c := &config.Config{HostListeners: map[string]config.Pairs{"kafka": {{Key: "KAFKA_LISTENERS", Value: "ours"}}}}
+	st := func(env map[string]string) state.State {
+		return state.State{Env: map[string]map[string]string{"kafka": env}}
+	}
+	if got := environment(c, st(map[string]string{"X": "1"}), "kafka"); len(got) != 2 || got["KAFKA_LISTENERS"] != "ours" || got["X"] != "1" {
+		t.Errorf("%v", got)
+	}
+	if got := environment(c, st(map[string]string{"KAFKA_LISTENERS": "theirs"}), "kafka"); len(got) != 1 || got["KAFKA_LISTENERS"] != "theirs" {
+		t.Errorf("%v", got)
 	}
 }

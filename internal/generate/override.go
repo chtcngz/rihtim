@@ -75,7 +75,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			// Compose adds them to the project's own.
 			o["ports"] = ports
 		}
-		if env := st.Env[s.Name]; len(env) > 0 {
+		if env := environment(c, st, s.Name); len(env) > 0 {
 			o["environment"] = escapeDollars(stringMap(env))
 		}
 		if deps, ok := s.Compose["depends_on"].(map[string]any); ok {
@@ -127,10 +127,13 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		"SWITCH_GRACE":        fmt.Sprint(c.Switch.Grace),
 		"SWITCH_STOP_TIMEOUT": fmt.Sprint(c.Switch.StopTimeout),
 	}
+	standins(c, enabled, switchEnv)
 	switchVolumes := []any{
 		DockerSocket + ":/var/run/docker.sock",
 		bind(filepath.Dir(files.Switch), "/switch"),
 		bind(filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir), "/state"),
+		// Where the switch says what it reaches: the one folder of the workspace it writes to.
+		map[string]any{"type": "bind", "source": filepath.Join(c.HomeDir(), state.Dir, state.SeenDir), "target": "/seen", "bind": map[string]any{"create_host_path": true}},
 	}
 	volumes := map[string]any{}
 	gateway := c.GatewayName()
@@ -280,6 +283,28 @@ func hasExtraHost(v any, host string) bool {
 		return ok
 	}
 	return false
+}
+
+// environment is what the override sets of a service's: what the developer changed, and a broker's
+// listener for their machine, unless they changed its listeners themselves.
+func environment(c *config.Config, st state.State, service string) map[string]string {
+	changed, added := st.Env[service], c.HostListeners[service]
+	for _, p := range added {
+		if _, ok := changed[p.Key]; ok {
+			return changed
+		}
+	}
+	if len(added) == 0 {
+		return changed
+	}
+	out := map[string]string{}
+	for k, v := range changed {
+		out[k] = v
+	}
+	for _, p := range added {
+		out[p.Key] = p.Value
+	}
+	return out
 }
 
 func stringMap(m map[string]string) map[string]any {
