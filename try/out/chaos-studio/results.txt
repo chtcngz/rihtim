@@ -1,0 +1,7 @@
+== studio
+   Studio's message: Applying…; /ui → api's container
+   IDE opens 13000: the container stops in 3.1 s
+   /ui and /api → IDE
+   IDE closes: the container is back in 1.6 s
+PASS studio
+   script errors in the window: []
