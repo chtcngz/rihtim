@@ -17,7 +17,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 )
 
-// The login of a Kafka, a NATS or a Redis, looked for where the workspace already says it: the
+// The login of a Kafka, a NATS, a Redis or a PostgreSQL, looked for where the workspace already says it: the
 // service's own command line, environment and configuration file, then the other services of its
 // workspace that connect to it. The developer is asked only where none of it works, and a login
 // found here stays in the backend.
@@ -33,6 +33,7 @@ type Credential struct {
 	Token     string // NATS
 	Creds     string // NATS: the content of a .creds file
 	Mechanism string // Kafka
+	Database  string // PostgreSQL: the one the login is used for
 }
 
 // String keeps the login out of logs and messages.
@@ -436,6 +437,7 @@ func (w Workspace) pairLogins(t Target, hosts map[string]bool, kinds ...string) 
 			User:     value(prefix, "USERNAME", "USER"),
 			Password: value(prefix, "PASSWORD", "PASS", "PWD", "AUTH"),
 			Token:    value(prefix, "TOKEN"),
+			Database: value(prefix, "DATABASE", "DBNAME", "DB", "DATABASE_NAME", "NAME"),
 		}
 	}
 	var out []Credential

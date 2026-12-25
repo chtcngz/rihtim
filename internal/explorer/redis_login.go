@@ -11,7 +11,7 @@ import (
 
 // datacc connects to the PostgreSQL and the Redis it is given at start, and its own Connect dialog
 // asks for a login that is missing. What the container's environment and command line say outright
-// is read by datacc.go; here is what is kept in files, or by the Redis' clients.
+// is read by datacc.go; here is what is kept in files, or by the clients (a PostgreSQL's: postgres_login.go).
 
 type redisAnswer int
 
@@ -54,7 +54,7 @@ func (m *Manager) withLogin(ctx context.Context, eng Engine, kind string, t Targ
 	defer cancel()
 	switch kind {
 	case "postgres":
-		return withPostgresFiles(ctx, eng, t)
+		return m.withPostgresLogin(ctx, eng, withPostgresFiles(ctx, eng, t))
 	case "redis":
 	default:
 		return t
