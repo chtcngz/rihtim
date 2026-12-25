@@ -32,7 +32,8 @@ import (
 // The answers lose X-Frame-Options and Content-Security-Policy, so the tool shows in the iframe,
 // and their cookies, which the proxy keeps for the session (the window would not keep them). A
 // tool that serves at its root gets its requests with the base path taken off, and one that takes
-// a token of its own (TokenAuther) gets it in its header from the proxy alone.
+// a token of its own (TokenAuther) gets it in its header from the proxy alone. Their pages get a
+// script of Rıhtım's, for its shortcuts (panelkeys.go).
 
 const (
 	proxyPrefix = "/api/explorer-proxy/"
@@ -136,6 +137,10 @@ func (m *Manager) Handler(port int) http.Handler {
 			http.Redirect(w, r, r.URL.Path+"/", http.StatusTemporaryRedirect)
 			return
 		}
+		if rest == segment+panelKeysPath {
+			servePanelKeys(w)
+			return
+		}
 		h.ServeHTTP(w, r)
 	})
 }
@@ -193,6 +198,10 @@ func newReverseProxy(s *session) http.Handler {
 			pr.SetXForwarded()
 			pr.Out.Header.Set("X-Forwarded-Prefix", s.basePath)
 			pr.Out.Header.Del(tokenHeader)
+			// A page comes unpacked: the panel's keys are put into it.
+			if wantsPage(pr.In) {
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 			if s.auth[0] != "" {
 				pr.Out.Header.Set(s.auth[0], s.auth[1])
 			}
@@ -218,7 +227,7 @@ func newReverseProxy(s *session) http.Handler {
 				h.Del("Content-Security-Policy")
 			}
 			h.Del("Content-Security-Policy-Report-Only")
-			return nil
+			return addPanelKeys(resp, s.basePath)
 		},
 		FlushInterval: -1, // streams (server-sent events, gRPC-web) as they come
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
