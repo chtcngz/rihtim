@@ -1,11 +1,11 @@
 # Temporary: works the real desktop window on GitHub's Windows machine. Never merged.
 name: try-win
 on: {push: {branches: [claude/project-thread-k3o44n], paths: [.github/workflows/try-win.yml, try/drive.mjs]}}
-permissions: {contents: write} # the screenshots go to this branch
+permissions: {contents: read} # the screenshots go to this branch
 jobs:
   windows:
     runs-on: windows-2025
-    strategy: {fail-fast: false, matrix: {run: ['xmonkey','xmonkey2','xmonkey3']}}
+    strategy: {fail-fast: false, matrix: {run: ['xmonkey','xmonkeyb','xmonkeyc','narrow']}}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - name: Docker Desktop
+        timeout-minutes: 12
         shell: pwsh
         run: |
           Invoke-WebRequest https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe -OutFile $env:RUNNER_TEMP\dd.exe
@@ -30,13 +31,8 @@ jobs:
       - name: The window
         shell: pwsh
         env: {TRY_MB: 700, TRY_DISK: 'D:\docker-disk'}
-        run: node try/drive.mjs out ${{ matrix.run }}
-      - name: Keep the screenshots on this branch
+        run: node try/drive.mjs out $('${{ matrix.run }}' -replace 'xmonkey[bc]','xmonkey')
+      - name: Tell the result
         if: always()
         shell: bash
-        run: |
-          mkdir -p try/out && rm -rf "try/out/$JOB" && cp -r out "try/out/$JOB"
-          git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -f try/out && git commit -qm "test: screenshots of $JOB [skip ci]"
-          for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
-        env: {JOB: "chaos5-${{ matrix.run }}"}
+        run: echo "::notice title=result ${{ matrix.run }}::$(cut -c1-1200 out/results.txt | tail -c 3500 | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
