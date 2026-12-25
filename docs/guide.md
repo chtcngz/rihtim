@@ -228,7 +228,7 @@ A login goes only to the service it is kept for: its setting has to name that se
 
 **When none works,** nothing fails: PostgreSQL and Redis open in datacc with host, user, database and port set, and datacc's **Connect** dialog takes the password. Kafka shows a sign-in form in the panel (mechanism, username, password) that is tried again on **Connect**, and NATS Studio asks for a user and password. A Kafka listener with TLS needs its CA certificate: give it in **Connection settings**.
 
-The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `rihtim.helper=explorer`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only.
+The tool runs as a helper container **on the service's own Docker network**, so it works even when the service publishes no port. Helper containers carry `rihtim.helper=explorer`, are removed when stopped (`AutoRemove`), are hidden from every list, and are removed when their tab is closed, when Rıhtım quits, and (left over from a crash) at the next start. They run on a Docker engine on this computer only: Docker Desktop, also at `tcp://localhost:2375`, or an engine in WSL. With another computer's engine (SSH, or a TCP address elsewhere) they do not open.
 
 **Offline (air-gapped) use.** Both tools come inside the desktop app. Nothing is loaded at start: the first time a tool is needed, Rıhtım loads its image into the engine from its own executable, with no internet.
 

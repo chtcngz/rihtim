@@ -425,7 +425,7 @@ var trErrors = map[string]string{
 	"select at least one volume to back up": "yedeklenecek en az bir birim seçin",
 	"service %s: %w":                        "servis %s: %w",
 	"service explorers are unavailable":     "servis gezginleri kullanılamıyor",
-	"service explorers run on a Docker engine on this computer only":                   "servis gezginleri yalnızca bu bilgisayardaki bir Docker Engine'de çalışır",
+	"service UIs open only with a Docker engine on this computer; Rıhtım is connected to the one at %s": "servis arayüzleri yalnızca bu bilgisayardaki bir Docker Engine ile açılır; Rıhtım şu adrestekine bağlı: %s",
 	"services.%s is not a mapping":                                                     "services.%s bir eşleme (mapping) değil",
 	"services.%s is written in {...}: edit it in the file":                             "services.%s {...} biçiminde yazılmış: dosyada düzenleyin",
 	"services.%s of rihtim.yaml is not a mapping":                                      "rihtim.yaml içindeki services.%s bir eşleme (mapping) değil",
