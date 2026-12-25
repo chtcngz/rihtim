@@ -1,0 +1,38 @@
+== xcontainers
+   done: {"app-up":25,"app-start":26,"kill":19,"app-recreate":28,"gateway":25,"view":19,"rm":20,"app-stop":25,"pause":16,"stop":25,"net":17,"app-restart":23,"restart":21}
+     2× Recreate pg: docker compose up -d --force-recreate gateway switch pg: exit status 1
+     5× Start the stack: docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1
+     2× Recreate red: docker compose up -d --force-recreate gateway switch red: exit status 1
+     1× Start chat: docker compose up -d gateway switch chat: exit status 1
+     1× Recreate api: docker compose up -d --force-recreate gateway switch api: exit status 1
+     1× Recreate chat: docker compose up -d --force-recreate gateway switch chat: exit status 1
+     1× Recreate red: cancelled
+     refused: {"Error: pg is busy: Start the stack":12,"Error: red is busy: Start the stack":6,"Error: * is busy: Start the stack":7,"Error: api is busy: Start the stack":10,"Error: chat is busy: Start the stack":7,"Error: api is busy: Start api":2,"Error: red is busy: Recreate red":1,"Error: pg is busy: Recreate pg":1,"Error: api is busy: Recreate api":1,"Error: chat is busy: Start chat":1}
+   the window agrees with Docker
+   Start all after it: done; runs api+chat+pg+red
+   api reaches red: joined
+   through the gateway: no: TimeoutError
+   !! the gateway: no: TimeoutError
+   the window agrees with Docker
+   {"goroutines":35,"heapMB":3,"sysMB":16} → {"goroutines":36,"heapMB":3,"sysMB":20}
+   window after it: standstill 454 ms, 51 toasts (21 errors), script errors []
+FAIL xcontainers: 1 found: the gateway: no: TimeoutError
+   toasts: []
+   tasks: [{"id":"t95","title":"Start the stack","running":false,"error":""},{"id":"t94","title":"Recreate red","running":false,"error":""},{"id":"t93","title":"Recreate pg","running":false,"error":"docker compose up -d --force-recreate gateway switch pg: exit status 1"},{"id":"t92","title":"Start the stack","running":false,"error":""},{"id":"t91","title":"Recreate red","running":false,"error":""},{"id":"t90","title":"Start the stack","running":false,"error":""},{"id":"t89","title":"Start chat","running":false,"error":""},{"id":"t88","title":"Start the stack","running":false,"error":"docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1"},{"id":"t87","title":"Start red","running":false,"error":""},{"id":"t86","title":"Stop api","running":false,"error":""},{"id":"t84","title":"Start the stack","running":false,"error":""},{"id":"t83","title":"Recreate red","running":false,"error":"docker compose up -d --force-recreate gateway switch red: exit status 1"},{"id":"t82","title":"Start the stack","running":false,"error":"docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1"},{"id":"t81","title":"Restart red","running":false,"error":""},{"id":"t80","title":"Start the stack","running":false,"error":""},{"id":"t79","title":"Start chat","running":false,"error":"docker compose up -d gateway switch chat: exit status 1"},{"id":"t77","title":"Stop red","running":false,"error":""},{"id":"t76","title":"Recreate api","running":false,"error":"docker compose up -d --force-recreate gateway switch api: exit status 1"},{"id":"t75","title":"Start the stack","running":false,"error":"docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1"},{"id":"t74","title":"Recreate pg","running":false,"error":""},{"id":"t73","title":"Restart api","running":false,"error":""},{"id":"t72","title":"Stop api","running":false,"error":""},{"id":"t71","title":"Stop api","running":false,"error":""},{"id":"t69","title":"Restart red","running":false,"error":""},{"id":"t68","title":"Stop red","running":false,"error":""},{"id":"t66","title":"Stop chat","running":false,"error":""},{"id":"t65","title":"Start api","running":false,"error":""},{"id":"t64","title":"Stop pg","running":false,"error":""},{"id":"t62","title":"Restart chat","running":false,"error":""},{"id":"t61","title":"Start api","running":false,"error":""},{"id":"t60","title":"Stop red","running":false,"error":""},{"id":"t59","title":"Recreate chat","running":false,"error":""},{"id":"t58","title":"Restart api","running":false,"error":""},{"id":"t57","title":"Recreate pg","running":false,"error":"docker compose up -d --force-recreate gateway switch pg: exit status 1"},{"id":"t56","title":"Start the stack","running":false,"error":""},{"id":"t55","title":"Start the stack","running":false,"error":""},{"id":"t54","title":"Recreate red","running":false,"error":"docker compose up -d --force-recreate gateway switch red: exit status 1"},{"id":"t53","title":"Start the stack","running":false,"error":""},{"id":"t52","title":"Stop red","running":false,"error":""},{"id":"t51","title":"Start the stack","running":false,"error":"docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1"},{"id":"t50","title":"Recreate red","running":false,"error":""},{"id":"t48","title":"Recreate chat","running":false,"error":"docker compose up -d --force-recreate gateway switch chat: exit status 1"},{"id":"t47","title":"Restart pg","running":false,"error":""},{"id":"t46","title":"Start the stack","running":false,"error":"docker compose up -d gateway switch pg red api chat --remove-orphans: exit status 1"},{"id":"t45","title":"Restart chat","running":false,"error":""},{"id":"t44","title":"Start api","running":false,"error":""},{"id":"t42","title":"Restart red","running":false,"error":""},{"id":"t41","title":"Stop red","running":false,"error":""},{"id":"t40","title":"Recreate red","running":false,"error":"cancelled"},{"id":"t38","title":"Start pg","running":false,"error":""}]
+   output:  Container try-xcont-my2l7qm5-chat-1 Running 
+ Container try-xcont-my2l7qm5-red-1 Running 
+ Container try-xcont-my2l7qm5-gateway-1 Running 
+ Container try-xcont-my2l7qm5-switch-1 Running 
+ Container try-xcont-my2l7qm5-pg-1 Creating 
+ Container try-xcont-my2l7qm5-pg-1 Created 
+ Container try-xcont-my2l7qm5-api-1 Recreate 
+ Container try-xcont-my2l7qm5-api-1 Recreated 
+ Container try-xcont-my2l7qm5-pg-1 Starting 
+ Container try-xcont-my2l7qm5-pg-1 Started 
+ Container try-xcont-my2l7qm5-pg-1 Waiting 
+ Container try-xcont-my2l7qm5-pg-1 Healthy 
+ Container try-xcont-my2l7qm5-api-1 Starting 
+ Container try-xcont-my2l7qm5-api-1 Started 
+Gateway: http://localhost:18359
+
+   script errors in the window: []
