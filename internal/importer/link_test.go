@@ -415,3 +415,22 @@ func TestRunningIn(t *testing.T) {
 		t.Errorf("nothing runs: %+v", r)
 	}
 }
+
+// Started from the same folder by another path to it: its compose file is the project's own, not a
+// second one next to it.
+func TestRunningInThroughALink(t *testing.T) {
+	dir, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("no links here: ", err)
+	}
+	for _, c := range [][2]string{{link, dir}, {dir, link}} {
+		r := runningIn([]docker.Container{{Project: "shop", Service: "web", State: "running", Labels: map[string]string{
+			"com.docker.compose.project.working_dir": c[0], "com.docker.compose.project.config_files": filepath.Join(c[0], "docker-compose.yml")}}}, c[1])
+		if r == nil || !slices.Equal(r.Files, []string{"docker-compose.yml"}) {
+			t.Errorf("started from %s, opened as %s: %+v", c[0], c[1], r)
+		}
+	}
+}
