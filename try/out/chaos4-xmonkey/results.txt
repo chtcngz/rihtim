@@ -1,0 +1,34 @@
+== xmonkey
+   seed 1
+FAIL xmonkey: timeout: the page again · last no answer from the window to: return typeof state!=="undefined"&&!!state.workspace
+   toasts: []
+   tasks: [{"id":"t15","title":"Stop the stack","running":false,"error":""},{"id":"t14","title":"Start the stack","running":false,"error":"cancelled"},{"id":"t12","title":"Update the built services","running":false,"error":""},{"id":"t11","title":"Update the built services","running":false,"error":""},{"id":"t9","title":"Stop the stack","running":false,"error":""},{"id":"t7","title":"Start the stack","running":false,"error":"cancelled"},{"id":"t3","title":"Stop the stack","running":false,"error":"cancelled"},{"id":"t2","title":"Start the stack","running":false,"error":""}]
+   output: Ending first: Start the stack
+ Container try-xmonkey-my2mcufn-gateway-1 Stopping 
+ Container try-xmonkey-my2mcufn-red-1 Stopping 
+ Container try-xmonkey-my2mcufn-api-1 Stopping 
+ Container try-xmonkey-my2mcufn-chat-1 Stopping 
+ Container try-xmonkey-my2mcufn-switch-1 Stopping 
+ Container try-xmonkey-my2mcufn-red-1 Stopped 
+ Container try-xmonkey-my2mcufn-red-1 Removing 
+ Container try-xmonkey-my2mcufn-api-1 Stopped 
+ Container try-xmonkey-my2mcufn-api-1 Removing 
+ Container try-xmonkey-my2mcufn-red-1 Removed 
+ Container try-xmonkey-my2mcufn-api-1 Removed 
+ Container try-xmonkey-my2mcufn-pg-1 Stopping 
+ Container try-xmonkey-my2mcufn-pg-1 Stopped 
+ Container try-xmonkey-my2mcufn-pg-1 Removing 
+ Container try-xmonkey-my2mcufn-pg-1 Removed 
+ Container try-xmonkey-my2mcufn-chat-1 Stopped 
+ Container try-xmonkey-my2mcufn-chat-1 Removing 
+ Container try-xmonkey-my2mcufn-chat-1 Removed 
+ Container try-xmonkey-my2mcufn-gateway-1 Stopped 
+ Container try-xmonkey-my2mcufn-gateway-1 Removing 
+ Container try-xmonkey-my2mcufn-gateway-1 Removed 
+ Container try-xmonkey-my2mcufn-switch-1 Stopped 
+ Container try-xmonkey-my2mcufn-switch-1 Removing 
+ Container try-xmonkey-my2mcufn-switch-1 Removed 
+ Network try-xmonkey-my2mcufn_default Removing 
+ Network try-xmonkey-my2mcufn_default Removed 
+
+   script errors in the window: []
