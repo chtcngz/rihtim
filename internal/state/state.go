@@ -4,6 +4,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,6 +92,11 @@ func (s *Store) load() (State, error) {
 	}
 	if err != nil {
 		return st, err
+	}
+	// A power cut can leave the file with its name and size and nothing in it. There is nothing to
+	// lose then, and an error would keep the workspace from starting until someone deletes the file.
+	if len(bytes.Trim(data, "\x00 \t\r\n")) == 0 {
+		return st, nil
 	}
 	if err := json.Unmarshal(data, &st); err != nil {
 		return st, fmt.Errorf("%s: %w", s.path(), err)
