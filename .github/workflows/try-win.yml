@@ -5,7 +5,7 @@ permissions: {contents: write} # the screenshots go to this branch
 jobs:
   windows:
     runs-on: windows-2025
-    strategy: {fail-fast: false, matrix: {run: ['xengine','xmid','xfreeze','xcontainers','xappkill','xfiles','xload','xmonkey','xdisk','xtcp','kafka','studio','nats','logins','panels']}}
+    strategy: {fail-fast: false, matrix: {run: ['xengine','xmid','xfreeze','xcontainers','xappkill','xfiles','xload','xmonkey','xmonkey2','xmonkey3','xdisk','xtcp','nats']}}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
           Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
           foreach ($i in 1..60) { Start-Sleep 5; $v = docker --context desktop-linux version --format '{{.Server.Platform.Name}} {{.Server.Version}}' 2>&1; if ($LASTEXITCODE -eq 0) { break } }
           "$v"; docker context use desktop-linux
-          foreach ($i in 'redis:7-alpine','postgres:16-alpine','docker:27-cli','alpine:3.22','node:22-bookworm-slim') {
+          foreach ($i in 'redis:7-alpine','postgres:16-alpine','docker:27-cli','alpine:3.22','node:22-bookworm-slim','nats:2.11-alpine','natsio/nats-box:latest') {
             docker pull -q $i
             if ($LASTEXITCODE) { $m = 'mirror.gcr.io/' + $(if ($i -match '/') {$i} else {"library/$i"}); docker pull -q $m; docker tag $m $i } }
           exit 0
@@ -39,4 +39,4 @@ jobs:
           git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f try/out && git commit -qm "test: screenshots of $JOB [skip ci]"
           for i in 1 2 3 4 5; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 5; done
-        env: {JOB: "chaos-${{ matrix.run }}"}
+        env: {JOB: "chaos2-${{ matrix.run }}"}
