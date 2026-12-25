@@ -1,60 +1,35 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
-	"slices"
+	"strings"
 	"testing"
+	"testing/iotest"
 
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"github.com/chtcngz/rihtim/internal/audit"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
-	"github.com/chtcngz/rihtim/internal/natsstudio"
 )
 
 func TestNATSCandidates(t *testing.T) {
-	ports := []docker.Port{
-		{Host: "127.0.0.1", Protocol: "tcp", Private: 4222, Public: 5244},
-		{Host: "0.0.0.0", Protocol: "tcp", Private: 4222, Public: 5244},
-		{Host: "192.0.2.4", Protocol: "tcp", Private: 4222, Public: 4222},
-		{Host: "127.0.0.1", Protocol: "udp", Private: 4222, Public: 5111},
-		{Protocol: "tcp", Private: 8222, Public: 8222},
-		{Protocol: "tcp", Private: 4222},
-	}
 	got := natsCandidates([]docker.Container{
-		{Name: "old", State: "exited", Ports: ports},
-		{ID: "c1", Project: "dev", Name: "broker", State: "running", Ports: ports},
+		{Name: "old", State: "exited"},
+		{ID: "c1", Project: "dev", Name: "broker", Image: "nats:2", State: "running"},
 		{ID: "c2", Name: "inner", Image: "nats:2", State: "running"},
 		{ID: "c3", Name: "web", Image: "nginx", State: "running"},
 	}, "dev")
-	if len(got) != 2 || got[1] != (NATSCandidate{Name: "inner", ID: "c2"}) || got[0].Port != 5244 || got[0].Name != "dev / broker" || got[0].ID != "c1" || !got[0].Workspace {
+	if len(got) != 2 || got[1] != (NATSCandidate{Name: "inner", ID: "c2"}) || got[0].Name != "dev / broker" || got[0].ID != "c1" || !got[0].Workspace {
 		t.Fatal(got)
 	}
 }
 
-// The file holds exactly the message's bytes and never replaces another file.
-func TestNATSSaveNew(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "payload.bin")
-	var all []byte
-	for i := 0; i < 256; i++ {
-		all = append(all, byte(i))
-	}
-	all = append(all, "\r\n\n\x00 18446744073709551615"...)
-	if err := saveNew(path, all); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveNew(path, []byte("other")); err == nil {
-		t.Fatal("existing file replaced")
-	}
-	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, all) {
-		t.Fatal("bytes changed", err)
-	}
-}
-
-// A port on a remote engine is not on this computer. Offering it as 127.0.0.1
-// could lead to another server that happens to listen there.
+// The panels run beside the service on an engine of this computer, so one of a remote engine is not offered.
 func TestNATSCandidatesOnlyOfThisComputer(t *testing.T) {
 	a, asked := engineApp(t, map[string]reply{"GET /containers/json": {200, `[{"Id":"c1","Names":["/bus"],"Image":"nats:2","State":"running"}]`}})
 	if got := a.NATSCandidates(); len(got) != 1 || got[0].ID != "c1" {
@@ -68,67 +43,66 @@ func TestNATSCandidatesOnlyOfThisComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := a.NATSCandidates(); got != nil {
-		t.Fatal("offered ports of a remote engine", got)
-	}
-	if _, err := a.NATSOpenIn("c1", true, natsstudio.Profile{}); err == nil || err.Error() != "changed" {
-		t.Fatal("opened on a remote engine", err)
+		t.Fatal("offered a server of a remote engine", got)
 	}
 }
 
-// Nothing is sent where the container is not the one that was shown, or has stopped.
-func TestNATSOpenInChanged(t *testing.T) {
-	for name, body := range map[string]string{
-		"gone":    `[]`,
-		"stopped": `[{"Id":"c1","Names":["/bus"],"Image":"nats:2","State":"exited"}]`,
-		"another": `[{"Id":"c12","Names":["/bus"],"Image":"nats:2","State":"running"}]`,
-	} {
-		a, _ := engineApp(t, map[string]reply{"GET /containers/json": {200, body}})
-		if _, err := a.NATSOpenIn("c1", true, natsstudio.Profile{}); err == nil || err.Error() != "changed" {
-			t.Errorf("%s: %v", name, err)
-		}
+// What a page says of a change is written down only where it is a word.
+func TestNATSDone(t *testing.T) {
+	a, _ := engineApp(t, nil)
+	a.NATSDone("stream-delete", "ok")
+	a.NATSDone("x\ny <b>", strings.Repeat("a", 99))
+	list := a.audit.List(10, audit.Filter{})
+	if len(list) != 2 {
+		t.Fatal(list)
+	}
+	got := map[string]string{list[0].Action: list[0].Status, list[1].Action: list[1].Status}
+	if got["nats.stream-delete"] != "ok" || got["nats.unknown"] != "unknown" {
+		t.Fatal(got)
 	}
 }
 
-// Each login found is tried until one is let in, an anonymous connection last; nothing else than a
-// refused login goes on, nothing typed is mixed in, and one refused is not tried on the next opening.
-func TestNATSOpenFound(t *testing.T) {
-	logins := []explorer.Credential{{User: "a", Password: "1"}, {Token: "t"}, {Creds: "c"}}
-	cases := []struct {
-		answers []string // one for each try, "" lets in
-		want    string
-		again   int // tries of the next opening
-	}{
-		{[]string{"auth", ""}, "", 3},
-		{[]string{"auth", "auth", "auth", ""}, "", 1},
-		{[]string{"auth", "auth", "auth", "auth"}, "auth", 1},
-		{[]string{"connection"}, "connection", 4},
+// A panel's file is saved where the developer says: whole or not at all, and nowhere without a place.
+func TestSaveFromPanel(t *testing.T) {
+	a, _ := engineApp(t, nil)
+	dir := t.TempDir()
+	to, offered := "", ""
+	old := saveFileDialog
+	defer func() { saveFileDialog = old }()
+	saveFileDialog = func(_ context.Context, o runtime.SaveDialogOptions) (string, error) {
+		offered = o.DefaultFilename
+		return to, nil
 	}
-	for _, c := range cases {
-		var refusals explorer.Refusals
-		var tried []string
-		open := func(p natsstudio.Profile) (natsstudio.Connection, error) {
-			if p.Creds != "" {
-				t.Errorf("%v: a typed login was sent", c.answers)
-			}
-			tried = append(tried, p.User+p.Password+p.Token+p.CredsText)
-			if n := len(tried) - 1; n >= len(c.answers) {
-				return natsstudio.Connection{}, errors.New("auth")
-			} else if e := c.answers[n]; e != "" {
-				return natsstudio.Connection{}, errors.New(e)
-			}
-			return natsstudio.Connection{ID: "x"}, nil
-		}
-		profile := natsstudio.Profile{Host: "127.0.0.1", Port: 4222, User: "typed", Creds: "x"}
-		conn, err := natsOpenFound(profile, "c1", logins, &refusals, open)
-		if (err == nil) != (c.want == "") || err != nil && err.Error() != c.want || (err == nil) != (conn.ID == "x") {
-			t.Errorf("%v: %v", c.answers, err)
-		}
-		if want := []string{"a1", "t", "c", ""}[:len(c.answers)]; !slices.Equal(tried, want) {
-			t.Errorf("%v: tried %q", c.answers, tried)
-		}
-		tried, c.answers = nil, nil
-		if _, err = natsOpenFound(profile, "c1", logins, &refusals, open); err == nil || len(tried) != c.again {
-			t.Errorf("again: %q", tried)
-		}
+	if err := a.saveFromPanel("a.rnats", strings.NewReader("x")); !errors.Is(err, explorer.ErrNotSaved) {
+		t.Fatal(err)
+	}
+	to = filepath.Join(dir, "a.rnats")
+	if err := os.WriteFile(to, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveFromPanel("a.rnats", io.MultiReader(strings.NewReader("half"), iotest.ErrReader(io.ErrUnexpectedEOF))); err == nil {
+		t.Fatal("a file cut short was saved")
+	}
+	if b, _ := os.ReadFile(to); string(b) != "before" {
+		t.Fatalf("%q took its place", b)
+	}
+	bytes := "\x00\xff\r\n"
+	if err := a.saveFromPanel(`../..\c:x.rnats`, strings.NewReader(bytes)); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(to); string(b) != bytes || strings.ContainsAny(offered, `/\:`) {
+		t.Fatalf("%q, offered %q", b, offered)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Fatal("left behind", left)
+	}
+	if panelFileName(" .. ") != "file" {
+		t.Fatal(panelFileName(" .. "))
+	}
+}
+
+func TestNATSCredsWithoutASession(t *testing.T) {
+	if _, err := new(App).NATSCredsText("s", ":/etc/passwd"); err == nil {
+		t.Fatal("a file was read for no panel")
 	}
 }

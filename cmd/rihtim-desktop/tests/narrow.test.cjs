@@ -15,7 +15,7 @@ fetch("/",{method:"POST",body:JSON.stringify((()=>{${script}})())})</script>`;
 test("an open panel's tab covers none of the service's tabs", { skip: !hasBrowser && "no browser" }, async (t) => {
   const tabs = ["Logs", "Terminal", "Environment", "Switch", "Image", "Files", "YAML"].map((x) => `<button class="tab">${x}</button>`).join("");
   const result = await runPage(t, page(`<div class="xp-bar"><h1>kafka</h1><span class="pill docker"><span class="dot docker"></span>Docker</span>
-    <div class="tabs">${tabs}<button class="tab pn-tab active"><span>Rıhtım Kafka</span><span class="pn-x">×</span></button></div>
+    <div class="tabs">${tabs}<button class="tab pn-tab active"><span>datacc</span><span class="pn-x">×</span></button></div>
     <span class="spacer"></span><button class="btn">Connection settings</button><button class="icon-btn">↻</button></div>`, `
     const tabs = all(".tab"), bar = box(document.querySelector(".xp-bar")), covered = [];
     for (const a of tabs) for (const b of tabs) if (a !== b) { const x = box(a), y = box(b); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) covered.push(a.innerText); }

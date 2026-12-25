@@ -17,7 +17,7 @@ type kafkaLab struct {
 	m    *Manager
 	eng  *fakeEngine
 	done chan SessionInfo
-	// right is the login let in; refusal is what the agent answers for another.
+	// right is the login let in; refusal is what datacc answers for another.
 	right, refusal string
 }
 
@@ -42,10 +42,9 @@ func newKafkaLab(t *testing.T, own string, clients ...string) *kafkaLab {
 		l.eng.listed = append(l.eng.listed, c)
 		l.eng.others[c.ID] = d
 	}
-	l.m.agent = agentFS(t, "manifest.json", agentTag("b"))
 	tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tried := l.tried()
-		if r.URL.Path == "/cluster" && tried[len(tried)-1] != l.right {
+		if r.URL.Path == "/api/kafka/cluster" && tried[len(tried)-1] != l.right {
 			http.Error(w, l.refusal, http.StatusBadGateway)
 		}
 	}))
@@ -110,7 +109,7 @@ func TestKafkaOpensWithItsClientsLogin(t *testing.T) {
 			t.Errorf("two containers named %s", s.Name)
 		}
 		names[s.Name] = true
-		if envOf2(s)["RIHTIM_MANAGE"] != "1" {
+		if envOf2(s)["KAFKA_MANAGE"] != "true" {
 			t.Error("the settings chosen were lost")
 		}
 	}

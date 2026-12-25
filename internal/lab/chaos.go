@@ -75,7 +75,7 @@ type Workspace struct {
 	Config   *config.Config
 	State    state.State
 	StateDir string
-	// Image gives the image that has the relay, on the engine (explorer.Manager.AgentImage).
+	// Image gives the image that has the relay, on the engine (explorer.Manager.RelayImage).
 	Image func(context.Context) (string, error)
 }
 

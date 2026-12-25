@@ -21,13 +21,13 @@ function screen({ root = "/ws", services = SERVICES(), containers = [] } = {}) {
     localStorage: { getItem: () => null, setItem() {} }, CSS: { escape: (s) => s },
     navigator: { platform: "Linux", userAgent: "" }, setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, requestAnimationFrame() {}, ResizeObserver: class {}, console,
   });
-  for (const f of ["i18n-tr.js", "i18n.js", "keymap.js", "app.js", "docker.js", "dkmake.js", "nats.js", "terminal.js", "explorer.js", "panels.js", "engine.js", "goto.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  for (const f of ["i18n-tr.js", "i18n.js", "keymap.js", "app.js", "docker.js", "dkmake.js", "terminal.js", "explorer.js", "panels.js", "engine.js", "goto.js"]) vm.runInContext(read(f), ctx, { filename: f });
   ctx.given = { services, containers, workspace: { root } };
   vm.runInContext(`Object.assign(state, { workspace: given.workspace, services: given.services, view: "service", selected: "redis" }); dk.containers = given.containers;
     // Painted in the real app; here only what is shown and where is looked at.
     canLeave = async () => true; resetService = () => {}; render = () => enEnter(); renderSidebar = refreshService = enPaintPage = paintPanels = () => {};`, ctx);
   const run = (code) => vm.runInContext(code, ctx);
-  const open = (id, type, targetId) => { ctx.s = { id, type, tool: type === "kafka" ? "Rıhtım Kafka" : "datacc", target: type + "-1", targetId, phase: "ready" }; run("XP.sessions[s.id] = s; XP.order.push(s.id);"); return run(`panelGo(${JSON.stringify(id)})`); };
+  const open = (id, type, targetId) => { ctx.s = { id, type, tool: "datacc", target: type + "-1", targetId, phase: "ready" }; run("XP.sessions[s.id] = s; XP.order.push(s.id);"); return run(`panelGo(${JSON.stringify(id)})`); };
   const click = (dataset) => { // on an element that carries dataset, outside the panel's own row
     const ev = { target: { closest: (q) => (q.startsWith("[data-panels]") ? { dataset } : null) }, preventDefault() {}, stopPropagation() { ev.stopped = true; } };
     const done = listeners.click.map((cb) => (ev.stopped ? undefined : cb(ev)));
@@ -90,7 +90,7 @@ test("the count lists every panel, also one of no service here", async () => {
   const html = s.run("panelsButton(panelList())");
   assert.match(html, /<b>2<\/b><span>panels open</);
   assert.match(html, /data-panel-go="p"[\s\S]*<b>postgres<\/b><small>datacc</);
-  assert.match(html, /data-panel-go="x"[\s\S]*<b>kafka-1<\/b><small>Rıhtım Kafka</);
+  assert.match(html, /data-panel-go="x"[\s\S]*<b>kafka-1<\/b><small>datacc</);
   assert.match(html, /data-panel-close-all/);
   s.press("Escape");
   assert.equal(s.run("PN.menu"), false);
@@ -130,62 +130,44 @@ test("unsaved work on a service's page is asked about before a panel elsewhere i
   assert.deepEqual(s.seen(), ["service", "redis", undefined]);
 });
 
-test("Traefik Studio is on the gateway's page, NATS Studio on its server's once connected", async () => {
+test("Traefik Studio is on the gateway's page, and one of an address on a screen of its own", async () => {
   const s = screen({ services: [...SERVICES(), service("nats", "ffff6666")] });
   s.run('PN.panes.traefik = { close() { delete PN.panes.traefik; panelForget("traefik"); } }');
   await s.run('panelGo("traefik")');
   assert.deepEqual(s.seen(), ["service", "traefik", "traefik"]);
-  s.run('PN.panes.nats = { remove() {} }; state.view = "nats"; nsActive = { conn: null }');
-  await s.run('panelGo("nats")');
-  assert.deepEqual(s.seen(), ["panel", "traefik", "nats"], "its form belongs to no service");
-  s.run('nsActive = { conn: { id: "1", address: "127.0.0.1:4222" }, target: "ffff6666" }');
-  await s.run("natsMoved()");
-  assert.deepEqual(s.seen(), ["service", "nats", "nats"]);
-  s.select("redis");
-  assert.equal(s.run("panelList().length"), 2, "connected, it goes on behind");
-  s.select("nats");
-  s.run("nsActive = { conn: null }");
-  await s.run("natsMoved()");
-  assert.deepEqual(s.seen(), ["panel", "nats", "nats"], "disconnected, its form is seen again");
-  s.select("redis");
-  assert.equal(s.run("panelList().length"), 1, "a form nobody looks at is no open panel");
+  await s.open("n", "nats", "ffff6666");
+  assert.deepEqual(s.seen(), ["service", "nats", "n"]);
+  await s.open("far", "nats", "external-1");
+  assert.deepEqual(s.seen(), ["panel", "nats", "far"]);
   s.run('panelClose("traefik")');
-  assert.equal(s.run("panelList().length"), 0);
+  assert.equal(s.run("panelList().length"), 2);
 });
 
-test("A NATS service opens NATS Studio connected to it, and again after the tray", async () => {
-  const s = screen({ services: [...SERVICES(), service("nats", "ffff6666"), service("bus", "eeee7777")] });
-  s.run(`var rendered = []; openPane = (id, el) => (PN.panes[id] = el);
-    document.createElement = () => ({ remove() {} });
-    renderNATS = (el, reset, go) => { rendered.push(go || false); nsActive = { conn: null, busy: !!go, target: go && go.id || "", found: false }; natsMoved(); };`);
-  const rendered = () => JSON.parse(s.run("JSON.stringify(rendered.splice(0))"));
+test("a NATS opens in datacc like the others: from its button, and from its card the one that is meant", async () => {
+  const s = screen({ services: [...SERVICES(), service("nats", "ffff6666")] });
+  s.run(`var opened = [], found = [], dialogs = [];
+    openExplorer = async (id) => { opened.push(id); }; openNATSAddress = async () => { opened.push("address"); };
+    window.go.main.App = { NATSCandidates: async () => found };
+    document.createElement = () => { const d = { setAttribute() {}, showModal() { dialogs.push(d); }, remove() {} }; return d; }; document.body.append = () => {};`);
   const button = s.run('explorerButton({ id: "ffff6666", state: "running", explorerType: "nats" }, "btn")');
-  assert.match(button, /tool-nats" data-xp-open="ffff6666" data-xp-nats="1".*Open NATS Studio/);
-  s.select("nats");
-  await s.run('openTool("ffff6666", "nats")');
-  assert.deepEqual(rendered(), [{ id: "ffff6666" }]);
-  assert.deepEqual(s.seen(), ["service", "nats", "nats"], "on its page from the start");
-  await s.run('openNATS("ffff6666")');
-  assert.deepEqual(rendered(), [], "it is being connected to already");
-  s.run('nsActive = { conn: null, busy: false, target: "ffff6666" }');
-  assert.deepEqual(s.seen(), ["service", "nats", "nats"], "the form stays where it was opened");
-  s.run('nsActive = { conn: { id: "1", address: "a" }, busy: true, target: "ffff6666", found: true }');
-  await s.run("openNATS()");
-  assert.deepEqual(rendered(), [], "connected, it is only shown");
-
-  s.run("natsHide()");
-  assert.deepEqual(rendered(), [false], "the tray keeps no connection");
-  s.run("natsShow(); natsShow()");
-  assert.deepEqual(rendered(), [{ id: "ffff6666" }], "connected again, once");
-  s.run('nsActive = { conn: { id: "1", address: "a" }, target: "ffff6666", found: false }; natsHide(); natsShow()');
-  assert.deepEqual(rendered(), [false], "a login that was typed is not kept");
-
-  s.run('nsActive = { conn: { id: "1", address: "a" }, busy: true, target: "ffff6666", found: true }');
-  await s.run('openNATS("eeee7777")');
-  assert.deepEqual(rendered(), [{ id: "eeee7777" }], "another server takes its place");
+  assert.match(button, /tool-nats" data-xp-open="ffff6666" title="Open NATS in datacc[^>]*>.*Open datacc/);
+  s.run('openTool("ffff6666", "nats")');
+  const card = async (found) => { s.ctx.list = found; s.run("opened.length = 0; found = list"); await s.run("openNATS()"); return JSON.parse(s.run("JSON.stringify(opened)")); };
+  assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["ffff6666"]);
+  const own = { id: "a", name: "shop / nats", workspace: true }, other = { id: "b", name: "b<x>" }, third = { id: "c", name: "c" };
+  assert.deepEqual(await card([]), ["address"], "none runs in Docker: its address is asked for");
+  assert.deepEqual(await card([other]), ["b"]);
+  assert.deepEqual(await card([other, own, third]), ["a"], "the workspace's own");
+  assert.equal(s.run("dialogs.length"), 0);
+  assert.deepEqual(await card([other, third]), [], "between several nothing is guessed");
+  assert.match(s.run("dialogs[0].innerHTML"), /value="0">[\s\S]*b&lt;x&gt;[\s\S]*value="address"/);
+  s.run('dialogs[0].returnValue = "1"; dialogs[0].onclose()');
+  assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["c"]);
+  s.run('opened.length = 0; dialogs[0].returnValue = ""; dialogs[0].onclose(); dialogs[0].returnValue = "address"; dialogs[0].onclose()');
+  assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["address"]);
 });
 
-test("Escape stays with a dialog, a panel that used it, and NATS Studio's forms", async () => {
+test("Escape stays with a dialog and a panel that used it", async () => {
   const s = screen();
   await s.open("p", "postgres", "aaaa1111");
   s.press("Escape", { defaultPrevented: true });
@@ -196,10 +178,6 @@ test("Escape stays with a dialog, a panel that used it, and NATS Studio's forms"
   s.run("document.querySelector = () => null");
   s.press("Escape");
   assert.deepEqual(s.seen(), ["service", "postgres", undefined]);
-  s.run('PN.panes.nats = {}; nsActive = { conn: { address: "a" } }');
-  await s.run('panelGo("nats")');
-  s.press("Escape");
-  assert.equal(s.seen()[2], "nats");
 });
 
 test("without a workspace a panel is a tab of its container's page", async () => {
@@ -218,9 +196,8 @@ test("without a workspace a panel is a tab of its container's page", async () =>
 test("another workspace leaves nothing of the old one's panels", async () => {
   const s = screen();
   await s.open("p", "postgres", "aaaa1111");
-  s.run('PN.panes.nats = { remove() { this.gone = true; } }; nsActive = { conn: { id: "n" } }; resetPanels()');
+  s.run("resetPanels()");
   assert.equal(s.run("Object.keys(PN.front).length + Object.keys(PN.places).length + Object.keys(PN.panes).length"), 0);
-  assert.equal(s.run("nsActive"), null, "its NATS connection is closed");
 });
 
 test("the tools' colors are readable on their own tint, and none is a state's color", () => {

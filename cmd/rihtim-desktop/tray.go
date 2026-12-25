@@ -193,7 +193,6 @@ func (a *App) beforeClose(ctx context.Context) (prevent bool) {
 		return a.keepOpen()
 	}
 	a.tray.hidden.Store(true)
-	a.natsStudio.Close("")
 	runtime.WindowHide(ctx)
 	a.collector.SetIdle(true)
 	emit(ctx, "window:hidden")

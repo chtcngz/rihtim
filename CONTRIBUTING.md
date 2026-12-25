@@ -26,7 +26,7 @@ You need:
 go build -o bin/rihtim ./cmd/rihtim
 
 # Desktop app (pick your platform)
-go run ./tools/kafkaimage   # Rıhtım Kafka's image, which the desktop app carries inside
+go run ./tools/relayimage   # the Chaos Test's relay image, which the desktop app carries inside
 go run ./tools/dataccimage  # datacc's newest image, inside as well (needs internet; without it datacc is downloaded when needed)
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux
@@ -107,8 +107,8 @@ Run all of these before you open a pull request:
 
 ```bash
 gofmt -l .    # lists unformatted files: must print nothing
-go vet ./internal/... ./cmd/kafka-agent ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
-go test ./internal/... ./cmd/kafka-agent ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+go vet ./internal/... ./cmd/relay ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+go test ./internal/... ./cmd/relay ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 node --test 'cmd/rihtim-desktop/tests/*.test.cjs'
 ```
 

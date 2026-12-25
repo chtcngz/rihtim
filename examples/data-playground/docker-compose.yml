@@ -1,5 +1,5 @@
 # data-playground: PostgreSQL, Redis and Kafka that come full of data, to try the data tools on
-# (datacc, Rıhtım Kafka) without filling anything first. Public images only, nothing to build.
+# (datacc) without filling anything first. Public images only, nothing to build.
 #
 #   PostgreSQL  localhost:15432  shop / shop, databases shop and warehouse
 #   Redis       localhost:16379  no password, databases 0 and 1

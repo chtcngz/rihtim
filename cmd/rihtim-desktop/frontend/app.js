@@ -617,7 +617,6 @@ function render() {
   if (state.view === "container" || state.view === "project") return renderEngine(main);
   if (state.view === "docker") return renderDocker(main);
   if (state.view === "extensions") return renderExtensions(main);
-  if (state.view === "nats") return openNATS();
   if (state.view === "panel") main.innerHTML = "";
   if (state.view === "settings") return renderPrefs(main);
   if (state.view === "tools") return renderTools(main);
@@ -688,7 +687,7 @@ function serviceHeader(s) {
     } else {
       const noContainerOps = isBusy || s.where === "host" || s.pinned;
       if (running) a.push(`<button class="btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop")}</button>`);
-      // Its own UI (datacc, Rıhtım Kafka) or NATS Studio, where it is a PostgreSQL, a Redis, a Kafka or a NATS (explorer.js).
+      // Its UI in datacc, where it is a PostgreSQL, a Redis, a Kafka or a NATS (explorer.js).
       if (running && typeof explorerButton === "function") {
         const dc = dockerContainerOf(s);
         if (dc && !panelOf(dc.id)) a.push(explorerButton(dc, "btn"));
@@ -4021,7 +4020,6 @@ async function boot() {
     if (box) box.checked = keep;
   });
   on("window:hidden", () => {
-    natsHide();
     state.hidden = true;
     const l = state.logs;
     if (l.paused || !l.follow) {
@@ -4037,7 +4035,6 @@ async function boot() {
   on("window:shown", () => {
     if (!state.hidden) return;
     state.hidden = false;
-    natsShow();
     if (state.view === "service" && state.tab === "logs") renderTab();
     livePaint();
     if (typeof paintJobbar === "function") paintJobbar();

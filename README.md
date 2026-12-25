@@ -13,8 +13,6 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 
 ## Features
 
-- **NATS Studio** — Open **Extensions → NATS Studio** to inspect NATS and JetStream directly from the desktop app. Browse messages, consumers, KV history and objects, inspect the connected node, and opt into confirmed changes. See the [NATS Studio guide](docs/guide.md#nats-studio).
-
 - **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
 - **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
 - **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
@@ -22,7 +20,7 @@ Point Rıhtım at any Docker Compose project and it spins up a self-contained wo
 - **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
 - **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
 - **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
-- **Service Explorers** — Open a running PostgreSQL or Redis in [datacc](https://hub.docker.com/r/getccapps/datacc), or a Kafka in Rıhtım Kafka (its own browser of topics, messages and consumer groups, built in), in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline (both come inside Rıhtım), updates datacc on its own like a plugin, to the newest or to a version you choose, from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
+- **Service Explorers** — Open a running PostgreSQL, Redis, Kafka or NATS in [datacc](https://hub.docker.com/r/getccapps/datacc) (tables, keys, messages, streams, and a small API client), in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline (it comes inside Rıhtım), updates datacc on its own like a plugin, to the newest or to a version you choose, from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
 - **Portable Export** — Package a workspace into a secret-free `.zip` bundle for teammates, or export a standalone Compose project that runs without Rıhtım.
 
 ---
@@ -144,7 +142,7 @@ services:
 
 - [`examples/compose-sample`](examples/compose-sample) — Multi-file Compose project with Traefik, `envs/`, `imports/`, and `ymls/` (`include` and `extends`). Try `rihtim import examples/compose-sample --dry-run`.
 - [`examples/event-platform`](examples/event-platform) — 19-service Compose project behind Traefik: Kafka (+ Kafka UI), Redis, MinIO, Keycloak on Postgres, and workers that never stop writing logs (Kafka producers/consumers, Redis pub/sub, MinIO uploads, a log generator). Public images only, nothing to build: `rihtim -C examples/event-platform up`.
-- [`examples/data-playground`](examples/data-playground) — PostgreSQL, Redis and Kafka that come full of data (60,000 orders, thousands of keys of every type, 60,000 messages and a lagging consumer group), to try datacc and the Kafka screen on: `rihtim -C examples/data-playground up`.
+- [`examples/data-playground`](examples/data-playground) — PostgreSQL, Redis and Kafka that come full of data (60,000 orders, thousands of keys of every type, 60,000 messages and a lagging consumer group), to try datacc on: `rihtim -C examples/data-playground up`.
 - [`examples/spring-vue`](examples/spring-vue) — Two Spring Boot services that call each other, a Vue UI, PostgreSQL and Kafka behind Traefik, with no service port open: to try the IDE switch on. See its [README](examples/spring-vue/README.md).
 - [`examples/microservices`](examples/microservices) — Standalone `rihtim.yaml` example with repo-built services, IDE switching, Kafka/Postgres, and optional services.
 
@@ -162,7 +160,7 @@ cd rihtim
 go build -o bin/rihtim ./cmd/rihtim
 
 # Build Desktop App
-go run ./tools/kafkaimage   # Rıhtım Kafka's image, which the desktop app carries inside
+go run ./tools/relayimage   # the Chaos Test's relay image, which the desktop app carries inside
 go run ./tools/dataccimage  # datacc's newest image, inside as well (needs internet; without it datacc is downloaded when needed)
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux

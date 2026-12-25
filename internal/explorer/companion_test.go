@@ -27,8 +27,8 @@ func envOf2(spec docker.HelperSpec) map[string]string {
 	return out
 }
 
-// A PostgreSQL's datacc gets the workspace's Redis too (and only one, its other services left out),
-// so its engine switch has both connected.
+// A PostgreSQL's datacc gets the workspace's Redis (only one) and Kafka too, so its engine switch has
+// them connected.
 func TestDataccOpensTheWorkspacesOtherEngine(t *testing.T) {
 	m, eng := newTestManager(t)
 	eng.target.Labels["com.docker.compose.project"] = "shop"
@@ -53,11 +53,14 @@ func TestDataccOpensTheWorkspacesOtherEngine(t *testing.T) {
 	if e["DEFAULT_ENGINE"] != "postgres" {
 		t.Fatalf("opens with %q", e["DEFAULT_ENGINE"])
 	}
+	if e["KAFKA_BROKERS"] != "shop-kafka-1:9092" {
+		t.Fatalf("its Kafka: %v", e)
+	}
 	// The first Redis by name; the stopped one and the second PostgreSQL left out.
 	if e["REDIS_HOST"] != "shop-cache-1" || e["REDIS_PASSWORD"] != "hunter2" || e["REDIS_PORT"] != "6379" {
 		t.Fatalf("its Redis: %v", e)
 	}
-	if strings.Join(s.Companions, ",") != "shop-cache-1" {
+	if strings.Join(s.Companions, ",") != "shop-cache-1,shop-kafka-1" {
 		t.Fatalf("companions %v", s.Companions)
 	}
 }
@@ -110,12 +113,20 @@ func TestCompanionScope(t *testing.T) {
 	}
 }
 
-// Rıhtım Kafka opens one cluster: it is no Companioner.
-func TestKafkaHasNoCompanions(t *testing.T) {
-	if _, ok := any(kafkaProvider{}).(Companioner); ok {
-		t.Fatal("kafka takes companions")
+// A NATS among them is given with the login its workspace holds; a Kafka whose login is not known is left out.
+func TestCompanionLogins(t *testing.T) {
+	m, eng := newTestManager(t)
+	n, nd := sibling("n1", "nats", "nats:2", nil, "--user", "app", "--pass", "s3cret", "-p", "4333")
+	k, kd := sibling("k1", "kafka", "apache/kafka:3.9.0", map[string]string{"KAFKA_ADVERTISED_LISTENERS": "CLIENT://kafka:9092",
+		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:SASL_PLAINTEXT"})
+	eng.listed = []docker.Container{n, k}
+	eng.others = map[string]docker.ContainerDetails{"n1": nd, "k1": kd}
+	s := openReady(t, m)
+	e := envOf2(eng.specs[0])
+	if e["NATS_HOST"] != "shop-nats-1" || e["NATS_PORT"] != "4333" || !strings.HasPrefix(e["NATS_LOGINS"], `[{"user":"app","password":"s3cret"}`) || e["NATS_MANAGE"] != "" {
+		t.Fatalf("its NATS: %v", e)
 	}
-	if _, ok := any(postgresProvider{}).(Companioner); !ok {
-		t.Fatal("datacc takes none")
+	if _, ok := e["KAFKA_BROKERS"]; ok || len(s.Companions) != 1 {
+		t.Fatalf("a Kafka without its login: %v", s.Companions)
 	}
 }

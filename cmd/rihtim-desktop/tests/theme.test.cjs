@@ -5,7 +5,6 @@ const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const app = readFileSync(require.resolve("../frontend/style.css"), "utf8");
-const kafka = readFileSync(require.resolve("../../kafka-agent/ui.css"), "utf8");
 const main = readFileSync(require.resolve("../main.go"), "utf8");
 
 // The color tokens in the block a selector opens.
@@ -26,8 +25,8 @@ function contrast(a, b) {
 }
 
 const themes = {
-  dark: { app: tokens(app, ":root {\n  color-scheme: dark"), kafka: tokens(kafka, ":root{color-scheme:dark"), window: /windows\.Dark, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
-  light: { app: tokens(app, ':root[data-theme="light"] {\n  color-scheme: light'), kafka: tokens(kafka, ":root[data-theme=light]{"), window: /windows\.Light, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
+  dark: { app: tokens(app, ":root {\n  color-scheme: dark"), window: /windows\.Dark, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
+  light: { app: tokens(app, ':root[data-theme="light"] {\n  color-scheme: light'), window: /windows\.Light, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
 };
 
 for (const [name, theme] of Object.entries(themes)) {
@@ -41,12 +40,9 @@ for (const [name, theme] of Object.entries(themes)) {
     for (const button of ["accent", "accent-hi"]) assert.ok(contrast(t["on-accent"], t[button]) >= 4, `on-accent on ${button}`);
   });
 
-  test(`the window and the Kafka page start in the ${name} theme's own colors`, () => {
+  test(`the window starts in the ${name} theme's own colors`, () => {
     // Before the page is drawn, the window shows main.go's color: another one would flash.
     assert.deepEqual(main.match(theme.window).slice(1).map(Number), rgb(theme.app.bg));
-    for (const [mine, its] of Object.entries({ bg: "bg", panel: "panel", "panel-2": "card", raised: "raised", border: "line", text: "text", muted: "dim", accent: "accent" })) {
-      assert.equal(theme.kafka[its], theme.app[mine], `Kafka's ${its}`);
-    }
   });
 }
 
@@ -81,10 +77,10 @@ test("the frontend draws its marks itself: Windows paints color emoji in its own
   }
 });
 
-test("the app and the Kafka page name Windows 11's font as the browser knows it", () => {
+test("the app names Windows 11's font as the browser knows it", () => {
   // "Segoe UI Variable" names no family there, and the older Segoe UI was shown instead.
   const names = (css) => css.match(/--sans:\s*([^;}]+)/)[1].split(",").map((n) => n.trim().replaceAll('"', "")).slice(0, 3);
-  for (const css of [app, kafka]) assert.deepEqual(names(css), ["Inter", "Segoe UI Variable Text", "Segoe UI"]);
+  assert.deepEqual(names(app), ["Inter", "Segoe UI Variable Text", "Segoe UI"]);
 });
 
 test("Stop has a red square on a plain button, and All running is calm but readable", () => {

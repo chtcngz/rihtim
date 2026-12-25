@@ -8,7 +8,7 @@ import (
 )
 
 // What a Kafka's container says of itself: whether it is one, the listener other containers reach it
-// by, and the login that listener asks for. Rıhtım Kafka (agent.go) connects with it.
+// by, and the login that listener asks for. datacc (kafka_open.go) connects with it.
 
 var kafkaImages = map[string]bool{
 	"kafka":        true, // apache/kafka, bitnami/kafka, wurstmeister/kafka
@@ -130,7 +130,7 @@ func listenPort(l listener, listening []listener) string {
 }
 
 // ownPort is the port of this computer that the container's listener on port names as its address:
-// what the agent is to dial the container for. A listener the settings don't tell of, such as the
+// what datacc is to dial the container for. A listener the settings don't tell of, such as the
 // images' default one, is taken to name its own port.
 func ownPort(t Target, port string) string {
 	advertised, listening := kafkaListeners(t)
@@ -149,7 +149,7 @@ func ownPort(t Target, port string) string {
 // address is not the machine's (INTERNAL, DOCKER, BROKER… or the inter-broker one), plaintext
 // where there is one, else SASL_PLAINTEXT with PLAIN or SCRAM and a login found in the
 // container's settings (no TLS: the tool is on the same Docker network). Where every listener names
-// the machine, as for local work, one of those is taken, and the agent dials the container for it. The
+// the machine, as for local work, one of those is taken, and datacc dials the container for it. The
 // port is the one it listens on (KAFKA_LISTENERS); 9092 where nothing says.
 func kafkaListenerAccess(t Target, typed *Login) (kafkaAccess, error) {
 	adv, listen := kafkaListeners(t)
@@ -337,7 +337,7 @@ func containsStr(list []string, s string) bool {
 	return false
 }
 
-// kafkaEnv is the agent's connection to the broker as the container's settings give it, or with the
+// kafkaEnv is datacc's connection to the broker as the container's settings give it, or with the
 // login the developer typed for its SASL listener.
 func kafkaEnv(t Target, network string, typed *Login) ([]string, error) {
 	host, err := hostOn(t, network)
@@ -361,11 +361,11 @@ func brokerEnv(t Target, host, port string) []string {
 	at := net.JoinHostPort(host, port)
 	env := []string{"KAFKA_BROKERS=" + at}
 	if own := ownPort(t, port); own != "" {
-		env = append(env, "RIHTIM_OWN_BROKER="+own+"="+at)
+		env = append(env, "KAFKA_OWN_BROKER="+own+"="+at)
 	}
 	return env
 }
 
 func saslEnv(mechanism, username, password string) []string {
-	return []string{"KAFKA_SASL_ENABLED=true", "KAFKA_SASL_MECHANISM=" + mechanism, "KAFKA_SASL_USERNAME=" + username, "KAFKA_SASL_PASSWORD=" + password}
+	return []string{"KAFKA_SASL_MECHANISM=" + mechanism, "KAFKA_SASL_USERNAME=" + username, "KAFKA_SASL_PASSWORD=" + password}
 }

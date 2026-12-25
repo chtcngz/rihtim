@@ -24,7 +24,7 @@ const panelKeysPath = "/__rihtim/panelkeys.js"
 // maxPanelPage: a larger page goes on as it is.
 const maxPanelPage = 4 << 20
 
-// pageStart is where a page's head begins. The head's tag may be left out, as in Rıhtım Kafka's page.
+// pageStart is where a page's head begins. The head's tag may be left out, as in datacc's Kafka page.
 func pageStart(page []byte) int {
 	for _, tag := range pageTags {
 		if at := tag.FindIndex(page); at != nil {

@@ -1,21 +1,20 @@
-// Panels left open: datacc and Rıhtım Kafka (explorer.js), NATS Studio (nats.js), Traefik Studio
-// (studio.js). A panel is a tab of its service's page: another service's page comes in front of it, and it
+// Panels left open: datacc (explorer.js) and Traefik Studio (studio.js). A panel is a tab of its service's page: another service's page comes in front of it, and it
 // goes on behind, as it was left, until its × is pressed. The service carries the tool's mark in the
 // sidebar, and the title bar counts the open panels and lists them, also those of no service here (a
-// Kafka reached by its address) and those whose service is folded away.
+// Kafka or a NATS reached by its address) and those whose service is folded away.
 "use strict";
 
 const PANEL_TOOLS = {
   postgres: { tool: "datacc", icon: () => EXP_KINDS.postgres.icon },
   redis: { tool: "datacc", icon: () => EXP_KINDS.redis.icon },
   kafka: { tool: "kafka", icon: () => EXP_KINDS.kafka.icon },
-  nats: { tool: "nats", icon: () => `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 2.5h11v8.5H9.6L7 13.6V11H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.3 8.8V4.9l5.4 3.9V4.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
+  nats: { tool: "nats", icon: () => EXP_KINDS.nats.icon },
   traefik: { tool: "traefik", icon: () => `<svg class="ic" viewBox="0 0 16 16"><path d="M4.8 7.3l6.4-3M4.8 8.7l6.4 3" stroke="currentColor" stroke-width="1.4"/><circle cx="3.2" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12.8" cy="3.6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12.8" cy="12.4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>` },
 };
 const PANELS_ICON = `<svg class="ic" viewBox="0 0 16 16"><rect x="2" y="5" width="9" height="8.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 2.5h6.5a2 2 0 0 1 2 2v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
 const PN = {
-  panes: {},     // the studios' own elements: nats, traefik (a datacc or a Kafka has an iframe, explorer.js)
+  panes: {},     // a studio's own element: traefik (a datacc has an iframe, explorer.js)
   front: {},     // a page -> the panel that is its open tab; none: one of the page's own tabs
   places: {},    // panel -> the page it was last seen on, kept while its container is made again
   free: null,    // the panel of the "panel" screen: one that belongs to no page
@@ -30,10 +29,6 @@ const panelSameId = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a))
 // Every open panel, in the order the menu lists them.
 function panelList() {
   const list = XP.order.map((id) => XP.sessions[id]).filter(Boolean).map((s) => ({ id: s.id, type: s.type, tool: s.tool, phase: s.phase, target: s.target, container: s.targetId }));
-  const conn = typeof nsActive === "object" && nsActive && nsActive.conn;
-  // A NATS Studio that is not connected is only a form: it counts while it is looked at, or where it was
-  // opened for a server that could not be connected to.
-  if (PN.panes.nats && (conn || nsActive?.busy || nsActive?.target || panelOnFree("nats"))) list.push({ id: "nats", type: "nats", tool: "NATS Studio", phase: "ready", target: conn ? conn.address : "", container: nsActive?.target || "" });
   if (PN.panes.traefik) list.push({ id: "traefik", type: "traefik", tool: "Traefik Studio", phase: "ready", target: "Traefik", gateway: true });
   return list;
 }
@@ -77,7 +72,7 @@ function panelShown() {
 // Goes to a panel: to its page, with its tab open.
 async function panelGo(id) {
   PN.menu = false;
-  const p = panelList().find((x) => x.id === id) || (id === "nats" && PN.panes.nats && { id, type: "nats", container: "" });
+  const p = panelList().find((x) => x.id === id);
   if (!p) return;
   const place = panelPlace(p);
   if (place && place.view === "service") {
@@ -88,7 +83,7 @@ async function panelGo(id) {
     }
   } else if (place) EN.sel = { id: place.id, name: place.name };
   else {
-    if (state.view !== "panel") PN.back = state.view === "nats" ? "extensions" : state.view;
+    if (state.view !== "panel") PN.back = state.view;
     PN.free = id;
   }
   if (place) PN.front[panelKey(place.view, place.name)] = id;
@@ -109,7 +104,6 @@ function panelLeave() {
 
 function panelClose(id) {
   if (id === "traefik") return PN.panes.traefik?.close(); // its onclose does the rest
-  if (id === "nats") return closePane("nats");
   const s = XP.sessions[id];
   if (s && isKafka(s)) dropKafkaDraft(s.targetId);
   closeExplorer(id);
@@ -132,56 +126,14 @@ function openPane(id, el) {
 function closePane(id) {
   const el = PN.panes[id];
   if (!el) return;
-  if (id === "nats") natsLeave();
   delete PN.panes[id];
   el.remove();
   panelForget(id);
 }
 
-// Opens NATS Studio connected: to the server in the container, without one to the server that is meant.
-function openNATS(id = "") {
-  const go = id ? { id } : true, conn = nsActive?.conn;
-  if (!PN.panes.nats) {
-    const el = document.createElement("div");
-    el.className = "ns-pane";
-    openPane("nats", el);
-    renderNATS(el, false, go);
-  } else if (id ? !((conn || nsActive?.busy) && panelSameId(nsActive.target, id)) : !conn && !nsActive?.busy && !panelOnFree("nats")) renderNATS(PN.panes.nats, true, go);
-  return panelGo("nats");
-}
-// NATS Studio connected or disconnected: the server it is on, so its page, is another one.
-function natsMoved() {
-  if (!PN.panes.nats) return;
-  const seen = panelShown(), before = PN.places.nats, there = before && PN.front[panelKey(before.view, before.name)] === "nats";
-  if (!nsActive?.conn) {
-    delete PN.places.nats;
-    if (there) delete PN.front[panelKey(before.view, before.name)];
-    if (there && before && panelPage() === panelKey(before.view, before.name)) return panelGo("nats");
-  } else if (seen && seen.id === "nats") return panelGo("nats");
-  panelsChanged();
-}
-// The window went to the tray, which keeps no connection, and came back: the server it was on is connected
-// to again where that takes no typing. Changes have to be allowed again.
-let natsBack = "";
-function natsHide() {
-  natsBack = (nsActive?.conn && nsActive.found && nsActive.target) || "";
-  natsReset();
-}
-function natsShow() {
-  const id = natsBack;
-  natsBack = "";
-  if (id && PN.panes.nats && !nsActive?.conn && !nsActive?.busy) renderNATS(PN.panes.nats, true, { id });
-}
-// The connection is not kept: the window went to the tray, or another engine was chosen.
-function natsReset() {
-  if (PN.panes.nats) renderNATS(PN.panes.nats, true);
-}
-
 // Another workspace: its panels are closed by the app (explorer.js) and by their own screens.
 function resetPanels() {
-  natsBack = "";
   PN.menu = false;
-  if (PN.panes.nats) { natsLeave(); PN.panes.nats.remove(); delete PN.panes.nats; }
   PN.front = {};
   PN.places = {};
   PN.free = null;
@@ -221,7 +173,6 @@ function panelBar(p) {
   }
   const ready = s && s.phase === "ready";
   return `${head}<span class="spacer"></span>
-    ${ready && isKafka(s) ? `<button class="btn" data-xp-settings="${esc(s.targetId)}">${__("Connection settings")}</button>` : ""}
     ${ready ? `<button class="icon-btn" data-xp-reload title="${__("Reload the UI")}" aria-label="${__("Reload the UI")}">${IC.restart}</button>` : ""}
     ${free ? `<button class="btn" data-panel-close="${esc(p.id)}">${__("Close")}</button>` : ""}`;
 }
@@ -275,9 +226,7 @@ document.addEventListener("click", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.defaultPrevented) return;
   if (PN.menu) { PN.menu = false; return paintPanels(); }
-  // Not from NATS Studio: its forms are typed in, and Escape is a habit there.
-  const p = panelShown();
-  if (p && p.type !== "nats" && !document.querySelector(".modal-back, .modal, dialog:modal")) panelLeave();
+  if (panelShown() && !document.querySelector(".modal-back, .modal, dialog:modal")) panelLeave();
 });
 // A click inside a panel's iframe is not heard here: the window loses the focus to it.
 window.addEventListener("blur", () => { if (PN.menu) { PN.menu = false; paintPanels(); } });

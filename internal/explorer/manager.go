@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -50,6 +49,8 @@ type Engine interface {
 	RegistryDigest(ctx context.Context, ref string) (string, error)
 	// ReadTextAPI is a text file of a container, of at most max bytes.
 	ReadTextAPI(ctx context.Context, id, path string, max int64) (string, error)
+	// FindFilesAPI are a container's files of that ending, in the folders.
+	FindFilesAPI(ctx context.Context, id, ending string, folders []string) []string
 	// ExecOutputAPI is what a command run in a container prints.
 	ExecOutputAPI(ctx context.Context, id string, cmd, env []string) (string, error)
 	// ImageTag names the image src as ref too.
@@ -75,8 +76,8 @@ const (
 // SessionInfo is a session as the window sees it (explorer:status events, OpenExplorer).
 type SessionInfo struct {
 	ID       string `json:"id"`
-	Type     string `json:"type"`     // postgres, redis, kafka
-	Tool     string `json:"tool"`     // datacc, Rıhtım Kafka
+	Type     string `json:"type"`     // postgres, redis, kafka, nats
+	Tool     string `json:"tool"`     // datacc
 	Image    string `json:"image"`    // the tool's image
 	Target   string `json:"target"`   // the service's container name
 	TargetID string `json:"targetId"` // and id
@@ -123,9 +124,14 @@ type Manager struct {
 	// KeepDir is Rıhtım's own folder for the datacc last updated to or chosen (datacc_versions.go);
 	// "" keeps none.
 	KeepDir string
+	// CredsRoots are the open workspace's folders, where a NATS' .creds file may be.
+	CredsRoots func() []string
+	// OnSave saves a file a tool's page gives (proxy.go): it asks the developer where. ErrNotSaved: they
+	// chose nowhere.
+	OnSave func(name string, file io.Reader) error
 
 	providers []ExplorerProvider
-	agent     fs.FS // holds Rıhtım Kafka's image (agentArchive)
+	relay     fs.FS // holds the chaos tests' relay (relayArchive)
 	datacc    fs.FS // holds datacc's (dataccEmbedded)
 	tags      func(ctx context.Context, ref string) (docker.Tags, error)
 	now       func() time.Time
@@ -137,7 +143,6 @@ type Manager struct {
 	sessions map[string]*session // by id
 	proxy    *proxyServer
 	loading  map[string]*sync.Mutex // image -> its load, one at a time
-	forwards map[*Forward]bool      // the ways open to a NATS (nats.go)
 	resolved map[string]string      // image -> the tag loaded in its place (an archive of another tag)
 }
 
@@ -157,7 +162,7 @@ func NewManager(engine func() (Engine, error), providers ...ExplorerProvider) (*
 		Pulls:     pulls,
 		Dirs:      DefaultDirs(),
 		providers: providers,
-		agent:     agentFiles,
+		relay:     relayFiles,
 		datacc:    dataccFiles,
 		tags:      docker.ImageTags,
 		now:       time.Now,
@@ -192,22 +197,13 @@ func DefaultDirs() []string {
 // Detect names the explorer of a listed container ("": none): docker.SetExplorerDetector.
 func (m *Manager) Detect(c docker.Container) string {
 	t := TargetOfListed(c)
-	if kind := DetectType(m.providers, t); kind != "" {
-		return kind
-	}
-	if IsNATS(t) {
-		return "nats" // NATS Studio, the window's own (natsstudio): no session here
-	}
-	return ""
+	return DetectType(m.providers, t)
 }
 
 func toolName(p ExplorerProvider) string {
 	image, _ := p.ImageSpec()
-	switch {
-	case strings.Contains(image, "datacc"):
+	if strings.Contains(image, "datacc") {
 		return "datacc"
-	case image == agentImage:
-		return "Rıhtım Kafka"
 	}
 	return image
 }
@@ -266,6 +262,33 @@ func (m *Manager) OpenKafka(ctx context.Context, containerID string, login *Logi
 	}
 	target := Target{Name: login.Bootstrap, ID: externalTarget + randomHex(12)}
 	return m.startSession(eng, kafkaProvider{login: login}, target, network)
+}
+
+// plainTool is datacc with no service given: its own form asks for one.
+type plainTool struct {
+	dataccBase
+	kind string
+}
+
+func (p plainTool) Type() string     { return p.kind }
+func (plainTool) Detect(Target) bool { return false }
+func (p plainTool) BuildContainerConfig(Target, string) (*ContainerConfig, error) {
+	return &ContainerConfig{Image: dataccImage, Env: []string{startWith(p.kind)}}, nil
+}
+
+// CompanionEnv: it goes with no workspace.
+func (plainTool) CompanionEnv(string, Target, string) ([]string, bool) { return nil, false }
+
+// OpenPlain opens datacc for a NATS that is no container of this Docker, at the address typed there.
+func (m *Manager) OpenPlain(kind string) (SessionInfo, error) {
+	if kind != "nats" {
+		return SessionInfo{}, fmt.Errorf("%s cannot be opened without a service", kind)
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	return m.startSession(eng, plainTool{kind: kind}, Target{ID: externalTarget + randomHex(12), Name: "NATS"}, "bridge")
 }
 
 // startSession makes the session and prepares it in the background.
@@ -360,7 +383,13 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 	if err != nil {
 		return err
 	}
+	if err := knowsKind(ctx, eng, image, p.Type()); err != nil {
+		return err
+	}
 	target = m.withLogin(ctx, eng, p.Type(), target)
+	if _, ok := p.(natsProvider); ok {
+		p = m.natsFor(ctx, eng, target)
+	}
 	cfg, err := p.BuildContainerConfig(target, network)
 	if err != nil {
 		return err
@@ -398,13 +427,9 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 			ownerLabel:                   thisOwner(),
 		},
 	}
-	if imageOf(p) == agentImage {
-		// Brokers name themselves by it at times, and outside ones are given by it. Docker Desktop
-		// knows the name by itself, an engine on Linux does not.
-		spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
-		spec.Memory = 256 << 20
-		spec.NanoCPUs = 1_000_000_000
-	}
+	// This computer, as datacc's forms tell. Docker Desktop knows the name by itself, an engine on Linux
+	// does not.
+	spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
 	helper, err := eng.RunHelper(ctx, spec)
 	if err != nil {
 		return fmt.Errorf("start %s: %w", toolName(p), err)
@@ -503,7 +528,15 @@ func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider
 		if DetectType(m.providers, details) != kind {
 			continue
 		}
-		more, ok := c.CompanionEnv(kind, m.withLogin(ctx, eng, kind, details), network)
+		var more []string
+		ok := false
+		if kind == "nats" {
+			if host, err := hostOn(details, network); err == nil {
+				more, ok = m.natsFor(ctx, eng, details).env(host), true
+			}
+		} else {
+			more, ok = c.CompanionEnv(kind, m.withLogin(ctx, eng, kind, details), network)
+		}
 		if !ok {
 			continue
 		}
@@ -524,15 +557,12 @@ func (m *Manager) loadLock(image string) *sync.Mutex {
 	return m.loading[image]
 }
 
-// ensureImage makes sure the engine has the tool's image: Rıhtım Kafka's, or the datacc to open.
+// ensureImage makes sure the engine has the datacc to open.
 func (m *Manager) ensureImage(ctx context.Context, eng Engine, p ExplorerProvider, s *session) (string, error) {
 	image := imageOf(p)
 	lock := m.loadLock(image)
 	lock.Lock()
 	defer lock.Unlock()
-	if image == agentImage {
-		return m.ensureAgent(ctx, eng, func() { m.setPhase(s, PhaseImage, "Loading Rıhtım Kafka…") })
-	}
 	return m.ensureDatacc(ctx, eng, func(text string) { m.setPhase(s, PhaseImage, text) },
 		func(st PullStatus) { m.setPhase(s, PhaseImage, st.Text) })
 }
@@ -660,6 +690,15 @@ func (m *Manager) Close(id string) {
 	m.emit(s)
 }
 
+// CloseTypes ends the sessions of these kinds of service, in the background.
+func (m *Manager) CloseTypes(kinds ...string) {
+	for _, s := range m.Sessions() {
+		if slices.Contains(kinds, s.Type) {
+			go m.Close(s.ID)
+		}
+	}
+}
+
 // CloseAll ends every session (the app closing, or another engine chosen).
 func (m *Manager) CloseAll() {
 	m.mu.Lock()
@@ -667,12 +706,8 @@ func (m *Manager) CloseAll() {
 	for id := range m.sessions {
 		ids = append(ids, id)
 	}
-	forwards := slices.Collect(maps.Keys(m.forwards))
 	m.mu.Unlock()
 	var wg sync.WaitGroup
-	for _, f := range forwards {
-		wg.Go(f.Close) // one being closed already is waited for
-	}
 	for _, id := range ids {
 		wg.Add(1)
 		go func(id string) { defer wg.Done(); m.Close(id) }(id)
@@ -721,6 +756,7 @@ func (m *Manager) CleanupOrphans(ctx context.Context) (int, error) {
 			n++
 		}
 	}
+	dropImages(ctx, eng, kafkaRepo, "")
 	return n, nil
 }
 
@@ -817,8 +853,7 @@ type ToolImage struct {
 	Chosen    bool     `json:"chosen,omitempty"`   // an older one, chosen: it stays until an update
 }
 
-// ToolImages are the tools' images, one each, and whether the engine has them (but Rıhtım Kafka's,
-// which comes inside Rıhtım).
+// ToolImages are the tools' images, one each, and whether the engine has them.
 func (m *Manager) ToolImages(ctx context.Context) ([]ToolImage, error) {
 	eng, err := m.Engine()
 	if err != nil {
