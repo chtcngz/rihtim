@@ -25,3 +25,32 @@ func TestDialogFilters(t *testing.T) {
 		t.Errorf("all files on macOS: %+v, want no filter", got)
 	}
 }
+
+func TestSaveFilters(t *testing.T) {
+	given := []runtime.FileFilter{{DisplayName: "Zip", Pattern: "*.zip"}}
+	for _, c := range []struct {
+		goos, name string
+		filters    []runtime.FileFilter
+		want       string // the first pattern
+	}{
+		{"windows", "ORDERS.rnats", nil, "*.rnats"},
+		{"windows", "images.tar.gz", nil, "*.gz"},
+		{"windows", "p.zip", given, "*.zip"},
+		{"windows", ".env", nil, ""},
+		{"windows", "Dockerfile", nil, ""},
+		{"linux", "ORDERS.rnats", nil, ""},
+		{"darwin", "ORDERS.rnats", nil, ""},
+	} {
+		got := saveFilters(c.goos, c.name, c.filters)
+		first := ""
+		if len(got) > 0 {
+			first = got[0].Pattern
+		}
+		if first != c.want {
+			t.Errorf("%s %s: %v, want %q first", c.goos, c.name, got, c.want)
+		}
+		if len(c.filters) == 0 && c.want != "" && got[len(got)-1].Pattern != "*.*" {
+			t.Errorf("%s: any other name cannot be chosen: %v", c.name, got)
+		}
+	}
+}

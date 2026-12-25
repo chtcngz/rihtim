@@ -43,10 +43,21 @@ var (
 		return runtime.OpenFileDialog(ctx, o)
 	}
 	saveFileDialog = func(ctx context.Context, o runtime.SaveDialogOptions) (string, error) {
-		o.Filters = dialogFilters(goruntime.GOOS, o.Filters)
+		o.Filters = saveFilters(goruntime.GOOS, o.DefaultFilename, dialogFilters(goruntime.GOOS, o.Filters))
 		return runtime.SaveFileDialog(ctx, o)
 	}
 )
+
+// saveFilters are a save dialog's filters. Windows' dialog shows the proposed name without its
+// extension and, without a filter for it, does not say which one the file gets: the proposed name's
+// own is asked for.
+func saveFilters(goos, name string, filters []runtime.FileFilter) []runtime.FileFilter {
+	ext := path.Ext(name)
+	if goos != "windows" || len(filters) > 0 || len(ext) < 2 || ext == name || strings.ContainsAny(ext, " ;*?") {
+		return filters
+	}
+	return []runtime.FileFilter{{DisplayName: "*" + ext, Pattern: "*" + ext}, {DisplayName: "*.*", Pattern: "*.*"}}
+}
 
 // dialogFilters are the filters as the system's file dialog takes them. macOS knows a file by its
 // last extension alone: it has no type for "tar.gz", and Wails ends the app over the one missing;
