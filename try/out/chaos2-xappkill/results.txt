@@ -1,0 +1,24 @@
+== xappkill
+   1. Up() killed after 259 ms: Start the stack (running); docker programs left: 0; runs api+chat+pg+red
+   2. Down() killed after 510 ms: Stop the stack (running); docker programs left: 0; runs none
+   3. RestartStack(false,false,'') killed after 5085 ms: Restart the stack (running); docker programs left: 0; runs api+chat+pg+red
+   4. Recreate("api") killed after 3695 ms: Recreate api (running); docker programs left: 0; runs api+chat+pg+red
+   5. Up() killed after 2807 ms: Start the stack (over); docker programs left: 0; runs api+chat+pg+red
+   6. Reset() killed after 2228 ms: Reset the stack (data deleted) (running); docker programs left: 0; runs none
+   docker compose went on alone for 1.9 s
+   7. Up() killed after 2531 ms: Start the stack (running); docker programs left: 0; runs api+chat+pg+red
+   8. Restart("pg") killed after 1400 ms: Restart pg (running); docker programs left: 0; runs api+chat+pg+red
+   9. Down() killed after 2967 ms: Stop the stack (running); docker programs left: 0; runs none
+   10. Up() killed after 3849 ms: Start the stack (running); docker programs left: 0; runs api+chat+pg+red
+   the window agrees with Docker
+   containers: try-xkill-my2lsode-api-1 Up 11 seconds | try-xkill-my2lsode-pg-1 Up 14 seconds (healthy) | try-xkill-my2lsode-chat-1 Up 14 seconds | try-xkill-my2lsode-red-1 Up 13 seconds | try-xkill-my2lsode-gateway-1 Up 13 seconds | try-xkill-my2lsode-switch-1 Up 14 seconds
+   settings files: contexts.json, settings.json, workspaces.json
+   settings cut in half: opens
+   window settings cut in half: standstill 35 ms, 0 toasts (0 errors), script errors []
+   settings empty: opens
+   window settings empty: standstill 80 ms, 0 toasts (0 errors), script errors []
+   settings zeros: opens
+   window settings zeros: standstill 37 ms, 0 toasts (0 errors), script errors []
+   settings another shape: opens
+   window settings another shape: standstill 112 ms, 0 toasts (0 errors), script errors []
+PASS xappkill
