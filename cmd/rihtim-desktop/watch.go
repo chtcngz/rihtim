@@ -18,6 +18,7 @@ import (
 type watcher struct {
 	app   *App
 	pokes chan struct{}
+	of    string // the workspace last and beforeOutage are of
 	last  map[string]stack.ServiceStatus
 	// Status reads that failed in a row: one is Docker busy for a moment, not worth a banner.
 	failed int
@@ -33,6 +34,7 @@ type watcher struct {
 	// events): every factsEvery, and at once after an operation.
 	factsAt  time.Time
 	factsDue bool
+	awayAt   time.Time
 	held     bool // a snapshot held the app at the last tick
 	waiting  []waitingChange
 }
@@ -47,6 +49,9 @@ type waitingChange struct {
 const downWait = 6 * time.Second
 
 const factsEvery = 10 * time.Second
+
+// How often the services of a workspace left for Docker's own view are read.
+const awayEvery = 6 * time.Second
 
 func newWatcher(a *App) *watcher {
 	return &watcher{app: a, pokes: make(chan struct{}, 1)}
@@ -79,13 +84,26 @@ func (w *watcher) run(ctx context.Context) {
 }
 
 func (w *watcher) tick() {
-	s, err := w.app.current()
-	if err != nil {
-		// Left for Docker's own view: what changes meanwhile is no news once it is opened again.
-		w.root, w.last, w.beforeOutage, w.waiting, w.failed = "", nil, nil, nil, 0
+	s, away := w.app.watched()
+	if s == nil || s.Root != w.of {
+		// Another workspace's services, or none: what they were is nothing to compare with.
+		w.of, w.last, w.beforeOutage, w.waiting, w.failed = "", nil, nil, nil, 0
+	}
+	if s == nil {
+		w.root = ""
 		return
 	}
-	w.configChanged(s)
+	w.of = s.Root
+	if away {
+		// Nothing of it is on the screen: read less often, and its configuration is left alone.
+		w.root = ""
+		if time.Since(w.awayAt) < awayEvery {
+			return
+		}
+		w.awayAt = time.Now()
+	} else {
+		w.configChanged(s)
+	}
 	ctx, cancel := context.WithTimeout(w.app.ctx, 15*time.Second)
 	defer cancel()
 	services, err := w.app.statuses.read(s.Root, func() ([]stack.ServiceStatus, error) { return s.Status(ctx) })
@@ -93,23 +111,31 @@ func (w *watcher) tick() {
 		if w.failed == 0 && w.last != nil {
 			w.beforeOutage = w.last
 		}
-		if w.failed++; w.failed >= 2 {
+		if w.failed++; w.failed >= 2 && !away {
 			emit(w.app.ctx, "status:error", i18n.Error(err.Error()))
 		}
 		return
 	}
-	if w.failed >= 2 {
+	if w.failed >= 2 && !away {
 		// Docker answers again: the banner goes.
 		emit(w.app.ctx, "status:ok")
 	}
 	w.failed = 0
-	emit(w.app.ctx, "status", services, s.Root)
-	if w.factsDue || time.Since(w.factsAt) >= factsEvery {
-		w.factsDue = false
-		w.factsAt = time.Now()
-		emit(w.app.ctx, "facts", s.Facts(ctx))
+	if !away {
+		emit(w.app.ctx, "status", services, s.Root)
+		if w.factsDue || time.Since(w.factsAt) >= factsEvery {
+			w.factsDue = false
+			w.factsAt = time.Now()
+			emit(w.app.ctx, "facts", s.Facts(ctx))
+		}
+		w.app.trayServices(s.Root, services)
 	}
-	w.app.trayServices(s.Root, services)
+	w.seen(s.Root, services, away)
+}
+
+// seen tells what changed since the last read of root's services. Away (Docker's own view is shown)
+// only what went down by itself is told, by the workspace's name, and nothing is started again.
+func (w *watcher) seen(root string, services []stack.ServiceStatus, away bool) {
 	current := map[string]stack.ServiceStatus{}
 	for _, ss := range services {
 		current[ss.Name] = ss
@@ -118,9 +144,14 @@ func (w *watcher) tick() {
 		before := w.beforeOutage
 		w.beforeOutage = nil
 		if names := downSince(before, current); len(names) > 0 {
-			w.recover(names)
 			// Their going down is told by the recovery, not one notification each.
 			w.last = current
+			if away {
+				w.app.notify(fmt.Sprintf("down-%d", time.Now().UnixNano()), workspaceName(root)+": "+i18n.T("Docker restarted"),
+					i18n.F("Not running now: %s", strings.Join(names, ", ")))
+				return
+			}
+			w.recover(names)
 			return
 		}
 	}
@@ -130,11 +161,23 @@ func (w *watcher) tick() {
 	w.held = held
 	if w.last != nil && !quiet {
 		for _, change := range changes(w.last, current) {
+			if away {
+				if change.down == "" || w.app.stoppedHere(current[change.down]) {
+					continue
+				}
+				change.title = workspaceName(root) + ": " + change.title
+			}
 			w.waiting = append(w.waiting, waitingChange{change, time.Now()})
 		}
 	}
 	w.tellWaiting()
 	w.last = current
+}
+
+// stoppedHere: the developer just stopped the service's container by its button in Docker's view. A
+// program that ends with an error when it is asked to stop looks like one that crashed.
+func (a *App) stoppedHere(s stack.ServiceStatus) bool {
+	return a.guardrails != nil && s.Container != nil && a.guardrails.UserStopped(s.Container.ID)
 }
 
 // tellWaiting tells the changes seen. A service that went down while a task was at work on it waits

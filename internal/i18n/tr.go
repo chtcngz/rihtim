@@ -406,6 +406,7 @@ var tr = map[string]string{
 	"Something else is being changed. Try again in a moment":                   "Şu anda başka bir şey değiştiriliyor. Birazdan yeniden deneyin",
 	"Something wrote to the volume %s during the restore":                      "Geri yükleme sırasında %s birimine bir şey yazıldı",
 	"Something wrote to the volume %s while the snapshot was taken. Try again": "Kayıt alınırken %s birimine bir şey yazıldı. Yeniden deneyin",
+	"Not running now: %s": "Şu an çalışmıyor: %s",
 	"Starting again: %s": "Yeniden başlatılıyor: %s",
 	"Stop the workspace's containers first. Running: %s": "Önce çalışma alanının konteynerlerini durdurun. Çalışanlar: %s",
 	"Stopped: %s": "Durduruldu: %s",

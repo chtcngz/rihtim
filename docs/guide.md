@@ -82,7 +82,7 @@ One-shot init containers that exit with code `0` display as **Completed** and do
 
 ## Without a Workspace
 
-A workspace is not needed to work with what already runs in Docker. With one open, pick **Docker** at the top of the workspace menu in the title bar (or on the **Workspaces** screen) to go to this view; nothing of the workspace stops, and picking it in the same menu opens it again. Rıhtım starts in the view it was left in, and tells of a workspace's services only while that workspace is open.
+A workspace is not needed to work with what already runs in Docker. With one open, pick **Docker** at the top of the workspace menu in the title bar (or on the **Workspaces** screen) to go to this view; nothing of the workspace stops, and picking it in the same menu opens it again. Rıhtım starts in the view it was left in, and there too it tells when a service of the workspace you left stops by itself.
 
 With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
 

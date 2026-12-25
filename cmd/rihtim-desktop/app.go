@@ -51,8 +51,10 @@ type App struct {
 	chaos      lab.Chaos
 	ctx        context.Context
 
-	mu       sync.Mutex
-	stack    *stack.Stack
+	mu    sync.Mutex
+	stack *stack.Stack
+	// The workspace left for Docker's own view (CloseWorkspace): its services that go down are still told.
+	left     *stack.Stack
 	settings Settings
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
@@ -167,6 +169,8 @@ func (a *App) startup(ctx context.Context) {
 
 	if root := a.initialWorkspace(); root != "" {
 		_ = a.open(root)
+	} else if a.settings.DockerView && a.settings.Workspace != "" {
+		a.left, _ = stack.Open(a.settings.Workspace)
 	}
 	a.watcher = newWatcher(a)
 	go a.watcher.run(ctx)
@@ -285,7 +289,7 @@ func (a *App) open(root string) error {
 	a.natsStudio.Close("")
 	changed := a.stack == nil || a.stack.Root != s.Root
 	s.KeepVolumesOnStart = true
-	a.stack = s
+	a.stack, a.left = s, nil
 	a.settings.Workspace, a.settings.DockerView = s.Root, false
 	settings := a.settings
 	a.mu.Unlock()
@@ -1672,6 +1676,9 @@ func (a *App) CloseWorkspace() (WorkspaceInfo, error) {
 		return a.Workspace(), err
 	}
 	a.mu.Lock()
+	if a.stack != nil {
+		a.left = a.stack
+	}
 	a.settings.DockerView = true
 	a.mu.Unlock()
 	a.leaveWorkspace()
@@ -1685,7 +1692,30 @@ func (a *App) dockerView() bool {
 	return a.settings.DockerView
 }
 
+// watched is the workspace whose services are watched: the open one or, away, the one left for
+// Docker's own view.
+func (a *App) watched() (s *stack.Stack, away bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stack != nil {
+		return a.stack, false
+	}
+	return a.left, a.left != nil
+}
+
+// forget stops watching the workspace left, when it is root.
+func (a *App) forget(root string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.left != nil && samePath(a.left.Root, root) {
+		a.left = nil
+		a.settings.Workspace = ""
+		saveSettings(a.settings)
+	}
+}
+
 func (a *App) RemoveWorkspace(root string) error {
+	a.forget(root)
 	return workspaces.Remove(root)
 }
 
@@ -1825,6 +1855,7 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		a.closeWorkspace()
 		res.Closed = true
 	}
+	a.forget(d.Root)
 	// Its running services are stopped (then removed with the rest).
 	running := runningOf(ctx, d)
 
