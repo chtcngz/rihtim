@@ -1,0 +1,16 @@
+== xappkill
+   1. Up() killed after 259 ms: Start the stack (running); docker programs left: 0; runs api+chat+pg+red
+   2. Down() killed after 510 ms: Stop the stack (running); docker programs left: 0; runs none
+   3. RestartStack(false,false,'') killed after 5085 ms: Restart the stack (running); docker programs left: 0; runs api+chat+pg+red
+   4. Recreate("api") killed after 3695 ms: Recreate api (running); docker programs left: 0; runs api+chat+pg+red
+   5. Up() killed after 2807 ms: Start the stack (over); docker programs left: 0; runs api+chat+pg+red
+   6. Reset() killed after 2228 ms: Reset the stack (data deleted) (running); docker programs left: 0; runs none
+   7. Up() killed after 2531 ms: Start the stack (running); docker programs left: 2; runs chat+pg+red
+   !! docker programs go on without the app: 7664 5148 docker.exe docker compose -p try-xkill-my2l7oft --project-directory "C:\Users\RUNNER~1\AppData\Local\Temp\rihtim-try-QVCyKG\Kaos kill" -f "C | 8900 7664 docker-compose.exe "C:\Program Files\Docker\cli-plugins\docker-compose.exe" compose -p try-xkill-my2l7oft --project-directory "C:\Users\RUNN
+   8. Restart("pg") killed after 1400 ms: Restart pg (running); docker programs left: 0; runs api+chat+pg+red
+   9. Down() killed after 2967 ms: Stop the stack (running); docker programs left: 0; runs none
+   10. Up() killed after 3849 ms: Start the stack (running); docker programs left: 0; runs api+chat+pg+red
+FAIL xappkill: timeout: the start to begin · last false
+   toasts: []
+   tasks: []
+   script errors in the window: []

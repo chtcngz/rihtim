@@ -1,0 +1,48 @@
+== xengine
+   datacc on red: 5776fb8eedf79d5f629144e0
+   Docker killed (kill)
+   told after 3.4 s: Docker does not answer: start Docker Desktop (or the Docker engine) and try again (docker version --format {{.Server.Version}}: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.)
+×
+     Up(): 0.1 s ok "t5"
+     Restart("red"): 0.1 s ok "t6"
+     DockerContainers(): 0.3 s error Error: docker ps -a --no-trunc --format {{json .}}: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open /
+     DockerObjects(): 0.2 s error Error: docker system df -v --format {{json .}}: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./p
+     BackupVolumeNow("try-xengine-my2l7mm8_da: 0.2 s error Error: stop containers using try-xengine-my2l7mm8_data: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: op
+     LocalRun("red"): 0.1 s ok {"service":"red","switch":false,"localPort":0,"defaultPort":0,"noDefault":"it has no route
+     Traefik(): 0.1 s ok {"api":true,"error":"Traefik does not answer on its dashboard port: is the stack running? 
+     DockerInspect("container","2a63ae76a8ea6: 0.2 s error Error: docker container inspect 2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path i
+     Status(): 0.1 s error Error: Docker does not answer: start Docker Desktop (or the Docker engine) and try again (docker version --format {{.Server.Version}}: exit status 1: failed to connect to the docker API at npipe:////./pipe/dockerDe
+     OpenExplorer("2a63ae76a8ea6ad7153cc28be0: 0.1 s error Error: Get "http://docker/containers/2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb/json": open \\.\pipe\docker_engine: The system cannot find the file specified.
+     tasks: Restart red: could not pull redis:7-alpine: Docker Hub: pull redis:7-alpine: Post "http://docker/images/create?fromImage=redis&tag=7-alpine": open \\.\pipe\docker_engine: The system cannot find the file specified. | Start the stack: could not pull postgres:16-alpine: Docker Hub: pull postgres:16-alpine: Post "http://docker/images/create?fromImage=postgres&tag=16-alpine": open \\.\pipe\docker_engine: The system cannot find the fil | Start the stack: 
+   window without Docker: standstill 31 ms, 2 toasts (2 errors), script errors []
+   Start Docker from the app: t8
+   Docker answers after 11.3 s
+   everything runs again 19.2 s after
+   the window agrees with Docker
+   panel sessions now: [{"id":"5776fb8eedf79d5f629144e0","type":"redis","tool":"datacc","image":"getccapps/datacc:latest","target":"try-xengine-my2l7mm8-red-1","targetId":"2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb","phase":"error","text":"The UI could not be opened","error":"start datacc: Post \"http://docker/containers/create?name=rihtim-explorer-redis-5776fb8eedf79d5f629144e0\": open \\\\.\\pipe\\docker_engine: The system cannot find the file specified."}]
+   toasts: ["toast error | Start the stack failed · Could not download postgres:16-alpine","toast error | Restart red failed · Could not download redis:7-alpine","toast  | Start Docker finished · Done in 11s","toast  | Docker restarted · Starting again: api, chat, pg, red","toast  | Start again after Docker restarted finished · Done in 6s"]
+   window with Docker again: standstill 15 ms, 0 toasts (0 errors), script errors []
+   Docker killed (wsl)
+   told after 3.1 s: Docker does not answer: start Docker Desktop (or the Docker engine) and try again (docker version --format {{.Server.Version}}: exit status 1: request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.55/version, check if the server supports the requested API version)
+×
+     Up(): 0.1 s ok "t14"
+     Restart("red"): 0.1 s ok "t15"
+     DockerContainers(): 0.1 s error Error: docker API GET /containers/json?all=1: 500 Internal Server Error
+     DockerObjects(): 0.1 s error Error: docker API GET /system/df: 500 Internal Server Error
+     BackupVolumeNow("try-xengine-my2l7mm8_da: 0.1 s error Error: stop containers using try-xengine-my2l7mm8_data: exit status 1: request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.55/containers/json?fil
+     LocalRun("red"): 0.1 s ok {"service":"red","switch":false,"localPort":0,"defaultPort":0,"noDefault":"it has no route
+     Traefik(): 3.1 s ok {"api":true,"error":"Traefik does not answer on its dashboard port: is the stack running? 
+     DockerInspect("container","2a63ae76a8ea6: 0.1 s error Error: docker API GET /containers/2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb/json: 500 Internal Server Error
+     Status(): 0.2 s error Error: Docker does not answer: start Docker Desktop (or the Docker engine) and try again (docker version --format {{.Server.Version}}: exit status 1: request returned 500 Internal Server Error for API route and ver
+     OpenExplorer("2a63ae76a8ea6ad7153cc28be0: 0.1 s error Error: docker API GET /containers/2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb/json: 500 Internal Server Error
+     tasks: Restart red: could not pull redis:7-alpine: Docker Hub: pull redis:7-alpine: docker API POST /images/create?fromImage=redis&tag=7-alpine: 500 Internal Server Error | Start the stack: could not pull postgres:16-alpine: Docker Hub: pull postgres:16-alpine: docker API POST /images/create?fromImage=postgres&tag=16-alpine: 500 Internal Server Error | Start again after Docker restarted: 
+   window without Docker: standstill 15 ms, 4 toasts (2 errors), script errors []
+   Start Docker from the app: t20
+   Docker answers after 0.2 s
+   everything runs again 0.7 s after
+   the window agrees with Docker
+   panel sessions now: [{"id":"5776fb8eedf79d5f629144e0","type":"redis","tool":"datacc","image":"getccapps/datacc:latest","target":"try-xengine-my2l7mm8-red-1","targetId":"2a63ae76a8ea6ad7153cc28be01df67cf4a74f671e96d0e0acdf66caae622fdb","phase":"error","text":"The UI could not be opened","error":"start datacc: Post \"http://docker/containers/create?name=rihtim-explorer-redis-5776fb8eedf79d5f629144e0\": open \\\\.\\pipe\\docker_engine: The system cannot find the file specified."}]
+   toasts: ["toast error | Start the stack failed · Could not download postgres:16-alpine","toast error | Restart red failed · Could not download redis:7-alpine","toast  | Docker restarted · Starting again: api, chat, pg, red","toast  | Start again after Docker restarted finished · Done in 6s","toast  | Start Docker finished · Done in 0s"]
+   window with Docker again: standstill 16 ms, 0 toasts (0 errors), script errors []
+PASS xengine
+   script errors in the window: []

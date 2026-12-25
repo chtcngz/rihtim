@@ -1,0 +1,5 @@
+== xload
+   68 services started in 70.4 s: done
+   at rest: longest standstill of the window 16 ms; {"goroutines":49,"heapMB":5,"sysMB":24}
+   log of flood: longest standstill of the window 2 ms; {"goroutines":57,"heapMB":6,"sysMB":28}
+FAIL xload: no answer from the window to: return await window.go.main.Bench.Vitals()
