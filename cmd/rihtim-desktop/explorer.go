@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -24,8 +25,8 @@ func (a *App) explorerEngine() (explorer.Engine, error) {
 	if cl == nil {
 		return nil, errors.New("Docker is not reachable")
 	}
-	if !docker.EngineIsLocal() {
-		return nil, errors.New("service explorers run on a Docker engine on this computer only")
+	if !cl.IsLocal() {
+		return nil, fmt.Errorf("service UIs open only with a Docker engine on this computer; Rıhtım is connected to the one at %s", cl.HostAddress())
 	}
 	return cl, nil
 }

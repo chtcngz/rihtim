@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -78,5 +79,19 @@ func TestDataccVersionsWithoutExplorers(t *testing.T) {
 	a.explorers = m
 	if _, err := a.DataccVersions(); err == nil {
 		t.Error("versions without an engine")
+	}
+}
+
+// Docker Desktop at tcp://localhost:2375 is this computer's engine: its service UIs open. Another
+// computer's is refused by its address.
+func TestExplorerEngineOverTCP(t *testing.T) {
+	a := &App{contexts: docker.NewContextManager(filepath.Join(t.TempDir(), "contexts.json"))}
+	t.Setenv("DOCKER_HOST", "tcp://localhost:2375")
+	if eng, err := a.explorerEngine(); err != nil || eng == nil {
+		t.Fatalf("localhost: %v", err)
+	}
+	t.Setenv("DOCKER_HOST", "tcp://docker.example.com:2375")
+	if _, err := a.explorerEngine(); err == nil || !strings.Contains(err.Error(), "docker.example.com") {
+		t.Fatalf("elsewhere: %v", err)
 	}
 }
