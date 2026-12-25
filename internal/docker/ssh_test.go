@@ -271,19 +271,27 @@ func TestSSHSilentHost(t *testing.T) {
 		defer conn.Close()
 		freeze()
 		dial(t, c)
-		// The dead connection is noticed and replaced without a restart.
-		for start := time.Now(); ; {
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-			conn, err := c.Dial(ctx)
-			cancel()
-			if err == nil {
-				conn.Close()
+		// The dead connection is noticed and replaced without a restart. The wait is for it to be dropped,
+		// not for a hurried dial to get through: on a busy computer those are cut off while they log in,
+		// and each counts as a login.
+		for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+			c.sshMu.Lock()
+			dropped := c.sshClient == nil
+			c.sshMu.Unlock()
+			if dropped {
 				break
 			}
 			if time.Since(start) > 3*sshProbe {
-				t.Fatal("dead connection kept:", err)
+				t.Fatal("dead connection kept")
 			}
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*sshProbe)
+		defer cancel()
+		again, err := c.Dial(ctx)
+		if err != nil {
+			t.Fatal("not reconnected: ", err)
+		}
+		again.Close()
 		if n := logins.Load(); n != 2 {
 			t.Fatalf("%d logins, want a new connection", n)
 		}
