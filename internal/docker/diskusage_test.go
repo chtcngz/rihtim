@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestDiskUsageNamesAndPaused(t *testing.T) {
@@ -51,5 +52,36 @@ func TestContainersWhileOneGoes(t *testing.T) {
 	asked, always = 0, true
 	if _, err := Containers(context.Background()); err == nil || asked > 5 {
 		t.Errorf("an engine that always refuses: %v after %d", err, asked)
+	}
+}
+
+// The same for the disk use: the layer of a container that is being removed is gone before the container.
+func TestDiskUsageWhileAContainerGoes(t *testing.T) {
+	defer func(d time.Duration) { dfAgain = d }(dfAgain)
+	dfAgain = time.Millisecond
+	asked, refusals, message := 0, 1, ""
+	useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked++; asked <= refusals {
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"message":"`+message+`"}`)
+			return
+		}
+		io.WriteString(w, `{"Images":[{"Id":"a","RepoTags":["web:1"],"Size":10}]}`)
+	}))
+	for _, c := range []struct {
+		message         string
+		refusals, asked int
+		ok              bool
+	}{
+		{"rw layer snapshot not found for container 86f2", 1, 2, true},
+		{"No such container: 86f2", 2, 3, true},
+		{"rw layer snapshot not found for container 86f2", 99, 4, false},
+		{"disk is broken", 1, 1, false},
+	} {
+		asked, refusals, message = 0, c.refusals, c.message
+		_, o, err := DefaultManager().ActiveClient().DiskUsageAPI(context.Background())
+		if (err == nil) != c.ok || asked != c.asked || c.ok && len(o.Images) != 1 {
+			t.Errorf("%q %d times: %v after %d, %+v", c.message, c.refusals, err, asked, o.Images)
+		}
 	}
 }

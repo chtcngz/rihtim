@@ -1104,6 +1104,14 @@ func (c *Client) ContainerStatsAPI(ctx context.Context, id, name string) (Stat, 
 	}, sample, nil
 }
 
+// dfAgain is the wait before the disk use is asked for again; the removal takes a moment.
+var dfAgain = 200 * time.Millisecond
+
+func goneMeanwhile(err error) bool {
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "no such container") || strings.Contains(text, "snapshot") && strings.Contains(text, "not found")
+}
+
 // DiskUsageAPI reads GET /system/df and returns both summary usage rows and detailed objects.
 func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 	var raw struct {
@@ -1139,7 +1147,17 @@ func (c *Client) DiskUsageAPI(ctx context.Context) ([]Usage, Objects, error) {
 			Shared bool  `json:"Shared"`
 		} `json:"BuildCache"`
 	}
-	if err := c.DoJSON(ctx, http.MethodGet, "/system/df", nil, &raw); err != nil {
+	// As for the list of containers: one that is being removed (its layer goes first) fails the whole answer.
+	err := c.DoJSON(ctx, http.MethodGet, "/system/df", nil, &raw)
+	for try := 1; try < 4 && err != nil && goneMeanwhile(err); try++ {
+		select {
+		case <-ctx.Done():
+			return nil, Objects{}, err
+		case <-time.After(dfAgain):
+		}
+		err = c.DoJSON(ctx, http.MethodGet, "/system/df", nil, &raw)
+	}
+	if err != nil {
 		return nil, Objects{}, err
 	}
 

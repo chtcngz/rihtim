@@ -982,6 +982,17 @@ table.dk-table td.im-name .cname { max-width: 100%; }
 /* The containers' Image column takes the width left over, and only then ends in "…". */
 table.dk-table th.ct-image, table.dk-table td.ct-image { width: 100%; max-width: 0; }
 table.dk-table td.ct-image .clip { display: block; max-width: 100%; }
+/* In a narrow window the other columns give way too: what was left for the image was a few letters. */
+@media (max-width: 1120px) {
+  table.dk-table :is(th, td).ct-image { min-width: 146px; }
+  table.dk-table:has(.ct-image) :is(th, td) { padding-inline: 5px; }
+  table.dk-table tr.ct-row :is(.cname, .sub, .dom-link) { max-width: 88px; }
+  table.dk-table tr.ct-row .st-badge { white-space: normal; }
+  table.dk-table tr.ct-row .restarts { display: block; width: max-content; margin: 3px 0 0; }
+  .ct-acts { gap: 0; }
+  .grp .ct-acts { flex-wrap: wrap; }
+  .ct-acts .icon-btn { width: 24px; }
+}
 table.dk-table td.ct-image .img-link { text-align: left; color: inherit; font-family: var(--mono); }
 table.dk-table td.ct-image .img-link:hover { color: var(--accent); }
 table.dk-table .img-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: normal; max-width: none; }
@@ -2003,7 +2014,8 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .xp-bar { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px 0 24px; border-bottom: 1px solid var(--border); }
 .xp-bar h1 { flex: none; max-width: 24ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(16px * var(--fs)); }
 .xp-bar > :is(.pill, .st-badge, .btn, .icon-btn) { flex: none; margin: 0; }
-.xp-bar .tabs { flex: 0 1 auto; align-self: center; flex-wrap: nowrap; min-width: 0; max-width: none; margin: 0; overflow-x: auto; scrollbar-width: none; }
+/* Where they do not fit side by side the tabs go on in a second row: none is hidden behind another. */
+.xp-bar .tabs { flex: 0 1 auto; align-self: center; min-width: 0; max-width: none; margin: 5px 0; }
 .xp-bar .tab { flex: none; padding: 4px 10px; white-space: nowrap; }
 .xp-bar .spacer { flex: 1; }
 .xp-body > :is(.xp-pane, #traffic-studio) { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); }
@@ -2125,7 +2137,12 @@ table.dk-table td.net-users { white-space: normal; overflow-wrap: anywhere; }
 #dk-toolbar:has(> #dk-filter) { flex-wrap: nowrap; }
 #dk-toolbar > #dk-filter { width: auto; flex: 0 4 260px; min-width: 130px; }
 #dk-toolbar > #dk-summary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1120px) { #dk-toolbar > #dk-summary { display: none; } }
+@media (max-width: 1120px) {
+  #dk-toolbar > #dk-summary { display: none; }
+  #dk-toolbar:has(> #dk-filter) { flex-wrap: wrap; }
+  #dk-toolbar > #dk-filter { flex-basis: 130px; }
+  #dk-toolbar > #dk-net { max-width: 140px; }
+}
 
 /* --- Tools: the workspace tools (lab.js) --------------------------------------------------------- */
 .lab-panel h2 { margin: 18px 0 8px; font-size: calc(14px * var(--fs)); font-weight: 650; }
@@ -2342,7 +2359,7 @@ textarea { border-radius: 11px; }
 .pn-tab { position: relative; display: inline-flex; align-items: center; gap: 7px; margin-left: 9px; padding-right: 6px; color: var(--text); }
 /* Of a row too narrow for every tab, the open panel's stays in sight, with its ×. */
 .xp-bar .tab.pn-tab { padding-right: 5px; }
-.xp-bar .tab.pn-tab.active { position: sticky; right: 0; background: var(--raised); }
+.xp-bar .tab.pn-tab.active { background: var(--raised); }
 .pn-tab::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 1px; background: var(--border-hi); }
 .pn-tab > .ic { width: 14px; height: 14px; color: var(--tool); }
 .pn-tab.fail > .ic { color: var(--red); }
