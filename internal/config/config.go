@@ -29,7 +29,8 @@ const (
 )
 
 type Config struct {
-	// The directory rihtim.yaml is in; relative paths are relative to it.
+	// The directory relative paths are relative to: rihtim.yaml's, or the project's own when the
+	// workspace is linked to it (linked.go).
 	Root     string             `yaml:"-"`
 	Project  string             `yaml:"project"`
 	Gateway  Gateway            `yaml:"gateway"`
@@ -86,6 +87,15 @@ type Config struct {
 func (c *Config) HomeDir() string {
 	if c.Home != "" {
 		return c.Home
+	}
+	return c.Root
+}
+
+// FileDir is the folder of the rihtim.yaml that defines the services: what Load reads again. Root,
+// but for a linked workspace.
+func (c *Config) FileDir() string {
+	if c.File != "" {
+		return filepath.Dir(c.File)
 	}
 	return c.Root
 }
@@ -407,7 +417,7 @@ func load(root string, depth int) (*Config, error) {
 	} else if ok {
 		return loadVariant(root, v, depth)
 	}
-	dotenv, err := ReadDotenv(filepath.Join(root, EnvFile))
+	dotenv, err := ReadDotenv(filepath.Join(projectDir(root, data), EnvFile))
 	if err != nil {
 		return nil, err
 	}

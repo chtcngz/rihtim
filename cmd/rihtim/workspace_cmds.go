@@ -29,6 +29,7 @@ func importCmd(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	to := fs.String("to", "", "the new workspace's folder (default: <workspaces folder>/<name>)")
 	inPlace := fs.Bool("in-place", false, "no copy: rihtim.yaml next to the compose file, edits go to the project's own files")
+	link := fs.Bool("link", false, "no copy and nothing written into the project: it is opened where it is, rihtim.yaml in a folder of its own under the workspaces folder")
 	name := fs.String("name", "", "the compose project name")
 	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
 	force := fs.Bool("force", false, "replace a rihtim.yaml already there")
@@ -77,7 +78,19 @@ func importCmd(args []string) error {
 		source, *to, *inPlace = target, "", true
 	}
 
-	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Name: *name, Overwrite: *force, KeepVolumes: *keep})
+	if *link && *inPlace {
+		return errors.New("import: --link or --in-place, not both")
+	}
+	if *link {
+		if root := linkedTo(source); root != "" && *name == "" && *to == "" && !*dry && !*asJSON {
+			if err := workspaces.Add("", root, false); err != nil {
+				return err
+			}
+			fmt.Printf("Opened already, as the workspace %s\n", root)
+			return nil
+		}
+	}
+	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Link: *link, Name: *name, Overwrite: *force, KeepVolumes: *keep})
 	if err != nil {
 		return err
 	}
@@ -104,6 +117,14 @@ func importCmd(args []string) error {
 	}
 	fmt.Printf("\nWritten %s\nStart it: rihtim -C %s up   (or open it in the app)\n", filepath.Join(root, "rihtim.yaml"), plan.Name)
 	return nil
+}
+
+// linkedTo is the workspace the project of source, its folder or a compose file in it, is open as.
+func linkedTo(source string) string {
+	if info, err := os.Stat(source); err == nil && !info.IsDir() {
+		source = filepath.Dir(source)
+	}
+	return workspaces.LinkedTo(source)
 }
 
 // migrateCmd imports an older workspace again in place: rihtim.yaml names its compose files instead
@@ -145,7 +166,7 @@ func migrateCmd(root string, args []string) error {
 	return nil
 }
 
-var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true, "keep-volumes": true}
+var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true, "link": true, "keep-volumes": true}
 
 // reorder puts flags before the positional argument: rihtim import ./project --to x.
 func reorder(args []string) []string {
@@ -167,7 +188,9 @@ func reorder(args []string) []string {
 
 func printPlan(p *importer.Plan) {
 	where := p.Target + " (in place: edits go to the project's own files)"
-	if !p.InPlace {
+	if p.Link {
+		where = fmt.Sprintf("%s\n  linked to %s: nothing is copied or written there; edits go to the project's own files", p.Target, p.ProjectDir)
+	} else if !p.InPlace {
 		where = fmt.Sprintf("%s\n  a copy of %s: %d files, %.1f MB; the original is not touched", p.Target, p.ProjectDir, p.CopyFiles, float64(p.CopySize)/(1<<20))
 		if len(p.Skipped) > 0 {
 			where += "\n  left out: " + strings.Join(p.Skipped, ", ")
@@ -397,6 +420,9 @@ func deleteWorkspaceCmd(args []string) error {
 		fmt.Printf("  the folder %s, with all in it\n", d.Root)
 	} else {
 		fmt.Printf("  Rıhtım's files in %s (the project's own files are kept): %s\n", d.Root, strings.Join(d.Files, ", "))
+	}
+	if d.Dir != "" {
+		fmt.Printf("  (the project's own folder, %s, is kept as it is)\n", d.Dir)
 	}
 	if d.Project != "" && d.SharedWith == "" {
 		fmt.Printf("  the compose project %s: its containers, networks, volumes (their data) and built images\n", d.Project)

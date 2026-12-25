@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/hostterm"
 	"github.com/chtcngz/rihtim/internal/i18n"
 )
@@ -35,7 +36,7 @@ func (a *App) defaultHostDir(dir string) string {
 		return d
 	}
 	if s, err := a.current(); err == nil && s.Root != "" {
-		return s.Root
+		return config.ProjectDir(s.Root)
 	}
 	return ""
 }

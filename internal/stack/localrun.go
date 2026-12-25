@@ -145,7 +145,7 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	out.DefaultPort = svc.LocalPort
 	if set.LocalPort != nil {
 		if bare, err := writeLocalRun(data, svc.Name, LocalRunInput{Env: pairsOf(set.HostEnv)}); err == nil {
-			if c2, err := config.Parse(bare, c.Root, c.Vars); err == nil {
+			if c2, err := config.Parse(bare, c.FileDir(), c.Vars); err == nil {
 				if s2 := c2.Service(svc.Name); s2 != nil {
 					out.DefaultPort = s2.LocalPort
 				}
@@ -263,7 +263,7 @@ func (s *Stack) SaveLocalRun(name string, in LocalRunInput) error {
 	if err != nil {
 		return err
 	}
-	if _, err := config.Parse(updated, c.Root, c.Vars); err != nil {
+	if _, err := config.Parse(updated, c.FileDir(), c.Vars); err != nil {
 		return err
 	}
 	if bytes.Equal(updated, data) {

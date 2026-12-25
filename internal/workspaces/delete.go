@@ -24,6 +24,8 @@ type Deletion struct {
 	SharedWith string `json:"sharedWith,omitempty"`
 	// Variants made from this workspace: they read its files, so they are deleted first.
 	Variants []string `json:"variants,omitempty"`
+	// The project's own folder, for a workspace linked to it: nothing in it is deleted.
+	Dir string `json:"dir,omitempty"`
 }
 
 // own are the files and folders Rıhtım writes in a workspace.
@@ -35,7 +37,7 @@ func PlanDelete(root string) (Deletion, error) {
 	if err != nil {
 		return Deletion{}, err
 	}
-	d := Deletion{Root: abs}
+	d := Deletion{Root: abs, Dir: config.LinkedDir(abs)}
 	var entry *Entry
 	all := List()
 	for i := range all {

@@ -2388,3 +2388,9 @@ textarea { border-radius: 11px; }
 .pn-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--border); color: var(--faint); font-size: calc(11px * var(--fs)); }
 .pn-foot .btn { flex: none; }
 @media (max-width: 1120px) { .pn-count > span { display: none; } }
+
+/* Opening a ready project where it is: its choice stands before the others, and what it does is told. */
+.head .ws-about { flex: 1 1 200px; min-width: 0; }
+.choices .choice { display: flex; flex-direction: column; justify-content: flex-start; }
+.choice.first { border-color: var(--accent); }
+.imp-link ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 5px; }

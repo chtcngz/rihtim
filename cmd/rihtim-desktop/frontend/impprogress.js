@@ -18,7 +18,7 @@ const IMP_ORDER = ["unpack", "read", "list", "copy", "write", "open", "load"];
 // steps then join as they come.
 function impPlannedSteps(mode) {
   if (mode === "zip") return ["unpack", "open", "load"];
-  if (mode === "inplace") return ["read", "write", "open", "load"];
+  if (mode === "inplace" || mode === "link") return ["read", "write", "open", "load"];
   return ["read", "list", "copy", "write", "open", "load"];
 }
 

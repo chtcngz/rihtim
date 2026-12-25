@@ -5,6 +5,7 @@ import "regexp"
 // tr is every Turkish text of the Go side, keyed by its English.
 var tr = map[string]string{
 	// The notices of the watcher, and what the backend says in the window besides errors.
+	"The project's folder (the one with docker-compose.yml)": "Projenin klasörü (docker-compose.yml içeren)",
 	" (permanent)": " (kalıcı)",
 	" (the port differs: give the middleware port: %s, or publish the entry point on %s)": " (port farklı: ara katmana port: %s yazın ya da giriş noktasını %s üzerinden yayınlayın)",
 	" or ": " ya da ",

@@ -64,6 +64,22 @@ func ExportZip(root, dest, version string, withEnv bool) (Manifest, error) {
 		return m, err
 	}
 	hasExample := false
+	if linked := config.LinkedDir(root); linked != "" {
+		// The project's files are in its own folder; rihtim.yaml goes in as a workspace that has
+		// them next to it.
+		data, err := os.ReadFile(c.File)
+		if err == nil {
+			data, err = config.Unlinked(data)
+		}
+		if err == nil {
+			err = addBytes(zw, config.FileName, data)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		m.Files++
+		root = linked
+	}
 	err = filepath.Walk(root, func(path string, fi os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -76,6 +92,9 @@ func ExportZip(root, dest, version string, withEnv bool) (Manifest, error) {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if root != c.HomeDir() && !c.IsVariant() && rel == config.FileName {
+			return nil // another workspace's, written above
 		}
 		if strings.EqualFold(path, dest) || !wsfiles.Copyable(path, fi.Mode()) {
 			return nil
@@ -303,10 +322,14 @@ func ExportCompose(c *config.Config, st state.State, dest string) ([]string, err
 	// rihtim's generated files and whatever else of the workspace the compose file names.
 	var used []string
 	doc = relativize(doc, c.Root, &used).(map[string]any)
-	sort.Strings(used)
-	for _, rel := range used {
-		src := filepath.Join(c.Root, filepath.FromSlash(rel))
-		if err := copyTree(src, filepath.Join(dest, filepath.FromSlash(rel))); err != nil {
+	if err := copyUsed(c.Root, dest, used); err != nil {
+		return nil, err
+	}
+	if home := c.HomeDir(); home != c.Root {
+		// The generated files of a linked workspace (or a variant) are in a folder of their own.
+		used = nil
+		doc = relativize(doc, home, &used).(map[string]any)
+		if err := copyUsed(home, dest, used); err != nil {
 			return nil, err
 		}
 	}
@@ -319,6 +342,16 @@ func ExportCompose(c *config.Config, st state.State, dest string) ([]string, err
 		return nil, err
 	}
 	return warnings, nil
+}
+
+func copyUsed(from, dest string, used []string) error {
+	sort.Strings(used)
+	for _, rel := range used {
+		if err := copyTree(filepath.Join(from, filepath.FromSlash(rel)), filepath.Join(dest, filepath.FromSlash(rel))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // relativize makes the workspace's absolute paths relative (./...), noting each one.

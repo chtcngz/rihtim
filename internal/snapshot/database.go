@@ -162,7 +162,7 @@ func (s Store) BackUp(ctx context.Context, c *config.Config, d Database, progres
 		return b, err
 	}
 	defer release()
-	if err = Pending(c.Root); err != nil {
+	if err = Pending(c.HomeDir()); err != nil {
 		return b, err
 	}
 	ctx = run.PinDocker(ctx)

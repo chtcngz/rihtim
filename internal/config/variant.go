@@ -104,7 +104,7 @@ func loadVariant(root string, v Variant, depth int) (*Config, error) {
 	c.BaseProject = c.Project
 	c.Project = v.Project
 	c.Home = root
-	c.Base = c.Root
+	c.Base = c.FileDir()
 	c.VariantFile = filepath.Join(root, FileName)
 	for name, image := range v.Images {
 		s := c.Service(name)

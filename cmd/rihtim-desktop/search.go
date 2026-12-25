@@ -170,14 +170,14 @@ func (a *App) ReplaceInFiles(q stack.FindQuery, with string, targets []ReplaceTa
 		out.Replaced += n
 	}
 	if len(conf) > 0 {
-		read := func(id, name string) string {
+		read := func(id, path string) string {
 			if t, ok := conf[id]; ok {
 				return t
 			}
-			data, _ := os.ReadFile(filepath.Join(s.Root, name))
+			data, _ := os.ReadFile(path)
 			return string(data)
 		}
-		rihtim, env := read("rihtim", filepath.Base(config.FileIn(s.Root))), read("env", config.EnvFile)
+		rihtim, env := read("rihtim", config.FileIn(s.Root)), read("env", filepath.Join(config.ProjectDir(s.Root), config.EnvFile))
 		if err := a.SaveConfig(rihtim, env, root); err != nil {
 			out.Errors = append(out.Errors, "rihtim.yaml / .env: "+i18n.Error(err.Error()))
 		} else {
