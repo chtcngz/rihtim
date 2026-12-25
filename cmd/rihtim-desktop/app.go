@@ -240,8 +240,11 @@ func (a *App) secondInstance(options.SecondInstanceData) {
 }
 
 // The workspace last used, else the one around the program or the current directory, else the
-// last one opened.
+// last one opened. None when the developer left for Docker's own view (CloseWorkspace).
 func (a *App) initialWorkspace() string {
+	if a.settings.DockerView {
+		return ""
+	}
 	dirs := []string{a.settings.Workspace, os.Getenv("RIHTIM_HOME"), exeDir(), cwd()}
 	for _, e := range workspaces.List() {
 		dirs = append(dirs, e.Root)
@@ -283,7 +286,7 @@ func (a *App) open(root string) error {
 	changed := a.stack == nil || a.stack.Root != s.Root
 	s.KeepVolumesOnStart = true
 	a.stack = s
-	a.settings.Workspace = s.Root
+	a.settings.Workspace, a.settings.DockerView = s.Root, false
 	settings := a.settings
 	a.mu.Unlock()
 	if changed {
@@ -293,7 +296,7 @@ func (a *App) open(root string) error {
 	}
 	saveSettings(settings)
 	_ = workspaces.Add("", s.Root, true)
-	runtime.WindowSetTitle(a.ctx, "Rıhtım — "+s.Root)
+	windowTitle(a.ctx, "Rıhtım — "+s.Root)
 	a.trayWorkspace(s.Root)
 	// The extensions (AKHQ) connect to this workspace's Kafka.
 	if a.watcher != nil {
@@ -1622,6 +1625,8 @@ func (w *eventWriter) String() string {
 type Settings struct {
 	Workspace     string `json:"workspace"`
 	Notifications bool   `json:"notifications"`
+	// Docker's own view was chosen over the workspaces: the next start opens none.
+	DockerView bool `json:"dockerView,omitempty"`
 	// Closing the window hides it in the tray (where there is one); on unless turned off.
 	KeepInTray bool `json:"keepInTray"`
 	// The notification telling where the hidden window went was sent once.
@@ -1658,6 +1663,26 @@ func (a *App) OpenWorkspace(root string) (WorkspaceInfo, error) {
 	}
 	a.watcher.poke()
 	return a.Workspace(), nil
+}
+
+// CloseWorkspace leaves the open workspace for Docker's own view. Nothing of it is stopped: its
+// containers and the tasks under way go on, and opening it again shows them as they are.
+func (a *App) CloseWorkspace() (WorkspaceInfo, error) {
+	if err := a.held(); err != nil {
+		return a.Workspace(), err
+	}
+	a.mu.Lock()
+	a.settings.DockerView = true
+	a.mu.Unlock()
+	a.leaveWorkspace()
+	return a.Workspace(), nil
+}
+
+// dockerView: the developer left the workspaces for Docker's own view.
+func (a *App) dockerView() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settings.DockerView
 }
 
 func (a *App) RemoveWorkspace(root string) error {
@@ -1724,21 +1749,28 @@ func runningOf(ctx context.Context, d workspaces.Deletion) []string {
 // closeWorkspace closes the open workspace: its running tasks are stopped, and no workspace is
 // open after it.
 func (a *App) closeWorkspace() {
-	a.chaos.Close()
-	a.natsStudio.Close("")
 	a.mu.Lock()
 	for _, t := range a.tasks {
 		if t.Running && t.cancel != nil {
 			t.cancel()
 		}
 	}
-	a.stack = nil
 	a.settings.Workspace = ""
+	a.mu.Unlock()
+	a.leaveWorkspace()
+}
+
+// leaveWorkspace: no workspace is open after it, and what was opened into it is closed.
+func (a *App) leaveWorkspace() {
+	a.chaos.Close()
+	a.natsStudio.Close("")
+	a.mu.Lock()
+	a.stack = nil
 	settings := a.settings
 	a.mu.Unlock()
 	a.closeKafkaAgents()
 	saveSettings(settings)
-	runtime.WindowSetTitle(a.ctx, "Rıhtım")
+	windowTitle(a.ctx, "Rıhtım")
 	a.trayWorkspace("")
 }
 

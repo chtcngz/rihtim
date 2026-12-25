@@ -138,7 +138,8 @@ var extFollow struct {
 // followExtensions connects the extensions to the open workspace when they are not: after another
 // workspace is opened, and after each task (the stack started, stopped…).
 func (a *App) followExtensions() {
-	if a.plugins == nil || a.ctx == nil {
+	// In Docker's own view they stay with the workspace that was left: it keeps running.
+	if a.plugins == nil || a.ctx == nil || a.dockerView() {
 		return
 	}
 	extFollow.Lock()

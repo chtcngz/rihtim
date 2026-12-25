@@ -81,6 +81,8 @@ func (w *watcher) run(ctx context.Context) {
 func (w *watcher) tick() {
 	s, err := w.app.current()
 	if err != nil {
+		// Left for Docker's own view: what changes meanwhile is no news once it is opened again.
+		w.root, w.last, w.beforeOutage, w.waiting, w.failed = "", nil, nil, nil, 0
 		return
 	}
 	w.configChanged(s)

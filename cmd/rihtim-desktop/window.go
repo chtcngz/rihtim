@@ -19,6 +19,14 @@ func emit(ctx context.Context, name string, data ...any) {
 	eventsEmit(ctx, name, data...)
 }
 
+// windowTitle names the window, where there is one (tests have none).
+func windowTitle(ctx context.Context, title string) {
+	if ctx == nil || ctx.Value("frontend") == nil {
+		return
+	}
+	runtime.WindowSetTitle(ctx, title)
+}
+
 // Listened to in tests.
 var eventsEmit = runtime.EventsEmit
 

@@ -744,6 +744,7 @@ function gtActions() {
     { label: __("App Settings"), hint: `${__("General, Appearance, Keymap")}${kmShort("view.settings") ? " · " + kmShort("view.settings") : ""}`, run: () => { state.view = "settings"; render(); } },
     { label: __("Appearance (Theme & Text Size)"), hint: __("App Settings › Appearance"), run: () => { if (typeof PF === "object") PF.tab = "appearance"; state.view = "settings"; render(); } },
     { label: __("Keymap"), hint: __("App Settings › Keymap: change the shortcuts"), run: () => { if (typeof PF === "object") PF.tab = "keymap"; state.view = "settings"; render(); } },
+    { ws: true, label: __("Switch to Docker"), hint: __("All containers, without a workspace"), run: () => openDockerView() },
     { ws: true, label: __("Find in Files"), hint: kmShort("nav.findInFiles"), run: () => gtFindOpen(false) },
     { ws: true, label: __("Replace in Files"), hint: kmShort("nav.replaceInFiles"), run: () => gtFindOpen(true) },
     { ws: true, label: __("Go to File"), hint: kmShort("nav.gotoFile"), run: () => gtFiles() },

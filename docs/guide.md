@@ -82,7 +82,9 @@ One-shot init containers that exit with code `0` display as **Completed** and do
 
 ## Without a Workspace
 
-A workspace is not needed to work with what already runs in Docker. With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
+A workspace is not needed to work with what already runs in Docker. With one open, pick **Docker** at the top of the workspace menu in the title bar (or on the **Workspaces** screen) to go to this view; nothing of the workspace stops, and picking it in the same menu opens it again. Rıhtım starts in the view it was left in, and tells of a workspace's services only while that workspace is open.
+
+With none open, Rıhtım starts on **Docker Engine → Containers** and the left side lists the engine's containers:
 
 - **Sidebar:** Containers under their Compose project, the ones started with `docker run` under **Standalone containers**. A project with nothing running starts folded. The box above filters by name, image, project and network; `Enter` opens the first match. Hover a container or a project to start or stop it, right-click a container for its other actions.
 - **A container's page:** Logs, Terminal, Overview, Env, Mounts, Ports & networks and Labels, with its CPU, memory, networks and ports above them. PostgreSQL, Redis, Kafka and NATS open in their panels from here too. When Docker Compose makes the container again, the page follows it.
