@@ -3836,7 +3836,7 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
-    if (state.wsMenuOpen) { state.wsMenuOpen = false; renderWorkspaceSwitcher(); return; }
+    if (state.wsMenuOpen) { ev.preventDefault(); state.wsMenuOpen = false; renderWorkspaceSwitcher(); return; } // not also the panel behind it
     if (state.svcMenuOpen) { state.svcMenuOpen = false; if (state.view === "service") refreshService(); return; }
     if (state.cfgExportOpen) { state.cfgExportOpen = false; paintCfgExport(); return; }
   }

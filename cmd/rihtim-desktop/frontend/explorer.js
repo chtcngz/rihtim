@@ -67,6 +67,7 @@ function kafkaUIAddress(url) {
 // The proxy gets a fresh port on every app startup. Retain only filters
 // and favorites in the desktop origin, keyed by the Kafka cluster ID.
 window.addEventListener("message", event => {
+  if (panelKeyMessage(event)) return;
   for (const frame of document.querySelectorAll("#explorer iframe[data-xp-frame]")) {
     if (frame.contentWindow !== event.source || event.origin !== new URL(frame.src).origin) continue;
     const s = XP.sessions[frame.dataset.xpFrame];
@@ -329,6 +330,49 @@ function explorerHost() {
   }
   return host;
 }
+
+// --- Rıhtım's shortcuts in a panel --------------------------------------------------------------------------
+// A key pressed in a panel's iframe is not heard here. The script the proxy puts into the tool's page
+// (internal/explorer/panelkeys.js) hands over the keys asked for, once the tool itself has not used them.
+
+// The keys that work anywhere in the app. Shift twice stays datacc's own search on PostgreSQL.
+function panelKeys(type) {
+  const keys = KM.actions.filter((a) => a.scope === "global").flatMap((a) => kmKeys(a.id));
+  return [...new Set(keys)].filter((k) => !(type === "postgres" && k === "Shift Shift"));
+}
+
+function panelKeyFrames() {
+  return [...document.querySelectorAll("#explorer iframe[data-xp-frame]")];
+}
+
+function panelKeysSend(frame) {
+  const s = XP.sessions[frame.dataset.xpFrame];
+  if (s && frame.contentWindow) frame.contentWindow.postMessage({ type: "rihtim-keys", keys: panelKeys(s.type) }, new URL(frame.src).origin);
+}
+
+// panelKeyMessage: whether the message was the script's.
+function panelKeyMessage(event) {
+  const msg = event.data;
+  if (!msg || (msg.type !== "rihtim-key" && msg.type !== "rihtim-keys-ask")) return false;
+  const frame = panelKeyFrames().find((f) => f.contentWindow === event.source && event.origin === new URL(f.src).origin);
+  const s = frame && XP.sessions[frame.dataset.xpFrame];
+  if (!s) return true;
+  if (msg.type === "rihtim-keys-ask") { panelKeysSend(frame); return true; }
+  // Only the panel in front, and only a key it was asked for.
+  if (document.activeElement !== frame || !panelKeys(s.type).includes(msg.name)) return true;
+  const ev = new KeyboardEvent("keydown", {
+    key: String(msg.key), code: String(msg.code), bubbles: true, cancelable: true,
+    ctrlKey: !!msg.ctrlKey, altKey: !!msg.altKey, shiftKey: !!msg.shiftKey, metaKey: !!msg.metaKey,
+  });
+  kmSeen.set(ev, [msg.name]);
+  frame.dispatchEvent(ev);
+  // What it opened without taking the focus (the workspace menu, Settings) gets the next keys; the
+  // text size leaves the focus where the user types.
+  const size = ["view.bigger", "view.smaller", "view.reset"].some((id) => kmHas(id, msg.name));
+  if (!size && document.activeElement === frame) frame.blur();
+  return true;
+}
+document.addEventListener("keymap:change", () => panelKeyFrames().forEach(panelKeysSend));
 
 // The panel to see (panels.js: panelShown), over the screen; the others stay behind it as they are.
 function paintExplorer() {

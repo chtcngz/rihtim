@@ -266,6 +266,7 @@ datacc, Rıhtım Kafka, NATS Studio and Traefik Studio open as a tab of their se
 - **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: datacc blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.
 - **In the title bar** the count of open panels lists them all, also those of no service here, such as a Kafka reached by its address.
 - **Closing:** only the **×** on the tab or in the list closes a panel. Its helper container, if it has one, is removed; the service and its data are not touched. **Esc** goes back to the page's own tabs and leaves the panel open (not in NATS Studio, whose forms use the key).
+- **Shortcuts:** Rıhtım's own (`Ctrl+K`, `Ctrl+T`, `Ctrl+Shift+F`…, as set in the Keymap) work while you type in a panel too. A key the tool uses itself stays the tool's: in datacc `Ctrl+E` is its recent items, and on PostgreSQL double `Shift` is its own search.
 
 Opening another workspace closes the panels of the one before.
 
