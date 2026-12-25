@@ -1,0 +1,7 @@
+== xmonkey2
+   seed 20
+   page loaded again 2 times; since then 423 presses on 68 kinds of controls
+   standstill 33 ms; {"goroutines":37,"heapMB":3,"sysMB":16} → {"goroutines":53,"heapMB":8,"sysMB":24}
+   failed tasks: Restart the stack: cancelled | Start the stack: cancelled | Stop the stack: cancelled | Restart chat: cancelled
+PASS xmonkey2
+   script errors in the window: []

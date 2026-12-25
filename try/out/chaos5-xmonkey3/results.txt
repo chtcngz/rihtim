@@ -1,0 +1,7 @@
+== xmonkey3
+   seed 300
+   page loaded again 4 times; since then 980 presses on 95 kinds of controls
+   standstill 36 ms; {"goroutines":39,"heapMB":3,"sysMB":16} → {"goroutines":65,"heapMB":9,"sysMB":29}
+   failed tasks: Stop the stack: cancelled | Start the stack: cancelled | Restart the stack: cancelled | Restart api: cancelled
+PASS xmonkey3
+   script errors in the window: []
