@@ -8,7 +8,7 @@
 //   --list                         say what would run, and why, without running it
 // Exit 0 when all pass but for known faults, 1 when a new one fails.
 import { driver } from "./lib.mjs"; import { impact, map } from "./impact.mjs";
-import * as fs from "node:fs"; import { execFileSync } from "node:child_process"; import { parseArgs } from "node:util";
+import path from "node:path"; import * as fs from "node:fs"; import { execFileSync } from "node:child_process"; import { parseArgs } from "node:util";
 const { values: a } = parseArgs({ options: Object.fromEntries(["exe", "category", "changed", "git", "repo-dir", "repo", "only", "root", "name", "modules", "port", "datacc-dir", "cli"].map((k) => [k, { type: "string" }]).concat(["keep", "list"].map((k) => [k, { type: "boolean" }]))) });
 
 let cats = Object.keys(map.categories), why = null;
@@ -24,7 +24,7 @@ for (const c of cats) { const u = new URL(`./scenarios/${c}.mjs`, import.meta.ur
 if (why) for (const c of cats) console.log(`${c}: ${why[c].slice(0, 4).join(", ")}${why[c].length > 4 ? ` +${why[c].length - 4}` : ""}`);
 if (empty.length) console.log("no scenarios yet: " + empty.join(", "));
 if (a.list) { for (const s of list) console.log(`${s.category} · ${s.name}${s.known ? `  [known fault: ${s.known}]` : ""}`); process.exit(0); }
-for (const k of ["exe", "cli", "datacc-dir", "root"]) if (a[k]) a[k] = path.resolve(a[k]);
+for (const k of ["exe", "cli", "datacc-dir", "root", "modules"]) if (a[k]) a[k] = path.resolve(a[k]);
 if (!a.exe && !a.root) { console.error("--exe: a test build (node build.mjs <source> <out.exe>)"); process.exit(2); }
 
 const S = driver({ ...a, port: Number(a.port) || 9333 }), res = [], t0 = Date.now();
