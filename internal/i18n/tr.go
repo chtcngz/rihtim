@@ -462,6 +462,8 @@ var tr = map[string]string{
 var taskPatterns = []taskPattern{
 	{regexp.MustCompile(`^Export the images of (.+)$`), "İmajları dışa aktar: $1"},
 	{regexp.MustCompile(`^Import images into (.+)$`), "İmajları içe al: $1"},
+	{regexp.MustCompile(`^Query statistics on: (.+)$`), "Sorgu istatistiğini aç: $1"},
+	{regexp.MustCompile(`^Query statistics off: (.+)$`), "Sorgu istatistiğini kapat: $1"},
 	{regexp.MustCompile(`^Turn on the profile (.+)$`), "Profili aç: $1"},
 	{regexp.MustCompile(`^Turn off the profile (.+)$`), "Profili kapat: $1"},
 	{regexp.MustCompile(`^Turn on (.+)$`), "Aç: $1"},

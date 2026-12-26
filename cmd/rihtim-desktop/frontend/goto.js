@@ -737,6 +737,7 @@ function gtActions() {
     { label: __("Certificate Generator"), hint: __("Tools: a certificate and key signed by your root CA"), run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
     { ws: true, label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer, chaos test, snapshots"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },
     { label: __("Activity"), hint: __("screen: tasks and audit log"), run: click('[data-view="activity"]') },
+    { ws: true, label: __("Performance"), hint: __("screen: CPU, memory, database connections and queries of the services"), run: click('[data-view="performance"]') },
     { label: __("Workspace Terminal"), hint: `${__("local shell in active workspace")}${kmShort("view.terminal") ? " · " + kmShort("view.terminal") : ""}`, run: () => { if (typeof toggleHostTerminal === "function") toggleHostTerminal(); } },
     { label: __("Open External Terminal"), hint: __("launch system terminal window in active workspace"), run: () => { if (typeof htOpenExternal === "function") htOpenExternal(); } },
     { ws: true, label: __("Configuration"), hint: __("screen: rihtim.yaml and .env"), run: click('[data-view="config"]') },

@@ -1,6 +1,6 @@
 /* Rıhtım without a workspace (engine.js): containers in the sidebar, their page and their project's.
    Only what the shared classes (.svc, .group-title, .tabs, .btn…) do not have; colors are the theme's. */
-.no-ws .stack-actions, .no-ws .stack-actions + .tb-sep, .no-ws #nav-ws, .no-ws .nav-item[data-view="config"] { display: none; }
+.no-ws .stack-actions, .no-ws .stack-actions + .tb-sep, .no-ws #nav-ws, .no-ws .nav-item[data-view="config"], .no-ws .nav-item[data-view="performance"] { display: none; }
 
 .en-group { position: relative; padding-right: 8px; border-radius: 6px; }
 .en-group.selected { background: var(--raised); }

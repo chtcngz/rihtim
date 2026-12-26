@@ -45,6 +45,7 @@ type App struct {
 	working sync.WaitGroup
 	chaos   lab.Chaos
 	spring  spring.Manager
+	perf    perfWork
 	ctx     context.Context
 
 	mu    sync.Mutex

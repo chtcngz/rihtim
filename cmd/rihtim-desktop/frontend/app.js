@@ -600,6 +600,7 @@ function toggleGroup(name) {
 
 function render() {
   if (typeof enEnter === "function") enEnter();
+  if (typeof pmLeave === "function") pmLeave();
   // Its panel was closed meanwhile.
   if (state.view === "panel" && !panelShown()) state.view = PN.back || "docker";
   renderSidebar();
@@ -610,6 +611,7 @@ function render() {
   if (isHostTerm) return;
   if (state.view === "welcome") return renderWelcome(main);
   if (state.view === "activity") return renderActivity(main);
+  if (state.view === "performance") return renderPerf(main);
   if (state.view === "config") return renderConfig(main);
   if (state.view === "service") return renderService(main);
   if (state.view === "workspaces") return renderWorkspaces(main);
@@ -740,6 +742,7 @@ function serviceHeader(s) {
       ${stale}
       ${driftBadge(s)}
       ${st ? `<span>${__("CPU <b>{0}</b> · Memory", esc(st.cpu))} <b>${esc(st.memory)}</b></span>` : ""}
+      ${typeof pmFact === "function" ? pmFact(s) : ""}
       ${(s.profiles || []).length ? `<span>${__("Profiles")} ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
       ${s.envOverrides ? `<span style="color:var(--amber)">${__("{0} variable{1} changed", s.envOverrides, s.envOverrides > 1 ? "s" : "")}</span>` : ""}
     </div>
@@ -756,6 +759,7 @@ function renderService(main) {
     <div class="tabs">${tabButtons(tabs)}</div>
     <div class="body" id="tab-body"></div>`;
   renderTab();
+  if (state.tab !== "perf" && typeof pmWatch === "function") pmWatch(!PM.view);
 }
 
 // [key, name, why it cannot be opened now (else nothing)]
@@ -771,6 +775,7 @@ function serviceTabs(s) {
   const li = tabs.findIndex(([k]) => k === "logs");
   tabs.splice(li + 1, 0, on ? ["terminal", __("Terminal")] : ["terminal", __("Terminal"), __("Its container is not running")]);
   if (typeof springTab === "function" && springTab(s)) tabs.splice(li + 1, 0, ["spring", "Spring"]);
+  if (typeof pmFact === "function" && !s.generated) tabs.splice(li + 1, 0, ["perf", __("Performance")]);
   return tabs;
 }
 
@@ -851,6 +856,7 @@ function renderTab() {
   else if (state.tab === "traefik") renderTraefik(body, s);
   else if (state.tab === "terminal") renderServiceTerminal(body, s);
   else if (state.tab === "spring") renderSpring(body, s);
+  else if (state.tab === "perf") renderPerfTab(body);
 }
 
 // --- logs ------------------------------------------------------------------------------------------
@@ -3420,6 +3426,7 @@ function onTaskDone(t) {
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   if (typeof snapTaskDone === "function") snapTaskDone(t);
   if (typeof springTaskDone === "function") springTaskDone(t);
+  if (typeof pmTaskDone === "function") pmTaskDone(t);
   rerenderForTasks();
   // A start can move the gateway to another port: its links follow.
   if (t.service) refreshWorkspace().then(rerenderForTasks).catch(() => {});
@@ -4104,7 +4111,8 @@ async function refreshStats() {
     if (epoch !== workspaceEpoch) return;
     state.stats = stats || {};
     renderSidebar();
-    if (state.view === "service") refreshService();
+    if (typeof pmLooked === "function" && pmLooked()) pmPaint();
+    else if (state.view === "service") refreshService();
   } catch (e) { /* stats are a nicety */ }
 }
 
