@@ -26,6 +26,7 @@ export function inspect(ignore = []) {
       const top = document.elementFromPoint(x, y); if (!top || top === e || e.contains(top) || top.contains(e)) continue;
       const st = top.closest("thead,th,td"); if (st && (st.tagName === "THEAD" || getComputedStyle(st).position === "sticky" || st.closest("thead"))) continue;
       if (top.parentElement === e.parentElement && s.display === "inline" && getComputedStyle(top).display === "inline") continue; // words of one line
+      if (top.closest(".toasts")) continue; // gone by itself in seconds
       if (top.closest(skip) || top.closest("label")?.contains(e)) continue;
       // the thing that covers: the highest box over e that does not hold e
       let c = top; while (c.parentElement && !c.parentElement.contains(e)) c = c.parentElement;

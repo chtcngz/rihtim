@@ -9,6 +9,7 @@ const go = process.env.GO || "go", S = path.resolve(src), tmp = fs.mkdtempSync(p
 const run = (...a) => execFileSync(go, a, { cwd: S, env: { ...process.env, GOWORK: "off" }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 const once = (t, a, b) => { if (t.split(a).length !== 2) throw Error("expected once: " + a); return t.replace(a, () => b); };
 try {
+  run("mod", "download", "github.com/wailsapp/wails/v2");
   const wails = path.join(tmp, "wails"); fs.cpSync(run("list", "-m", "-f", "{{.Dir}}", "github.com/wailsapp/wails/v2"), wails, { recursive: true });
   const fe = path.join(wails, "internal/frontend/desktop/windows/frontend.go"); fs.chmodSync(fe, 0o666);
   const anchor = "chromium := edge.NewChromium()";
