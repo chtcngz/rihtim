@@ -104,8 +104,8 @@ func TestImportSampleElsewhere(t *testing.T) {
 	if copied, _ := os.ReadFile(filepath.Join(root, "docker-compose.yml")); string(copied) != string(original) {
 		t.Error("the copy's compose file is the project's, as it is")
 	}
-	if st, _ := state.NewStore(root).Load(); !p.Fresh || !st.Fresh {
-		t.Errorf("a new workspace is installed afresh on its first start: plan %v, state %v", p.Fresh, st.Fresh)
+	if st, _ := state.NewStore(root).Load(); p.Fresh || st.Fresh {
+		t.Errorf("a new workspace uses the volumes that are there: plan %v, state %v", p.Fresh, st.Fresh)
 	}
 	c, err := config.Load(root)
 	if err != nil {
@@ -146,23 +146,30 @@ func TestImportSampleElsewhere(t *testing.T) {
 	}
 }
 
-// Volumes kept: the first start uses them.
-func TestImportKeepVolumes(t *testing.T) {
+// Asked to delete the volumes: the first start of the new workspace does, and only its first.
+func TestImportDeleteVolumes(t *testing.T) {
 	needCompose(t)
 	src := t.TempDir()
 	write(t, src, "docker-compose.yml", "services:\n  db:\n    image: postgres:16\n")
-	p, err := Make(Options{Source: src, InPlace: true, KeepVolumes: true})
+	p, err := Make(Options{Source: src, InPlace: true, DeleteVolumes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Fresh {
-		t.Error("kept volumes: not fresh")
+	if !p.Fresh {
+		t.Error("asked for: fresh")
 	}
 	if _, err := Apply(p); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := state.NewStore(src).Load(); st.Fresh {
-		t.Error("kept volumes: not marked fresh")
+	if st, _ := state.NewStore(src).Load(); !st.Fresh {
+		t.Error("asked for: marked fresh")
+	}
+	again, err := Make(Options{Source: src, InPlace: true, Overwrite: true, DeleteVolumes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Fresh {
+		t.Error("a workspace already there keeps its data")
 	}
 }
 

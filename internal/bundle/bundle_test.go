@@ -32,7 +32,7 @@ func TestZipRoundTrip(t *testing.T) {
 		t.Fatalf("manifest %+v", m)
 	}
 	target := filepath.Join(t.TempDir(), "w")
-	if _, err := Extract(zipPath, target, false); err != nil {
+	if _, err := Extract(zipPath, target, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(target, "envs", "s.env")); err != nil {
@@ -43,12 +43,12 @@ func TestZipRoundTrip(t *testing.T) {
 			t.Errorf("%s must be left out", left)
 		}
 	}
-	// Only its mark as a new workspace: its first start installs it afresh.
+	// Only its mark, as asked for: its first start installs it afresh.
 	if st, err := state.NewStore(target).Load(); err != nil || !st.Fresh || len(st.Profiles) > 0 {
 		t.Errorf("the unpacked workspace's state: %+v %v", st, err)
 	}
 	kept := t.TempDir()
-	if _, err := Extract(zipPath, kept, true); err != nil {
+	if _, err := Extract(zipPath, kept, false); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := state.NewStore(kept).Load(); err != nil || st.Fresh {

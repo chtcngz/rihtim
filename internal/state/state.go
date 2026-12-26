@@ -42,10 +42,11 @@ type State struct {
 	Enabled map[string]bool `json:"enabled,omitempty"`
 	// The compose profiles turned on: their services are in the stack.
 	Profiles []string `json:"profiles,omitempty"`
-	// A new workspace not started yet: its first start deletes the volumes its compose project has
-	// from before (an earlier run of the project, or a workspace of the same name), so it is
-	// installed afresh.
-	Fresh bool `json:"fresh,omitempty"`
+	// A new workspace not started yet, made with import --fresh: its first start deletes the volumes
+	// its compose project has from before (an earlier run of the project, or a workspace of the same
+	// name), so it is installed afresh. Not named "fresh" in the file: older versions wrote that
+	// for every import, unasked, and it must not delete anything now.
+	Fresh bool `json:"deleteVolumes,omitempty"`
 	// The gateway's port was held on this computer when the stack started: it is on another one.
 	GatewayMoved *PortMove `json:"gatewayMoved,omitempty"`
 }
@@ -56,7 +57,7 @@ type PortMove struct {
 	To   int `json:"to"`
 }
 
-// MarkFresh marks the workspace at root as new: its first start installs it afresh.
+// MarkFresh marks the workspace at root as new and to be installed afresh by its first start.
 func MarkFresh(root string) error {
 	_, err := NewStore(root).Update(func(st *State) { st.Fresh = true })
 	return err

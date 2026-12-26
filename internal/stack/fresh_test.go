@@ -15,7 +15,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// A new workspace's first start deletes the volumes its compose project has from before; then never
+// The first start of a workspace marked fresh deletes the volumes its compose project has from before; then never
 // again.
 func TestInstallFresh(t *testing.T) {
 	if err := exec.Command("docker", "info").Run(); err != nil {

@@ -34,7 +34,8 @@ func importCmd(args []string) error {
 	dry := fs.Bool("dry-run", false, "show what would be written, write nothing")
 	force := fs.Bool("force", false, "replace a rihtim.yaml already there")
 	asJSON := fs.Bool("json", false, "print the plan as JSON, write nothing")
-	keep := fs.Bool("keep-volumes", false, "keep the volumes the compose project has from before: no fresh install on the first start")
+	fresh := fs.Bool("fresh", false, "the first start deletes the volumes the compose project has from before and installs it afresh")
+	keep := fs.Bool("keep-volumes", false, "what import does anyway; kept for older scripts")
 	var files, off list
 	fs.Var(&files, "f", "a compose file docker compose reads, as its -f (repeatable; default: the main one)")
 	fs.Var(&off, "off", "a service kept out of the stack until turned on (repeatable)")
@@ -45,6 +46,12 @@ func importCmd(args []string) error {
 		return errors.New("import needs a project folder, a compose file or a bundle (rihtim help)")
 	}
 	source := fs.Arg(0)
+	if *fresh && *keep {
+		return errors.New("import: --fresh or --keep-volumes, not both")
+	}
+	if *fresh && *link {
+		return errors.New("import: --link keeps the project's data, --fresh does not go with it")
+	}
 
 	if bundle.IsZip(source) {
 		target := *to
@@ -55,7 +62,7 @@ func importCmd(args []string) error {
 			}
 			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(folder))
 		}
-		if _, err := bundle.Extract(source, target, *keep); err != nil {
+		if _, err := bundle.Extract(source, target, *fresh); err != nil {
 			return err
 		}
 		fmt.Printf("Unpacked into %s\n", target)
@@ -90,9 +97,12 @@ func importCmd(args []string) error {
 			return nil
 		}
 	}
-	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Link: *link, Name: *name, Overwrite: *force, KeepVolumes: *keep})
+	plan, err := importer.Make(importer.Options{Source: source, Files: files, Off: off, Target: *to, InPlace: *inPlace, Link: *link, Name: *name, Overwrite: *force, DeleteVolumes: *fresh})
 	if err != nil {
 		return err
+	}
+	if *fresh && !plan.Fresh {
+		return fmt.Errorf("import: --fresh is for a new workspace, and %s is one already: rihtim reset deletes its data", plan.Target)
 	}
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -166,7 +176,7 @@ func migrateCmd(root string, args []string) error {
 	return nil
 }
 
-var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true, "link": true, "keep-volumes": true}
+var boolFlag = map[string]bool{"dry-run": true, "force": true, "json": true, "in-place": true, "link": true, "keep-volumes": true, "fresh": true}
 
 // reorder puts flags before the positional argument: rihtim import ./project --to x.
 func reorder(args []string) []string {
@@ -225,10 +235,13 @@ func printPlan(p *importer.Plan) {
 	}
 	switch {
 	case p.Fresh && len(p.Volumes) > 0:
-		fmt.Printf("\nThe project %s has volumes in Docker from before: %s.\nThe workspace's first start deletes them, so it is installed afresh (--keep-volumes keeps them).\n",
+		fmt.Printf("\nThe project %s has volumes in Docker from before: %s.\nThe workspace's first start deletes them, so it is installed afresh (without --fresh they are kept).\n",
 			p.Name, strings.Join(p.Volumes, ", "))
 	case p.Fresh:
 		fmt.Println("\nThe first start installs the workspace afresh: volumes the project gets in Docker meanwhile are deleted then.")
+	case len(p.Volumes) > 0:
+		fmt.Printf("\nThe project %s has volumes in Docker from before: %s.\nThe workspace uses them, their data is kept (import --fresh starts without it).\n",
+			p.Name, strings.Join(p.Volumes, ", "))
 	}
 }
 
