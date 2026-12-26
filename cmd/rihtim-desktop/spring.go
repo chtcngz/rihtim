@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/spring"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -30,6 +32,8 @@ type SpringView struct {
 	spring.View
 	Opened bool              `json:"opened"` // the endpoints were opened from here
 	Values map[string]string `json:"values"` // what opens them
+	Added  bool              `json:"added"`  // its Actuator is one added from here
+	CanAdd bool              `json:"canAdd"`
 }
 
 type springService struct {
@@ -100,8 +104,12 @@ func springKey(root, name string) string { return root + "\n" + name }
 func (a *App) SpringLook(root, name string) (SpringView, error) {
 	s, err := a.springService(a.ctx, root, name)
 	v := SpringView{SpringApp: s.SpringApp}
-	if err != nil || s.Where == "" {
+	if err != nil {
 		return v, err
+	}
+	v.Added = s.state.Actuators[s.service.Name] != nil
+	if s.Where == "" {
+		return v, nil
 	}
 	name = s.service.Name
 	t := spring.Target{Key: springKey(root, name), ID: s.container.ID, Env: s.container.Env, Ports: s.service.ContainerPorts(), Known: s.container.NetworkMode == "host", Started: s.container.Started}
@@ -120,6 +128,7 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 		return v, err
 	}
 	v.Opened = springOpened(s.state.Env[name])
+	v.CanAdd = s.Where == "container" && !v.Added && spring.CanAdd(s.container, a.spring.Of(a.ctx, s.container))
 	v.Values = map[string]string{}
 	for k, value := range spring.Opening(s.config, name, t.Env, s.container.Healthcheck) {
 		// On this computer it needs no port of its own: nothing outside reaches it.
@@ -174,4 +183,62 @@ func (a *App) SpringOpen(root, name string, open bool) (string, error) {
 		values = spring.Opening(s.config, s.service.Name, s.container.Env, s.container.Healthcheck)
 	}
 	return a.SetEnv(s.service.Name, values)
+}
+
+// SpringAdd gives the service an Actuator from outside, or takes it away: neither the project nor its
+// image changes. One that does not start with it goes back to how it was.
+func (a *App) SpringAdd(root, name string, on bool) (string, error) {
+	s, err := a.springService(a.ctx, root, name)
+	if err != nil {
+		return "", err
+	}
+	if s.container.ID == "" {
+		return "", errors.New(i18n.F("%s has no container", s.service.Name))
+	}
+	name = s.service.Name
+	closing := map[string]*string{spring.ExposeKey: nil, spring.PortKey: nil}
+	if !on {
+		return a.start("Take the added Actuator from "+name, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
+			return st.SetActuator(ctx, out, name, nil, closing, false)
+		})
+	}
+	opening := spring.Opening(s.config, name, s.container.Env, s.container.Healthcheck)
+	return a.start("Add an Actuator to "+name, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
+		add, err := a.spring.Add(ctx, s.container, state.ActuatorDir(s.config.HomeDir(), name), out)
+		if err != nil {
+			return err
+		}
+		if err := st.SetActuator(ctx, out, name, add, opening, false); err != nil {
+			return err
+		}
+		why := a.springFails(ctx, root, name)
+		if why == "" {
+			return nil
+		}
+		fmt.Fprintln(out, i18n.F("%s did not start with the added Actuator: it goes back to how it was", name))
+		if err := st.SetActuator(context.WithoutCancel(ctx), out, name, nil, closing, true); err != nil {
+			return err
+		}
+		return errors.New(i18n.F("%s did not start with the added Actuator, and is back to how it was. Its last log lines:\n%s", name, why))
+	})
+}
+
+// springFails waits for the service to start, and gives the end of its log if it stops instead.
+func (a *App) springFails(ctx context.Context, root, name string) string {
+	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); {
+		s, err := a.springService(ctx, root, name)
+		if err == nil && s.container.ID != "" && (!s.container.Running || s.container.Restarts > 0) {
+			log, _ := run.Output(ctx, "", "docker", "logs", "--tail", "15", s.container.ID)
+			return strings.TrimSpace(log) + " "
+		}
+		if v, err := a.SpringLook(root, name); err == nil && v.State != spring.Starting && v.State != spring.Missing {
+			return ""
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(1500 * time.Millisecond):
+		}
+	}
+	return ""
 }

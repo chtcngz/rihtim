@@ -78,6 +78,17 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		if env := environment(c, st, s.Name); len(env) > 0 {
 			o["environment"] = escapeDollars(stringMap(env))
 		}
+		if add := actuator(c, st, s); add != nil {
+			env := stringMap(environment(c, st, s.Name))
+			for k, v := range add.Env {
+				env[k] = v
+			}
+			if len(env) > 0 {
+				o["environment"] = escapeDollars(env)
+			}
+			o["volumes"] = escapeDollars([]any{actuatorMount(c, s)})
+			o["entrypoint"], o["command"] = escapeDollars(add.Command[:1]), escapeDollars(add.Command[1:])
+		}
 		if deps, ok := s.Compose["depends_on"].(map[string]any); ok {
 			kept := map[string]any{}
 			var dropped []string

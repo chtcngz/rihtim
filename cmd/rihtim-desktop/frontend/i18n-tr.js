@@ -3029,6 +3029,18 @@ const I18N_TR = {
   "It was {0}.": "Önceden {0} idi.",
   "Takes effect at once, the service does not restart.": "Hemen geçerli olur, servis yeniden başlamaz.",
   "The service refused this login": "Servis bu girişi kabul etmedi",
+  "Rıhtım added Actuator to the container.": "Actuator'ı konteynere Rıhtım ekledi.",
+  "Take it away": "Geri çıkar",
+  "The added Actuator does not answer": "Eklenen Actuator yanıt vermiyor",
+  "The container was made with it, but no Actuator answers. Its log may tell why.": "Konteyner onunla oluşturuldu ama yanıt veren bir Actuator yok. Nedeni logunda yazıyor olabilir.",
+  "This service has no Actuator": "Bu serviste Actuator yok",
+  "Spring Boot changes its log levels through its Actuator library. Rıhtım can add it to the container, without a change in your project:": "Spring Boot log seviyelerini Actuator kütüphanesiyle değiştirir. Rıhtım bunu projene dokunmadan konteynere ekleyebilir:",
+  "The library of the same Spring Boot version is taken from this computer's Maven folder, else from Maven Central.": "Aynı Spring Boot sürümünün kütüphanesi bu bilgisayardaki Maven klasöründen, orada yoksa Maven Central'dan alınır.",
+  "The container is made again once, and starts with it. If it does not start, it goes back to how it was.": "Konteyner bir kez yeniden oluşturulur ve onunla açılır. Açılmazsa eski hâline döner.",
+  "No port is published and no route leads there. With a new image you add it again.": "Dışarıya port açılmaz ve oraya giden bir rota olmaz. Servisin imajı değişince yeniden eklersin.",
+  "Add and restart {0}": "Ekle ve {0} servisini yeniden başlat",
+  "Add it to the project instead": "Bunun yerine projeye ekle",
+  "Take the added Actuator away": "Eklenen Actuator'ı geri çıkar",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

@@ -585,4 +585,6 @@ var trErrors = map[string]string{
 	"no such topic: %s":                                      "böyle bir konu yok: %s",
 	"connection refused":                                     "bağlantı reddedildi",
 	"no such service: %s":                                    "böyle bir servis yok: %s",
+	"unexpected library: %s:%s:%s":                           "beklenmeyen kütüphane: %s:%s:%s",
+	"too large":                                              "çok büyük",
 }

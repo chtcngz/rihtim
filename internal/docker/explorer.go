@@ -51,8 +51,10 @@ type ContainerDetails struct {
 	ID          string
 	Name        string
 	Image       string
+	ImageID     string
 	Running     bool
 	Started     time.Time
+	Restarts    int
 	Env         map[string]string
 	Entrypoint  []string
 	Cmd         []string
@@ -83,9 +85,11 @@ type NetworkEndpoint struct {
 // ContainerDetailsAPI inspects a container for what runs in it (GET /containers/{id}/json).
 func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerDetails, error) {
 	var raw struct {
-		ID     string `json:"Id"`
-		Name   string `json:"Name"`
-		Config struct {
+		ID           string `json:"Id"`
+		Image        string `json:"Image"`
+		RestartCount int
+		Name         string `json:"Name"`
+		Config       struct {
 			Image        string   `json:"Image"`
 			Env          []string `json:"Env"`
 			Entrypoint   []string `json:"Entrypoint"`
@@ -120,8 +124,10 @@ func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerD
 		ID:          raw.ID,
 		Name:        strings.TrimPrefix(raw.Name, "/"),
 		Image:       raw.Config.Image,
+		ImageID:     raw.Image,
 		Running:     raw.State.Running,
 		Started:     raw.State.StartedAt,
+		Restarts:    raw.RestartCount,
 		Env:         map[string]string{},
 		Entrypoint:  raw.Config.Entrypoint,
 		Cmd:         raw.Config.Cmd,
