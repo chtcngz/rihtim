@@ -2,181 +2,83 @@
 
 [![Build](https://github.com/chtcngz/rihtim/actions/workflows/build.yml/badge.svg)](https://github.com/chtcngz/rihtim/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/chtcngz/rihtim)](https://github.com/chtcngz/rihtim/releases/latest)
-[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**A local workspace manager for Docker Compose projects — available as both a desktop app and a CLI.**
+**Run your Docker Compose project, and work on one of its services in your IDE, without the two getting in each other's way.**
 
-Point Rıhtım at any Docker Compose project and it spins up a self-contained workspace behind a Traefik gateway. When you start a service from your IDE, Rıhtım automatically routes traffic to your local process and stops the Docker container so they never collide. Export any workspace as a portable `.zip` bundle or a standalone Compose project.
+Rıhtım is a desktop app and a CLI for Windows, macOS and Linux. Your Compose files stay as they are.
 
----
+![A workspace in Rıhtım: its services on the left, the logs of one of them on the right](docs/images/workspace.webp)
 
-## Features
+## What it does
 
-- **Native Docker Compose** — No conversion or proprietary format. Your Compose files remain the single source of truth (`include`, `extends`, anchors, `env_file`, `.env`, and profiles work identically to `docker compose up -d`).
-- **Automatic IDE Switching** — Start a service locally in your IDE and Traefik routes requests to it within seconds while stopping the duplicate container (preventing Kafka consumer group or worker conflicts).
-- **Full Docker Engine UI** — Monitor CPU/memory/disk usage, inspect containers, stream merged project logs, browse/edit container filesystems, open container terminals, run containers, search Docker Hub and private registries (Nexus, Harbor), push images, review builds, and manage Docker settings — all in one app.
-- **Useful Without a Workspace** — Whatever already runs in Docker is listed by Compose project, each container with its page (logs, terminal, environment, ports), a `Ctrl+K` search that also does things (`web stop`), and one click to turn a running project into a workspace. See [the guide](docs/guide.md#without-a-workspace).
-- **Local `.localhost` Domains** — Every running HTTP container automatically gets `<service>.<project>.localhost` via a built-in proxy without touching your `hosts` file.
-- **Isolated & Derived Workspaces** — Import projects as safe copies (leaving your source repo untouched), derive variants with different database images or profiles, and run multiple workspaces side by side.
-- **Built-in Extensions** — One-click **AKHQ** (Kafka UI) and **RedisInsight** (Redis UI) that auto-discover brokers/databases in your active workspace and follow workspace switches.
-- **Service Explorers** — Open a running PostgreSQL, Redis, Kafka or NATS in [datacc](https://hub.docker.com/r/getccapps/datacc) (tables, keys, messages, streams, and a small API client), in a panel inside Rıhtım, from the workspace's service page: signed in automatically (Kafka SASL PLAIN/SCRAM too, with a login form when no password is found), works offline (it comes inside Rıhtım), updates datacc on its own like a plugin, to the newest or to a version you choose, from the registry you `docker login`'d to (Nexus, Harbor…) or from a file, behind a loopback-only, token-checked proxy.
-- **Portable Export** — Package a workspace into a secret-free `.zip` bundle for teammates, or export a standalone Compose project that runs without Rıhtım.
+### Moves a service between Docker and your IDE
 
----
+Start a service in your IDE and the gateway sends its requests there within seconds, while its container stops. Stop it and the container comes back shortly after. No port clashes, no two Kafka consumers sharing one group.
+
+![A service that runs on the developer's machine while its container is stopped](docs/images/ide-switch.webp)
+
+### Opens your databases and brokers
+
+PostgreSQL, Redis, Kafka and NATS open in [datacc](https://github.com/chtcngz/datacc) with one click, usually already signed in. It comes inside Rıhtım and works offline.
+
+![Kafka messages of a running service, inside Rıhtım](docs/images/datacc.webp)
+
+### Manages Docker
+
+Containers, images, volumes, networks, logs, terminals, disk use and registries in one place, for everything that runs in Docker, with or without a workspace.
+
+![Docker overview: CPU, memory, containers, disk and quick links](docs/images/docker.webp)
+
+### Shows how the services fit together
+
+A dependency map, plus an API explorer, chaos tests, snapshots and live database backups.
+
+![Dependency map of a workspace](docs/images/dependency-map.webp)
 
 ## Install
 
-Download prebuilt binaries (`rihtim` + `rihtim-desktop`) for **Windows**, **macOS**, and **Linux** from [GitHub Releases](https://github.com/chtcngz/rihtim/releases/latest). The macOS file may be added to a new release a little later than the others.
+Download the file for your system from the [latest release](https://github.com/chtcngz/rihtim/releases/latest) and unzip it. It holds the desktop app and the CLI. The macOS file may be added a little later than the others.
 
-Or install the CLI directly with Go 1.26+:
+You need Docker with **Docker Compose 2.27 or newer**. On Linux the desktop app also needs WebKitGTK 4.1 (`libwebkit2gtk-4.1`).
+
+Only the CLI, with Go 1.26 or newer:
 
 ```bash
 go install github.com/chtcngz/rihtim/cmd/rihtim@latest
 ```
 
-**Requirements:** Docker with **Docker Compose ≥ 2.27**. On Linux, `rihtim-desktop` requires WebKitGTK 4.1 (`libgtk-3`, `libwebkit2gtk-4.1`).
+## Quick start
 
----
+**In the app:** open the workspace menu at the top left, choose **New workspace…** and pick your project's folder. Then press **Start all**.
 
-## Quick Start
+**In the terminal:**
 
 ```bash
-# Create a workspace from an existing Compose project
-rihtim import ~/projects/golge-stack
-
-# Start everything in Docker behind Traefik
-rihtim -C golge-stack up
-
-# Export as a portable zip bundle (secrets stripped)
-rihtim -C golge-stack export zip golge.zip
-
-# Import on another machine
-rihtim import golge.zip
+rihtim import --keep-volumes ~/projects/shop   # make a workspace
+rihtim -C shop up                              # start it
 ```
 
-In the desktop app (`rihtim-desktop`), click **Workspaces → ＋ New workspace…** to import a folder, Compose file, `.zip` bundle, or derive a variant from an existing workspace.
+This works on a copy, so your project's folder is not touched. `--keep-volumes` keeps the data the project already has in Docker; without it, the first start from the terminal deletes it. To use the project from its own folder instead, choose **Open a ready project…**, or add `--link`.
 
----
-
-## How It Works
-
-1. **Compose stays in charge:** Rıhtım reads your project via `docker compose config` and runs `docker compose -f <your files> -f .rihtim/generated/override.yaml up -d`. The generated override holds only additions (disabled services, gateway config, `switch` container, env overrides, and branch builds).
-2. **Non-destructive by default:** Importing copies your project into `Documents\Rihtim\<name>` (excluding `.git`, `node_modules`, etc.) so edits in Rıhtım never touch your original folder. Use `--link` (or **Open a ready project** in the app) for a project you already run with `docker compose up -d`: it is used from its own folder, nothing is copied or added there, its containers go on, and your edits go to its files. Use `--in-place` (or **This folder itself** in the app) if you want `rihtim.yaml` right next to your Compose file.
-3. **Gateway & IDE switch:** If your project already has a `traefik` service, Rıhtım reuses it (keeping its entrypoints, mounts, dynamic files, and labels); otherwise it adds one. A lightweight `switch` container polls your `local_port` every 2 seconds and updates Traefik routes live with zero restarts. While a switched service runs in your IDE, the other containers still reach it by its name.
-
-For deeper details on the desktop UI, Docker Engine view, extensions, tray behavior, local domains, Traefik internals, and migrating legacy workspaces, see the **[Detailed Guide](docs/guide.md)**.
-
----
-
-## Configuration (`rihtim.yaml`)
-
-Because services live in your Compose files, `rihtim.yaml` stays minimal and only holds settings that have no Compose equivalent:
+**To run a service in your IDE,** tell Rıhtım which port it listens on, on the service's **Switch** tab or in `rihtim.yaml`:
 
 ```yaml
-project: golge-stack
-compose:
-  files: [docker-compose.yml]       # docker compose -f ... (empty = default file)
-  env_files: []                     # docker compose --env-file ... (empty = .env)
-gateway:
-  service: traefik                  # auto-detected by default; "none" uses Rıhtım's own gateway
-  port: 80                          # default: port published to :80 on the traefik service
-  dashboard_port: 8089
 services:
   api:
-    local_port: 8081                # port listened on when running in your IDE
-    switch: true                    # stop the Docker container while running locally
-    host_env: {DB_HOST: localhost}  # env vars exported via `rihtim env api`
-  train-service:
-    route: /api/train               # defaults to the service's Traefik PathPrefix router
-    strip_prefix: false
-    router: {entrypoints: [websecure], tls: true, middlewares: [simple-chain@file]}
-  backoffice:
-    enabled: false                  # excluded from stack until enabled in the app/CLI
-    group: tools
-    build: {repo: ../backoffice, context: app, ref: develop}
+    local_port: 8081   # where it listens in your IDE
+    switch: true       # stop its container meanwhile
 ```
 
-- **Profiles:** Standard Compose `profiles` are toggled from the sidebar or via `rihtim profile on|off <profile>` (a service's own enable/disable toggle takes precedence; `COMPOSE_PROFILES` is ignored).
-- **Groups:** Automatically inferred from Compose files (`core` for the main file, filename for included files).
-- **Variable expansion:** Supports `${VAR}`, `${VAR:-default}`, and `$$` (resolved from environment, then `.env`).
+**No project at hand?** Clone this repository and try [`examples/event-platform`](examples/event-platform), the one in the pictures: `rihtim -C examples/event-platform up`. There are [more examples](examples).
 
----
+## Learn more
 
-## Export
-
-| Command | Output |
+| | |
 |---|---|
-| `rihtim export zip <file.zip> [--with-env]` | Portable bundle with all workspace files. `.env` is excluded by default and replaced with an empty `.env.example` (`.rihtim/`, `.git`, `node_modules`, `target` excluded). Open anywhere with `rihtim import <file.zip>`. |
-| `rihtim export compose <folder>` | Standalone Compose project (`rihtim-compose.yaml` with relative paths, gateway config, switch, and files) that runs with plain `docker compose -f rihtim-compose.yaml up -d` — no Rıhtım required. |
-
----
-
-## CLI Reference
-
-| Command | Description |
-|---|---|
-| `rihtim import <path\|zip>` | Import a Compose project or `.zip` bundle into a workspace (`--link`, `--in-place`, `--dry-run`, `--json`) |
-| `rihtim export zip\|compose <target>` | Export workspace as a `.zip` bundle or standalone Compose project |
-| `rihtim workspaces [home <folder>]` | List workspaces or configure the workspaces directory |
-| `rihtim up [service...]` / `down` / `reset [-y]` | Start / stop (keeps data) / stop and wipe volumes |
-| `rihtim status [--json]` | Show running state and routing targets |
-| `rihtim start\|stop\|restart <service>` | Control an individual service |
-| `rihtim watch [service...]` | Carry source changes into the containers (`develop.watch`) |
-| `rihtim update [service...] [--ref <ref>]` / `build` | Rebuild repo services or pull updated images |
-| `rihtim ref <service> [<ref> \| --reset]` / `branches <service>` | Switch or list Git branches for repo-built services |
-| `rihtim enable\|disable <service>` | Include or exclude a service from the stack |
-| `rihtim profiles` / `profile on\|off <profile>` | List or toggle Compose profiles |
-| `rihtim local\|docker <service>` | Keep container stopped for local startup debugging / hand back to Docker |
-| `rihtim env <service> [--intellij]` | Print environment variables for running in an IDE |
-| `rihtim logs [-n N] [--no-follow] [service...]` | Stream service or `switch` logs |
-| `rihtim trace <url or path>` | Trace a request through Traefik routes and middlewares |
-| `rihtim traefik` | Print gateway routers, middlewares, certificates, and live Traefik state as JSON |
-| `rihtim yaml <service> [--compose]` / `files <service>` | Inspect a service's YAML (`--compose` for merged output) or mounted/env files |
-| `rihtim check` / `generate` | Validate configuration / write override and gateway configs |
-| `rihtim migrate [-f <file>]... [--dry-run]` | Migrate a legacy `rihtim.yaml`-defined workspace to native Compose mode |
-
----
-
-## Examples
-
-- [`examples/compose-sample`](examples/compose-sample) — Multi-file Compose project with Traefik, `envs/`, `imports/`, and `ymls/` (`include` and `extends`). Try `rihtim import examples/compose-sample --dry-run`.
-- [`examples/event-platform`](examples/event-platform) — 19-service Compose project behind Traefik: Kafka (+ Kafka UI), Redis, MinIO, Keycloak on Postgres, and workers that never stop writing logs (Kafka producers/consumers, Redis pub/sub, MinIO uploads, a log generator). Public images only, nothing to build: `rihtim -C examples/event-platform up`.
-- [`examples/data-playground`](examples/data-playground) — PostgreSQL, Redis and Kafka that come full of data (60,000 orders, thousands of keys of every type, 60,000 messages and a lagging consumer group), to try datacc on: `rihtim -C examples/data-playground up`.
-- [`examples/spring-vue`](examples/spring-vue) — Two Spring Boot services that call each other, a Vue UI, PostgreSQL and Kafka behind Traefik, with no service port open: to try the IDE switch on. See its [README](examples/spring-vue/README.md).
-- [`examples/microservices`](examples/microservices) — Standalone `rihtim.yaml` example with repo-built services, IDE switching, Kafka/Postgres, and optional services.
-
----
-
-## Building from Source
-
-Requires **Go 1.26** (or the `golang:1.26` Docker image).
-
-```bash
-git clone https://github.com/chtcngz/rihtim.git
-cd rihtim
-
-# Build CLI
-go build -o bin/rihtim ./cmd/rihtim
-
-# Build Desktop App
-go run ./tools/relayimage   # the Chaos Test's relay image, which the desktop app carries inside
-go run ./tools/dataccimage  # datacc's newest image, inside as well (needs internet; without it datacc is downloaded when needed)
-go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
-go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux
-CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -o bin/rihtim-desktop ./cmd/rihtim-desktop  # macOS
-```
-
-To run the tests, see [CONTRIBUTING.md](CONTRIBUTING.md#tests).
-
-For Windows icons/manifest, run `go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc` inside `cmd/rihtim-desktop`.
-
-The app icon (the title bar's anchor) is drawn by [`cmd/rihtim-desktop/icons/make.py`](cmd/rihtim-desktop/icons/make.py): it writes the SVG sources, `winres/icon.ico` (Windows), `winres/icon.png` (Linux window), `winres/icon-tray.png` (the tray, painted in the state's color), `icons/icon.icns` (macOS) and `icons/png/` (Linux sizes). On macOS the release puts the desktop app in `Rihtim.app` with that icon.
-
----
-
-## Contributing & License
-
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+| [Guide](docs/guide.md) | The app in detail: workspaces, Docker, datacc, tools, the gateway |
+| [Reference](docs/reference.md) | `rihtim.yaml`, all CLI commands, exporting a workspace |
+| [Contributing](CONTRIBUTING.md) | Building from source, tests, pull requests |
+| [Security](SECURITY.md) | Reporting a vulnerability |
 
 Licensed under the [MIT License](LICENSE).
