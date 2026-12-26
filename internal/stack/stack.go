@@ -168,6 +168,12 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 			return err
 		}
 	}
+	if len(args) > 0 && (args[0] == "up" || args[0] == "create") {
+		var err error
+		if st, err = s.checkActuators(ctx, c, st, out); err != nil {
+			return err
+		}
+	}
 	full, err := s.composeArgs(c, st, out, args...)
 	if err != nil {
 		return err
@@ -1048,6 +1054,11 @@ func (s *Stack) Branches(ctx context.Context, name string) ([]string, error) {
 // SetEnv overrides a container variable of a service (value nil: back to rihtim.yaml's) and
 // recreates the container with it, unless the service runs on the developer's machine.
 func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values map[string]*string) error {
+	return s.setEnv(ctx, out, name, values, false)
+}
+
+// setEnv; start: its container is made again also where it does not run now.
+func (s *Stack) setEnv(ctx context.Context, out io.Writer, name string, values map[string]*string, start bool) error {
 	c, _, err := s.Load()
 	if err != nil {
 		return err
@@ -1076,7 +1087,7 @@ func (s *Stack) SetEnv(ctx context.Context, out io.Writer, name string, values m
 	if err != nil {
 		return err
 	}
-	if !generate.Enabled(svc, st) || IsLocal(svc, st) || st.IsStopped(svc.Name) || !s.running(ctx, c.Project, svc.Name) {
+	if !generate.Enabled(svc, st) || IsLocal(svc, st) || st.IsStopped(svc.Name) || !start && !s.running(ctx, c.Project, svc.Name) {
 		_, err := generate.Write(c, st)
 		return err
 	}

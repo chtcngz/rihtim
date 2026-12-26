@@ -220,7 +220,7 @@ function paintCfRows() {
       ${cfIcon(e)}<span class="n">${esc(e.name)}${e.link ? `<span class="hint"> → ${esc(e.link)}</span>` : ""}${m ? " " + cfMountTag(m) : ""}</span>
       <span class="cf-acts">
         <button class="icon-btn" data-cf-down="${esc(p)}" title="${e.kind === "dir" || e.linkDir ? __("Download as a .tar…") : __("Download…")}">${IC.download}</button>
-        <button class="icon-btn danger-hover" data-cf-rm="${esc(p)}" ${canRm ? `title="${__("Remove")}"` : `disabled title="${noRm}"`}>${IC.trash}</button>
+        <button class="icon-btn danger" data-cf-rm="${esc(p)}" ${canRm ? `title="${__("Remove")}"` : `disabled title="${noRm}"`}>${IC.trash}</button>
       </span>
       <span class="sz">${e.kind === "file" ? bytes(e.size) : ""}</span>
       <span class="mt">${cfTime(e.mtime)}</span>

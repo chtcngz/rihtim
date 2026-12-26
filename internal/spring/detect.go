@@ -64,7 +64,7 @@ func Detect(command []string, workDir string, files Files) App {
 			return fromManifest(Manifest(head))
 		case (a == "-cp" || a == "-classpath" || a == "--class-path") && next != "":
 			if app := fromClasspath(next, abs, files); app.Spring {
-				if app.Main == "" && i+2 < len(args) {
+				if i+2 < len(args) && !launcher.MatchString(args[i+2]) {
 					app.Main = args[i+2]
 				}
 				return app
@@ -106,11 +106,10 @@ func fromClasspath(cp string, abs func(string) string, files Files) App {
 		data, _ := files.Head(abs(name), 1<<20)
 		cp = string(data)
 	}
+	cp = strings.TrimSuffix(cp, ":"+addedTo+"/*") // Rıhtım's own addition
 	if strings.HasSuffix(cp, ".jar") && !strings.Contains(cp, ":") {
 		head, _ := files.Head(abs(cp), jarHead)
-		app := fromManifest(Manifest(head))
-		app.Main = "" // the command names it
-		return app
+		return fromManifest(Manifest(head))
 	}
 	v := versionIn([]string{cp})
 	for _, p := range strings.Split(cp, ":") {

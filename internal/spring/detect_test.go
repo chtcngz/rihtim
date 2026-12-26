@@ -63,17 +63,19 @@ func TestDetect(t *testing.T) {
 		dir     string
 		want    App
 	}{
-		"jar":            {[]string{"java", "-jar", "/app.jar"}, "", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
-		"relative":       {[]string{"/opt/java/bin/java", "-Xmx1g", "-jar", "app.jar"}, "/srv", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
-		"through sh":     {[]string{"sh", "-c", `exec java $JAVA_OPTS -jar /app.jar --a=b`}, "", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
-		"extracted":      {[]string{"java", "-jar", "/x/app.jar"}, "", App{true, "4.0.1", "com.example.App"}},
-		"launcher":       {[]string{"java", "org.springframework.boot.loader.launch.JarLauncher"}, "/workspace", App{true, "3.3.1", "com.example.Built"}},
-		"jib":            {[]string{"java", "-cp", "@/app/jib-classpath-file", "com.example.Jib"}, "", App{true, "3.4.0", "com.example.Jib"}},
-		"folder of jars": {[]string{"java", "-cp", "/app/classes:/app/libs/*", "com.example.Libs"}, "", App{true, "3.2.0-SNAPSHOT", "com.example.Libs"}},
-		"another java":   {[]string{"java", "-jar", "/plain.jar"}, "", App{}},
-		"gone":           {[]string{"java", "-jar", "/gone.jar"}, "", App{}},
-		"no java":        {[]string{"node", "server.js"}, "", App{}},
-		"nothing after":  {[]string{"java", "-jar"}, "", App{}},
+		"jar":             {[]string{"java", "-jar", "/app.jar"}, "", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
+		"relative":        {[]string{"/opt/java/bin/java", "-Xmx1g", "-jar", "app.jar"}, "/srv", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
+		"through sh":      {[]string{"sh", "-c", `exec java $JAVA_OPTS -jar /app.jar --a=b`}, "", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
+		"extracted":       {[]string{"java", "-jar", "/x/app.jar"}, "", App{true, "4.0.1", "com.example.App"}},
+		"launcher":        {[]string{"java", "org.springframework.boot.loader.launch.JarLauncher"}, "/workspace", App{true, "3.3.1", "com.example.Built"}},
+		"jib":             {[]string{"java", "-cp", "@/app/jib-classpath-file", "com.example.Jib"}, "", App{true, "3.4.0", "com.example.Jib"}},
+		"folder of jars":  {[]string{"java", "-cp", "/app/classes:/app/libs/*", "com.example.Libs"}, "", App{true, "3.2.0-SNAPSHOT", "com.example.Libs"}},
+		"with ours added": {[]string{"java", "-cp", "/x/app.jar:/rihtim-actuator/*", "com.example.App"}, "", App{true, "4.0.1", "com.example.App"}},
+		"our launcher":    {[]string{"java", "-cp", "/app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"}, "", App{true, "3.5.8", "com.example.shop.averylongpackagename.ShopApplication"}},
+		"another java":    {[]string{"java", "-jar", "/plain.jar"}, "", App{}},
+		"gone":            {[]string{"java", "-jar", "/gone.jar"}, "", App{}},
+		"no java":         {[]string{"node", "server.js"}, "", App{}},
+		"nothing after":   {[]string{"java", "-jar"}, "", App{}},
 	}
 	for name, c := range cases {
 		if got := Detect(c.command, c.dir, files); got != c.want {

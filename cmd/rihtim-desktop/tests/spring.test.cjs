@@ -95,6 +95,11 @@ test("each state says what to do about it", () => {
   assert.doesNotMatch(html("closed", {}, "ide"), /data-sp="open"/);
   assert.match(html("login"), /type="password"/);
   assert.match(html("missing"), /spring-boot-starter-actuator/);
+  assert.doesNotMatch(html("missing"), /data-sp="add"/);
+  assert.match(html("missing", { canAdd: true }), /data-sp="add"[\s\S]*spring-boot-starter-actuator/);
+  assert.match(html("missing", { added: true }), /does not answer[\s\S]*data-sp="take"/);
+  assert.match(html("", { added: true }, ""), /not running[\s\S]*data-sp="take"/);
+  assert.match(html("ready", { loggers: LOGGERS, topics: [], changes: [], added: true, opened: true }), /data-sp="take"/);
   assert.match(html("starting"), /^loading Waiting/);
   assert.match(html("", {}, ""), /not running/);
   assert.match(spHTML(service(), app(null, { error: "no <way>" })), /no &lt;way&gt;/);

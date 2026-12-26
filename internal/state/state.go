@@ -47,8 +47,29 @@ type State struct {
 	// name), so it is installed afresh. Not named "fresh" in the file: older versions wrote that
 	// for every import, unasked, and it must not delete anything now.
 	Fresh bool `json:"deleteVolumes,omitempty"`
+	// The Actuator given to a Spring Boot service from outside (internal/spring).
+	Actuators map[string]*Actuator `json:"actuators,omitempty"`
 	// The gateway's port was held on this computer when the stack started: it is on another one.
 	GatewayMoved *PortMove `json:"gatewayMoved,omitempty"`
+}
+
+// Actuator is one added to a service's container: its libraries are in ActuatorDir on this computer.
+type Actuator struct {
+	// The image it was made for, by its ID: another one may have another Spring Boot in it.
+	Image string `json:"image"`
+	// The image, entrypoint and command the service had in its files.
+	From string `json:"from,omitempty"`
+	// The command that loads the libraries too, and its variables.
+	Command []string          `json:"command"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+// ActuatorTarget is where the libraries are in the container.
+const ActuatorTarget = "/rihtim-actuator"
+
+// ActuatorDir is the folder of a service's added libraries, in the workspace at home.
+func ActuatorDir(home, service string) string {
+	return filepath.Join(home, Dir, "actuator", service)
 }
 
 // PortMove: the port rihtim.yaml (or the project) gives, and the one used in its place.

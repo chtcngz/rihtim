@@ -50,7 +50,7 @@ function snapRow(s, off) {
   if (s.Broken) {
     return `<li class="snap" data-snap="${esc(s.ID)}"><div class="snap-text"><b>${__("Damaged snapshot")}</b> <small class="mono">${esc(s.ID)}</small>
       <div class="warn-text">${__("Its description cannot be read. It cannot be restored.")}</div></div>
-      <button class="btn small-btn" data-snap-do="delete" ${off}>${__("Delete")}</button></li>`;
+      <button class="btn small-btn danger" data-snap-do="delete" ${off}>${__("Delete")}</button></li>`;
   }
   const vols = snapVolumes(s), size = vols.reduce((n, v) => n + v.Tree.Bytes, 0);
   const what = [__("{0} settings files", Object.keys(s.Files || {}).length)];
@@ -63,7 +63,7 @@ function snapRow(s, off) {
     <div class="lab-row snap-do"><button class="btn small-btn" data-snap-do="restore" ${off}>${__("Restore…")}</button>
       <button class="btn small-btn" data-snap-do="copy" ${off}>${__("Open as a new workspace…")}</button>
       <button class="btn small-btn" data-snap-do="show">${__("Show in folder")}</button>
-      <button class="btn small-btn" data-snap-do="delete" ${off}>${__("Delete")}</button></div></li>`;
+      <button class="btn small-btn danger" data-snap-do="delete" ${off}>${__("Delete")}</button></div></li>`;
 }
 
 const SNAP_KINDS = { postgres: "PostgreSQL", redis: "Redis" };
@@ -81,7 +81,7 @@ function snapBackupRow(b, off) {
   if (b.Broken) {
     return `<li class="snap" data-backup="${esc(b.ID)}"><div class="snap-text"><b>${__("Damaged backup")}</b> <small class="mono">${esc(b.ID)}</small>
       <div class="warn-text">${__("Its description cannot be read, or a file of it is missing.")}</div></div>
-      <button class="btn small-btn" data-backup-do="delete" ${off}>${__("Delete")}</button></li>`;
+      <button class="btn small-btn danger" data-backup-do="delete" ${off}>${__("Delete")}</button></li>`;
   }
   const what = [snapWhen(b.Created)];
   if (b.Kind === "postgres") what.push(__("Databases: {0}", b.Files.map((f) => f.Database).join(", ")));
@@ -90,7 +90,7 @@ function snapBackupRow(b, off) {
       <div><small>${esc(what.join(" · "))}</small></div></div>
     <div class="lab-row snap-do"><button class="btn small-btn" data-backup-do="how">${__("How to load it…")}</button>
       <button class="btn small-btn" data-backup-do="show">${__("Show in folder")}</button>
-      <button class="btn small-btn" data-backup-do="delete" ${off}>${__("Delete")}</button></div></li>`;
+      <button class="btn small-btn danger" data-backup-do="delete" ${off}>${__("Delete")}</button></div></li>`;
 }
 
 function snapHTML(v) {

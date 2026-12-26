@@ -441,6 +441,11 @@ var tr = map[string]string{
 	"The service's own security refuses the change: let POST requests to /actuator/loggers through in its Spring Security settings": "Değişikliği servisin kendi güvenliği reddediyor: Spring Security ayarında /actuator/loggers adresine POST isteklerine izin ver",
 	"The service answered HTTP %d": "Servis HTTP %d yanıtı verdi",
 	"%s has no container":          "%s servisinin konteyneri yok",
+	"Rıhtım cannot add Actuator to the way this service starts. Add it to the project instead":     "Rıhtım bu servisin başlatılma biçimine Actuator ekleyemiyor. Bunun yerine projeye ekle",
+	"Actuator could not be downloaded from Maven Central: %s":                                      "Actuator Maven Central'dan indirilemedi: %s",
+	"%s has a new image: the Actuator Rıhtım added is left out. Its Spring tab adds it again":      "%s servisinin imajı değişti: Rıhtım'ın eklediği Actuator bırakıldı. Spring sekmesinden yeniden eklenebilir",
+	"%s did not start with the added Actuator: it goes back to how it was":                         "%s eklenen Actuator ile açılmadı: eski hâline dönüyor",
+	"%s did not start with the added Actuator, and is back to how it was. Its last log lines:\n%s": "%s eklenen Actuator ile açılmadı ve eski hâline döndü. Son log satırları:\n%s",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most
@@ -454,6 +459,8 @@ var taskPatterns = []taskPattern{
 	{regexp.MustCompile(`^Turn off (.+)$`), "Kapat: $1"},
 	{regexp.MustCompile(`^Replace the realms of (.+)$`), "Realm'leri değiştir: $1"},
 	{regexp.MustCompile(`^Apply (.+)'s environment$`), "Ortamı uygula: $1"},
+	{regexp.MustCompile(`^Add an Actuator to (.+)$`), "Actuator ekle: $1"},
+	{regexp.MustCompile(`^Take the added Actuator from (.+)$`), "Eklenen Actuator'ı çıkar: $1"},
 	{regexp.MustCompile(`^Reset (.+) \(backed up, data deleted\)$`), "Sıfırla: $1 (yedeklendi, veriler silindi)"},
 	{regexp.MustCompile(`^Reset (.+) \(data deleted\)$`), "Sıfırla: $1 (veriler silindi)"},
 	{regexp.MustCompile(`^Update (.+) from (.+)$`), "Güncelle: $1 ($2 üzerinden)"},

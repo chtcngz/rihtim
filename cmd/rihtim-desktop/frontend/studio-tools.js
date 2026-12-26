@@ -271,7 +271,7 @@ async function openStudioTools(parent,scope,tab,selected,done) {
         <button class="btn" data-collect title="${__("Keeps the method, host and path; not the query, headers or body")}">${__("Save to collection")}</button></div>
       <p class="mono" data-status-line></p><pre data-output></pre><h3>${__("Collection")}</h3>
       ${saved.map((s,i)=>`<div class="row"><button class="btn mono" data-item="${i}">${esc(s.Method+" "+s.Host+s.Path)}</button>
-       <button class="btn ghost" data-delete="${i}">${__("Remove")}</button></div>`).join("")||`<p class="studio-hint">${__("Requests you save are listed here, on this device.")}</p>`}`;
+       <button class="btn danger" data-delete="${i}">${__("Remove")}</button></div>`).join("")||`<p class="studio-hint">${__("Requests you save are listed here, on this device.")}</p>`}`;
     const headers=text=>{
       let v;
       try{v=JSON.parse(text.trim()||"{}");}catch{}
@@ -342,7 +342,7 @@ async function openStudioTools(parent,scope,tab,selected,done) {
       if(tab==="captures"){
         const events=JSON.parse(await api().StudioCaptures(scope,false));
         if(seq!==version)return;
-        main.innerHTML=`<div class="row"><button class="btn" data-refresh>${__("Refresh")}</button><button class="btn" data-wipe>${__("Clear captures")}</button></div>`+(events.length?"":`<p class="studio-hint">${__("No request in the last five minutes.")}</p>`)+events.map((e,i)=>`<details>
+        main.innerHTML=`<div class="row"><button class="btn" data-refresh>${__("Refresh")}</button><button class="btn danger" data-wipe>${__("Clear captures")}</button></div>`+(events.length?"":`<p class="studio-hint">${__("No request in the last five minutes.")}</p>`)+events.map((e,i)=>`<details>
           <summary><span class="mono">${esc(new Date(e.at).toLocaleTimeString())}</span> <b>${esc(e.method+" "+e.path)}</b><span class="tag">${esc(e.status)}</span><span class="dim">${esc(e.route)}</span></summary>
           <div class="row"><button class="btn" data-edit="${i}">${__("Edit request")}</button></div>
           <pre data-event></pre>${JsonView.is(e.body)?`<h4>${__("Body")}</h4><pre data-event-body></pre>`:""}</details>`).join("");

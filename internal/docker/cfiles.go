@@ -537,6 +537,19 @@ func ReadHead(ctx context.Context, id, p string, max int64) ([]byte, error) {
 	return b.Bytes(), err
 }
 
+// CopyFile writes a file of container id to w. The container need not run.
+func CopyFile(ctx context.Context, id, p string, w io.Writer) error {
+	e, err := newEngine(ctx)
+	if err != nil {
+		return err
+	}
+	if p, _, err = e.resolve(ctx, id, CPath(p)); err != nil {
+		return err
+	}
+	_, err = e.fileHeader(ctx, id, p, w, 0)
+	return err
+}
+
 func (e *engine) readFile(ctx context.Context, id, p string, max int64) (CFile, error) {
 	p, st, err := e.resolve(ctx, id, CPath(p))
 	if err != nil {
