@@ -119,8 +119,53 @@ func TestUnresolvedFromFiles(t *testing.T) {
 	}
 }
 
+// docker compose 2.35 to 2.40 takes --no-env-resolution and leaves the env files out of its answer
+// all the same: only 5.0 and newer are asked with it.
+func TestComposeKeepsEnvFilesFromVersion5(t *testing.T) {
+	key, v := composeVersionOK.key, composeVersionOK.v
+	defer func() { composeVersionOK.key, composeVersionOK.v = key, v }()
+	for version, want := range map[string]bool{
+		"2.27.0": false, "2.35.1": false, "2.40.3": false, "2.40.3-desktop.1": false,
+		"5.0.0": true, "5.0.0-desktop.1": true, "5.8.1": true,
+	} {
+		composeVersionOK.key, composeVersionOK.v = composeVersionKey(), version
+		if got := composeKeepsEnvFiles(context.Background()); got != want {
+			t.Errorf("docker compose %s: %v, want %v", version, got, want)
+		}
+	}
+}
+
+// Whatever docker compose is installed, a service has its env files and each variable the file it
+// is written in.
+func TestEnvFilesAreReadWithThisCompose(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root := t.TempDir()
+	writeFiles(t, root, legacyEnvProject)
+	ForgetModel()
+	defer ForgetModel()
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range c.Services {
+		if s.Name != "api" {
+			continue
+		}
+		if want := []string{"./base/common.env", "./envs/api.env", "./envs/dev.env"}; !reflect.DeepEqual(s.EnvFiles, want) {
+			t.Errorf("api's env files: %v, want %v", s.EnvFiles, want)
+		}
+		if s.EnvSources["API"] != "./envs/api.env" || s.EnvSources["OWN"] != "./compose.yaml" {
+			t.Errorf("api's variables come from %v", s.EnvSources)
+		}
+		return
+	}
+	t.Fatal("no service api")
+}
+
 // With a docker compose that has --no-env-resolution, the workspace reads the same without it
-// (as on docker compose 2.24.4 to 2.34): same env files, values and sources.
+// (as on docker compose 2.27 to 2.40): same env files, values and sources.
 func TestComposeWithoutEnvResolutionReadsTheSame(t *testing.T) {
 	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
 		t.Skip("docker compose is not installed")
@@ -128,7 +173,7 @@ func TestComposeWithoutEnvResolutionReadsTheSame(t *testing.T) {
 	saved := composeKeepsEnvFiles
 	defer func() { composeKeepsEnvFiles = saved; ForgetModel() }()
 	if !saved(context.Background()) {
-		t.Skip("this docker compose has no --no-env-resolution to compare with")
+		t.Skip("this docker compose does not tell the env files: nothing to compare with")
 	}
 
 	legacy := t.TempDir()

@@ -386,8 +386,8 @@ func runComposeModel(c *Config, sc scan) (*composeModel, []string, error) {
 			return nil, nil, err
 		}
 	} else {
-		// docker compose before 2.35 has no --no-env-resolution: the env files and the inline
-		// environment are read from the compose files themselves.
+		// docker compose before 5.0 does not tell the env files: they and the inline environment
+		// are read from the compose files themselves.
 		m.Unresolved = unresolvedFromFiles(sc, mapOf(m.Resolved["services"]), composeLookup(c))
 	}
 
