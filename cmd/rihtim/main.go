@@ -47,7 +47,7 @@ Workspaces
                            an older workspace, whose rihtim.yaml defines the services itself:
                            rihtim.yaml names the compose files instead (kept: the project name,
                            the services off, the builds' checkouts; the old file is rihtim.yaml.bak)
-  export zip <file.zip> [--with-env]
+  export zip <file.zip> [--with-env] [--leave-out <id>] [--keep <id>]
                            the workspace with every file it uses, for another machine (import it)
   export compose <folder>  the workspace as a plain docker compose project, no rihtim needed
   workspaces [add <folder> | remove <folder or name>]

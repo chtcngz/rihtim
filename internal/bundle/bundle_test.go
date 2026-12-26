@@ -24,7 +24,7 @@ func TestZipRoundTrip(t *testing.T) {
 	write(".git/HEAD", "x")
 
 	zipPath := filepath.Join(t.TempDir(), "p.zip")
-	m, err := ExportZip(root, zipPath, "test", false)
+	m, _, err := ExportZip(root, zipPath, "test", ZipOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestZipRoundTrip(t *testing.T) {
 		t.Fatalf("keeping volumes must survive reopening the bundle: %+v %v", st, err)
 	}
 	example, _ := os.ReadFile(filepath.Join(target, ".env.example"))
-	if !strings.Contains(string(example), "DB_PASSWORD=\n") || !strings.Contains(string(example), "PORT=80") {
+	if !strings.Contains(string(example), "DB_PASSWORD=FILL_IN_DB_PASSWORD\n") || strings.Contains(string(example), "hunter2") || !strings.Contains(string(example), "PORT=80") {
 		t.Errorf(".env.example: %s", example)
 	}
 	if _, err := Extract(zipPath, target, false); err == nil {
