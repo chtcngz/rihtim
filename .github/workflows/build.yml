@@ -123,6 +123,20 @@ jobs:
           go run ./tools/dataccimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
+      # The Windows installer, of the same two files as the zip. Inno Setup comes with the runner.
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          # The version resource takes numbers only: a build that is no release has 0.0.0.
+          $version = if ($env:VERSION -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '0.0.0' }
+          & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist" "/DOutput=$PWD\setup" installer\windows\rihtim.iss
+          exit $LASTEXITCODE
+      - name: Install, update and uninstall with it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: installer/windows/test.ps1 -Setup setup/rihtim-windows-amd64-setup.exe
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
       # request only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4
@@ -130,6 +144,12 @@ jobs:
         with:
           name: rihtim-${{ matrix.name }}
           path: dist/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && (needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch')
+        with:
+          name: rihtim-windows-setup
+          path: setup/rihtim-windows-amd64-setup.exe
           retention-days: 14
 
   # Its own job, not one of the matrix: the release waits for all of that.
@@ -189,6 +209,10 @@ jobs:
         with:
           pattern: "*-amd64" # macOS (arm64) has its own job, below
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: rihtim-windows-setup
+          path: release
       # An artifact does not keep the executable bit.
       - name: Zip per platform
         run: |
@@ -205,7 +229,16 @@ jobs:
           TAG: ${{ needs.version.outputs.version }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: gh release create "$TAG" release/*.zip --repo "$REPO" --target "$SHA" --title "Rıhtım $TAG" --generate-notes
+        run: |
+          cat > notes.md <<'NOTES'
+          | | Windows |
+          |---|---|
+          | **Installer** | `rihtim-windows-amd64-setup.exe`: for your user only, no administrator rights, with a Start menu entry. Run a newer one to update. |
+          | **Portable** | `rihtim-windows-amd64.zip`: unzip and run `rihtim-desktop.exe`, nothing is installed. |
+
+          Linux and macOS: the zip of your system. The macOS one may be added a little later.
+          NOTES
+          gh release create "$TAG" release/*.exe release/*.zip --repo "$REPO" --target "$SHA" --title "Rıhtım $TAG" --notes-file notes.md --generate-notes
 
   # After the release, whenever the macOS build is done. --clobber: a re-run replaces its own file.
   release-macos:

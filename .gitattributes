@@ -10,3 +10,6 @@
 # Windows' own.
 *.cmd text eol=crlf
 *.png binary
+# Inno Setup reads UTF-8 by its byte order mark.
+*.iss text eol=crlf
+*.ps1 text eol=crlf
