@@ -52,6 +52,7 @@ Always build into `bin/`, which Git ignores. [`examples/`](examples) has workspa
 | `docs/guide.md` | User guide | |
 | `scripts/perf*` | Load tests ([README](scripts/perf/README.md)) | |
 | `installer/windows/` | Windows installer | `test.ps1` in the same folder, run by CI; `cmd/rihtim-desktop/installer_test.go` |
+| `third_party/go-webview2/` | The desktop window's WebView2 binding with our fixes ([README](third_party/go-webview2/README.md)), used through `go.work` | `*_test.go` in the same folder, on Windows |
 | `tools/` | Development and CI tools | `*_test.go` in the same folder |
 
 Logic belongs in `internal/`; keep `cmd/` thin.

@@ -56,6 +56,8 @@ go test -coverprofile=/tmp/c.out ./internal/stack && go tool cover -func=/tmp/c.
 
 # Windows'a özgü terminal kodu (ConPTY) Windows'ta da test edilir
 go test ./internal/hostterm
+# Pencerenin WebView2 katmanı (kendi düzeltmelerimizle, third_party/go-webview2): yalnızca Windows'ta
+go test github.com/wailsapp/go-webview2/pkg/edge
 
 # Yük testi (performansa dokunan değişikliklerde)
 ls scripts/perf-*   # her betiğin başındaki açıklamaya göre çalıştırılır

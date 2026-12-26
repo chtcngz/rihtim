@@ -1,0 +1,8 @@
+go 1.26.0
+
+use (
+	.
+	// The desktop app's WebView2 binding, with fixes of ours (its README). A replace in go.mod would do
+	// too, but "go install github.com/chtcngz/rihtim/cmd/rihtim@latest" refuses a module that has one.
+	./third_party/go-webview2
+)
