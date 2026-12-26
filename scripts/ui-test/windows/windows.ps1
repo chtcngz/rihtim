@@ -21,7 +21,11 @@ public class W {
   static string Cls(IntPtr h) { var s = new StringBuilder(200); GetClassNameW(h, s, 200); return s.ToString(); }
   static string Txt(IntPtr h) { var s = new StringBuilder(400); GetWindowTextW(h, s, 400); return s.ToString(); }
   public static IntPtr Find(string cls, bool visible) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Own.Contains(p) && Cls(h) == cls && (!visible || IsWindowVisible(h))) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
-  public static IntPtr Edit(IntPtr d) { IntPtr r = IntPtr.Zero; EnumChildWindows(d, (h, l) => { if (IsWindowVisible(h) && Cls(h) == "Edit") r = h; return true; }, IntPtr.Zero); return r; }
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int n);
+  // the file name's box: 1001 in a save dialog, 1148 in an open one; else the last box there is
+  public static IntPtr Edit(IntPtr d) { IntPtr r = IntPtr.Zero, best = IntPtr.Zero; EnumChildWindows(d, (h, l) => { if (IsWindowVisible(h) && Cls(h) == "Edit") { r = h; int id = GetDlgCtrlID(h); if (id == 1001 || id == 1148) best = h; } return true; }, IntPtr.Zero); return best != IntPtr.Zero ? best : r; }
+  public static string Edits(IntPtr d) { var s = ""; EnumChildWindows(d, (h, l) => { if (Cls(h) == "Edit") s += " " + GetDlgCtrlID(h) + (IsWindowVisible(h) ? "" : "-") + "=" + Text(h); return true; }, IntPtr.Zero); return s; }
   public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Own.Contains(p) && IsWindowVisible(h)) r.Add(p + "|" + Cls(h) + "|" + Txt(h)); return true; }, IntPtr.Zero); return r; }
 }
 "@
@@ -39,9 +43,9 @@ if ($do -in "choose", "cancel") {
       $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path)); $kept = 0
       foreach ($i in 1..30) { $e = [W]::Edit($d); if ($e -ne $zero -and [W]::Text($e) -eq $want) { if (++$kept -ge 3) { break } } else { $kept = 0; if ($e -ne $zero) { [void][W]::SendMessageW($e, 0x0C, $zero, $want) } }; Start-Sleep -m 250 }
     }
-    [void][W]::PostMessageW([W]::GetDlgItem($d, 1), 0xF5, $zero, $zero)
+    $edits = [W]::Edits($d); [void][W]::PostMessageW([W]::GetDlgItem($d, 1), 0xF5, $zero, $zero)
   }
-  foreach ($i in 1..25) { Start-Sleep -m 200; if ([W]::Find("#32770", $true) -eq $zero) { "closed"; exit 0 } }
+  foreach ($i in 1..25) { Start-Sleep -m 200; if ([W]::Find("#32770", $true) -eq $zero) { "closed$edits"; exit 0 } }
   "still open"; exit 4
 }
 $w = [W]::Find("wailsWindow", $false); if ($w -eq $zero) { "no window"; exit 2 }
@@ -51,5 +55,5 @@ switch ($do) {
   "restore" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF120, $zero) }
   "maximise" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF030, $zero) }
 }
-foreach ($i in 1..5) { Start-Sleep -m 1200; $w = [W]::Find("wailsWindow", $false); if ($do -ne "minimise" -or $w -eq $zero -or [W]::IsIconic($w)) { break } }
+foreach ($i in 1..5) { Start-Sleep -m 1200; $w = [W]::Find("wailsWindow", $false); if ($do -ne "minimise" -or $w -eq $zero -or [W]::IsIconic($w)) { break }; [void][W]::ShowWindowAsync($w, 6) }
 if ($w -eq $zero) { "gone" } else { "visible=$([W]::IsWindowVisible($w)) minimised=$([W]::IsIconic($w))" }
