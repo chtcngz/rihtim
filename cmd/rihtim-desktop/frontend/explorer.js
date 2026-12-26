@@ -395,6 +395,7 @@ function explorerHost() {
 // (internal/explorer/panelkeys.js) hands over the keys asked for, once the tool itself has not used them.
 
 // The keys that work anywhere in the app. Shift twice stays datacc's own search on PostgreSQL.
+// On the others datacc marks it as used where it searches with it (0.16.0 and later); an older one leaves it.
 function panelKeys(type) {
   const keys = KM.actions.filter((a) => a.scope === "global").flatMap((a) => kmKeys(a.id));
   return [...new Set(keys)].filter((k) => !(type === "postgres" && k === "Shift Shift"));
