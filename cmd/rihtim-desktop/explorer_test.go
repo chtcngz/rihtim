@@ -12,6 +12,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
+	"github.com/chtcngz/rihtim/internal/pull"
 )
 
 // outdated is an engine with a datacc older than its registry's.
@@ -22,9 +23,6 @@ func (outdated) ImageInfoAPI(context.Context, string) (docker.ImageInfo, error) 
 	return docker.ImageInfo{ID: "x", Version: "0.1.0", Digests: []string{"getccapps/datacc@sha256:old"}}, nil
 }
 func (outdated) RegistryDigest(context.Context, string) (string, error) { return "sha256:new", nil }
-func (outdated) ImagePull(context.Context, string, func(docker.PullProgress)) error {
-	return errors.New("no download")
-}
 
 // A datacc that updated itself says so, and that open panels stay; one that did not says where to.
 func TestTellDatacc(t *testing.T) {
@@ -50,7 +48,7 @@ func TestTellDatacc(t *testing.T) {
 	}
 }
 
-// A new datacc that cannot be downloaded is told in the window once, however often it is tried.
+// A datacc newer than the one the developer chose is told in the window once, however often it is looked for.
 func TestNewDataccIsTold(t *testing.T) {
 	var mu sync.Mutex
 	told := map[string]int{}
@@ -64,6 +62,15 @@ func TestNewDataccIsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.KeepDir = t.TempDir()
+	// Chosen, so that neither the version inside this build nor Docker Hub's newest matters.
+	for name, content := range map[string]string{"datacc.json": `{"version":"0.1.0","file":"datacc-x.tar.gz","chosen":true}`, "datacc-x.tar.gz": ""} {
+		if err := os.WriteFile(filepath.Join(m.KeepDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.Pulls.SetSettings(pull.Settings{Strict: true, Rules: []pull.Rule{{Source: "*", Targets: []string{"127.0.0.1:1"}}}}); err != nil {
+		t.Fatal(err)
+	}
 	a := &App{ctx: ctx, explorers: m}
 	done := make(chan struct{})
 	go func() { a.watchDatacc(ctx, m, time.Millisecond, time.Millisecond); close(done) }()
