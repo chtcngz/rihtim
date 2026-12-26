@@ -1,6 +1,7 @@
 {
   "comment": "Which source paths touch which test categories. First match in a repo wins; a file no rule knows runs everything. 'none' means nothing a window test could see.",
   "core": ["core"],
+  "needs": { "performance": "aside [data-view=\"performance\"]" },
   "categories": {
     "core": "Always runs: opens, services, log, gateway, datacc opens, no crash",
     "services": "Service pages: log, terminal, environment, image, files, YAML, stop/start/restart, watch",
@@ -15,10 +16,12 @@
     "http": "datacc API client",
     "standalone": "datacc-browser.exe and datacc-desktop.exe",
     "cli": "The rihtim command",
-    "layout": "Every screen with no, little and much data, narrow and wide"
+    "layout": "Every screen with no, little and much data, narrow and wide",
+    "performance": "Performance screen and tab: connections, queries, requests, query statistics"
   },
   "repos": {
     "rihtim": [
+      ["internal/perf/*_test.go", ["none"]], ["internal/perf/**", ["performance"]], ["cmd/rihtim-desktop/perf.go", ["performance"]], ["cmd/rihtim-desktop/frontend/perf.js", ["performance", "layout"]],
       ["**/*_test.go", ["none"]], ["cmd/rihtim-desktop/tests/**", ["none"]], ["**/testdata/**", ["none"]],
       ["**/*.md", ["none"]], ["docs/**", ["none"]], [".github/**", ["none"]], ["scripts/**", ["none"]],
       ["tools/dataccimage/**", ["datacc", "postgres", "redis", "kafka-nats", "http"]], ["tools/relayimage/**", ["tools"]], ["tools/testgate/**", ["none"]],

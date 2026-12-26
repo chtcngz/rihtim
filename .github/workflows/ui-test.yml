@@ -41,7 +41,9 @@ jobs:
           mkdir -p /etc/docker /etc/systemd/system/docker.service.d
           echo '{"registry-mirrors":["https://mirror.gcr.io"]}' >/etc/docker/daemon.json
           # Over TLS, as an engine in WSL is reached: without it WSL's relay drops the answers of docker exec.
-          C="$1"; mkdir -p "$C" /etc/docker/tls; cd /etc/docker/tls
+          C="$1"; # host.docker.internal is Windows, as the services that run in the IDE need
+          printf '#!/bin/sh\nexec /usr/bin/dockerd --host-gateway-ip "$(ip -4 route show default | cut -d" " -f3 | head -1)" "$@"\n' >/usr/local/bin/dockerd-ui; chmod +x /usr/local/bin/dockerd-ui
+          mkdir -p "$C" /etc/docker/tls; cd /etc/docker/tls
           openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=ui-test-ca -keyout ca-key.pem -out ca.pem 2>/dev/null
           for n in server client; do
             openssl req -newkey rsa:2048 -nodes -subj /CN=$n -keyout $n-key.pem -out $n.csr 2>/dev/null
@@ -50,7 +52,7 @@ jobs:
           done
           cp ca.pem "$C/ca.pem"; cp client-cert.pem "$C/cert.pem"; cp client-key.pem "$C/key.pem"
           curl -fsSL https://get.docker.com | sh >/tmp/docker.log 2>&1 || { tail -20 /tmp/docker.log; exit 1; }
-          printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2376 --tlsverify --tlscacert /etc/docker/tls/ca.pem --tlscert /etc/docker/tls/server-cert.pem --tlskey /etc/docker/tls/server-key.pem --containerd=/run/containerd/containerd.sock\n' >/etc/systemd/system/docker.service.d/tcp.conf
+          printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/dockerd-ui -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2376 --tlsverify --tlscacert /etc/docker/tls/ca.pem --tlscert /etc/docker/tls/server-cert.pem --tlskey /etc/docker/tls/server-key.pem --containerd=/run/containerd/containerd.sock\n' >/etc/systemd/system/docker.service.d/tcp.conf
           '@.Replace("`r", '') | Set-Content -NoNewline -Encoding ascii "$env:RUNNER_TEMP\setup.sh"
           $d = $env:RUNNER_TEMP.Substring(0,1).ToLower() + $env:RUNNER_TEMP.Substring(2).Replace('\', '/')
           wsl -d Ubuntu-24.04 -u root -- bash "/mnt/$d/setup.sh" "/mnt/$d/certs"; if ($LASTEXITCODE) { exit 1 }
@@ -62,6 +64,7 @@ jobs:
           foreach ($i in 1..40) { Start-Sleep 3; docker version --format '{{.Server.Version}}' 2>$null; if (!$LASTEXITCODE) { break } }
           # A service that runs in the IDE (here: a test's own server) is reached from the containers.
           New-NetFirewallRule -DisplayName ui-test -Direction Inbound -Action Allow -Protocol TCP -LocalPort 18099 | Out-Null
+          docker run --rm --add-host w:host-gateway busybox:1.37.0 grep w /etc/hosts
           docker compose version; docker run --rm busybox:1.37.0 true; if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force "$env:APPDATA\rihtim" | Out-Null
           @{activeId='wsl'; contexts=@(@{id='wsl'; name='Ubuntu Docker Engine'; host='tcp+tls://127.0.0.1:2376'; type='tcp+tls'; environment='local'; tlsCAPath="$c\ca.pem"; tlsCertPath="$c\cert.pem"; tlsKeyPath="$c\key.pem"; tlsVerify=$true})} | ConvertTo-Json -Depth 5 | Set-Content "$env:APPDATA\rihtim\contexts.json"
@@ -82,6 +85,8 @@ jobs:
         if: always()
         shell: bash
         run: |
+          echo 'files saved elsewhere:'; find ~/Documents ~/Desktop ~/Downloads ~/Music "$PWD" -maxdepth 2 -newer ui-test.exe -type f 2>/dev/null | head -20 || true
+          (cd "$RUNNER_TEMP/ui/project" && docker compose config --no-env-resolution --format json --no-consistency | grep -n -A4 env_file) || echo 'no env_file in compose config'
           { echo '```'; cat result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY" || true
           mkdir -p report; cp result.txt "$RUNNER_TEMP"/ui/out/{report.html,results.json} report/ || true; cp "$RUNNER_TEMP"/ui/out/shots/FAIL-* report/ || true
       - uses: actions/upload-artifact@v4

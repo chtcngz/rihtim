@@ -20,3 +20,7 @@ test("every category a rule names exists", () => {
   for (const rules of Object.values(map.repos)) for (const [g, cs] of rules) for (const c of cs) assert.ok(c === "none" || map.categories[c], `${g}: ${c}`);
 });
 test("Windows paths are understood", () => assert.ok(impact("rihtim", ["internal\\snapshot\\a.go"]).why.workspace));
+test("the performance screen's own files run its tests, and it is skipped only by a menu entry that can exist", () => {
+  assert.deepEqual(impact("rihtim", ["internal/perf/read.go"]).categories, ["core", "performance"]);
+  for (const [c, q] of Object.entries(map.needs)) { assert.ok(map.categories[c], c); assert.match(q, /^aside \[data-view="[a-z]+"\]$/); }
+});

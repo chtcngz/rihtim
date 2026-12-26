@@ -33,6 +33,8 @@ const up = async () => { S.browser = null; if (S.pid && !S.alive()) S.pid = null
 await up();
 for (const s of list) {
   const t = Date.now(); let ok = true, note = "";
+  // A category whose screen this version does not have yet says so, instead of failing.
+  if (map.needs?.[s.category] && S.alive() && !await S.p.locator(map.needs[s.category]).count()) { res.push({ category: s.category, name: s.name, ok: false, skip: true, note: "this version has no such screen", ms: 0 }); console.log(`SKIP  ${s.category} · ${s.name}  — this version has no such screen`); continue; }
   S.errs.length = 0;
   try {
     if (!S.pid || !S.alive()) await up();

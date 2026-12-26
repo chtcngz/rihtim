@@ -16,6 +16,9 @@ public class W {
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr w, StringBuilder l);
+  // put in as if typed: the dialog hears of a change by the keyboard, and may not of a text that was set
+  [DllImport("user32.dll", EntryPoint="SendMessageW")] static extern IntPtr Send(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void Type(IntPtr h, string t) { Send(h, 0xB1, IntPtr.Zero, (IntPtr)(-1)); SendMessageW(h, 0xC2, (IntPtr)1, t); Send(h, 0xB9, (IntPtr)1, IntPtr.Zero); }
   public static string Text(IntPtr h) { var s = new StringBuilder(1000); GetText(h, 0x0D, (IntPtr)1000, s); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   static string Cls(IntPtr h) { var s = new StringBuilder(200); GetClassNameW(h, s, 200); return s.ToString(); }
@@ -41,7 +44,7 @@ if ($do -in "choose", "cancel") {
   else {
     if ($path) { # a dialog still being filled puts its own name back: written until it stays
       $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path)); $kept = 0
-      foreach ($i in 1..30) { $e = [W]::Edit($d); if ($e -ne $zero -and [W]::Text($e) -eq $want) { if (++$kept -ge 3) { break } } else { $kept = 0; if ($e -ne $zero) { [void][W]::SendMessageW($e, 0x0C, $zero, $want) } }; Start-Sleep -m 250 }
+      foreach ($i in 1..30) { $e = [W]::Edit($d); if ($e -ne $zero -and [W]::Text($e) -eq $want) { if (++$kept -ge 3) { break } } else { $kept = 0; if ($e -ne $zero) { [W]::Type($e, $want) } }; Start-Sleep -m 250 }
     }
     $edits = [W]::Edits($d); [void][W]::PostMessageW([W]::GetDlgItem($d, 1), 0xF5, $zero, $zero)
   }
