@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -279,6 +280,16 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 				m[p.Key] = p.Value
 			}
 			svc["environment"] = m
+		}
+		if add := actuator(c, st, s); add != nil {
+			env, _ := svc["environment"].(map[string]string)
+			if env == nil {
+				env = map[string]string{}
+			}
+			maps.Copy(env, add.Env)
+			list, _ := svc["volumes"].([]any)
+			svc["volumes"] = append(list, actuatorMount(c, s))
+			svc["environment"], svc["entrypoint"], svc["command"] = env, add.Command[:1], add.Command[1:]
 		}
 		svc["extra_hosts"] = withHostGateway(svc["extra_hosts"])
 		if dropped := dropDisabledDependencies(svc, enabled); len(dropped) > 0 {

@@ -2384,6 +2384,8 @@ textarea { border-radius: 11px; }
 .sp-empty ul { margin: 0 0 18px; padding-left: 18px; line-height: 1.7; }
 .sp-empty .acts, .sp-login { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sp-empty .acts { margin-top: 16px; }
+.sp-empty details { margin-top: 20px; color: var(--muted); }
+.sp-empty summary { cursor: pointer; }
 .sp-code { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 .sp-code pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: calc(12px * var(--fs))/1.5 var(--mono); }
 .sp-pop { position: fixed; z-index: 90; width: min(390px, calc(100vw - 16px)); padding: 14px 16px; border: 1px solid var(--border-hi); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-lg); }

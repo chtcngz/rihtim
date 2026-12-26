@@ -171,7 +171,7 @@ function spReady(a) {
   <div class="sp-find"><h3>${__("Packages and classes")}</h3><span class="spacer"></span><input type="search" id="sp-query" value="${esc(a.query)}" placeholder="${esc(__("Find a package or class ({0})", v.loggers.length))}"></div>
   ${rows.join("") || `<p class="dim">${__("Nothing with this name. A class appears here once it wrote or was asked to write a log line.")}</p>`}
   ${all.length > shown.length ? `<p class="dim">${__("{0} more: write more of the name", all.length - shown.length)}</p>` : ""}
-  <div class="sp-foot">${a.app.version ? `<span class="dim">Spring Boot ${esc(a.app.version)}</span>` : ""}<span class="spacer"></span>${v.opened && a.app.where === "container" ? `<span class="dim">${__("Rıhtım opened these to itself.")}</span> <button class="link" data-sp="shut" title="${__("The container is made again without them")}">${__("Close again")}</button>` : ""}</div>`;
+  <div class="sp-foot">${a.app.version ? `<span class="dim">Spring Boot ${esc(a.app.version)}</span>` : ""}<span class="spacer"></span>${v.added ? `<span class="dim">${__("Rıhtım added Actuator to the container.")}</span> <button class="link" data-sp="take" title="${__("The container is made again without them")}">${__("Take it away")}</button>` : v.opened && a.app.where === "container" ? `<span class="dim">${__("Rıhtım opened these to itself.")}</span> <button class="link" data-sp="shut" title="${__("The container is made again without them")}">${__("Close again")}</button>` : ""}</div>`;
 }
 
 // --- what keeps the levels from being read -----------------------------------------------------------
@@ -205,7 +205,15 @@ function spLoginForm() {
     <form class="sp-login" id="sp-login"><input type="text" name="user" placeholder="${__("User name")}" autocomplete="off" spellcheck="false"><input type="password" name="password" placeholder="${__("Password")}" autocomplete="off"><button class="btn primary">${__("Sign in")}</button></form>`);
 }
 
-function spMissing() {
+function spMissing(s, a) {
+  const v = a.view;
+  if (v.added) return spEmpty(__("The added Actuator does not answer"), `<p>${__("The container was made with it, but no Actuator answers. Its log may tell why.")}</p><div class="acts">${spAgain()}<button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take it away")}</button></div>`);
+  if (v.canAdd) return spEmpty(__("This service has no Actuator"), `<p>${__("Spring Boot changes its log levels through its Actuator library. Rıhtım can add it to the container, without a change in your project:")}</p>
+    <ul><li>${__("The library of the same Spring Boot version is taken from this computer's Maven folder, else from Maven Central.")}</li>
+    <li>${__("The container is made again once, and starts with it. If it does not start, it goes back to how it was.")}</li>
+    <li>${__("No port is published and no route leads there. With a new image you add it again.")}</li></ul>
+    <div class="acts"><button class="btn primary" data-sp="add" ${busy(s.name) ? "disabled" : ""}>${__("Add and restart {0}", esc(s.name))}</button></div>
+    <details><summary>${__("Add it to the project instead")}</summary><h3>${"Maven"}</h3>${spCode(SP_MAVEN)}<h3>${"Gradle"}</h3>${spCode(SP_GRADLE)}</details>`);
   return spEmpty(__("No Actuator found"), `<p>${__("Spring Boot changes its log levels through its Actuator library, and this service does not seem to have it. Add it to the project, then build the service again:")}</p>
     <h3>${"Maven"}</h3>${spCode(SP_MAVEN)}<h3>${"Gradle"}</h3>${spCode(SP_GRADLE)}<div class="acts">${spAgain()}</div>`);
 }
@@ -217,11 +225,11 @@ function spHTML(s, a) {
   if (!v) return loadingNote(__("Reading the log levels…"));
   if (v.state === "ready") return spReady(a);
   if (spWaiting(a)) return loadingNote(__("Waiting for the service to start…"));
-  if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its log levels can be read and changed while it runs.")}</p>`);
+  if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its log levels can be read and changed while it runs.")}</p>${v.added ? `<div class="acts"><button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take the added Actuator away")}</button></div>` : ""}`);
   if (v.state === "starting") return loadingNote(__("Waiting for the service to start…"));
   if (v.state === "closed") return spClosed(s, a);
   if (v.state === "login") return spLoginForm();
-  return spMissing();
+  return spMissing(s, a);
 }
 
 // --- changing ----------------------------------------------------------------------------------------
@@ -237,9 +245,9 @@ async function spChange(name, fn, ...args) {
   if (SP.root === root) spPaint(name);
 }
 
-async function spOpen(name, open) {
+async function spOpen(name, open, fn = "SpringOpen") {
   const a = spOf(name);
-  if (await task("SpringOpen", SP.root, name, open) && open) {
+  if (await task(fn, SP.root, name, open) && open) {
     a.wait = Date.now() + 180000;
     spPaint(name);
   }
@@ -332,7 +340,8 @@ document.addEventListener("click", async (ev) => {
     Object.assign(a, { view: null, error: "" });
     spLook(name);
     spPaint(name);
-  } else if (d.sp === "open" || d.sp === "shut") await spOpen(name, d.sp === "open");
+  } else if (d.sp === "add" || d.sp === "take") await spOpen(name, d.sp === "add", "SpringAdd");
+  else if (d.sp === "open" || d.sp === "shut") await spOpen(name, d.sp === "open");
   else if (d.sp === "tab") {
     spPopClose();
     $('#main .tabs [data-tab="spring"]')?.click();
