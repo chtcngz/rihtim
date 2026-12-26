@@ -114,6 +114,20 @@ test("Shift twice goes over, but not on PostgreSQL, where datacc searches with i
   assert.ok(!app.panelKeys("postgres").includes("Shift Shift"));
 });
 
+test("Shift twice stays with a datacc that searches with it on Redis, Kafka and NATS too (0.16.0)", () => {
+  for (const type of ["redis", "kafka", "nats"]) {
+    const page = toolPage(), app = rihtim(type);
+    page.want(app.panelKeys(type));
+    page.sent.length = 0;
+    const shift = (at) => Object.assign(press("Shift", "ShiftLeft", "S"), { timeStamp: at });
+    // datacc's own listener marks the second press as used.
+    page.window.addEventListener("keydown", (ev) => { if (ev.timeStamp === 1200) ev.preventDefault(); });
+    page.key(shift(1000));
+    page.key(shift(1200));
+    assert.equal(page.sent.length, 0, type);
+  }
+});
+
 test("a changed keymap reaches the open panels", () => {
   const app = rihtim();
   app.KM.user["nav.services"] = ["Ctrl+J"];
