@@ -24,6 +24,7 @@ for (const c of cats) { const u = new URL(`./scenarios/${c}.mjs`, import.meta.ur
 if (why) for (const c of cats) console.log(`${c}: ${why[c].slice(0, 4).join(", ")}${why[c].length > 4 ? ` +${why[c].length - 4}` : ""}`);
 if (empty.length) console.log("no scenarios yet: " + empty.join(", "));
 if (a.list) { for (const s of list) console.log(`${s.category} · ${s.name}${s.known ? `  [known fault: ${s.known}]` : ""}`); process.exit(0); }
+for (const k of ["exe", "cli", "datacc-dir", "root"]) if (a[k]) a[k] = path.resolve(a[k]);
 if (!a.exe && !a.root) { console.error("--exe: a test build (node build.mjs <source> <out.exe>)"); process.exit(2); }
 
 const S = driver({ ...a, port: Number(a.port) || 9333 }), res = [], t0 = Date.now();

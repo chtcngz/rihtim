@@ -71,7 +71,7 @@ jobs:
         shell: bash
         run: |
           { echo '```'; cat result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY" || true
-          mkdir -p report; cp "$RUNNER_TEMP"/ui/out/{report.html,results.json} report/ || true; cp "$RUNNER_TEMP"/ui/out/shots/FAIL-* report/ || true
+          mkdir -p report; cp result.txt "$RUNNER_TEMP"/ui/out/{report.html,results.json} report/ || true; cp "$RUNNER_TEMP"/ui/out/shots/FAIL-* report/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: ui-test, path: report, retention-days: 14}

@@ -60,7 +60,7 @@ export function driver(o = {}) {
     await S.until("the workspace", () => S.p.evaluate(() => state.services?.length > 0));
   };
   S.alive = () => { try { process.kill(S.pid, 0); return true; } catch { return false; } };
-  S.quit = async () => { await S.browser?.close().catch(() => 0); if (S.pid && S.alive()) { process.kill(S.pid); await S.until("quit", () => !S.alive(), 10).catch(() => 0); } S.browser = S.p = S.f = S.pid = null; };
+  S.quit = async () => { await S.browser?.close().catch(() => 0); if (S.pid && S.alive()) { process.kill(S.pid); await S.until("quit", () => !S.alive(), 10).catch(() => 0); await S.until("the port is free", () => fetch(`http://127.0.0.1:${S.port}/json/version`).then(() => false, () => true), 15).catch(() => 0); } S.browser = S.p = S.f = S.pid = null; };
   S.crash = () => { const t = fs.readFileSync(at("out/app.log"), "utf8"), i = Math.max(t.lastIndexOf("[WebView2 Error]"), t.lastIndexOf("panic:")); return i < 0 ? "" : t.slice(i).split("\n").filter((l) => /Error|panic|\d: /.test(l)).slice(0, 4).map((l) => l.replace(/^\S+ \S+ /, "")).join(" < "); };
   S.windows = (what, file) => new Promise((r) => execFile("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(HERE, "windows/windows.ps1"), "-own", String(S.pid), "-do", what, ...(file ? ["-path", Buffer.from(file).toString("base64")] : [])], { windowsHide: true }, (e, a, b) => r((a + b).trim() + (e ? " exit " + e.code : ""))));
 
