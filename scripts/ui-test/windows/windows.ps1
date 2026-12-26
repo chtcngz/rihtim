@@ -1,0 +1,50 @@
+# Works the windows of one program (and of the browser processes it started), by process id, with
+# window messages: no mouse, no keyboard, nothing of the user's other programs is touched.
+param([uint32]$own, [string]$do, [string]$path = "")
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public class W {
+  public static HashSet<uint> Own = new HashSet<uint>();
+  public delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  static string Cls(IntPtr h) { var s = new StringBuilder(200); GetClassNameW(h, s, 200); return s.ToString(); }
+  static string Txt(IntPtr h) { var s = new StringBuilder(400); GetWindowTextW(h, s, 400); return s.ToString(); }
+  public static IntPtr Find(string cls, bool visible) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Own.Contains(p) && Cls(h) == cls && (!visible || IsWindowVisible(h))) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static IntPtr Edit(IntPtr d) { IntPtr r = IntPtr.Zero; EnumChildWindows(d, (h, l) => { if (IsWindowVisible(h) && Cls(h) == "Edit") r = h; return true; }, IntPtr.Zero); return r; }
+  public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Own.Contains(p) && IsWindowVisible(h)) r.Add(p + "|" + Cls(h) + "|" + Txt(h)); return true; }, IntPtr.Zero); return r; }
+}
+"@
+[void][W]::Own.Add($own); $all = Get-CimInstance Win32_Process
+do { $n = [W]::Own.Count; foreach ($x in $all) { if ([W]::Own.Contains([uint32]$x.ParentProcessId)) { [void][W]::Own.Add([uint32]$x.ProcessId) } } } while ([W]::Own.Count -gt $n)
+$zero = [IntPtr]::Zero
+if ($do -eq "list") { [W]::All(); exit 0 }
+if ($do -in "choose", "cancel") {
+  $d = $zero; foreach ($i in 1..40) { $d = [W]::Find("#32770", $true); if ($d -ne $zero) { break }; Start-Sleep -m 200 }
+  if ($d -eq $zero) { "no dialog"; exit 2 }
+  Start-Sleep -m 500
+  if ($do -eq "cancel") { [void][W]::PostMessageW($d, 0x111, [IntPtr]2, $zero) }
+  else {
+    if ($path) { [void][W]::SendMessageW([W]::Edit($d), 0x0C, $zero, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path))); Start-Sleep -m 400 }
+    [void][W]::PostMessageW([W]::GetDlgItem($d, 1), 0xF5, $zero, $zero)
+  }
+  foreach ($i in 1..25) { Start-Sleep -m 200; if ([W]::Find("#32770", $true) -eq $zero) { "closed"; exit 0 } }
+  "still open"; exit 4
+}
+$w = [W]::Find("wailsWindow", $false); if ($w -eq $zero) { "no window"; exit 2 }
+switch ($do) {
+  "close" { [void][W]::PostMessageW($w, 0x10, $zero, $zero) }
+  "minimise" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF020, $zero) }
+  "restore" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF120, $zero) }
+  "maximise" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF030, $zero) }
+}
+Start-Sleep -m 1800; $w = [W]::Find("wailsWindow", $false)
+if ($w -eq $zero) { "gone" } else { "visible=$([W]::IsWindowVisible($w)) minimised=$([W]::IsIconic($w))" }

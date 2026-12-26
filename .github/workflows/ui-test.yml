@@ -1,0 +1,76 @@
+# Works the real desktop app on Windows, with Docker Engine in WSL2, and says pass or fail by itself
+# (scripts/ui-test). By hand from the Actions tab, or when the tests change on their own branch.
+name: ui-test
+on:
+  workflow_dispatch:
+    inputs:
+      ref: {description: "Version or branch of Rıhtım to test", default: main}
+      categories: {description: "Categories, comma separated (empty: all)", default: ""}
+  push:
+    branches: [claude/project-thread-qh8p95]
+    paths: [scripts/ui-test/**, .github/workflows/ui-test.yml]
+permissions: {contents: read}
+concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
+env:
+  REF: ${{ inputs.ref || 'v0.49.0' }}
+  CATEGORIES: ${{ inputs.categories }}
+  COMPOSE_CONVERT_WINDOWS_PATHS: "1"
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.REF }}", path: src}
+      - uses: actions/setup-go@v5
+        with: {go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Docker Engine in WSL2
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = '1'
+          Stop-Service docker -Force -ErrorAction SilentlyContinue
+          wsl --update; wsl --set-default-version 2
+          wsl --install -d Ubuntu-24.04 --no-launch
+          @'
+          set -e
+          printf '[automount]\nroot=/\n[boot]\nsystemd=true\n' >/etc/wsl.conf
+          mkdir -p /etc/docker /etc/systemd/system/docker.service.d
+          echo '{"registry-mirrors":["https://mirror.gcr.io"]}' >/etc/docker/daemon.json
+          curl -fsSL https://get.docker.com | sh >/tmp/docker.log 2>&1 || { tail -20 /tmp/docker.log; exit 1; }
+          printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2375 --containerd=/run/containerd/containerd.sock\n' >/etc/systemd/system/docker.service.d/tcp.conf
+          '@.Replace("`r", '') | Set-Content -NoNewline -Encoding ascii "$env:RUNNER_TEMP\setup.sh"
+          $d = $env:RUNNER_TEMP.Substring(0,1).ToLower() + $env:RUNNER_TEMP.Substring(2).Replace('\', '/')
+          wsl -d Ubuntu-24.04 -u root -- bash "/mnt/$d/setup.sh"; if ($LASTEXITCODE) { exit 1 }
+          wsl --terminate Ubuntu-24.04
+          # WSL stops a distribution nobody uses: this keeps it.
+          Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','sleep','infinity' -WindowStyle Hidden
+          docker context create wsl --docker host=tcp://127.0.0.1:2375; docker context use wsl
+          foreach ($i in 1..40) { Start-Sleep 3; docker version --format '{{.Server.Version}}' 2>$null; if (!$LASTEXITCODE) { break } }
+          docker compose version; docker run --rm busybox:1.37.0 true; if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force "$env:APPDATA\rihtim" | Out-Null
+          '{"activeId":"wsl","contexts":[{"id":"wsl","name":"Ubuntu Docker Engine","host":"tcp://127.0.0.1:2375","type":"tcp","environment":"local"}]}' | Set-Content "$env:APPDATA\rihtim\contexts.json"
+      - name: The programs
+        shell: bash
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          (cd src && go run ./tools/relayimage && go run ./tools/dataccimage && go build -ldflags "-X main.version=$REF" -o ../rihtim.exe ./cmd/rihtim)
+          npm install --prefix scripts/ui-test --no-audit --no-fund
+          node scripts/ui-test/build.mjs src ui-test.exe
+          gh release download -R chtcngz/datacc -p '*.exe' -D datacc
+      - name: The tests
+        shell: bash
+        run: |
+          node scripts/ui-test/run.mjs --exe ui-test.exe --root "$RUNNER_TEMP/ui" --name rihtim-ui --cli "$PWD/rihtim.exe" --datacc-dir "$PWD/datacc" --keep ${CATEGORIES:+--category "$CATEGORIES"} | tee result.txt; exit "${PIPESTATUS[0]}"
+      - name: The result
+        if: always()
+        shell: bash
+        run: |
+          { echo '```'; cat result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY" || true
+          mkdir -p report; cp "$RUNNER_TEMP"/ui/out/{report.html,results.json} report/ || true; cp "$RUNNER_TEMP"/ui/out/shots/FAIL-* report/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: ui-test, path: report, retention-days: 14}

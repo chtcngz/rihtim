@@ -1,0 +1,56 @@
+{
+  "comment": "Which source paths touch which test categories. First match in a repo wins; a file no rule knows runs everything. 'none' means nothing a window test could see.",
+  "core": ["core"],
+  "categories": {
+    "core": "Always runs: opens, services, log, gateway, datacc opens, no crash",
+    "services": "Service pages: log, terminal, environment, image, files, YAML, stop/start/restart, watch",
+    "workspace": "Workspaces, configuration, gateway, IDE switch, import/export, snapshots, backups",
+    "docker": "Docker screens: containers, images, volumes, networks, builds, engine",
+    "tools": "Tools, Traefik Studio, chaos, extensions",
+    "settings": "App settings, language, themes, shortcuts, window, tray",
+    "datacc": "datacc inside Rihtim: update, versions, panels, password",
+    "postgres": "datacc PostgreSQL: grid, console, copy/paste, import/export",
+    "redis": "datacc Redis",
+    "kafka-nats": "datacc Kafka and NATS",
+    "http": "datacc API client",
+    "standalone": "datacc-browser.exe and datacc-desktop.exe",
+    "cli": "The rihtim command",
+    "layout": "Every screen with no, little and much data, narrow and wide"
+  },
+  "repos": {
+    "rihtim": [
+      ["**/*_test.go", ["none"]], ["cmd/rihtim-desktop/tests/**", ["none"]], ["**/testdata/**", ["none"]],
+      ["**/*.md", ["none"]], ["docs/**", ["none"]], [".github/**", ["none"]], ["scripts/**", ["none"]],
+      ["tools/dataccimage/**", ["datacc", "postgres", "redis", "kafka-nats", "http"]], ["tools/relayimage/**", ["tools"]], ["tools/testgate/**", ["none"]],
+      ["installer/**", ["none"]], ["cmd/relay/**", ["tools"]], ["cmd/rihtim/**", ["cli"]],
+      ["internal/explorer/redis*", ["datacc", "redis"]], ["internal/explorer/kafka*", ["datacc", "kafka-nats"]], ["internal/explorer/nats*", ["datacc", "kafka-nats"]],
+      ["internal/explorer/postgres*", ["datacc", "postgres"]], ["internal/explorer/relay*", ["tools", "datacc"]],
+      ["internal/explorer/**", ["datacc", "postgres", "redis", "kafka-nats", "http"]],
+      ["cmd/rihtim-desktop/explorer.go", ["datacc", "postgres"]], ["cmd/rihtim-desktop/nats.go", ["datacc", "kafka-nats"]], ["cmd/rihtim-desktop/frontend/explorer.js", ["datacc", "postgres", "layout"]], ["cmd/rihtim-desktop/frontend/panels.js", ["datacc", "layout"]], ["cmd/rihtim-desktop/pulls.go", ["datacc", "docker"]],
+      ["internal/plugins/**", ["tools"]], ["cmd/rihtim-desktop/plugins.go", ["tools"]], ["cmd/rihtim-desktop/studio*.go", ["tools"]], ["cmd/rihtim-desktop/lab.go", ["tools"]], ["cmd/rihtim-desktop/tools.go", ["tools"]],
+      ["internal/lab/**", ["tools"]], ["internal/fault/**", ["tools"]], ["internal/certgen/**", ["tools"]],
+      ["cmd/rihtim-desktop/frontend/{studio*,lab,tools,plugins}.js", ["tools", "layout"]],
+      ["internal/{snapshot,backup,bundle,importer,workspaces,generate,config,source}/**", ["workspace", "services", "cli"]],
+      ["cmd/rihtim-desktop/{snapshots,variant,switch,saved}.go", ["workspace"]], ["cmd/rihtim-desktop/frontend/{snapshots,bkrestore,variant,switch,impprogress}.js", ["workspace", "layout"]],
+      ["internal/{stack,run,state,port,files,pull}/**", ["services", "workspace", "cli"]], ["cmd/rihtim-desktop/{ops,files,watch,terminal,hostterm}.go", ["services", "workspace"]], ["internal/hostterm/**", ["services"]],
+      ["cmd/rihtim-desktop/frontend/{editor,edkeys,json-view,jsondialog,restart,terminal,hostterm,livetask,jobbar,confirm}.{js,css}", ["services", "workspace", "layout"]], ["cmd/rihtim-desktop/frontend/json-view.*", ["services", "layout"]],
+      ["internal/{docker,guardrails,host}/**", ["docker", "services"]], ["cmd/rihtim-desktop/{docker*,engine,cfiles,domains,search,host}.go", ["docker"]],
+      ["cmd/rihtim-desktop/frontend/{dk*,docker,engine,contexts,cfiles,registries,guardrails,health,pulls}.{js,css}", ["docker", "layout"]],
+      ["internal/{i18n,tray,desktop}/**", ["settings"]], ["cmd/rihtim-desktop/{tray*,window,startup}.go", ["settings"]],
+      ["cmd/rihtim-desktop/frontend/{settings,prefs,appearance,keymap,goto,titlebar,i18n*}.js", ["settings", "layout"]],
+      ["internal/audit/**", ["services"]]
+    ],
+    "datacc": [
+      ["**/*_test.go", ["none"]], ["**/*.test.*", ["none"]], ["web/tests/**", ["none"]], ["**/*.md", ["none"]], ["docs/**", ["none"]], [".github/**", ["none"]], ["perf/**", ["none"]],
+      ["cmd/app/**", ["standalone"]], ["internal/keep/**", ["standalone", "datacc"]], ["internal/api/keep.go", ["standalone", "datacc"]],
+      ["internal/db/**", ["postgres", "standalone"]], ["internal/xlsx/**", ["postgres"]], ["internal/api/export_writer.go", ["postgres"]],
+      ["internal/redis/**", ["redis"]], ["internal/api/redis*", ["redis"]], ["internal/kafka/**", ["kafka-nats"]], ["internal/protoschema/**", ["kafka-nats"]], ["internal/natsstudio/**", ["kafka-nats"]], ["internal/api/{kafka,nats}*", ["kafka-nats"]],
+      ["internal/httpclient/**", ["http"]], ["internal/api/http_handlers.go", ["http"]], ["web/public/panels/{kafka,nats}/**", ["kafka-nats", "layout"]],
+      ["web/src/components/{Redis,Pem}*", ["redis", "layout"]], ["web/src/{redis,pubSub,slowLog,memoryTally}*", ["redis"]],
+      ["web/src/components/{Kafka,Nats}*", ["kafka-nats", "layout"]], ["web/src/{kafka,nats}*", ["kafka-nats"]], ["web/src/components/Http*", ["http", "layout"]], ["web/src/http*", ["http"]],
+      ["web/src/components/{ResultsGrid,SqlEditor,ConsolePane,SchemaExplorer,StructureDialog,CompareDialog,DiagramView,DdlViewer,ExplainPlan,ChartView,ImportDialog,CopyExportControls,ParametersModal,QuickDoc,LocalFilterPopover}.tsx", ["postgres", "layout"]],
+      ["web/src/{grid,sql,sort,row,result,pending,import,xlsx,copy,export,query,table,diagram}*", ["postgres"]],
+      ["web/src/components/{ConnectScreen,DataSourcesModal,TokenScreen}.tsx", ["datacc", "standalone", "layout"]]
+    ]
+  }
+}
