@@ -55,7 +55,7 @@ test("tinted accents follow the accent of the theme", () => {
 
 test("the tabs line up with the page head in a narrow window too", () => {
   const narrow = app.match(/\.head \{ padding: 14px (\d+)px 0; \}/)[1];
-  assert.match(app, new RegExp(`\\.tabs \\{[^}]*margin-inline: ${narrow}px; \\}`));
+  assert.match(app, new RegExp(`\\.tabs \\{[^}]*padding-inline: ${narrow}px; \\}`));
 });
 
 test("the terminals' cursor and selection have the accent of the dark theme", () => {

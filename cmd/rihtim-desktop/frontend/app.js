@@ -750,13 +750,14 @@ function renderService(main) {
   const s = svc(state.selected);
   if (!s) { state.view = "welcome"; return render(); }
   const tabs = serviceTabs(s);
-  if (!tabs.some((t) => t[0] === state.tab)) state.tab = tabs[0][0];
+  if (!tabs.some((t) => t[0] === state.tab && !t[2])) state.tab = tabs[0][0];
   main.innerHTML = `${serviceHeader(s)}
     <div class="tabs">${tabButtons(tabs)}</div>
     <div class="body" id="tab-body"></div>`;
   renderTab();
 }
 
+// [key, name, why it cannot be opened now (else nothing)]
 function serviceTabs(s) {
   const tabs = [["logs", __("Logs")]];
   if (!s.generated) tabs.push(["env", __("Environment")], ["switch", __("Switch")], ["build", s.built ? __("Build") : __("Image")], ["files", __("Files")], ["yaml", "YAML"]);
@@ -764,16 +765,16 @@ function serviceTabs(s) {
     if (state.workspace && state.workspace.gatewayKind === "traefik") tabs.unshift(["traefik", "Traefik"]);
     tabs.push(["files", __("Files")], ["yaml", "YAML"]);
   } else tabs.push(["yaml", "YAML"]);
-  if (s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal")) {
-    const li = tabs.findIndex(([k]) => k === "logs");
-    tabs.splice(li + 1, 0, ["terminal", __("Terminal")]);
-  }
+  // Without a running container the Terminal keeps its place, faded, so the tabs after it do not move.
+  const on = s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal");
+  const li = tabs.findIndex(([k]) => k === "logs");
+  tabs.splice(li + 1, 0, on ? ["terminal", __("Terminal")] : ["terminal", __("Terminal"), __("Its container is not running")]);
   return tabs;
 }
 
 function tabButtons(tabs) {
   const own = typeof panelShown !== "function" || !panelShown();
-  return tabs.map(([k, l]) => `<button class="tab ${own && state.tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("") + (typeof panelTabs === "function" ? panelTabs() : "");
+  return tabs.map(([k, l, off]) => `<button class="tab ${own && state.tab === k ? "active" : ""}" data-tab="${k}" ${off ? `disabled title="${off}"` : ""}>${l}</button>`).join("") + (typeof panelTabs === "function" ? panelTabs() : "");
 }
 
 // Re-renders the header only: the tab below keeps its input and scroll.

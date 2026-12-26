@@ -753,7 +753,8 @@ function gtActions() {
   ];
   const s = svc(state.selected);
   if (s) {
-    for (const [tab, name] of serviceTabs(s)) {
+    for (const [tab, name, off] of serviceTabs(s)) {
+      if (off) continue;
       out.push({ label: `${s.label}: ${name}`, hint: __("the open service's tab"), run: () => { state.view = "service"; state.tab = tab; render(); } });
     }
   }

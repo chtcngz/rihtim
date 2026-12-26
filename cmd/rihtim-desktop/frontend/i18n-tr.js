@@ -313,6 +313,8 @@ const I18N_TR = {
   "({0}) {1} stopped for the restore and started again after it.": "({0}) geri yükleme için durdurulur ve ardından yeniden başlatılır.",
   "*.yml, !*.env": "*.yml, !*.env",
   "+{0} more": "+{0} daha",
+  "{0} more": "{0} tane daha",
+  "Its container is not running": "Konteyneri çalışmıyor",
   "+{0} more…": "+{0} daha…",
   ", and {0} more were left out in the last {1} s (only a sample is shown)": ", son {1} sn içinde {0} satır daha atlandı (yalnızca bir örnek gösteriliyor)",
   ", as Rıhtım writes it": ", Rıhtım'ın yazdığı gibi",

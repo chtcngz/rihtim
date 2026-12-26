@@ -454,7 +454,10 @@ function paintExplorer() {
   host.classList.toggle("hidden", !shown);
   XP.shown = !!shown;
   if (s) XP.active = s.id;
-  if (shown) morphHTML(host.querySelector(".xp-bar"), panelBar(shown));
+  if (shown) {
+    morphHTML(host.querySelector(".xp-bar"), panelBar(shown));
+    if (typeof watchTabs === "function") watchTabs(host);
+  }
   const body = host.querySelector(".xp-body");
   // The iframes of the sessions that are ready stay in place (hidden when another tab is shown), so
   // a tool keeps its state between tabs.

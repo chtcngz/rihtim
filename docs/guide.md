@@ -234,7 +234,7 @@ An archive next to the executable still works, where Docker and Rıhtım's folde
 
 ## Open panels
 
-datacc and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page.
+datacc and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page. In a narrow window the page's last tabs go into a menu (**4 more ▾**); the panel's tab stays in sight.
 
 - **Another service clicked:** its page is shown, and the panel goes on behind it. Go back to the first service and the panel is as you left it: the query you typed, the table you had open, the row you had scrolled to. A panel that is still opening when you go to another service opens behind it.
 - **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: PostgreSQL and Redis blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.

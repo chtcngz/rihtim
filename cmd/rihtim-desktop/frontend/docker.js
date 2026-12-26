@@ -981,6 +981,7 @@ function paintDetailModal(host) {
     ? `<div class="dk-logbox">${logToolbar(dk.log)}<div class="log ${dk.log.wrap ? "wrap" : ""}" id="dk-log"></div></div>`
     : detailTabHTML(d, c);
   host.innerHTML = `<div class="modal dk-modal dk-detail">${head}${body}</div>`;
+  if (typeof watchTabs === "function") watchTabs(host);
   if (d.tab === "logs") paintLog(dk.log);
 }
 
