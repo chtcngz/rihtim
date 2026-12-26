@@ -24,7 +24,7 @@ function host({ full = false, api = {} } = {}) {
     window: { addEventListener: (_, f) => heard.push(f) }, panelKeyMessage: () => false, panelKeyFrames: () => frames,
     api: () => api, toast: (...t) => toasts.push(t),
   });
-  vm.runInContext(cut("// The address of a datacc's page", "// NATS from its card") + "\nthis.panelAddress = panelAddress;", ctx);
+  vm.runInContext(cut("// The address of a datacc's page", "// A NATS at an address") + "\nthis.panelAddress = panelAddress;", ctx);
   const say = async (data, from = frames[0], origin = "http://127.0.0.1:5000") => { await heard[0]({ data, origin, source: from.contentWindow }); await new Promise(setImmediate); return from.got.pop(); };
   return { ctx, frames, kept, toasts, say };
 }

@@ -127,28 +127,7 @@ window.addEventListener("message", (event) => {
   if (s) XP_ASKED[type](event.data, s, (answer) => event.source.postMessage(answer, event.origin));
 });
 
-// NATS from its card, no container named: the workspace's only one, else the only one there is. Between
-// several nothing is guessed; with none, datacc's own form asks for an address.
-async function openNATS() {
-  const all = await api().NATSCandidates().catch(() => []) || [];
-  const own = all.filter((c) => c.workspace), few = own.length ? own : all;
-  if (few.length === 1) return openExplorer(few[0].id);
-  if (!all.length) return openNATSAddress();
-  const dialog = document.createElement("dialog");
-  dialog.className = "xp-kafka-settings xp-nats-pick";
-  dialog.setAttribute("aria-labelledby", "np-title");
-  dialog.innerHTML = `<form method="dialog"><header><h2 id="np-title">${__("Which NATS?")}</h2><p>${__("More than one NATS is running. Choose the one to open.")}</p></header>
-    <div class="kc-body np-list">${all.map((c, i) => `<button class="btn" value="${i}">${EXP_KINDS.nats.icon}${esc(c.name)}</button>`).join("")}</div>
-    <footer><button class="btn" value="address">${__("Another address…")}</button><button class="btn" value="">${__("Cancel")}</button></footer></form>`;
-  document.body.append(dialog);
-  dialog.onclose = () => {
-    const chosen = dialog.returnValue;
-    dialog.remove();
-    if (chosen === "address") openNATSAddress();
-    else if (chosen && all[chosen]) openExplorer(all[chosen].id);
-  };
-  dialog.showModal();
-}
+// A NATS at an address: one that is no container of this Docker.
 async function openNATSAddress() {
   let s;
   try { s = await api().OpenNATS(); } catch (e) { return toast(__("Could not open the UI"), String(e), "error"); }
@@ -511,11 +490,12 @@ function paintExplorer() {
 }
 
 document.addEventListener("click", (ev) => {
-  const el = ev.target.closest("[data-xp-external],[data-xp-external-nats],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
+  const el = ev.target.closest("[data-studio-open],[data-xp-external],[data-xp-external-nats],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
   if (!el) return;
   const d = el.dataset;
   ev.preventDefault();
   ev.stopPropagation();
+  if (d.studioOpen !== undefined) return openTrafficStudio();
   if (d.xpExternal !== undefined) return configureKafka("");
   if (d.xpExternalNats !== undefined) return openNATSAddress();
   if (d.xpOpen) {

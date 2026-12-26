@@ -692,6 +692,7 @@ function serviceHeader(s) {
         const dc = dockerContainerOf(s);
         if (dc && !panelOf(dc.id)) a.push(explorerButton(dc, "btn"));
       }
+      if (typeof studioButton === "function") a.push(studioButton(s));
       else a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
       a.push(`<div class="split-btn">
@@ -723,7 +724,7 @@ function serviceHeader(s) {
       }
       a.push(`<span class="spacer"></span><button class="btn danger" data-op="disable" ${isBusy ? "disabled" : ""} title="${__("Take it out of the stack: its container is removed")}">${IC.power}${__("Turn off")}</button>`);
     }
-  }
+  } else if (typeof studioButton === "function") a.push(studioButton(s));
   return `<div class="head">
     <div class="title-row">
       <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}

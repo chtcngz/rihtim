@@ -1938,8 +1938,6 @@ textarea.tl-pem-text { width: 100%; white-space: pre; overflow: auto; font: calc
 .xp-login { width: 360px; align-items: stretch; text-align: left; }
 /* Kafka connection: one label column; a choice shows the fields it needs. */
 .xp-kafka-settings { width: 600px; max-width: calc(100vw - 40px); max-height: 88vh; padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); overflow: hidden; }
-.np-list { display: grid; gap: 8px; }
-.np-list .btn { justify-content: flex-start; }
 .xp-kafka-settings::backdrop { background: rgba(5, 7, 10, .55); }
 .xp-kafka-settings form { display: flex; flex-direction: column; max-height: 88vh; }
 .xp-kafka-settings [hidden] { display: none; }

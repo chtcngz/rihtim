@@ -108,3 +108,16 @@ test("invalid, current and occupied extension ports stay disabled after a repain
   }
   assert.equal(ui.extCanMove(x, "8087"), true);
 });
+
+test("the page lists what can be installed, and nothing built in", () => {
+  const ui = extensions();
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  Object.assign(ui, { IC: {}, document: { activeElement: null } });
+  ui.state.view = "extensions";
+  ui.state.workspace = { gatewayKind: "traefik" };
+  ui.model.list = [{ id: "akhq", name: "AKHQ", version: "1", state: "available", description: "", needs: ["kafka"] }];
+  ui.paintExtensions(main);
+  assert.equal(main.innerHTML.match(/class="ext-card/g).length, 1);
+  assert.match(main.innerHTML, /AKHQ/);
+  assert.doesNotMatch(main.innerHTML, /Traefik Studio|NATS|Built/);
+});

@@ -199,7 +199,6 @@ What datacc does with each of them is in its own [README](https://github.com/cht
 - **Only read at first.** Changes are allowed in datacc's **Connection settings** (NATS: also with **Allow changes** on its screen), for that panel only.
 - **A broker that advertises only `localhost`** (the Kafka images' default) opens too: datacc reaches its container for that address. Another `localhost` port is another broker: the error says so, nothing is guessed.
 - **Elsewhere:** **Tools → Service UI Images → Connect to a Kafka by its address…** or **Connect to a NATS by its address…**. `host.docker.internal` is this computer. For Strimzi, use the external listener's bootstrap address with its CA; every advertised broker must be reachable from Docker. No kubeconfig is read.
-- **Extensions → NATS** opens the workspace's only NATS, or the only one running. Where several run, click the one you want.
 - **A NATS that uses JWTs** takes a `.creds` file. Rıhtım looks for one in the workspace's folder and, when none there is the server's, inside the workspace's containers (reading only). A file whose account the server's configuration names is used by itself; expired files and the system account's never are. The others are listed in datacc's form under **Credentials file**.
 - A NATS on a computer without Docker Desktop that listens on `127.0.0.1` outside Docker cannot be reached from datacc's container: let it listen on the Docker bridge's address too.
 - **Files** (snapshots, exports) are saved through the system's save dialog.
@@ -362,7 +361,7 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 
 ### Traefik Studio
 
-**Extensions → Traefik Studio → Open** shows the traffic of the workspace's Traefik gateway and manages extra routes on it. Routes, captures, traces and sending requests need the local Docker engine.
+**Open Traefik Studio** on the gateway's page (also in `Ctrl+K`) shows the traffic of the workspace's Traefik gateway and manages extra routes on it. Routes, captures, traces and sending requests need the local Docker engine.
 
 **Traffic.** Studio reads the gateway's JSON access log from its container output. Turn on **Routes & tools → Log requests** (or set `gateway.static.accessLog.format: json`, without `filePath`). It starts with the last 200 lines, reads on every 2 seconds and keeps 5,000 requests; percentiles, error rates and the map cover only those. Very heavy traffic and log rotation can leave gaps, and not every gap can be detected. Query strings are dropped. When a service does not answer in time, Traefik logs `504` as the origin status too: it is not an answer of the service. A request retried by the `retry` middleware is one row with its last attempt; the failed attempts are not shown, and Traefik's own retry count is not reliable (v3.6 logs `0`). **Keep paths on this device** stores the history unencrypted in the app's local storage.
 

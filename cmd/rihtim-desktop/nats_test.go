@@ -13,39 +13,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/chtcngz/rihtim/internal/audit"
-	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
 )
-
-func TestNATSCandidates(t *testing.T) {
-	got := natsCandidates([]docker.Container{
-		{Name: "old", State: "exited"},
-		{ID: "c1", Project: "dev", Name: "broker", Image: "nats:2", State: "running"},
-		{ID: "c2", Name: "inner", Image: "nats:2", State: "running"},
-		{ID: "c3", Name: "web", Image: "nginx", State: "running"},
-	}, "dev")
-	if len(got) != 2 || got[1] != (NATSCandidate{Name: "inner", ID: "c2"}) || got[0].Name != "dev / broker" || got[0].ID != "c1" || !got[0].Workspace {
-		t.Fatal(got)
-	}
-}
-
-// The panels run beside the service on an engine of this computer, so one of a remote engine is not offered.
-func TestNATSCandidatesOnlyOfThisComputer(t *testing.T) {
-	a, asked := engineApp(t, map[string]reply{"GET /containers/json": {200, `[{"Id":"c1","Names":["/bus"],"Image":"nats:2","State":"running"}]`}})
-	if got := a.NATSCandidates(); len(got) != 1 || got[0].ID != "c1" {
-		t.Fatal("this computer's engine over TCP", got, asked())
-	}
-	c, err := a.contexts.Upsert(docker.DockerContext{Name: "far", Host: "tcp://192.0.2.1:2375", Type: docker.ContextTCP})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.contexts.Switch(c.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.NATSCandidates(); got != nil {
-		t.Fatal("offered a server of a remote engine", got)
-	}
-}
 
 // What a page says of a change is written down only where it is a word.
 func TestNATSDone(t *testing.T) {

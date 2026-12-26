@@ -72,9 +72,9 @@ const driver = async () => {
       const r = await api().StudioSend(scope, {Method: "GET", Path: path});
       return r.Status === status && r.Body.includes(text);
     });
-    document.querySelector("[data-view=extensions]").click();
-    await wait("open button", () => document.querySelector("#open-studio:not(:disabled)"));
-    document.querySelector("#open-studio").click();
+    state.view = "service"; state.selected = state.services.find(s => s.gateway).name; render();
+    await wait("open button", () => document.querySelector("[data-studio-open]"));
+    document.querySelector("[data-studio-open]").click();
     const panel = document.querySelector("#traffic-studio");
     await wait("first read", () => panel.querySelector("[data-status]").textContent.includes("·"));
     panel.querySelector("[data-tools]").click();
