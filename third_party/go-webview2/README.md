@@ -10,7 +10,7 @@ The published one ends the program (`os.Exit(1)`) when WebView2 refuses any call
 
 In `pkg/edge/chromium*.go`: a call of the open window that WebView2 refuses is logged and left (`callFailed`): focus, size, zoom, background, scripts, messages, keys, permissions, requests, developer tools. What the window cannot open without (`errorCallback`) still ends the program. A refused focus is tried again for up to three seconds (`focus.go`), so the page has the keyboard once the dialog is gone. `Focus` before there is a WebView does nothing. The files are formatted with today's `gofmt`.
 
-Tests: `chromium_failed_test.go`, on Windows: `go test github.com/wailsapp/go-webview2/pkg/edge`.
+Tests: `chromium_failed_test.go`, and the published ones; `cookies_test.go` keeps to one thread now, without which it hung. They run on Windows: `go test github.com/wailsapp/go-webview2/pkg/edge`.
 
 ## Upgrading
 

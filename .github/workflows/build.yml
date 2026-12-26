@@ -84,7 +84,7 @@ jobs:
         with:
           go-version-file: go.mod
       # The second one: our copy of the desktop window's WebView2 binding (third_party).
-      - run: go test ./internal/hostterm github.com/wailsapp/go-webview2/pkg/edge
+      - run: go test -timeout 3m ./internal/hostterm github.com/wailsapp/go-webview2/pkg/edge
 
   binaries:
     needs: [test, test-windows, version]

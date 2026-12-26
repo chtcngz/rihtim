@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"runtime"
 	"testing"
 	"time"
 	"unsafe"
@@ -12,6 +13,15 @@ import (
 )
 
 func TestCookieManager(t *testing.T) {
+	// A WebView works on the thread it was made on, with that thread's COM and message loop. A subtest
+	// (t.Run) would be another goroutine, on another thread: the parts below are run in this one.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	part := func(name string, run func(t *testing.T)) {
+		t.Log(name)
+		run(t)
+	}
+
 	// Initialize COM
 	err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
 	if err != nil {
@@ -81,7 +91,7 @@ func TestCookieManager(t *testing.T) {
 	err = cookieManager.DeleteAllCookies()
 	require.NoError(t, err, "Should delete all cookies without error")
 
-	t.Run("Test Cookie Creation and Properties", func(t *testing.T) {
+	part("Test Cookie Creation and Properties", func(t *testing.T) {
 		// Create a new cookie
 		cookie, err := cookieManager.CreateCookie("testCookie", "testValue", "example.com", "/test")
 		require.NoError(t, err, "Should create cookie without error")
@@ -145,7 +155,7 @@ func TestCookieManager(t *testing.T) {
 		assert.Equal(t, int32(2), sameSite, "Cookie SameSite should be Lax")
 	})
 
-	t.Run("Test Cookie Management", func(t *testing.T) {
+	part("Test Cookie Management", func(t *testing.T) {
 		// Create and add a cookie
 		cookie, err := cookieManager.CreateCookie("managedCookie", "testValue", "example.com", "/test")
 		require.NoError(t, err, "Should create cookie without error")
