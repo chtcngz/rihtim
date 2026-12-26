@@ -90,7 +90,7 @@ Clicking any service opens:
 | **Files** | IDE-style project tree of every workspace file the service reads: its Compose file, `extends` base, `env_file`s, and bind mounts (`./imports/jasper/jasper.sh → /jasper.sh` and mounted folders). Edit text files with syntax highlighting and line numbers (`Ctrl+S`), swap binaries with **Replace…**, or add new files/mounts/env files with **＋**. Compose files are validated with `docker compose` before saving. Files outside the workspace are read-only. |
 | **YAML** | Edit the service's section in its Compose file and `rihtim.yaml` independently (validated before saving), side-by-side with the final merged Compose output. |
 | **Terminal** | Interactive TTY (`bash` or `sh`) directly inside the container. |
-| **Spring** *(Spring Boot services)* | Health, memory, requests and scheduled jobs; log levels changed while the service runs; its settings. See [Spring services](#spring-services). |
+| **Spring** *(Spring Boot services)* | Health, memory, requests and scheduled jobs; log levels changed while the service runs; its settings and threads. See [Spring services](#spring-services). |
 | **Traefik** *(gateway only)* | Inspect static config, dynamic files, labels, Rıhtım routes (live host vs. container target), all live Traefik routers/entrypoints (via dashboard port), and **Apply** to recreate the gateway after static config changes. |
 
 **A start that hangs:** when a service never gets ready, Docker Compose waits for it with no limit. **Stop** works during a start: it ends the start, then stops the stack. A service's page and the bar at the bottom also have a button that ends only the start. Rıhtım says which container it waits for, and ends the start by itself after 5 minutes in which nothing moves (no output, no new log line from that container; a container that keeps restarting does not count as moving), or after 30 minutes of waiting for the same container. A longer `start_period` in its healthcheck is respected. Pulls and builds have no limit. What runs is left running.
@@ -113,6 +113,8 @@ In **Log levels** you give a package or a class another log level, and turn the 
 - Spring hides the values until you choose **Show them and restart the service**. Passwords stay covered on the screen until you click **Show**. While this is on, other containers of the workspace could read the values too.
 - With Spring Cloud in the service, its own settings can also change while it runs (**Allow it and restart the service**, then **Apply now**). `@ConfigurationProperties` classes with setters and `@RefreshScope` beans take the new value; `@Value` fields, records and pool sizes only with a restart, and so do the settings of Spring itself. While this is on, other containers of the workspace could change settings too, and take the service over where its Spring Cloud is older than the fix of [CVE-2026-59284](https://spring.io/security/cve-2026-59284).
 - Both are offered only where the Actuator has a port of its own that the workspace leads nobody to. **Close again** takes back these too.
+
+**Threads** shows what each thread does now: working, waiting for a lock (and which thread holds it), sleeping, waiting for the network, or idle. Threads of a pool are together, and those that wait for a lock or run your own code come first, with the line they are at. A click shows a thread's calls. Threads that wait for each other for good are named at the top as a deadlock. **Read again** takes a new look; what stays at the same place is slow or stuck there.
 
 How it works:
 
