@@ -591,7 +591,7 @@ document.addEventListener("click", async (ev) => {
   const name = inPop ? SP.pop.name : state.selected;
   const btn = ev.target.closest("button");
   if (!btn) return;
-  const d = btn.dataset, a = spOf(name);
+  const d = { ...btn.dataset }, a = spOf(name);
   if (d.spLevel) {
     if (btn.getAttribute("aria-pressed") !== "true") await spChange(name, "SpringLevel", d.spName, d.spLevel);
   } else if (d.spUndo) await spChange(name, "SpringLevel", d.spUndo, "");

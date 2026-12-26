@@ -445,7 +445,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("click", (ev) => {
     const el = ev.target.closest("button");
     if (!el || el.disabled) return;
-    const d = el.dataset;
+    const d = { ...el.dataset };
     if (d.pmPick) PM.server = d.pmPick;
     if (d.pmTab) { PM.tab = d.pmTab; return pmPaint(); }
     if (d.pmSub) { PM.sub = d.pmSub; return pmPaint(); }

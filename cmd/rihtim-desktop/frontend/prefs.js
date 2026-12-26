@@ -309,7 +309,7 @@ function pfFindKey(ev) {
 document.addEventListener("click", (ev) => {
   const t = ev.target.closest && ev.target.closest("button");
   if (!t) return;
-  const d = t.dataset;
+  const d = { ...t.dataset };
   if (d.kmDlg) {
     ev.stopPropagation();
     if (d.kmDlg === "cancel") return pfClose();

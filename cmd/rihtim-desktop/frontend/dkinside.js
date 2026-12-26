@@ -106,7 +106,7 @@ function closeDebugTool(s) {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-in-top],[data-in-changes],[data-in-debug],[data-in-layers],[data-in-volume],[data-in-again]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.inTop) return openInside(__("Processes of {0}", d.name), () => api().DockerTop(d.inTop), topHTML);
   if (d.inChanges) return openInside(__("Changed files of {0}", d.name), () => api().DockerChanges(d.inChanges), changesHTML);
   if (d.inLayers) return openInside(__("Layers of {0}", d.inLayers.startsWith("sha256:") ? shortId(d.inLayers) : d.inLayers), () => api().DockerImageHistory(d.inLayers), layersHTML);

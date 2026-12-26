@@ -325,7 +325,7 @@ async function tlClick(ev) {
   if (state.view !== "tools") return;
   const b = ev.target.closest && ev.target.closest("[data-tl], [data-tl-tool], [data-tl-days]");
   if (!b || b.disabled) return;
-  const d = b.dataset;
+  const d = { ...b.dataset };
   if (d.tlTool) {
     TL.tool = d.tlTool;
     renderTools(document.getElementById("main"));

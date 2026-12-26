@@ -590,7 +590,7 @@ function liveTab(t) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-live-fold],[data-live-raw],[data-live-logs]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.liveFold) { LIVE.open[d.liveFold] = !d.openNow; return livePaint(); }
   if (d.liveRaw !== undefined) { LIVE.raw = d.liveRaw !== "1"; return livePaint(); }
   if (!svc(d.liveLogs)) return;

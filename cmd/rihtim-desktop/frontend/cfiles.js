@@ -374,7 +374,7 @@ document.addEventListener("click", async (ev) => {
   if (!f || !dk.modal || dk.modal.kind !== "files") return;
   const el = ev.target.closest("[data-cf-go],[data-cf-reload],[data-cf-edit],[data-cf-entry],[data-cf-sort],[data-cf-new],[data-cf-upload],[data-cf-down],[data-cf-rm],[data-cf-save],[data-cf-revert]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.cfGo) return cfGo(d.cfGo);
   if (d.cfReload !== undefined) return cfGo(f.dir || "/", f.sel);
   if (d.cfEdit !== undefined) {

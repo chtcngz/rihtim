@@ -238,7 +238,7 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-sr-account],[data-sr-add],[data-sr-login],[data-sr-logout],[data-sr-forget],[data-sr-tags],[data-sr-tag],[data-sr-pull],[data-sr-run],[data-sr-all]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.srAccount !== undefined) return dkMenu(el, accountMenuHTML());
   if (d.srAdd !== undefined) return openLogin("");
   if (d.srAll) { SR.all[d.srAll] = true; return paintSearch(); }

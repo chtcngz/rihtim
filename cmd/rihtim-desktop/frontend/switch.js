@@ -237,7 +237,7 @@ document.addEventListener("click", async (ev) => {
   if (!$("#sw")) return;
   const b = ev.target.closest("[data-sw], [data-sw-suggest], [data-sw-remove], [data-sw-copy]");
   if (!b) return;
-  const d = b.dataset, f = SW.draft;
+  const d = { ...b.dataset }, f = SW.draft;
   if (d.swSuggest !== undefined) { const e = f.env[+d.swSuggest]; e.value = e.suggest; return paintSwitch(); }
   if (d.swRemove !== undefined) { f.env.splice(+d.swRemove, 1); return paintSwitch(); }
   if (d.swCopy) {
