@@ -13,7 +13,7 @@ const fnOf = (name) => { const i = src.indexOf(`function ${name}(`); assert.ok(i
 function screen(lang, dk = {}) {
   const bar = {};
   const ctx = vm.createContext({
-    localStorage: { getItem: () => lang, setItem() {} }, window: { addEventListener() {}, runtime: { EventsOn() {} } }, document: { addEventListener() {} },
+    RIHTIM_SAVED: { language: lang }, window: { addEventListener() {}, runtime: { EventsOn() {} } }, document: { addEventListener() {} },
     IC: new Proxy({}, { get: (o, k) => `<i ${String(k)}>` }), $: (s) => (s === "#dk-toolbar" ? bar : null),
     esc: (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
     meter: (v, m) => `[${v}/${m}]`, bytes: (n) => `${n} B`, shortId: (s) => s.slice(0, 12), ago: (x) => `ago(${x})`,

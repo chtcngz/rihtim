@@ -50,6 +50,7 @@ type App struct {
 	// The workspace left for Docker's own view (CloseWorkspace): its services that go down are still told.
 	left     *stack.Stack
 	settings Settings
+	saving   sync.Mutex // one write of the settings file at a time (saveSettings)
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
 	nextID   int
@@ -90,7 +91,6 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.settings = loadSettings()
 	i18n.SetLang(startLanguage(a.settings.Language))
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
@@ -281,14 +281,13 @@ func (a *App) open(root string) error {
 	s.KeepVolumesOnStart = true
 	a.stack, a.left = s, nil
 	a.settings.Workspace, a.settings.DockerView = s.Root, false
-	settings := a.settings
 	a.mu.Unlock()
 	if changed {
 		a.closeBrokerPanels()
 		a.chaos.Close()
 		lab.CleanChaos(s.Store.Dir())
 	}
-	saveSettings(settings)
+	a.saveSettings()
 	_ = workspaces.Add("", s.Root, true)
 	windowTitle(a.ctx, "Rıhtım — "+s.Root)
 	a.trayWorkspace(s.Root)
@@ -425,10 +424,9 @@ func (a *App) SetAppearance(theme string) {
 	a.mu.Lock()
 	changed := a.settings.Theme != theme
 	a.settings.Theme = theme
-	settings := a.settings
 	a.mu.Unlock()
 	if changed {
-		saveSettings(settings)
+		a.saveSettings()
 	}
 	switch theme {
 	case "light":
@@ -440,6 +438,25 @@ func (a *App) SetAppearance(theme string) {
 	}
 }
 
+// SetTextSize keeps the text size and the code editors' zoom (appearance.js).
+func (a *App) SetTextSize(size, editorZoom int) {
+	a.mu.Lock()
+	changed := a.settings.TextSize != size || a.settings.EditorZoom != editorZoom
+	a.settings.TextSize, a.settings.EditorZoom = size, editorZoom
+	a.mu.Unlock()
+	if changed {
+		a.saveSettings()
+	}
+}
+
+// SetKeymap keeps the keys changed in the keymap (keymap.js), all of them.
+func (a *App) SetKeymap(keys map[string][]string) {
+	a.mu.Lock()
+	a.settings.Keymap = keys
+	a.mu.Unlock()
+	a.saveSettings()
+}
+
 // SetLanguage is the language picked in the window (App Settings › General, or the system's on the
 // first run): the tray's menu, the notifications and the dialogs follow it.
 func (a *App) SetLanguage(lang string) {
@@ -447,10 +464,9 @@ func (a *App) SetLanguage(lang string) {
 	a.mu.Lock()
 	changed := a.settings.Language != lang
 	a.settings.Language = lang
-	settings := a.settings
 	a.mu.Unlock()
 	if changed {
-		saveSettings(settings)
+		a.saveSettings()
 	}
 	if i18n.SetLang(lang) {
 		a.trayRefresh()
@@ -473,9 +489,8 @@ func startLanguage(kept string) string {
 func (a *App) SetNotifications(on bool) {
 	a.mu.Lock()
 	a.settings.Notifications = on
-	settings := a.settings
 	a.mu.Unlock()
-	saveSettings(settings)
+	a.saveSettings()
 }
 
 // --- status --------------------------------------------------------------------------------------
@@ -1637,8 +1652,13 @@ type Settings struct {
 	// Local domains (*.localhost for each running container): off, and their port (0: 7080).
 	DomainsOff  bool `json:"domainsOff,omitempty"`
 	DomainsPort int  `json:"domainsPort,omitempty"`
-	// The window's theme (appearance.js): dark (""), light or system; the page keeps its own copy.
+	// The window's theme (appearance.js): dark (""), light or system.
 	Theme string `json:"theme,omitempty"`
+	// The text size, px (0: the default), and the code editors' own zoom, px over it.
+	TextSize   int `json:"textSize,omitempty"`
+	EditorZoom int `json:"editorZoom,omitempty"`
+	// The keys changed in the keymap (keymap.js), by action; an empty list is an action without a key.
+	Keymap map[string][]string `json:"keymap,omitempty"`
 	// The interface's language (i18n.js): en or tr; "" until the window tells it.
 	Language string `json:"language,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
@@ -1705,11 +1725,14 @@ func (a *App) watched() (s *stack.Stack, away bool) {
 // forget stops watching the workspace left, when it is root.
 func (a *App) forget(root string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.left != nil && samePath(a.left.Root, root) {
+	was := a.left != nil && samePath(a.left.Root, root)
+	if was {
 		a.left = nil
 		a.settings.Workspace = ""
-		saveSettings(a.settings)
+	}
+	a.mu.Unlock()
+	if was {
+		a.saveSettings()
 	}
 }
 
@@ -1794,10 +1817,9 @@ func (a *App) leaveWorkspace() {
 	a.chaos.Close()
 	a.mu.Lock()
 	a.stack = nil
-	settings := a.settings
 	a.mu.Unlock()
 	a.closeBrokerPanels()
-	saveSettings(settings)
+	a.saveSettings()
 	windowTitle(a.ctx, "Rıhtım")
 	a.trayWorkspace("")
 }
@@ -2220,7 +2242,17 @@ func loadSettings() Settings {
 	return s
 }
 
-func saveSettings(s Settings) {
+// saveSettings writes the settings as they are now: of two changes at once, the last write has both.
+func (a *App) saveSettings() {
+	a.saving.Lock()
+	defer a.saving.Unlock()
+	a.mu.Lock()
+	s := a.settings
+	a.mu.Unlock()
+	writeSettings(s)
+}
+
+func writeSettings(s Settings) {
 	path := settingsPath()
 	if path == "" {
 		return

@@ -18,10 +18,11 @@ func TestKeymap(t *testing.T) {
 const vm = require("vm"), fs = require("fs"), assert = require("assert");
 const same = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);
 for (const platform of ["Win32", "MacIntel"]) {
-  const store = {};
+  let kept = { "nav.file": 7, "gone.action": ["Ctrl+Q"] }; // no list, and an action no longer there: both ignored
   const ctx = {
     navigator: { platform }, Event: class { constructor(t) { this.type = t; } }, document: { dispatchEvent() {} },
-    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
+    window: { go: { main: { App: { SetKeymap: async (keys) => { kept = JSON.parse(JSON.stringify(keys)); } } } }, addEventListener() {} },
+    RIHTIM_SAVED: { keymap: kept },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync("frontend/i18n.js", "utf8"), ctx);
@@ -41,11 +42,11 @@ for (const platform of ["Win32", "MacIntel"]) {
   assert.ok(ctx.kmIs(ev({ key: "y", code: "KeyY", ctrlKey: true }), "editor.deleteLine"));
   // a changed key: kept, matched, the old one no longer
   ctx.kmSet("nav.services", ["Ctrl+Shift+K"]);
-  same(JSON.parse(store["rihtim.keymap"]), { "nav.services": ["Ctrl+Shift+K"] });
+  same(kept, { "nav.services": ["Ctrl+Shift+K"] });
   assert.ok(ctx.kmIs(ev({ key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }), "nav.services"));
   assert.ok(!ctx.kmIs(ev({ key: "k", code: "KeyK", ctrlKey: true }), "nav.services"));
   ctx.kmSet("nav.services", ["Ctrl+K"]); // the default again: nothing kept
-  same(JSON.parse(store["rihtim.keymap"]), {});
+  same(kept, {});
   // Shift twice, within the time
   const shift = (t) => { const e = ev({ key: "Shift", code: "ShiftLeft", shiftKey: true, timeStamp: t }); ctx.kmTapKey(e); return e; };
   assert.ok(!ctx.kmIs(shift(1000), "nav.searchEverywhere"));

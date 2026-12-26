@@ -18,7 +18,6 @@
 "use strict";
 
 const KM_MAC = /Mac|iPhone|iPad/.test((typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || "");
-const KM_STORE = "rihtim.keymap";
 const KM_DOUBLE_MS = 350; // a modifier pressed twice within this is "Shift Shift"
 
 const KM_CATS = [
@@ -101,14 +100,15 @@ const KM = {
 const kmById = new Map(KM.actions.map((a) => [a.id, a]));
 
 function kmLoad() {
-  try { KM.user = JSON.parse(localStorage.getItem(KM_STORE) || "{}") || {}; } catch (e) { KM.user = {}; }
+  KM.user = Object.assign({}, typeof RIHTIM_SAVED === "object" ? RIHTIM_SAVED.keymap : null);
   for (const id of Object.keys(KM.user)) if (!kmById.has(id) || !Array.isArray(KM.user[id])) delete KM.user[id];
 }
 function kmSave() {
-  try { localStorage.setItem(KM_STORE, JSON.stringify(KM.user)); } catch (e) { /* for this run only */ }
+  const app = typeof window !== "undefined" && window.go && window.go.main && window.go.main.App;
+  if (app && app.SetKeymap) app.SetKeymap(KM.user).catch(() => {});
   if (typeof document !== "undefined" && document.dispatchEvent) document.dispatchEvent(new Event("keymap:change"));
 }
-if (typeof localStorage !== "undefined") kmLoad();
+kmLoad();
 
 // kmKeys: an action's keys now.
 function kmKeys(id) {

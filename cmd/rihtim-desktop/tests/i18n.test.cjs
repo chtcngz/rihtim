@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const dir = path.join(__dirname, "../frontend");
 const { I18N_TR } = require("../frontend/i18n-tr.js");
-globalThis.localStorage = { getItem: () => "tr", setItem() {} };
+globalThis.RIHTIM_SAVED = { language: "tr" };
 const tr = require("../frontend/i18n.js");
 
 // Every __("…") of the frontend, as its text at run time.

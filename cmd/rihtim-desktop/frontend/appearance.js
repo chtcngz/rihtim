@@ -15,8 +15,8 @@ const LOOK_DEFAULT = 13;
 const ED_ZOOM_MIN = 8, ED_ZOOM_MAX = 32;
 
 const look = (() => {
-  const d = { theme: "dark", size: LOOK_DEFAULT, edZoom: 0 };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem("rihtim.look") || "{}")); } catch (e) { return d; }
+  const kept = typeof RIHTIM_SAVED === "object" ? RIHTIM_SAVED : {}; // the settings file's (saved.go)
+  return { theme: kept.theme || "dark", size: kept.textSize || LOOK_DEFAULT, edZoom: kept.editorZoom || 0 };
 })();
 const lookSystem = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
@@ -63,7 +63,7 @@ function lookEdZoom(step) {
   if (to === cur) return false;
   document.dispatchEvent(new CustomEvent("edzoom:before"));
   look.edZoom = to - base;
-  try { localStorage.setItem("rihtim.look", JSON.stringify(look)); } catch (e) { /* kept for this run only */ }
+  lookKeepSize();
   lookEdZoomApply();
   document.dispatchEvent(new CustomEvent("edzoom:change"));
   return true;
@@ -89,10 +89,24 @@ if (lookSystem && lookSystem.addEventListener) lookSystem.addEventListener("chan
 function lookSet(change) {
   Object.assign(look, change);
   look.size = Math.max(12, Math.min(16, look.size));
-  try { localStorage.setItem("rihtim.look", JSON.stringify(look)); } catch (e) { /* kept for this run only */ }
+  lookKeepSize();
   lookApply();
   lookTellWindow();
   paintLookMenu();
+}
+
+// lookKeepSize has the Go side keep the text size and the editors' zoom for the next start. One call at a
+// time, then the latest: the wheel changes the zoom faster than calls end, and they may end out of order.
+let lookKeeping = false, lookKeepAgain = false;
+function lookKeepSize() {
+  const app = window.go && window.go.main && window.go.main.App;
+  if (!app || !app.SetTextSize) return;
+  if (lookKeeping) { lookKeepAgain = true; return; }
+  lookKeeping = true;
+  app.SetTextSize(look.size, Number(look.edZoom) || 0).catch(() => {}).finally(() => {
+    lookKeeping = false;
+    if (lookKeepAgain) { lookKeepAgain = false; lookKeepSize(); }
+  });
 }
 
 // The window's own parts (Windows' title bar) follow the theme: the Go side keeps it for the next start.

@@ -43,9 +43,10 @@ func main() {
 		log.Fatal(err)
 	}
 	app := NewApp()
+	app.settings = loadSettings() // before the page is served: it opens with them (saved.go)
 	// The theme the window opens with, as last chosen (appearance.js): no flash of the other one.
 	theme, background := windows.Dark, &options.RGBA{R: 11, G: 15, B: 20, A: 255}
-	switch loadSettings().Theme {
+	switch app.settings.Theme {
 	case "light":
 		theme, background = windows.Light, &options.RGBA{R: 243, G: 245, B: 248, A: 255}
 	case "system":
@@ -64,7 +65,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 			Middleware: func(next http.Handler) http.Handler {
-				return docker.StreamHandler(app.collector, next)
+				return app.savedHandler(docker.StreamHandler(app.collector, next))
 			},
 		},
 		OnStartup:  app.startup,

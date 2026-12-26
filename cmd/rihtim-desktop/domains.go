@@ -134,8 +134,7 @@ func (a *App) SetDomains(on bool, port int) (DomainsInfo, error) {
 	a.mu.Lock()
 	a.settings.DomainsOff = !on
 	a.settings.DomainsPort = port
-	settings := a.settings
 	a.mu.Unlock()
-	saveSettings(settings)
+	a.saveSettings()
 	return a.startDomains(), nil
 }

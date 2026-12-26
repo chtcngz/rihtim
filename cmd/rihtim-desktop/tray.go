@@ -208,12 +208,11 @@ func (a *App) trayHint() {
 	a.mu.Lock()
 	seen := a.settings.TrayHinted
 	a.settings.TrayHinted = true
-	settings := a.settings
 	a.mu.Unlock()
 	if seen {
 		return
 	}
-	saveSettings(settings)
+	a.saveSettings()
 	a.notify("tray-hint", i18n.T("Rıhtım is still running"),
 		i18n.T("It keeps watching the stack from the tray. Click its icon for the window; Quit Rıhtım is in its menu."))
 }
@@ -242,9 +241,8 @@ func (a *App) keepInTray() bool {
 func (a *App) SetKeepInTray(on bool) {
 	a.mu.Lock()
 	a.settings.KeepInTray = on
-	settings := a.settings
 	a.mu.Unlock()
-	saveSettings(settings)
+	a.saveSettings()
 	emit(a.ctx, "tray:keep", on)
 	a.trayRefresh()
 }
