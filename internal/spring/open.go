@@ -13,7 +13,13 @@ import (
 const (
 	ExposeKey = "MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE"
 	PortKey   = "MANAGEMENT_SERVER_PORT"
+	HealthKey = "MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS"
 )
+
+// Closing takes back what Opening gives.
+func Closing() map[string]*string {
+	return map[string]*string{ExposeKey: nil, PortKey: nil, HealthKey: nil}
+}
 
 // Endpoints Rıhtım opens: what its screens read. The values in env and configprops stay hidden
 // (Spring's default), and the heap dump, which holds passwords, is not among them.
@@ -41,6 +47,11 @@ func Opening(c *config.Config, name string, env map[string]string, healthcheck [
 		i := slices.IndexFunc(c.Services, func(s *config.Service) bool { return s.Name == name })
 		port := strconv.Itoa(firstPort + max(i, 0))
 		out[PortKey] = &port
+		if env[HealthKey] == "" {
+			// What its health is made of, told on that port alone.
+			always := "always"
+			out[HealthKey] = &always
+		}
 	}
 	return out
 }

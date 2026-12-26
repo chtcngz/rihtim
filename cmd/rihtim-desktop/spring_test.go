@@ -76,7 +76,13 @@ func TestSpringInIDE(t *testing.T) {
 	if v, err := a.SpringTopic(root, "shop", "sql", true); err == nil {
 		t.Fatalf("%+v", v)
 	}
+	if o, err := a.SpringOverview(root, "shop"); err != nil || o.Health != "UP" || o.Metrics {
+		t.Fatalf("%+v %v", o, err)
+	}
 	other := t.TempDir()
+	if _, err := a.SpringOverview(other, "shop"); err == nil {
+		t.Fatal("another workspace")
+	}
 	if _, err := a.SpringLevel(other, "shop", "ROOT", "INFO"); err == nil {
 		t.Fatal("another workspace")
 	}

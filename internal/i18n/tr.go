@@ -436,6 +436,7 @@ var tr = map[string]string{
 	"Unpacking %s, beside the data in use":                                       "%s açılıyor (kullanılan verinin yanında)",
 	"Wait for this to end, or cancel it in Activity: %s":                         "Şunun bitmesini bekleyin ya da Etkinlik'te iptal edin: %s",
 	"What was written to the volume %s does not read back the same":              "%s birimine yazılan veri geri okununca aynı çıkmıyor",
+	"The service is not read yet":                                                "Servis henüz okunmadı",
 	"The log levels of the service are not read yet":                             "Servisin log seviyeleri henüz okunmadı",
 	"Rıhtım's helper did not start: %s":                                          "Rıhtım'ın yardımcısı başlamadı: %s",
 	"The service's own security refuses the change: let POST requests to /actuator/loggers through in its Spring Security settings": "Değişikliği servisin kendi güvenliği reddediyor: Spring Security ayarında /actuator/loggers adresine POST isteklerine izin ver",
