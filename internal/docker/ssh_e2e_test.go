@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,14 +48,11 @@ func TestE2ESSHContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := l.Addr().String()
-	l.Close()
-	addr, freeze := freezable(t, server)
+	addr, freeze := freezable(t, l.Addr().String())
 
 	dir := t.TempDir()
-	host, port, _ := net.SplitHostPort(server)
-	cfg := fmt.Sprintf("ListenAddress %s\nPort %s\nPidFile none\nStrictModes no\nUsePAM no\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nAuthorizedKeysFile %s\n",
-		host, port, filepath.Join(dir, "authorized_keys"))
+	cfg := fmt.Sprintf("PidFile none\nStrictModes no\nUsePAM no\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nAuthorizedKeysFile %s\n",
+		filepath.Join(dir, "authorized_keys"))
 	hostKeys := map[string]ssh.PublicKey{}
 	for _, kind := range []string{"rsa", "ecdsa", "ed25519"} {
 		file := filepath.Join(dir, "host_"+kind)
@@ -93,29 +91,39 @@ func TestE2ESSHContext(t *testing.T) {
 		}
 	}
 	log := filepath.Join(dir, "sshd.log")
-	cmd := exec.Command(sshd, "-D", "-E", log, "-f", filepath.Join(dir, "sshd_config"))
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	// One sshd for each connection, on a port the test never lets go of: a port given back for sshd to
+	// listen on may be another test's by then.
+	life, end := context.WithCancel(context.Background())
+	var serving sync.WaitGroup
+	serving.Go(func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			serving.Go(func() {
+				defer c.Close()
+				f, err := c.(*net.TCPConn).File()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer f.Close()
+				cmd := exec.CommandContext(life, sshd, "-i", "-E", log, "-f", filepath.Join(dir, "sshd_config"))
+				cmd.Stdin, cmd.Stdout = f, f
+				_ = cmd.Run() // it fails where the client leaves, as with a key mismatch
+			})
+		}
+	})
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		l.Close()
+		end()
+		serving.Wait()
 		if t.Failed() {
 			data, _ := os.ReadFile(log)
 			t.Logf("sshd: %s", data)
 		}
 	})
-	for try := 0; ; try++ {
-		c, err := net.Dial("tcp", server)
-		if err == nil {
-			c.Close()
-			break
-		}
-		if try == 50 {
-			t.Fatal("sshd did not start: ", err)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
 
 	remote := func(t *testing.T, known ...ssh.PublicKey) *Client {
 		c := sshHome(t, addr, known...)
