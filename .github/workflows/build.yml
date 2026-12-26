@@ -123,13 +123,12 @@ jobs:
           go run ./tools/dataccimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
-      # The Windows installer, of the same two files as the zip.
+      # The Windows installer, of the same two files as the zip. Inno Setup comes with the runner.
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
           # The version resource takes numbers only: a build that is no release has 0.0.0.
           $version = if ($env:VERSION -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '0.0.0' }
           & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist" "/DOutput=$PWD\setup" installer\windows\rihtim.iss
