@@ -85,6 +85,7 @@ Clicking any service opens:
 | Tab | Description |
 |---|---|
 | **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. A JSON line is colored; the arrow at its start opens it as a tree, to fold by depth and copy as a whole or in part. |
+| **Performance** | Its CPU, memory, connections to PostgreSQL and requests a minute, its longest operation, and the queries that took the most time. See [Performance](#performance). |
 | **Environment** | Resolved environment variables with source attribution (which `.env` or `env_file` each value comes from). |
 | **Build / Image** | Rebuild, pull, or switch Git branch for repo-backed services. |
 | **Files** | IDE-style project tree of every workspace file the service reads: its Compose file, `extends` base, `env_file`s, and bind mounts (`./imports/jasper/jasper.sh → /jasper.sh` and mounted folders). Edit text files with syntax highlighting and line numbers (`Ctrl+S`), swap binaries with **Replace…**, or add new files/mounts/env files with **＋**. Compose files are validated with `docker compose` before saving. Files outside the workspace are read-only. |
@@ -123,6 +124,21 @@ How it works:
 - No port is published for it: Rıhtım connects from inside the container's network, with a small helper container that ends by itself.
 - **SQL queries** uses p6spy or datasource-proxy where the service logs through them, else Hibernate and JdbcTemplate. A p6spy that writes to a file or to the console instead of the log has no level to change.
 - A service whose security guards its Actuator asks for the login. It is kept in memory until Rıhtım closes. If the service refuses the change itself, allow POST requests to `/actuator/loggers` in its Spring Security settings.
+
+## Performance
+
+**Performance** in the sidebar (under **Workspace**) shows side by side what the workspace's services use and what they wait for. The line at the top names the one thing to look at: a service that keeps others waiting, connections that run out, or a transaction left open.
+
+- **Services:** CPU, memory, connections to PostgreSQL and the longest operation of each service with the start of its query. A click on the operation opens it: its query, how long it takes, and who waits for whom. Requests a minute and their average time come from the gateway's access log, which is turned on in **Traefik Studio**.
+- **Connections:** how many of the server's connections are open, and whose they are. A service that runs in your IDE is recognized by the port it listens on, and the services behind a pooler such as PgBouncer are named.
+- **Queries:** what runs now, with each one that waits under the one it waits for, and the queries that took the most time. For the second, PostgreSQL has to count them (`pg_stat_statements`): **Turn on and restart the database** adds a setting and an extension to it, **Turn the statistics off** takes both back and clears what was counted. Your files and tables do not change.
+
+How it works:
+
+- PostgreSQL servers that run in Docker are read every 2 seconds while the screen is open (less often where the server answers slowly), and not at all on other screens, except for the number of connections on a service's page. Each read is a short, read-only query inside the server's container. Nothing is stored, and Rıhtım does not end queries.
+- The values in the queries are hidden until you choose **Show the values**, and hidden again when you leave the screen. PostgreSQL counts the statistics without values.
+- PostgreSQL keeps the statistics by user and database, not by service. A service's own list is shown only when no other service uses its account; otherwise the tab says who shares it.
+- Only PostgreSQL is read for now.
 
 ## Without a Workspace
 

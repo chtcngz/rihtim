@@ -50,6 +50,7 @@
         <div class="nav-sec" id="nav-ws">Workspace</div>
         <button class="nav-item" data-view="config" title="Workspace configuration: rihtim.yaml and .env"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM5.5 6h5M5.5 9h5M5.5 11.5h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Configuration</button>
         <button class="nav-item" data-view="activity" title="Running tasks and persistent audit log"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M2 8h2.8l1.8-4.5 2.8 9 1.8-4.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Activity<span id="activity-badge" class="badge hidden"></span></button>
+        <button class="nav-item" data-view="performance" title="What the services use: CPU, memory, database connections and queries"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M3 13V8M8 13V3M13 13V6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>Performance</button>
         <button class="nav-item" id="hostterm-link" data-hostterm-toggle title="Workspace terminal (Ctrl+T)"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><path d="M2.6 4.4L6.4 8l-3.8 3.6M7.8 11.6h5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Terminal<span id="hostterm-dot" class="nav-run-dot hidden" title="Active terminal session running"></span><span id="hostterm-kbd" class="nav-kbd">Ctrl+T</span></button>
         <div class="nav-sec spaced">System</div>
         <button class="nav-item" data-view="docker" title="The whole engine: containers, images, volumes, networks, disk, CPU and memory"><span class="nav-icon"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2.5" width="5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="12" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>Docker Engine<span id="health-dot" class="health-dot hidden"></span></button>
@@ -112,6 +113,7 @@
   <script src="restart.js"></script>
   <script src="switch.js"></script>
   <script src="spring.js"></script>
+  <script src="perf.js"></script>
   <script src="pulls.js"></script>
   <script src="studio-history.js"></script>
   <script src="studio-tools.js"></script>

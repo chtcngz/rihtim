@@ -420,3 +420,26 @@ func (c *Client) ImageInfoAPI(ctx context.Context, ref string) (ImageInfo, error
 	}
 	return ImageInfo{ID: raw.ID, Version: raw.Config.Labels["org.opencontainers.image.version"], Tags: raw.RepoTags, Digests: raw.RepoDigests}, nil
 }
+
+// ExplorerIPs are the addresses of the running service explorers on Docker's networks: the lists leave
+// those containers out.
+func (c *Client) ExplorerIPs(ctx context.Context) ([]string, error) {
+	filters, _ := json.Marshal(map[string][]string{"label": {HelperLabel + "=" + explorerHelper}})
+	var raw []struct {
+		NetworkSettings struct {
+			Networks map[string]struct{ IPAddress string }
+		}
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, "/containers/json?filters="+url.QueryEscape(string(filters)), nil, &raw); err != nil {
+		return nil, err
+	}
+	var ips []string
+	for _, r := range raw {
+		for _, n := range r.NetworkSettings.Networks {
+			if n.IPAddress != "" {
+				ips = append(ips, n.IPAddress)
+			}
+		}
+	}
+	return ips, nil
+}
