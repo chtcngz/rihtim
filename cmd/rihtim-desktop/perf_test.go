@@ -212,6 +212,20 @@ func TestE2EPerf(t *testing.T) {
 	if db.Service != "db" || db.Total != 3 || db.Max != 100 || db.Version != "17" || db.Limited || db.Statistics != "off" {
 		t.Errorf("%+v", db)
 	}
+	// Containers that started after the addresses were read are still told by their names.
+	scope, server, login, err := a.perfServer(t.Context(), s.Root, db.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := perf.Read(t.Context(), scope.cl.ExecOutputAPI, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range perf.Look(got, scope.who(t.Context(), map[string]perf.Peer{}, server, got), false).Groups {
+		if g.Kind != perf.Service || g.Name == "" {
+			t.Errorf("not told whose: %+v", g)
+		}
+	}
 	if b, _ := json.Marshal(v); strings.Contains(string(b), "gizli") {
 		t.Error("a value crossed the bridge")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -104,8 +105,12 @@ func (a *App) perfScope(ctx context.Context, root string) (perfScope, error) {
 	if cl == nil {
 		return perfScope{}, errors.New("Docker is not reachable")
 	}
-	list, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"status": {"running"}})
+	list, err := running(ctx, cl)
 	return perfScope{config: c, state: st, cl: cl, list: list}, err
+}
+
+func running(ctx context.Context, cl *docker.Client) ([]docker.Container, error) {
+	return cl.ContainersFilteredAPI(ctx, false, map[string][]string{"status": {"running"}})
 }
 
 // login is the server's own user, looked for once for each container.
@@ -207,8 +212,19 @@ func (s perfScope) outside(server docker.Container) perf.Peer {
 	return host
 }
 
-func (s perfScope) who(addresses map[string]perf.Peer, server docker.Container, a perf.Activity) perf.Who {
+// who tells whose the connections are. addresses are older than the connections: with one that is not
+// among them the containers are looked at again, for one that started meanwhile is not this computer.
+func (s perfScope) who(ctx context.Context, addresses map[string]perf.Peer, server docker.Container, a perf.Activity) perf.Who {
 	w := perf.Who{Addr: addresses, Self: perf.Peer{Name: server.Service, Kind: perf.Tool}, Host: perf.Peer{Kind: perf.Host}}
+	if !w.Unknown(a) {
+		return w
+	}
+	if list, err := running(ctx, s.cl); err == nil {
+		s.list = list
+		// The older ones stay: a container that ended meanwhile still has its connection in a.
+		w.Addr = maps.Clone(addresses)
+		maps.Copy(w.Addr, s.addresses(ctx))
+	}
 	if w.Unknown(a) {
 		w.Host = s.outside(server)
 	}
@@ -256,7 +272,7 @@ func (a *App) PerfRead(root string, values bool) (PerfView, error) {
 				view.Servers[i] = out
 				return
 			}
-			who := s.who(addresses, c, got)
+			who := s.who(ctx, addresses, c, got)
 			out.View = perf.Look(got, who, values)
 			out.Version, out.Limited, out.Statistics = got.VersionName(), !got.Super, got.Statistics()
 			view.Servers[i] = out
@@ -309,7 +325,7 @@ func (a *App) PerfTop(root, id, service string) (PerfTop, error) {
 		return out, err
 	}
 	out.Statistics = got.Statistics()
-	owners := a.perfSeen(root, id, got, s.who(s.addresses(ctx), server, got))
+	owners := a.perfSeen(root, id, got, s.who(ctx, s.addresses(ctx), server, got))
 	mayUse(owners, s.config, s.state, server.Service)
 	if service != "" {
 		out.Split = owners.Of(service)
