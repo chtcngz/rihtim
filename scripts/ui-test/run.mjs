@@ -6,7 +6,7 @@
 //   --repo rihtim|datacc           which map the changed files belong to (rihtim)
 //   --only <text>                  scenarios whose name has this text
 //   --list                         say what would run, and why, without running it
-// Exit 0 when all pass, 1 when any fails (known faults included, until they are fixed).
+// Exit 0 when all pass but for known faults, 1 when a new one fails.
 import { driver } from "./lib.mjs"; import { impact, map } from "./impact.mjs";
 import * as fs from "node:fs"; import { execFileSync } from "node:child_process"; import { parseArgs } from "node:util";
 const { values: a } = parseArgs({ options: Object.fromEntries(["exe", "category", "changed", "git", "repo-dir", "repo", "only", "root", "name", "modules", "port", "datacc-dir", "cli"].map((k) => [k, { type: "string" }]).concat(["keep", "list"].map((k) => [k, { type: "boolean" }]))) });
@@ -41,7 +41,7 @@ for (const s of list) {
   } catch (e) { ok = false; note = String(e.message).replace(/\s+/g, " ").slice(0, 1200); if (!S.alive()) note = "Rıhtım closed by itself · " + S.crash(); else { for (let i = 0; i < 3 && /#32770/.test(await S.windows("list")); i++) await S.windows("cancel"); await S.shot("FAIL-" + (s.category + "-" + s.name).replace(/[^\w]+/g, "-").slice(0, 80)).catch(() => 0); await S.clear().catch(() => 0); } }
   try { await s.after?.(S); } catch { /* the next scenario checks its own ground */ }
   res.push({ category: s.category, name: s.name, ok, known: s.known, note, ms: Date.now() - t });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${s.category} · ${s.name} (${((Date.now() - t) / 1000).toFixed(1)}s)${ok ? (s.known ? "  — the known fault is gone: take its mark off" : "") : `${s.known ? `  [known fault: ${s.known}]` : ""}\n      ${note}`}`);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${s.category} · ${s.name} (${((Date.now() - t) / 1000).toFixed(1)}s)${ok ? (s.known ? (s.sometimes ? "  — a fault seen now and then" : "  — the known fault is gone: take its mark off") : "") : `${s.known ? `  [known fault: ${s.known}]` : ""}\n      ${note}`}`);
 }
 fs.writeFileSync(S.at("out/results.json"), JSON.stringify(res, null, 1));
 const bad = res.filter((r) => !r.ok), known = bad.filter((r) => r.known);
