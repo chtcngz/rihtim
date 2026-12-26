@@ -52,9 +52,12 @@ type ContainerDetails struct {
 	Name        string
 	Image       string
 	Running     bool
+	Started     time.Time
 	Env         map[string]string
 	Entrypoint  []string
 	Cmd         []string
+	WorkDir     string
+	Healthcheck []string // the command that checks it, the image's or the compose file's
 	Labels      map[string]string
 	ExposedPort []int // the container's own ports (tcp)
 	NetworkMode string
@@ -83,15 +86,18 @@ func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerD
 		ID     string `json:"Id"`
 		Name   string `json:"Name"`
 		Config struct {
-			Image        string              `json:"Image"`
-			Env          []string            `json:"Env"`
-			Entrypoint   []string            `json:"Entrypoint"`
-			Cmd          []string            `json:"Cmd"`
+			Image        string   `json:"Image"`
+			Env          []string `json:"Env"`
+			Entrypoint   []string `json:"Entrypoint"`
+			Cmd          []string `json:"Cmd"`
+			WorkingDir   string   `json:"WorkingDir"`
+			Healthcheck  *struct{ Test []string }
 			Labels       map[string]string   `json:"Labels"`
 			ExposedPorts map[string]struct{} `json:"ExposedPorts"`
 		} `json:"Config"`
 		State struct {
-			Running bool `json:"Running"`
+			Running   bool      `json:"Running"`
+			StartedAt time.Time `json:"StartedAt"`
 		} `json:"State"`
 		HostConfig struct {
 			NetworkMode string `json:"NetworkMode"`
@@ -115,12 +121,17 @@ func (c *Client) ContainerDetailsAPI(ctx context.Context, id string) (ContainerD
 		Name:        strings.TrimPrefix(raw.Name, "/"),
 		Image:       raw.Config.Image,
 		Running:     raw.State.Running,
+		Started:     raw.State.StartedAt,
 		Env:         map[string]string{},
 		Entrypoint:  raw.Config.Entrypoint,
 		Cmd:         raw.Config.Cmd,
+		WorkDir:     raw.Config.WorkingDir,
 		Labels:      raw.Config.Labels,
 		NetworkMode: raw.HostConfig.NetworkMode,
 		Networks:    map[string]NetworkEndpoint{},
+	}
+	if h := raw.Config.Healthcheck; h != nil {
+		d.Healthcheck = h.Test
 	}
 	for _, m := range raw.Mounts {
 		d.Mounts = append(d.Mounts, m.Destination)

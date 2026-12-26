@@ -44,7 +44,7 @@ test("beside an open panel the tabs stay on one line: the last ones go into the 
 });
 
 test("a row with room keeps its icons and has no menu; every tab of the app has an icon", { skip: !hasBrowser && "no browser" }, async (t) => {
-  const keys = { "data-tab": ["logs", "terminal", "env", "switch", "build", "files", "yaml", "traefik", "routes", "captures", "client", "traces", "history", "health"],
+  const keys = { "data-tab": ["logs", "spring", "terminal", "env", "switch", "build", "files", "yaml", "traefik", "routes", "captures", "client", "traces", "history", "health"],
     "data-en-tab": ["logs", "terminal", "overview", "env", "mounts", "ports", "labels", "containers"], "data-dk-dtab": ["overview", "logs", "env", "mounts", "ports", "labels"],
     "data-dk-tab": ["overview", "computer", "containers", "images", "volumes", "networks", "search", "builds", "terminal", "settings"],
     "data-act-tab": ["tasks", "audit"], "data-config-tab": ["rihtim", "env", "example", "file:a.env"], "data-pf-tab": ["general", "appearance", "keymap"], "data-tl-tool": ["cert", "images", "lab"] };

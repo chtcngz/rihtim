@@ -71,7 +71,7 @@ func TestRelay(t *testing.T) {
 }
 
 func TestOtherArgumentsAreRefused(t *testing.T) {
-	for _, args := range [][]string{nil, {"relay"}, {"forward", "a:1"}, {"relay", "no port"}} {
+	for _, args := range [][]string{nil, {"relay"}, {"forward", "a:1"}, {"relay", "no port"}, {"reach", "127.0.0.1:80"}} {
 		if err := child(args...).Run(); err == nil {
 			t.Errorf("%v was taken", args)
 		}

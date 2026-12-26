@@ -1,0 +1,375 @@
+// The Spring tab: a Spring Boot service's log levels, read and changed through its Actuator while it
+// runs (internal/spring). A click on a class name in its logs changes that one's level there.
+
+// apps: by service, what is known of it: { key, app, view, error, loading, query, wait, asked }.
+const SP = { root: "", apps: {}, pop: null, timer: 0 };
+
+const SP_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
+// Rows of a search shown at once: a service has a thousand loggers or more.
+const SP_ROWS = 150;
+
+// Levels Spring Boot gives by itself (its logback defaults): not shown among the developer's.
+const SP_DEFAULTS = new Set(["org.apache.catalina.startup.DigesterFactory", "org.apache.catalina.util.LifecycleBase", "org.apache.coyote.http11.Http11NioProtocol",
+  "org.apache.sshd.common.util.SecurityUtils", "org.apache.tomcat.util.net.NioSelectorPool", "org.eclipse.jetty.util.component.AbstractLifeCycle",
+  "org.hibernate.validator.internal.util.Version", "org.springframework.boot.actuate.endpoint.jmx"]);
+
+const SP_TOPICS = {
+  sql: [__("SQL queries"), __("each query it runs")],
+  values: [__("SQL values"), __("the values the queries run with")],
+  web: [__("Web requests"), __("which code answers which request")],
+  kafka: ["Kafka", __("consumer and producer details")],
+};
+
+function spOf(name) {
+  const root = (state.workspace && state.workspace.root) || "";
+  if (SP.root !== root) Object.assign(SP, { root, apps: {} });
+  return SP.apps[name] || (SP.apps[name] = { key: null, app: null, view: null, error: "", loading: false, query: "" });
+}
+
+const spKey = (s) => [s.where, s.container && s.container.id, s.container && s.container.state].join(" ");
+
+// springTab tells whether the service has the tab. What it runs is asked again when that changes; the
+// tab stays meanwhile.
+function springTab(s) {
+  if (!s || s.generated || !state.workspace) return false;
+  const a = spOf(s.name), key = spKey(s);
+  if (a.key !== key) {
+    a.key = key;
+    spAsk(s.name, a, true);
+  }
+  return !!(a.app && a.app.spring);
+}
+
+async function spAsk(name, a, again) {
+  const root = SP.root, key = a.key;
+  let app;
+  try { app = await api().SpringApp(root, name); } catch { app = null; }
+  if (SP.root !== root || a.key !== key) return;
+  if (app) a.app = app;
+  a.view = null;
+  if (state.view !== "service" || state.selected !== name) return;
+  refreshService();
+  if (state.tab === "spring") renderTab();
+  else spMarkLog(name);
+  // A script may start its java only a while later.
+  if (again && app && !app.spring && a.key.includes("running")) setTimeout(() => { if (SP.root === root && a.key === key) spAsk(name, a, false); }, 15000);
+}
+
+async function spLook(name) {
+  const a = spOf(name), root = SP.root, key = a.key;
+  if (a.loading) return;
+  a.loading = true;
+  a.error = "";
+  let v = null, error = "";
+  try { v = await api().SpringLook(root, name); } catch (e) { error = String(e); }
+  a.loading = false;
+  if (SP.root !== root) return;
+  // Its container was made again meanwhile: the answer is the old one's.
+  if (a.key !== key) return spLook(name);
+  a.error = error;
+  if (v) {
+    a.view = v;
+    if (v.spring) a.app = { spring: v.spring, version: v.version, main: v.main, where: v.where };
+    if (v.state === "ready") a.wait = 0;
+  }
+  spPaint(name);
+}
+
+// The endpoints were just opened, and the service is not up with them yet.
+const spWaiting = (a) => a.wait > Date.now() && !(a.view && a.view.state === "ready");
+
+function spPaint(name) {
+  if (state.view === "service" && state.selected === name && state.tab === "spring") {
+    const box = $("#tab-body .sp");
+    if (box) morphHTML(box, spHTML(svc(name), spOf(name)));
+    spLater(name);
+  }
+  if (SP.pop && SP.pop.name === name) spPopPaint();
+}
+
+// While the service starts, it is asked again.
+function spLater(name) {
+  clearTimeout(SP.timer);
+  const a = spOf(name);
+  if (!a.error && (spWaiting(a) || (a.view && a.view.state === "starting"))) {
+    SP.timer = setTimeout(() => { if (state.view === "service" && state.selected === name && state.tab === "spring") spLook(name); }, 3000);
+  }
+}
+
+function renderSpring(body, s) {
+  const a = spOf(s.name);
+  body.innerHTML = `<div class="sp scroll"></div>`;
+  spPaint(s.name);
+  if (a.app) spLook(s.name);
+}
+
+function springTaskDone(t) {
+  if (!t.service || state.view !== "service" || state.tab !== "spring") return;
+  if (t.service !== state.selected && t.service !== "*") return;
+  const a = spOf(state.selected);
+  if (t.error) a.wait = 0;
+  spLook(state.selected);
+}
+
+// --- the loggers -------------------------------------------------------------------------------------
+
+// The package of the developer's own code: the main class's.
+function spOwn(a) {
+  let main = a.app && a.app.main;
+  if (!main && a.view) main = (a.view.loggers.find((l) => /Application$/.test(l.name) && !/^(org\.springframework|org\.apache)\./.test(l.name)) || {}).name;
+  return main && main.includes(".") ? main.slice(0, main.lastIndexOf(".")) : "";
+}
+
+const spUnder = (name, pkg) => !!pkg && (name === pkg || name.startsWith(pkg + "."));
+
+// The rows without a search: the whole app, the developer's packages and classes, what has a level of
+// its own, and the largest libraries.
+function spShown(loggers, own, query) {
+  const q = query.trim().toLowerCase();
+  if (q) return loggers.filter((l) => l.name.toLowerCase().includes(q));
+  const libs = ["org.springframework", "org.hibernate", "org.apache.kafka", "org.apache.catalina", "com.zaxxer.hikari"];
+  const pick = (l) => l.name === "ROOT" || spUnder(l.name, own);
+  return [...loggers.filter(pick), ...loggers.filter((l) => !pick(l) && ((l.configured && !SP_DEFAULTS.has(l.name)) || libs.includes(l.name)))];
+}
+
+function spLevels(name, level, changed) {
+  const list = SP_LEVELS.includes(level) ? SP_LEVELS : [level, ...SP_LEVELS];
+  return `<span class="sp-lv" role="group" aria-label="${esc(__("Level of {0}", name))}">${list.map((l) =>
+    `<button data-sp-level="${l}" data-sp-name="${esc(name)}" aria-pressed="${l === level}" class="${l === level ? (changed ? "on set" : "on") : ""}">${l}</button>`).join("")}</span>`;
+}
+
+function spTopicName(id) { return (SP_TOPICS[id] || [id])[0]; }
+
+function spChanges(v) {
+  const rows = [], topics = new Set();
+  for (const c of v.changes) {
+    if (!c.topic) {
+      rows.push(`<div class="sp-changed"><span class="mono">${esc(c.name)}</span><span class="sp-tag">${esc(__("{0}, it was {1}", c.level, c.from))}</span><span class="spacer"></span><button class="btn small" data-sp-undo="${esc(c.name)}">${__("Undo")}</button></div>`);
+    } else if (!topics.has(c.topic)) {
+      topics.add(c.topic);
+      const t = v.topics.find((x) => x.id === c.topic);
+      rows.push(`<div class="sp-changed"><span>${esc(spTopicName(c.topic))}</span><span class="sp-tag">${t && t.on ? __("on") : __("off")}</span><span class="spacer"></span><button class="btn small" data-sp-topic="${esc(c.topic)}" data-on="${t && t.on ? "" : "1"}">${__("Undo")}</button></div>`);
+    }
+  }
+  return rows.length ? `<h3>${__("Changed by you")} <small>${__("lasts until the service starts again")}</small></h3>${rows.join("")}` : "";
+}
+
+function spReady(a) {
+  const v = a.view, own = spOwn(a);
+  const changed = new Set(v.changes.map((c) => c.name));
+  const all = spShown(v.loggers, own, a.query), shown = all.slice(0, SP_ROWS);
+  const rows = shown.map((l) => {
+    const child = !a.query.trim() && own && l.name.startsWith(own + ".");
+    const about = l.name === "ROOT" ? __("the whole app") : l.name === own ? __("your code") : "";
+    return `<div class="sp-row"><span class="mono ${child ? "in" : ""}" title="${esc(l.name)}">${esc(child ? l.name.slice(own.length + 1) : l.name)}</span><span class="dim">${about}</span>${spLevels(l.name, l.level, changed.has(l.name))}</div>`;
+  });
+  return `<div class="sp-top">${v.topics.map((t) => {
+    const [name, what] = SP_TOPICS[t.id] || [t.id, ""];
+    return `<button class="sp-topic" role="switch" aria-checked="${t.on}" data-sp-topic="${esc(t.id)}" data-on="${t.on ? "" : "1"}"><i class="sp-sw ${t.on ? "on" : ""}"></i><span><b>${esc(name)}</b><small>${esc(what)}${t.id === "sql" && t.tool ? ` · ${esc(t.tool)}` : ""}</small></span></button>`;
+  }).join("")}</div>
+  ${spChanges(v)}
+  <div class="sp-find"><h3>${__("Packages and classes")}</h3><span class="spacer"></span><input type="search" id="sp-query" value="${esc(a.query)}" placeholder="${esc(__("Find a package or class ({0})", v.loggers.length))}"></div>
+  ${rows.join("") || `<p class="dim">${__("Nothing with this name. A class appears here once it wrote or was asked to write a log line.")}</p>`}
+  ${all.length > shown.length ? `<p class="dim">${__("{0} more: write more of the name", all.length - shown.length)}</p>` : ""}
+  <div class="sp-foot">${a.app.version ? `<span class="dim">Spring Boot ${esc(a.app.version)}</span>` : ""}<span class="spacer"></span>${v.opened && a.app.where === "container" ? `<span class="dim">${__("Rıhtım opened these to itself.")}</span> <button class="link" data-sp="shut" title="${__("The container is made again without them")}">${__("Close again")}</button>` : ""}</div>`;
+}
+
+// --- what keeps the levels from being read -----------------------------------------------------------
+
+const SP_MAVEN = `<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>`;
+const SP_GRADLE = `implementation("org.springframework.boot:spring-boot-starter-actuator")`;
+
+const spCode = (text) => `<div class="sp-code"><pre class="selectable">${esc(text)}</pre><button class="btn small" data-sp-copy="${esc(text)}">${__("Copy")}</button></div>`;
+const spAgain = () => `<button class="btn" data-sp="look">${__("Look again")}</button>`;
+const spEmpty = (title, body) => `<div class="sp-empty"><h2>${title}</h2>${body}</div>`;
+
+function spClosed(s, a) {
+  const v = a.view;
+  if (a.app.where === "ide") {
+    const line = Object.entries(v.values || {}).map(([k, x]) => `${k}=${x}`).join("\n");
+    return spEmpty(__("Its log levels are not open yet"), `<p>${__("The service has Actuator, but shows only its health. Add this to the environment in your IDE's run configuration and start it again:")}</p>${spCode(line)}<div class="acts">${spAgain()}</div>`);
+  }
+  if (v.opened) return spEmpty(__("Its log levels stay closed"), `<p>${__("Rıhtım opened them, but the service's own settings turn them off. Look for <span class=\"mono\">management.endpoint.loggers</span> in its application.yml.")}</p><div class="acts">${spAgain()}<button class="btn" data-sp="shut">${__("Undo what Rıhtım opened")}</button></div>`);
+  return spEmpty(__("Its log levels are not open yet"), `<p>${__("The service has Actuator, but shows only its health. Rıhtım can open the rest to itself:")}</p>
+    <ul><li>${__("The container is made again once, with a few variables added. Your files do not change.")}</li>
+    <li>${__("No port is published and no route leads there. Passwords in the settings stay hidden.")}</li>
+    <li>${__("The variables show on the Environment tab, and you can close it again from here.")}</li></ul>
+    <div class="acts"><button class="btn primary" data-sp="open" ${busy(s.name) ? "disabled" : ""}>${__("Open and restart {0}", esc(s.name))}</button></div>`);
+}
+
+function spLoginForm() {
+  return spEmpty(__("It asks for a login"), `<p>${__("The service's own security guards its Actuator. The login is kept only while Rıhtım is open, and written nowhere.")}</p>
+    <form class="sp-login" id="sp-login"><input type="text" name="user" placeholder="${__("User name")}" autocomplete="off" spellcheck="false"><input type="password" name="password" placeholder="${__("Password")}" autocomplete="off"><button class="btn primary">${__("Sign in")}</button></form>`);
+}
+
+function spMissing() {
+  return spEmpty(__("No Actuator found"), `<p>${__("Spring Boot changes its log levels through its Actuator library, and this service does not seem to have it. Add it to the project, then build the service again:")}</p>
+    <h3>${"Maven"}</h3>${spCode(SP_MAVEN)}<h3>${"Gradle"}</h3>${spCode(SP_GRADLE)}<div class="acts">${spAgain()}</div>`);
+}
+
+function spHTML(s, a) {
+  if (!s || !a.app) return loadingNote();
+  const v = a.view;
+  if (a.error) return `<div class="note error">${esc(a.error)}</div><div>${spAgain()}</div>`;
+  if (!v) return loadingNote(__("Reading the log levels…"));
+  if (v.state === "ready") return spReady(a);
+  if (spWaiting(a)) return loadingNote(__("Waiting for the service to start…"));
+  if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its log levels can be read and changed while it runs.")}</p>`);
+  if (v.state === "starting") return loadingNote(__("Waiting for the service to start…"));
+  if (v.state === "closed") return spClosed(s, a);
+  if (v.state === "login") return spLoginForm();
+  return spMissing();
+}
+
+// --- changing ----------------------------------------------------------------------------------------
+
+async function spChange(name, fn, ...args) {
+  const root = SP.root, a = spOf(name);
+  try {
+    const v = await api()[fn](root, name, ...args);
+    if (SP.root === root && a.view) Object.assign(a.view, v);
+  } catch (e) {
+    toast(__("Could not change it"), String(e), "error");
+  }
+  if (SP.root === root) spPaint(name);
+}
+
+async function spOpen(name, open) {
+  const a = spOf(name);
+  if (await task("SpringOpen", SP.root, name, open) && open) {
+    a.wait = Date.now() + 180000;
+    spPaint(name);
+  }
+}
+
+// --- from a log line ---------------------------------------------------------------------------------
+
+// spNames are the loggers a log line's name may be. Spring Boot shortens a long one from its start
+// (o.a.k.c.c.i.ConsumerCoordinator), and cuts off what still does not fit in 40 characters.
+function spNames(text, loggers) {
+  if (loggers.some((l) => l.name === text)) return [text];
+  const want = text.split(".").reverse(), cut = text.length >= 39;
+  return loggers.map((l) => l.name).filter((name) => {
+    const have = name.split(".").reverse();
+    if (have.length < want.length || (have.length > want.length && !cut && want.length > 1)) return false;
+    return want.every((w, i) => w === have[i] || (i > 0 && w.length === 1 && have[i].startsWith(w)) || (cut && i === want.length - 1 && have[i].endsWith(w)));
+  });
+}
+
+// The class names of the log can be clicked where the service is a Spring one.
+function spMarkLog(name) {
+  const box = $("#log");
+  if (box) box.classList.toggle("sp-log", springTab(svc(name)));
+}
+
+function spPopOpen(name, text, at) {
+  spPopClose();
+  const el = document.createElement("div");
+  el.className = "sp-pop";
+  el.setAttribute("role", "dialog");
+  document.body.append(el);
+  SP.pop = { name, text, el, at, pkg: false, choice: "" };
+  const a = spOf(name);
+  spPopPaint();
+  if (!a.view || a.view.state !== "ready") spLook(name);
+}
+
+function spPopClose() {
+  if (SP.pop) SP.pop.el.remove();
+  SP.pop = null;
+}
+
+function spPopHTML(p, a) {
+  const head = `<b>${__("Log level")}</b>`, v = a.view;
+  if (a.error) return `${head}<p>${esc(a.error)}</p>`;
+  if (!v) return `${head}<p><span class="spinner"></span> ${__("Reading the log levels…")}</p>`;
+  if (v.state !== "ready") return `${head}<p>${__("The service's log levels are not open to Rıhtım yet.")}</p><button class="btn small" data-sp="tab">${__("See why on the Spring tab")}</button>`;
+  const names = spNames(p.text, v.loggers);
+  if (!names.length) return `${head}<div class="mono">${esc(p.text)}</div><p>${__("The service does not list this name. Find its package on the Spring tab.")}</p><button class="btn small" data-sp="tab">${__("Open the Spring tab")}</button>`;
+  const name = names.includes(p.choice) ? p.choice : names[0];
+  const pkg = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : "";
+  const of = p.pkg && pkg && v.loggers.some((l) => l.name === pkg) ? pkg : name;
+  const l = v.loggers.find((x) => x.name === of), c = v.changes.find((x) => x.name === of);
+  return `${head}${names.length > 1 ? `<select data-sp-choice>${names.slice(0, 30).map((n) => `<option ${n === name ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : `<div class="mono l-logger">${esc(name)}</div>`}
+    ${spLevels(of, l.level, !!c)}
+    ${pkg && v.loggers.some((x) => x.name === pkg) ? `<label><input type="checkbox" data-sp-pkg ${p.pkg ? "checked" : ""}> ${__("The whole package:")} <span class="mono">${esc(pkg)}</span></label>` : ""}
+    <p>${c ? `${esc(__("It was {0}.", c.from))} <button class="link" data-sp-undo="${esc(of)}">${__("Undo")}</button>` : __("Takes effect at once, the service does not restart.")}</p>`;
+}
+
+function spPopPaint() {
+  const p = SP.pop;
+  morphHTML(p.el, spPopHTML(p, spOf(p.name)));
+  const w = p.el.offsetWidth, h = p.el.offsetHeight;
+  p.el.style.left = `${Math.max(8, Math.min(p.at.left, innerWidth - w - 8))}px`;
+  p.el.style.top = `${p.at.top - h - 6 > 8 ? p.at.top - h - 6 : Math.max(8, Math.min(p.at.bottom + 6, innerHeight - h - 8))}px`;
+}
+
+document.addEventListener("click", async (ev) => {
+  const inPop = ev.target.closest(".sp-pop");
+  if (SP.pop && !inPop) spPopClose();
+  const logger = !inPop && ev.target.closest("#log.sp-log .l-logger");
+  if (logger) {
+    // Selecting text is no click.
+    if (String(getSelection())) return;
+    return spPopOpen(state.selected, logger.textContent.trim().replace(/^\((.*)\)$/, "$1"), logger.getBoundingClientRect());
+  }
+  if (!inPop && !ev.target.closest(".sp")) return;
+  const name = inPop ? SP.pop.name : state.selected;
+  const btn = ev.target.closest("button");
+  if (!btn) return;
+  const d = btn.dataset, a = spOf(name);
+  if (d.spLevel) {
+    if (btn.getAttribute("aria-pressed") !== "true") await spChange(name, "SpringLevel", d.spName, d.spLevel);
+  } else if (d.spUndo) await spChange(name, "SpringLevel", d.spUndo, "");
+  else if (d.spTopic) await spChange(name, "SpringTopic", d.spTopic, d.on === "1");
+  else if (d.spCopy) {
+    await api().CopyText(d.spCopy);
+    toast(__("Copied"));
+  } else if (d.sp === "look") {
+    Object.assign(a, { view: null, error: "" });
+    spLook(name);
+    spPaint(name);
+  } else if (d.sp === "open" || d.sp === "shut") await spOpen(name, d.sp === "open");
+  else if (d.sp === "tab") {
+    spPopClose();
+    $('#main .tabs [data-tab="spring"]')?.click();
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "sp-query") return;
+  spOf(state.selected).query = ev.target.value;
+  spPaint(state.selected);
+});
+
+document.addEventListener("change", (ev) => {
+  if (!SP.pop || !ev.target.closest(".sp-pop")) return;
+  if (ev.target.matches("[data-sp-pkg]")) SP.pop.pkg = ev.target.checked;
+  if (ev.target.matches("[data-sp-choice]")) SP.pop.choice = ev.target.value;
+  spPopPaint();
+});
+
+document.addEventListener("submit", async (ev) => {
+  if (ev.target.id !== "sp-login") return;
+  ev.preventDefault();
+  const name = state.selected, a = spOf(name), f = ev.target.elements;
+  try {
+    await api().SpringLogin(SP.root, name, f.user.value, f.password.value);
+  } catch (e) {
+    return toast(__("Could not change it"), String(e), "error");
+  }
+  a.view = null;
+  spPaint(name);
+  await spLook(name);
+  if (a.view && a.view.state === "login") toast(__("The service refused this login"), "", "error");
+});
+
+// Before the window's own Escape, which closes what is under it.
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || !SP.pop) return;
+  ev.stopImmediatePropagation();
+  spPopClose();
+}, true);

@@ -33,6 +33,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/snapshot"
+	"github.com/chtcngz/rihtim/internal/spring"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -43,6 +44,7 @@ type App struct {
 	// The tasks at work, until all that follows a task's end is done too (the activity log written).
 	working sync.WaitGroup
 	chaos   lab.Chaos
+	spring  spring.Manager
 	ctx     context.Context
 
 	mu    sync.Mutex
@@ -145,6 +147,7 @@ func (a *App) startup(ctx context.Context) {
 	a.startExplorers(ctx)
 	a.contexts.OnChange(func(docker.DockerContext) {
 		go a.chaos.Close()
+		go a.spring.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
 			go a.explorers.CloseAll()
@@ -194,6 +197,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	a.stopWatch()
 	a.chaos.Close()
+	a.spring.Close()
 	closeAllHostTerminals()
 	closeAllTerminals()
 	closeAllTools()
@@ -289,6 +293,7 @@ func (a *App) open(root string) error {
 	if changed {
 		a.closePanels(panelsOf(before))
 		a.chaos.Close()
+		a.spring.Close()
 		lab.CleanChaos(s.Store.Dir())
 	}
 	a.saveSettings()
@@ -1819,6 +1824,7 @@ func (a *App) closeWorkspace() {
 // leaveWorkspace: no workspace is open after it, and what was opened into it is closed.
 func (a *App) leaveWorkspace() {
 	a.chaos.Close()
+	a.spring.Close()
 	a.mu.Lock()
 	a.stack = nil
 	a.mu.Unlock()
