@@ -1,0 +1,1 @@
+{ "name": "rihtim-ui-tests", "private": true, "type": "module", "dependencies": { "exceljs": "^4.4.0", "playwright-core": "1.66.1" }, "scripts": { "test": "node --test impact.test.mjs" } }

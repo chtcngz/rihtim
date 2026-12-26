@@ -1,0 +1,17 @@
+// Every screen with no, little and much data, in a narrow, the default and a wide window (layout.mjs says
+// what is looked for), and controls that must stay where they are whatever the amount of data.
+// datacc reads its tree when it opens: tables made since then come with Refresh.
+const tree = async (S) => { await S.table("kopya"); await S.f.locator('button[title="Refresh database schema"]').first().click(); await S.sleep(1200); };
+const tables = (S) => S.psql("create table if not exists bos(id int primary key, ad text); create table if not exists uzun(id int primary key, ad text); insert into uzun select g,'satır '||g from generate_series(1,1200) g on conflict do nothing; truncate kopya; insert into kopya values(1,'bir',1.5,'2026-01-01',null),(2,'iki',2.5,'2026-01-02','n')");
+const known = { grid: "datacc 0.19.0: the page box covers rows and moves with them; the toolbar lies over ORDER BY (G3, G4)" };
+const service = (name, tab, kind) => ({ name: `service page ${kind}`, async run(S) { await S.open(name); await S.tab(tab); await S.sleep(700); await S.layout("service-" + name + "-" + tab); } });
+const view = (v) => ({ name: `screen ${v}`, async run(S) { await S.nav(v); await S.sleep(900); await S.layout("view-" + v); } });
+export default [
+  { name: "datacc grid: the page box and toolbar stay put with 0, 2 and 1200 rows", known: known.grid, limit: 90, async run(S) { tables(S); await S.datacc(); await S.f.locator('button[title*="efresh"]').first().click().catch(() => 0); await S.sleep(800); const at = {}; for (const t of ["bos", "kopya", "uzun"]) { await S.table(t); at[t] = await S.places([".grid-paging-pill, [class*=paging]", 'button[title^="Export to a file"]'], S.f); } const k = Object.keys(at.uzun); for (const s of k) { const a = Object.entries(at).filter(([, v]) => v[s]).map(([t, v]) => [t, v[s].join(",")]); S.must(new Set(a.map((x) => x[1])).size <= 1, s + " moves: " + a.map((x) => x.join("@")).join(" ")); } } },
+  ...[["bos", "no rows"], ["kopya", "2 rows"], ["uzun", "1200 rows"]].map(([t, k]) => ({ name: `datacc grid with ${k}`, known: known.grid, limit: 90, async run(S) { tables(S); await tree(S); await S.table(t); await S.layout("grid-" + t, null, { frame: true }); } })),
+  { name: "datacc grid with changes not saved yet", known: known.grid, limit: 90, async run(S) { tables(S); await S.table("kopya"); await S.cell(0, 1).dblclick(); await S.p.keyboard.press("Control+a"); await S.p.keyboard.type("yeni"); await S.p.keyboard.press("Enter"); await S.sleep(400); await S.layout("grid-pending", null, { frame: true }); }, after: (S) => S.revert() },
+  { name: "the smallest window still shows five services", known: "three are left at 1000x680 (G6)", async run(S) { await S.nav("config"); await S.size(1000, 680); try { const n = await S.p.evaluate(() => { const box = document.querySelector("#services"), c = [box, box.parentElement, box.parentElement.parentElement].map((e) => e.getBoundingClientRect()); return [...document.querySelectorAll("#services [data-select]")].filter((e) => { const r = e.getBoundingClientRect(); return r.height && c.every((q) => r.top >= q.top - 1 && r.bottom <= q.bottom + 1); }).length; }); S.must(n >= 5, n + " services are visible"); } finally { await S.size(); } } },
+  service("yazar", "logs", "log, many lines"), service("tekrar", "logs", "log, one line"),
+  ...["terminal", "env", "switch", "build", "files", "yaml"].map((t) => service("api", t, t)),
+  ...["config", "activity", "docker", "extensions", "tools", "settings"].map(view),
+];
