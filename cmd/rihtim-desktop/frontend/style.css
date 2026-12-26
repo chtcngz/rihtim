@@ -2398,3 +2398,23 @@ textarea { border-radius: 11px; }
 .sp-pop p:last-child { margin-bottom: 0; }
 .log.sp-log .l-logger { cursor: pointer; }
 .log.sp-log .l-logger:hover { text-decoration: underline; }
+
+/* The .zip bundle: what is taken out of it (export.js), and asked for when it is opened. */
+.modal-back:has(.zx-modal) { padding-top: 7vh; }
+.modal.zx-modal { width: 680px; max-height: 84vh; display: flex; flex-direction: column; }
+.zx-modal > p { margin: 0 0 10px; }
+.zx-body { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.zx-body h3 { margin: 14px 0 4px; font-size: calc(13px * var(--fs)); }
+.zx-body h3:first-child { margin-top: 0; }
+.zx-body p { margin: 0 0 6px; }
+.zx-list { margin: 4px 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.zx-list li { padding: 4px 0; line-height: 1.45; }
+.zx-ask { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.zx-ask input { flex: none; margin-top: 3px; }
+.zx-why { display: block; }
+.zx-actions { flex: none; gap: 8px; margin-top: 16px; }
+.zx-needs { margin-bottom: 12px; }
+.zx-needs .field { grid-template-columns: minmax(150px, 280px) 1fr; }
+.note .zx-list { max-height: 150px; overflow: auto; }
+.zx-need { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.zx-needs .field textarea { width: 100%; }

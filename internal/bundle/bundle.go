@@ -1,17 +1,16 @@
 // Package bundle moves workspaces between machines and tools: a workspace exported as a zip
-// (rihtim.yaml with every file it uses, .env left out unless asked) that another developer imports
+// (rihtim.yaml with every file it uses, its passwords and keys taken out unless asked) that another developer imports
 // as it is, and a workspace exported as a plain docker compose project that runs without rihtim.
 package bundle
 
 import (
 	"archive/zip"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -34,119 +33,90 @@ type Manifest struct {
 	WithEnv  bool      `json:"withEnv"`
 	Files    int       `json:"files"`
 	Excluded []string  `json:"excluded"`
+	// Values taken out, for the importer to ask for, and files that did not go.
+	Needs   []Need   `json:"needs,omitempty"`
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Folders a bundle leaves out: rihtim's own, version control, dependencies and build output.
 var skipDirs = map[string]bool{".rihtim": true, ".dev": true, ".git": true, "node_modules": true, ".idea": true,
 	".vscode": true, "target": true, "__pycache__": true, ".venv": true, ".gradle": true}
 
-var secretKey = regexp.MustCompile(`(?i)(pass|secret|token|key|credential)`)
-
-// ExportZip writes the workspace at root into a zip at dest. .env is left out unless withEnv; a
-// .env.example is put in its place when the workspace has none, with values of keys that look
-// secret emptied.
-func ExportZip(root, dest, version string, withEnv bool) (Manifest, error) {
-	c, err := config.Load(root)
-	if err != nil {
-		return Manifest{}, err
-	}
-	dest, _ = filepath.Abs(dest)
-	m := Manifest{Project: c.Project, Created: time.Now().UTC(), Version: version, WithEnv: withEnv}
-	f, err := os.Create(dest)
-	if err != nil {
-		return m, err
-	}
-	zw := zip.NewWriter(f)
-	fail := func(err error) (Manifest, error) {
-		zw.Close()
-		f.Close()
-		os.Remove(dest)
-		return m, err
-	}
-	hasExample := false
-	if linked := config.LinkedDir(root); linked != "" {
-		// The project's files are in its own folder; rihtim.yaml goes in as a workspace that has
-		// them next to it.
-		data, err := os.ReadFile(c.File)
-		if err == nil {
-			data, err = config.Unlinked(data)
-		}
-		if err == nil {
-			err = addBytes(zw, config.FileName, data)
-		}
-		if err != nil {
-			return fail(err)
-		}
-		m.Files++
-		root = linked
-	}
-	err = filepath.Walk(root, func(path string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		if fi.IsDir() {
-			if path != root && skipDirs[fi.Name()] {
-				m.Excluded = append(m.Excluded, rel+"/")
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if root != c.HomeDir() && !c.IsVariant() && rel == config.FileName {
-			return nil // another workspace's, written above
-		}
-		if strings.EqualFold(path, dest) || !wsfiles.Copyable(path, fi.Mode()) {
-			return nil
-		}
-		if rel == config.EnvFile && !withEnv {
-			m.Excluded = append(m.Excluded, rel)
-			return nil
-		}
-		if rel == config.EnvExample {
-			hasExample = true
-		}
-		m.Files++
-		return addFile(zw, path, rel, fi)
-	})
-	if err != nil {
-		return fail(err)
-	}
-	if !hasExample {
-		if example, ok := exampleOf(filepath.Join(root, config.EnvFile)); ok {
-			if err := addBytes(zw, config.EnvExample, example); err != nil {
-				return fail(err)
-			}
-			m.Files++
-		}
-	}
-	data, _ := json.MarshalIndent(m, "", "  ")
-	if err := addBytes(zw, ManifestName, data); err != nil {
-		return fail(err)
-	}
-	if err := zw.Close(); err != nil {
-		f.Close()
-		return m, err
-	}
-	return m, f.Close()
+// ZipOptions say how a bundle is made.
+type ZipOptions struct {
+	// Everything as it is, .env and every password included.
+	WithEnv bool
+	// What the person said of the report's questions, by ID: taken out or not.
+	Choices map[string]bool
+	// The report the person saw (its ID): with another one now, nothing is written. "" does not ask.
+	Seen string
 }
 
-// exampleOf is .env with the values of keys that look secret emptied.
-func exampleOf(envPath string) ([]byte, bool) {
-	data, err := os.ReadFile(envPath)
+// ErrChanged: the workspace is not as it was when its report was shown.
+var ErrChanged = errors.New("the workspace changed since this list was made: look at it again")
+
+// ExportZip writes the workspace at root into a zip at dest, its passwords and keys taken out
+// (strip.go) unless WithEnv: .env stays behind, .env.example stands in for it, and the importer asks
+// for the values. The report says what was taken out.
+func ExportZip(root, dest, version string, opts ZipOptions) (Manifest, Report, error) {
+	c, err := config.Load(root)
 	if err != nil {
-		return nil, false
+		return Manifest{}, Report{}, err
 	}
-	var out strings.Builder
-	out.WriteString("# The workspace's .env, its secret-looking values emptied: copy to .env and fill them in.\n")
-	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		t := strings.TrimSpace(line)
-		if k, _, ok := strings.Cut(t, "="); ok && !strings.HasPrefix(t, "#") && secretKey.MatchString(k) {
-			line = strings.TrimSpace(k) + "="
+	dest, _ = filepath.Abs(dest)
+	m := Manifest{Project: c.Project, Created: time.Now().UTC(), Version: version, WithEnv: opts.WithEnv}
+	s, err := collect(c, root, dest, opts.WithEnv)
+	if err != nil {
+		return m, Report{}, err
+	}
+	if opts.Seen != "" && opts.Seen != s.report.ID {
+		return m, s.report, ErrChanged
+	}
+	if !opts.WithEnv {
+		if err := s.strip(opts.Choices); err != nil {
+			return m, s.report, err
 		}
-		out.WriteString(line + "\n")
 	}
-	return []byte(strings.TrimRight(out.String(), "\n") + "\n"), true
+	m.Files, m.Needs, m.Missing = len(s.entries), s.needs, s.missing
+	m.Excluded = append(m.Excluded, s.folders...)
+	for _, l := range s.report.LeftOut {
+		if l.Why == whyEnv {
+			m.Excluded = append(m.Excluded, l.File)
+		}
+	}
+	m.Excluded = append(m.Excluded, s.missing...)
+	f, err := os.Create(dest)
+	if err != nil {
+		return m, s.report, err
+	}
+	zw := zip.NewWriter(f)
+	for _, e := range s.entries {
+		text, changed := s.texts[e.rel]
+		switch {
+		case changed:
+			err = addBytes(zw, e.rel, []byte(text))
+		case e.data != nil:
+			err = addBytes(zw, e.rel, e.data)
+		default:
+			err = addFile(zw, e.path, e.rel, e.fi)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = addBytes(zw, ManifestName, m.marshal())
+	}
+	if closeErr := zw.Close(); err == nil {
+		err = closeErr
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(dest)
+	}
+	return m, s.report, err
 }
 
 func addFile(zw *zip.Writer, path, name string, fi os.FileInfo) error {
@@ -239,8 +209,7 @@ func Extract(zipPath, target string, deleteVolumes bool) (*Manifest, error) {
 		}
 		if name == ManifestName {
 			data, _ := os.ReadFile(dst)
-			manifest = &Manifest{}
-			_ = json.Unmarshal(data, manifest)
+			manifest = parseManifest(data)
 		}
 	}
 	// The caller's first-start policy takes precedence over any state in the archive.

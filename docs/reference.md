@@ -62,5 +62,17 @@ services:
 
 | Command | Output |
 |---|---|
-| `rihtim export zip <file.zip> [--with-env]` | Portable bundle with all workspace files. `.env` is excluded by default and replaced with an empty `.env.example` (`.rihtim/`, `.git`, `node_modules`, `target` excluded). Open anywhere with `rihtim import <file.zip>`. |
-| `rihtim export compose <folder>` | Standalone Compose project (`rihtim-compose.yaml` with relative paths, gateway config, switch, and files) that runs with plain `docker compose -f rihtim-compose.yaml up -d` — no Rıhtım required. |
+| `rihtim export zip <file.zip> [--with-env] [--leave-out <id>] [--keep <id>]` | Portable bundle with the workspace's files, without its passwords and keys ([below](#what-a-bundle-leaves-out)). `.rihtim/`, `.git`, `node_modules` and `target` are excluded. `--with-env` puts everything in as it is, `.env` and passwords included. Open anywhere with `rihtim import <file.zip>`. |
+| `rihtim export compose <folder>` | Standalone Compose project (`rihtim-compose.yaml` with relative paths, gateway config, switch, and files) that runs with plain `docker compose -f rihtim-compose.yaml up -d` — no Rıhtım required. It runs as it is, so your `.env` and passwords are in it. |
+
+### What a bundle leaves out
+
+`export zip` (in the app: **Configuration → Export → Export .zip bundle…**) takes the passwords and keys out of the files that go into the bundle. The app shows the list before anything is written, the command prints it; both give names only, never a value.
+
+- **Taken out of the text:** values under a password's, key's or token's name (`DB_PASSWORD`, `apiKey`, `SIFRE`, `GIZLI_ANAHTAR`…), the password in an address (`postgres://app:…@db/shop`), in a command (`--requirepass …`), in a default (`${DB_PASSWORD:-…}`), known token forms, private keys, and the same passwords wherever else they are written. A word such as `FILL_IN_DB_PASSWORD` is put in their place. The same password gets the same word everywhere, so a database and its clients still agree and the workspace starts without filling it in.
+- **Files left out:** `.env` (`.env.example` goes in its place, with its other values), private keys and key stores, `.docker/config.json`, `.netrc` and other logins, secret files of several lines.
+- **Not certain:** values that only look like a password or a key, passwords written out in code, certificates without their key, files that are not text or are over 8 MB. The app has a box to tick for each. On the command line each has an id in brackets: `--leave-out <id>` takes it out, `--keep <id>` keeps it.
+
+A password under a name that says nothing about it, or in the middle of a sentence, cannot be recognised: read the list, and the files you are not sure of, before you send the bundle.
+
+Opening a bundle in the app asks for the values that were taken out. One left empty keeps its `FILL_IN_…` word; **Configuration** lists those still waiting. `rihtim import` prints them with their files.

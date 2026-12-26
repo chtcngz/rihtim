@@ -1930,11 +1930,11 @@ async function renderConfig(main) {
           <div class="pop-menu right ${state.cfgExportOpen ? "" : "hidden"}" id="cfg-export-menu" role="menu">
             <button class="pop-item" data-action="export-zip">
               <span class="pt">${IC.download}${__("Export .zip bundle…")}</span>
-              <span class="ps">${__("Portable workspace with secrets stripped (.env left out)")}</span>
+              <span class="ps">${__("Portable workspace without its passwords and keys: you see what is taken out before you save")}</span>
             </button>
             <button class="pop-item" data-action="export-compose">
               <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
-              <span class="ps">${__("Plain docker compose project that runs without Rıhtım")}</span>
+              <span class="ps">${__("Plain docker compose project that runs without Rıhtım. Your .env and passwords are in it")}</span>
             </button>
             ${bundleMenuHTML()}
           </div>
@@ -1947,10 +1947,11 @@ async function renderConfig(main) {
     <div class="tabs">
       <button class="tab ${state.configTab === "rihtim" ? "active" : ""}" data-config-tab="rihtim">${esc(state.config.file || "rihtim.yaml")}</button>
       <button class="tab ${state.configTab === "env" ? "active" : ""}" data-config-tab="env">.env</button>
-      ${state.config.example ? `<button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example" title="${__("From an exported bundle: .env with the values of keys that look secret emptied; read-only")}">.env.example</button>` : ""}
+      ${state.config.example ? `<button class="tab ${state.configTab === "example" ? "active" : ""}" data-config-tab="example" title="${__("From an exported bundle: .env without its passwords and keys; read-only")}">.env.example</button>` : ""}
       ${(state.config.envFiles || []).map((f) => `<button class="tab ${state.configTab === "file:" + f.path ? "active" : ""}" data-config-tab="file:${esc(f.path)}" title="${__("Read by {0}", esc(f.services.join(", ")))}">${esc(f.path.replace(/^\.\//, ""))}</button>`).join("")}
     </div>
     <div class="editor">
+      ${unfilledNote(state.config.unfilled)}
       <div id="config-msg">${file ? `<div class="note info">${__("An env file of <b>{0}</b>: KEY=value lines, read into the container's environment (the service's environment: goes over it). Saved, it applies on the next start or restart.", esc(file.services.join(", ")))}</div>` : ""}</div>
       ${codeEditor({ id: "config-text", text: state.configTab === "example" ? state.config.example : d[state.configTab], lang: state.configTab === "rihtim" ? "yaml" : "env", readonly: state.configTab === "example" })}
       <div class="row">
@@ -2816,7 +2817,7 @@ async function renderWorkspaces(main) {
         ${__("and writes a small <b>rihtim.yaml</b> there that names the compose files: docker compose reads them as they are, and runs them with Rıhtım's override on top")}
         ${__("(the gateway's routes, the switch, the services you turn off). What you edit in Rıhtım changes the copy, never the original. (Or, if you choose, rihtim.yaml goes next to the compose file.)")}
         ${__("A Traefik router on a plain <code>PathPrefix</code> becomes a route that can go to your IDE instead of the container.<br><br>")}
-        ${__("<b>Export bundle</b> zips the workspace (without .env) for another machine; <b>Export compose</b> writes it as a plain docker compose project.")}
+        ${__("<b>Export bundle</b> zips the workspace without its passwords and keys for another machine; <b>Export compose</b> writes it as a plain docker compose project, passwords included.")}
       </div>
     </div>`;
 }
@@ -2998,6 +2999,7 @@ async function inspectImport(path, migrate, adopt, link) {
   // The folder follows the name until another one is chosen.
   imp.autoTarget = true;
   o.name = "";
+  o.values = {};
   if (!src.zip) {
     const d = src.detection;
     o.name = d.name;
@@ -3106,6 +3108,7 @@ function renderImport(main) {
       <div class="field"><span>${__("Unpack into")}</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>${__("Choose…")}</button></div></div>
       <div class="field"><span></span><span class="small dim">${homeLine(src.home)}</span></div>
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="${__("the bundle's own (give another to run it next to the original)")}"></div>
+      ${bundleNeedsHTML(src, o.values || {})}
       ${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}
       <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Unpacking…") : __("Unpack and open")}</button><button class="btn" data-imp-reset>${__("Back")}</button></div>`;
   } else {
@@ -3673,11 +3676,7 @@ document.addEventListener("click", async (ev) => {
     case "export-zip": {
       state.cfgExportOpen = false;
       paintCfgExport();
-      try {
-        const path = await api().ExportZip(false);
-        if (path) toast(__("Bundle written"), path + __(" — import it on another machine."));
-      } catch (e) { toast(__("Export failed"), String(e), "error"); }
-      return;
+      return exportZip();
     }
     case "export-compose": {
       state.cfgExportOpen = false;
@@ -3810,6 +3809,7 @@ document.addEventListener("input", (ev) => {
     return;
   }
   if (t.id === "imp-name" && state.imp) { state.imp.opts.name = t.value; followName(state.imp); return replan(); }
+  if (t.dataset && t.dataset.impNeed && state.imp) { (state.imp.opts.values = state.imp.opts.values || {})[t.dataset.impNeed] = t.value; return; }
   if (t.id === "imp-target" && state.imp) { state.imp.opts.target = t.value; state.imp.autoTarget = false; return replan(); }
   if (t.id === "config-text" && state.configTab !== "example") {
     state.configDraft[state.configTab] = t.value;
