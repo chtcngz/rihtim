@@ -4,60 +4,11 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
-	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
 )
-
-// NATSCandidate is a NATS server that runs in a container.
-type NATSCandidate struct {
-	Name string `json:"name"`
-	// ID names the container to OpenExplorer; Workspace: it is the open workspace's.
-	ID        string `json:"id"`
-	Workspace bool   `json:"workspace"`
-}
-
-// NATSCandidates asks the engine, not the last snapshot: a server that just started is there.
-func (a *App) NATSCandidates() []NATSCandidate {
-	cl := a.contexts.ActiveClient()
-	if cl == nil || !cl.IsLocal() {
-		return nil
-	}
-	ctx, cancel := a.withTimeout(10 * time.Second)
-	defer cancel()
-	list, err := cl.ContainersFilteredAPI(ctx, false, map[string][]string{"status": {"running"}})
-	if err != nil {
-		return nil
-	}
-	return natsCandidates(list, a.projectName())
-}
-
-// projectName is the compose project of the open workspace; "" with none.
-func (a *App) projectName() string {
-	s, err := a.current()
-	if err != nil {
-		return ""
-	}
-	c, _, err := s.Load()
-	if err != nil {
-		return ""
-	}
-	return c.Project
-}
-
-func natsCandidates(containers []docker.Container, project string) []NATSCandidate {
-	var list []NATSCandidate
-	for _, c := range containers {
-		if c.State != "running" || !explorer.IsNATS(explorer.TargetOfListed(c)) {
-			continue
-		}
-		list = append(list, NATSCandidate{strings.Trim(c.Project+" / "+c.Name, " /"), c.ID, project != "" && c.Project == project})
-	}
-	return list
-}
 
 // OpenNATS opens datacc's form for a NATS at an address: one that is no container of this Docker.
 func (a *App) OpenNATS() (explorer.SessionInfo, error) {

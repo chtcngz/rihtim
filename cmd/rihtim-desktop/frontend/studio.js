@@ -57,6 +57,12 @@ function studioDetail(r) {
     fields.map(([key, value]) => `<div><span class="dim">${key}</span> <b>${typeof value === "string" && value.startsWith("&lt;") ? value : esc(String(value || "—"))}</b></div>`).join("");
 }
 
+// The button on the gateway's page, while its panel is not a tab there (its click: explorer.js).
+function studioButton(s) {
+  if (!s.gateway || state.workspace?.gatewayKind !== "traefik" || PN.panes.traefik) return "";
+  return `<button class="btn xp-open tool-traefik" data-studio-open title="${__("The gateway's requests, and extra routes on it")}">${panelIcon("traefik")}${__("Open {0}", "Traefik Studio")}</button>`;
+}
+
 function openTrafficStudio() {
   // Open already, behind another screen: it goes on where it was.
   if (PN.panes.traefik) return panelGo("traefik");

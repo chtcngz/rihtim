@@ -732,6 +732,7 @@ function gtActions() {
     { ws: true, label: __("Stop the stack"), hint: __("keeping its data"), run: click('[data-action="down"]') },
     { label: __("Docker"), hint: __("screen: containers, images, volumes, disk"), run: click('[data-view="docker"]') },
     { label: __("Extensions"), hint: "screen", run: click('[data-view="extensions"]') },
+    ...(state.workspace?.gatewayKind === "traefik" ? [{ ws: true, label: "Traefik Studio", hint: __("The gateway's requests, and extra routes on it"), run: () => openTrafficStudio() }] : []),
     { label: __("Tools"), hint: __("screen: certificate generator"), run: () => { state.view = "tools"; render(); } },
     { label: __("Certificate Generator"), hint: __("Tools: a certificate and key signed by your root CA"), run: () => { if (typeof TL === "object") TL.tool = "cert"; state.view = "tools"; render(); } },
     { ws: true, label: __("Workspace Tools"), hint: __("Tools: dependency map, environments, API explorer, chaos test, snapshots"), run: () => { if (typeof TL === "object") TL.tool = "lab"; state.view = "tools"; render(); } },

@@ -41,15 +41,15 @@ try {
     };
     try {
       await wait(()=>state.workspace?.project===benchProject);
-      document.querySelector("[data-view=extensions]").click();
-      await wait(()=>document.querySelector("#open-studio:not(:disabled)"));
+      state.view = "service"; state.selected = state.services.find(s => s.gateway).name; render();
+      await wait(()=>document.querySelector("[data-studio-open]"));
       let calls = 0;
       const read = api().TraefikTraffic;
       api().TraefikTraffic = (...args) => { calls++; return read(...args); };
       await bench.Report("ready");
       await wait(()=>bench.Start());
       if (calls) throw Error("polling before opening");
-      document.querySelector("#open-studio").click();
+      document.querySelector("[data-studio-open]").click();
       const panel=document.querySelector("#traffic-studio");
       const find=s=>panel.querySelector(s);
       await wait(()=>find("[data-status]").textContent.includes("·"));

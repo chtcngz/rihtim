@@ -33,9 +33,10 @@ function screen({ root = "/ws", services = SERVICES(), containers = [] } = {}) {
     const done = listeners.click.map((cb) => (ev.stopped ? undefined : cb(ev)));
     return Promise.all(done);
   };
+  const clickOn = (selector, dataset) => listeners.click.forEach((cb) => cb({ target: { closest: (q) => (q.includes(selector) ? { dataset } : null) }, preventDefault() {}, stopPropagation() {} }));
   const press = (key, over) => listeners.keydown.forEach((cb) => cb({ key, target: {}, preventDefault() {}, ...over }));
   const seen = () => [run("state.view"), run("state.selected"), run("(panelShown() || {}).id")];
-  return { ctx, run, open, click, press, seen, closed, select: (name) => run(`state.view = "service"; state.selected = ${JSON.stringify(name)}; render()`) };
+  return { ctx, run, open, click, clickOn, press, seen, closed, select: (name) => run(`state.view = "service"; state.selected = ${JSON.stringify(name)}; render()`) };
 }
 
 test("a panel opens as a tab of its service's page, and waits behind another service", async () => {
@@ -143,28 +144,33 @@ test("Traefik Studio is on the gateway's page, and one of an address on a screen
   assert.equal(s.run("panelList().length"), 2);
 });
 
-test("a NATS opens in datacc like the others: from its button, and from its card the one that is meant", async () => {
+test("a NATS opens in datacc like the others: from its button", () => {
   const s = screen({ services: [...SERVICES(), service("nats", "ffff6666")] });
-  s.run(`var opened = [], found = [], dialogs = [];
-    openExplorer = async (id) => { opened.push(id); }; openNATSAddress = async () => { opened.push("address"); };
-    window.go.main.App = { NATSCandidates: async () => found };
-    document.createElement = () => { const d = { setAttribute() {}, showModal() { dialogs.push(d); }, remove() {} }; return d; }; document.body.append = () => {};`);
+  s.run("var opened = []; openExplorer = async (id) => { opened.push(id); };");
   const button = s.run('explorerButton({ id: "ffff6666", state: "running", explorerType: "nats" }, "btn")');
   assert.match(button, /tool-nats" data-xp-open="ffff6666" title="Open NATS in datacc[^>]*>.*Open datacc/);
   s.run('openTool("ffff6666", "nats")');
-  const card = async (found) => { s.ctx.list = found; s.run("opened.length = 0; found = list"); await s.run("openNATS()"); return JSON.parse(s.run("JSON.stringify(opened)")); };
   assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["ffff6666"]);
-  const own = { id: "a", name: "shop / nats", workspace: true }, other = { id: "b", name: "b<x>" }, third = { id: "c", name: "c" };
-  assert.deepEqual(await card([]), ["address"], "none runs in Docker: its address is asked for");
-  assert.deepEqual(await card([other]), ["b"]);
-  assert.deepEqual(await card([other, own, third]), ["a"], "the workspace's own");
-  assert.equal(s.run("dialogs.length"), 0);
-  assert.deepEqual(await card([other, third]), [], "between several nothing is guessed");
-  assert.match(s.run("dialogs[0].innerHTML"), /value="0">[\s\S]*b&lt;x&gt;[\s\S]*value="address"/);
-  s.run('dialogs[0].returnValue = "1"; dialogs[0].onclose()');
-  assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["c"]);
-  s.run('opened.length = 0; dialogs[0].returnValue = ""; dialogs[0].onclose(); dialogs[0].returnValue = "address"; dialogs[0].onclose()');
-  assert.deepEqual(JSON.parse(s.run("JSON.stringify(opened)")), ["address"]);
+});
+
+test("Traefik Studio opens from the gateway's page and from Ctrl+K, only where the gateway is a Traefik", () => {
+  const s = screen();
+  vm.runInContext(read("studio.js"), s.ctx);
+  s.run("var opened = 0; openTrafficStudio = () => { opened++; };");
+  const header = (name) => s.run(`serviceHeader(svc(${JSON.stringify(name)}))`);
+  const command = () => s.run('gtActions().find((a) => a.label === "Traefik Studio")');
+  assert.doesNotMatch(header("traefik"), /data-studio-open/, "another gateway");
+  assert.equal(command(), undefined);
+  s.run('state.workspace.gatewayKind = "traefik"');
+  assert.match(header("traefik"), /data-studio-open[^>]*>.*Open Traefik Studio/);
+  assert.doesNotMatch(header("redis"), /data-studio-open/);
+  s.run("svc('traefik').generated = false");
+  assert.match(header("traefik"), /data-studio-open/, "the project's own Traefik service too");
+  command().run();
+  s.clickOn("[data-studio-open]", { studioOpen: "" });
+  assert.equal(s.run("opened"), 2);
+  s.run("PN.panes.traefik = {}");
+  assert.doesNotMatch(header("traefik"), /data-studio-open/, "open already: it is a tab of the page");
 });
 
 test("Escape stays with a dialog and a panel that used it", async () => {
