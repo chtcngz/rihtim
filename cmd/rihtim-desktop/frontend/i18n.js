@@ -4,14 +4,11 @@
 // then the first run follows the system's language. Names (Docker, Kafka, WSL…) are not translated.
 "use strict";
 
-const I18N_KEY = "rihtim.lang";
 const I18N_LANGS = [["en", "English"], ["tr", "Türkçe"]];
 
 function i18nLang() {
-  try {
-    const v = localStorage.getItem(I18N_KEY);
-    if (v === "en" || v === "tr") return v;
-  } catch (e) { /* no storage: the system's language */ }
+  const v = typeof RIHTIM_SAVED === "object" ? RIHTIM_SAVED.language : ""; // the settings file's (saved.go)
+  if (v === "en" || v === "tr") return v;
   const nav = typeof navigator !== "undefined" ? (navigator.languages && navigator.languages[0]) || navigator.language || "" : "";
   return /^tr\b/i.test(nav) ? "tr" : "en";
 }
@@ -25,10 +22,9 @@ function __(s, ...args) {
   return r;
 }
 
-// i18nSetLang keeps the choice and loads the page again in it; the backend is told too, for the
-// tray's menu and the system notifications.
+// i18nSetLang has the backend keep the choice (for the tray's menu and the system notifications too)
+// and loads the page again in it.
 function i18nSetLang(lang) {
-  try { localStorage.setItem(I18N_KEY, lang); } catch (e) { /* this run only */ }
   i18nTellBackend(lang).finally(() => location.reload());
 }
 

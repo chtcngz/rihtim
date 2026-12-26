@@ -13,7 +13,7 @@ const ID = "0123456789abcdef0123456789abcdef";
 
 function screen({ lang = "en", containers = [] } = {}) {
   const ctx = vm.createContext({
-    localStorage: { getItem: () => lang, setItem() {} }, window: { addEventListener() {} }, document: { addEventListener() {} },
+    RIHTIM_SAVED: { language: lang }, window: { addEventListener() {} }, document: { addEventListener() {} },
     IC: {}, WHERE: { docker: "In Docker" }, esc: (s) => String(s ?? ""), ago: () => "", bytes: () => "", pct: () => "",
     dk: { containers, stats: {}, busy: {} }, state: { stats: {}, tasks: [], facts: { realm: {}, drift: {} }, profiles: [], workspace: {} },
     displayWhere: (s) => s.where, busy: () => false, startsUnderWay: () => [], stopBlocked: () => false, driftBadge: () => "",
