@@ -40,6 +40,8 @@ export function driver(o = {}) {
     if (!fs.existsSync(y)) fs.writeFileSync(y, `project: ${S.name}\ncompose:\n  dir: ${S.project.replaceAll("\\", "/")}\n  files:\n    - docker-compose.yml\ngateway:\n  port: 18080\n  dashboard_port: 18090\nservices:\n  web: {route: /, port: 80}\n  api: {route: /api, port: 8080, strip_prefix: true, local_port: 18099, switch: true}\n`);
     const real = path.join(process.env.APPDATA || "", "rihtim", "contexts.json"), cx = at("appdata/rihtim/contexts.json"); // the user's engines, read only
     if (!fs.existsSync(cx) && fs.existsSync(real)) fs.copyFileSync(real, cx);
+    // Docker Desktop's settings are found next to the app's: with an engine of its own the trial has the real ones.
+    const dd = path.join(process.env.APPDATA || "", "Docker"); if (o["own-engine"] && process.env.APPDATA && fs.existsSync(dd) && !fs.existsSync(at("appdata/Docker"))) fs.symlinkSync(dd, at("appdata/Docker"), "junction");
     const st = at("appdata/rihtim/settings.json"); if (!fs.existsSync(st)) fs.writeFileSync(st, JSON.stringify({ workspace: S.ws, notifications: false, language: "en" }));
     if (!S.docker("images", "-q", S.name + "-api")) S.docker("build", "-t", S.name + "-api", at("project/api"));
   };
