@@ -14,7 +14,7 @@ const SERVICES = () => [service("postgres", "aaaa1111"), service("redis", "bbbb2
 function screen({ root = "/ws", services = SERVICES(), containers = [] } = {}) {
   const listeners = {}, closed = [];
   const add = (name, cb) => (listeners[name] = listeners[name] || []).push(cb);
-  const app = new Proxy({}, { get: (_, name) => async (id) => { if (name === "CloseExplorer") closed.push(id); } });
+  const app = new Proxy({}, { get: (_, name) => async (...args) => { if (name === "CloseExplorer") closed.push(args[0]); if (ctx.answers && ctx.answers[name]) return ctx.answers[name](...args); } });
   const ctx = vm.createContext({
     window: { addEventListener: add, go: { main: { App: app } }, runtime: { EventsOn() {} }, getSelection: () => "" },
     document: { addEventListener: add, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, documentElement: { dataset: {} }, body: {} },
@@ -214,4 +214,71 @@ test("the tools' colors are readable on their own tint, and none is a state's co
       for (const st of ["green", "amber", "red"]) assert.ok(Math.hypot(...color(st).map((v, i) => v - c[i])) > 40, `${tool} is not ${st}`);
     }
   }
+});
+
+// --- moving between services while panels open -------------------------------------------------------------
+
+const opening = (s) => {
+  const calls = [];
+  let done;
+  s.ctx.answers = { OpenExplorer: (id) => { calls.push(id); return new Promise((r) => { done = () => r({ id: "n" + calls.length, type: "redis", tool: "datacc", target: "redis-1", targetId: id, phase: "starting" }); }); } };
+  return { calls, done: () => done() };
+};
+
+test("a double click opens one panel, of any kind of service", async () => {
+  const s = screen(), o = opening(s);
+  const both = [s.run('openExplorer("bbbb2222")'), s.run('openExplorer("bbbb2222")')];
+  await new Promise(setImmediate);
+  o.done();
+  await Promise.all(both);
+  assert.deepEqual(o.calls, ["bbbb2222"]);
+  assert.equal(s.run("panelList().length"), 1);
+});
+
+test("a panel that comes once its page was left does not pull the user back", async () => {
+  const s = screen(), o = opening(s);
+  const opened = s.run('openExplorer("bbbb2222")');
+  await new Promise(setImmediate);
+  s.select("kafka");
+  o.done();
+  await opened;
+  assert.deepEqual(s.seen(), ["service", "kafka", undefined]);
+  s.select("redis");
+  assert.deepEqual(s.seen(), ["service", "redis", "n1"], "it waits on its own page");
+});
+
+test("a service made again under another id keeps its one panel", async () => {
+  const s = screen(), o = opening(s);
+  await s.open("r", "redis", "bbbb2222");
+  s.run('state.services.find((x) => x.name === "redis").container.id = "eeee5555"');
+  await s.run('openExplorer("eeee5555")');
+  assert.deepEqual(o.calls, []);
+  assert.deepEqual(s.seen(), ["service", "redis", "r"]);
+});
+
+test("another kind of service clicked in datacc leads to that service's page", async () => {
+  const s = screen(), said = [], asked = [];
+  s.ctx.said = said;
+  await s.open("r", "redis", "bbbb2222");
+  await s.open("p", "postgres", "aaaa1111");
+  let ids = ["ffff9999", "bbbb2222"];
+  s.ctx.answers = { ExplorerSiblings: async (...a) => { asked.push(a.join()); return ids; } };
+  const click = (engine, host = "") => { s.ctx.msg = { type: "engine-open", engine, host }; return s.run('XP_ASKED["engine-open"](msg, XP.sessions.p, (m) => said.push(m.type + " " + m.engine))'); };
+  await click("redis", "redis-1");
+  assert.deepEqual(asked, ["p,redis,redis-1"]);
+  assert.deepEqual(s.seen(), ["service", "redis", "r"], "of several, the one that is open");
+  assert.deepEqual(said, []);
+
+  await s.run('panelGo("p")');
+  ids = null;
+  await click("kafka");
+  assert.deepEqual(said, ["engine-stay kafka"], "none of the workspace's: datacc shows it itself");
+  assert.deepEqual(s.seen(), ["service", "postgres", "p"]);
+
+  ids = ["bbbb2222"];
+  const late = click("redis");
+  s.select("traefik");
+  await late;
+  assert.deepEqual(s.seen(), ["service", "traefik", undefined], "gone elsewhere meanwhile");
+  assert.equal(said.length, 1);
 });

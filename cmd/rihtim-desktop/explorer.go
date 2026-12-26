@@ -101,10 +101,20 @@ func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.Sess
 	})
 }
 
-// closeBrokerPanels closes the panels of a Kafka and a NATS: they belong to the workspace that was open.
-func (a *App) closeBrokerPanels() {
+// panelsOf are the kinds of panels that go when the workspace changes: with another one opened over it
+// (before), all of its own. The Docker view shows the same containers, so a PostgreSQL's and a Redis' stay
+// open on the way to it and back.
+func panelsOf(before string) []string {
+	kinds := []string{"kafka", "nats"}
+	if before != "" {
+		kinds = append(kinds, "postgres", "redis")
+	}
+	return kinds
+}
+
+func (a *App) closePanels(kinds []string) {
 	if a.explorers != nil {
-		a.explorers.CloseTypes("kafka", "nats")
+		a.explorers.CloseTypes(kinds...)
 	}
 }
 
@@ -161,6 +171,18 @@ func (a *App) openExplorer(containerID string, open func(context.Context, *explo
 	s, err := open(ctx, a.explorers)
 	a.recordAudit("explorer", shortID(containerID), auditStatus(err), 0, s.Type)
 	return s, err
+}
+
+// ExplorerSiblings are the containers of the session's workspace that run a service of the kind given,
+// the one its datacc is connected to (host) first: where a click on that kind in datacc leads. None: datacc
+// shows it itself.
+func (a *App) ExplorerSiblings(id, kind, host string) []string {
+	if a.explorers == nil {
+		return nil
+	}
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	return a.explorers.Siblings(ctx, id, kind, host)
 }
 
 // CloseExplorer ends a session: its tool's container is stopped and removed.

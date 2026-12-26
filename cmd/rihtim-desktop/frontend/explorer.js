@@ -59,6 +59,7 @@ function panelAddress(url) {
   for (const key of ["bg", "panel", "border", "text", "muted", "accent"]) params.set(key, css.getPropertyValue("--" + key).trim());
   params.set("fs", css.getPropertyValue("--fs").trim() || "1");
   params.set("save", "./__rihtim/save");
+  params.set("engines", "host"); // a click on another kind of service there is Rıhtım's (engine-open)
   const to = new URL(url);
   to.searchParams.set("theme", theme);
   to.hash = params;
@@ -82,6 +83,16 @@ function natsEndpoints(list) {
 }
 let xpHttpFull = false;
 const XP_ASKED = {
+  // A click on another kind of service in datacc: that service's own page and panel, so that a page never
+  // shows another service's data. datacc shows it itself (engine-stay) where it is none of the workspace's.
+  "engine-open": async (msg, s, say) => {
+    const at = panelShown()?.id;
+    const ids = Object.hasOwn(EXP_KINDS, msg.engine) ? await api().ExplorerSiblings(s.id, msg.engine, String(msg.host || "")).catch(() => []) || [] : [];
+    if (!ids.length) return say({ type: "engine-stay", engine: msg.engine });
+    if (at !== s.id || panelShown()?.id !== at) return; // gone elsewhere meanwhile
+    // Of several, one that is open already.
+    return openTool(ids.find((id) => panelOf(id)) || ids[0], msg.engine);
+  },
   "kafka-load": (msg, s, say) => xpCluster(msg) && say({ type: "kafka-settings", cluster: msg.cluster, prefs: xpKept(xpCluster(msg)) }),
   "kafka-save": (msg) => { if (xpCluster(msg)) xpKeep(xpCluster(msg), msg.prefs, 65536); },
   "nats-endpoints-load": (msg, s, say) => say({ type: "nats-endpoints", list: natsEndpoints(xpKept(XP_KEEP.nats)) }),
@@ -144,7 +155,7 @@ async function openNATSAddress() {
   return showSession(s);
 }
 
-const pendingKafka = new Set();
+const pendingOpen = new Set(); // the containers whose panel was asked for and has not come yet
 // Saved connections hold addresses only, never certificates or logins.
 function kafkaProfiles(raw) {
   try {
@@ -324,29 +335,31 @@ function configureKafka(containerID) {
 
 // kafka: it is a Kafka, opened with the connection settings in login (null: the container's own).
 async function openExplorer(containerID, kafka = false, login = null) {
-  if (kafka && pendingKafka.has(containerID)) return;
-  // A tool already open on that container: show it again.
-  const open = containerID && XP.order.map((id) => XP.sessions[id]).find((s) => s.targetId.startsWith(containerID));
+  if (pendingOpen.has(containerID)) return;
+  // A tool already open on that service, its container made again since or not: show it again.
+  const open = containerID && panelOf(containerID);
   if (open && !login && open.phase !== "error") { return panelGo(open.id); }
   if (open) closeExplorer(open.id);
+  const from = panelScreen();
   let s;
   try {
-    if (kafka) pendingKafka.add(containerID);
+    pendingOpen.add(containerID);
     s = kafka ? await api().OpenKafka(containerID, login || {}) : await api().OpenExplorer(containerID);
   } catch (e) {
     toast(__("Could not open the UI"), String(e), "error");
     return;
   } finally {
-    if (kafka) pendingKafka.delete(containerID);
+    pendingOpen.delete(containerID);
   }
-  return showSession(s);
+  return showSession(s, from);
 }
 
-function showSession(s) {
+// from: the screen it was asked for on. Left meanwhile, the panel opens behind the one that is seen now.
+function showSession(s, from = panelScreen()) {
   // Its status may have come first.
   XP.sessions[s.id] = Object.assign(s, XP.sessions[s.id] || {});
   if (!XP.order.includes(s.id)) XP.order.push(s.id);
-  return panelGo(s.id);
+  return from === panelScreen() ? panelGo(s.id) : panelBehind(s.id);
 }
 
 function closeExplorer(id, remove = true) {
@@ -457,7 +470,10 @@ function paintExplorer() {
       frame.src = panelAddress(t.url);
       body.appendChild(frame);
     }
-    if (frame) frame.classList.toggle("hidden", !s || id !== s.id);
+    if (!frame) continue;
+    const behind = !s || id !== s.id;
+    frame.classList.toggle("hidden", behind);
+    if (behind && document.activeElement === frame) frame.blur(); // the next keys are not for it
   }
   for (const [id, el] of Object.entries(PN.panes)) el.classList.toggle("hidden", !shown || id !== shown.id);
   const wait = body.querySelector(".xp-wait");

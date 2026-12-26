@@ -277,13 +277,17 @@ func (a *App) open(root string) error {
 		return err
 	}
 	a.mu.Lock()
-	changed := a.stack == nil || a.stack.Root != s.Root
+	before := ""
+	if a.stack != nil {
+		before = a.stack.Root
+	}
+	changed := before != s.Root
 	s.KeepVolumesOnStart = true
 	a.stack, a.left = s, nil
 	a.settings.Workspace, a.settings.DockerView = s.Root, false
 	a.mu.Unlock()
 	if changed {
-		a.closeBrokerPanels()
+		a.closePanels(panelsOf(before))
 		a.chaos.Close()
 		lab.CleanChaos(s.Store.Dir())
 	}
@@ -1818,7 +1822,7 @@ func (a *App) leaveWorkspace() {
 	a.mu.Lock()
 	a.stack = nil
 	a.mu.Unlock()
-	a.closeBrokerPanels()
+	a.closePanels(panelsOf(""))
 	a.saveSettings()
 	windowTitle(a.ctx, "Rıhtım")
 	a.trayWorkspace("")

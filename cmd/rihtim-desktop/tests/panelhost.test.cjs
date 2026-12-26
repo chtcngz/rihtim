@@ -34,7 +34,7 @@ test("the address carries the language, colors, text size and the place files go
   assert.equal(u.pathname, "/api/explorer-proxy/a.m/");
   assert.deepEqual([u.searchParams.get("rihtim_token"), u.searchParams.get("theme")], ["t", "light"]);
   const hash = new URLSearchParams(u.hash.slice(1));
-  assert.deepEqual(["lang", "theme", "bg", "fs", "save"].map((k) => hash.get(k)), ["tr", "light", "#fff", "1.2", "./__rihtim/save"]);
+  assert.deepEqual(["lang", "theme", "bg", "fs", "save", "engines"].map((k) => hash.get(k)), ["tr", "light", "#fff", "1.2", "./__rihtim/save", "host"]);
 });
 
 test("a Kafka's filters are kept by its cluster, whichever panel shows it", async () => {
