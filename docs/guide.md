@@ -177,7 +177,7 @@ What datacc does with each of them is in its own [README](https://github.com/cht
 - **Files** (snapshots, exports) are saved through the system's save dialog.
 - The **API client**'s requests stay on this computer, shared by all datacc panels; passwords and tokens in them are not kept.
 
-**All of them together.** datacc also connects to the workspace's other running services of these kinds, so its rail goes from one to the other in the same panel. It opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of each kind the first by name is taken, and only one the tool can reach on that network.
+**All of them together.** datacc also connects to the workspace's other running services of these kinds, and its rail leads from one to the other: a click on Redis, Kafka, PostgreSQL or NATS there goes to that service's own page and opens its panel, so that a page never shows another service's data. What you left behind stays as it was. This needs a datacc newer than 0.16.0; an older one switches inside the same panel. datacc opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of several of a kind, the one whose panel is open is taken, else the first by name, and only one the tool can reach on that network. A container that uses such an image only for its client tools (a job that runs `psql`, a worker that reads a topic) is not taken for the server. A server you connected to by hand in datacc's own form stays in that panel.
 
 ### Logins found in the workspace
 
@@ -219,13 +219,13 @@ An archive next to the executable still works, where Docker and Rıhtım's folde
 
 datacc and Traefik Studio open as a tab of their service's page, after the page's own tabs. Without a workspace it is the container's page.
 
-- **Another service clicked:** its page is shown, and the panel goes on behind it. Go back to the first service and the panel is as you left it: the query you typed, the table you had open.
+- **Another service clicked:** its page is shown, and the panel goes on behind it. Go back to the first service and the panel is as you left it: the query you typed, the table you had open, the row you had scrolled to. A panel that is still opening when you go to another service opens behind it.
 - **In the sidebar** a service with an open panel carries the tool's icon in the tool's color: PostgreSQL and Redis blue, Kafka purple, NATS turquoise, Traefik orange. A click on the icon opens the panel. A pulsing icon is still opening, an amber dot asks for a login, a red dot could not be opened.
 - **In the title bar** the count of open panels lists them all, also those of no service here, such as a Kafka reached by its address.
 - **Closing:** only the **×** on the tab or in the list closes a panel. Its helper container, if it has one, is removed; the service and its data are not touched. **Esc** goes back to the page's own tabs and leaves the panel open.
 - **Shortcuts:** Rıhtım's own (`Ctrl+K`, `Ctrl+T`, `Ctrl+Shift+F`…, as set in the Keymap) work while you type in a panel too. A key the tool uses itself stays the tool's: in datacc `Ctrl+E` is its recent items, and double `Shift` is its own search (on the Kafka and NATS pages themselves it is Rıhtım's).
 
-Opening another workspace closes the panels of the one before.
+Opening another workspace closes the panels of the one before. On the way to the Docker view and back, those of a PostgreSQL and a Redis stay open.
 
 ## Root certificates
 

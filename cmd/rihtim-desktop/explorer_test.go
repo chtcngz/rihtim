@@ -95,3 +95,13 @@ func TestExplorerEngineOverTCP(t *testing.T) {
 		t.Fatalf("elsewhere: %v", err)
 	}
 }
+
+// Another workspace leaves none of the panels of the one before; the Docker view keeps the databases'.
+func TestPanelsOfAWorkspace(t *testing.T) {
+	if got := strings.Join(panelsOf("/work/shop"), ","); got != "kafka,nats,postgres,redis" {
+		t.Errorf("another workspace opened: %s", got)
+	}
+	if got := strings.Join(panelsOf(""), ","); got != "kafka,nats" {
+		t.Errorf("to the Docker view and back: %s", got)
+	}
+}

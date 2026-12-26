@@ -40,9 +40,10 @@ test("addresses that carry credentials are refused", () => {
 
 function explorerPanel(open) {
   const calls = [];
-  const ctx = {pendingKafka: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, panelGo: id => { ctx.seen = id; }, closeExplorer() {},
+  const ctx = {pendingOpen: new Set(), XP: {sessions: {}, order: [], active: null}, __: x => x, toast() {}, panelGo: id => { ctx.seen = id; }, closeExplorer() {}, panelScreen: () => "service:kafka",
     isKafka: s => s.type === "kafka", api: () => ({OpenKafka: id => { calls.push(id); return open(id); }})};
   const src = cut(read("../frontend/explorer.js"), "async function openExplorer(", "function closeExplorer(");
+  ctx.panelOf = id => Object.values(ctx.XP.sessions).find(x => x.targetId.startsWith(id));
   vm.runInNewContext(src, ctx);
   return {ctx, calls};
 }

@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,7 +102,9 @@ type session struct {
 	jar      http.CookieJar
 	auth     [2]string // header, token (TokenAuther): added to each request to the tool
 	proxy    http.Handler
-	starts   int // of the tool, by prepare alone: one for each login tried
+	starts   int    // of the tool, by prepare alone: one for each login tried
+	target   Target // the service, and the network the tool reaches it on; no ID until it was inspected
+	network  string
 }
 
 // Manager opens and closes the explorers, runs the proxy they are shown through, and cleans up the
@@ -408,6 +409,9 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 		env = append(env, more...)
 		s.auth = [2]string{header, token}
 	}
+	m.mu.Lock()
+	s.target, s.network = target, network
+	m.mu.Unlock()
 	m.setPhase(s, PhaseStarting, "Starting "+toolName(p)+"…")
 	name := "rihtim-explorer-" + p.Type() + "-" + s.info.ID
 	if s.starts++; s.starts > 1 {
@@ -489,60 +493,34 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 	return nil
 }
 
-// companions are the connections of the target's workspace's other services the tool opens too:
-// the running containers of its compose project (else of its network, but the default bridge),
-// on the tool's network, one of each kind the provider takes but its own, the first by name.
-// Nothing found, or the engine not answering, is no error: the tool opens the target alone.
+// companions are the connections of the target's workspace's other services the tool opens too: one of
+// each kind, the first by name of those that run a server. They come with the containers' names.
 func (m *Manager) companions(ctx context.Context, eng Engine, p ExplorerProvider, c Companioner, target Target, network string) ([]string, []string) {
-	var filters map[string][]string
-	if proj := target.Labels["com.docker.compose.project"]; proj != "" {
-		filters = map[string][]string{"label": {"com.docker.compose.project=" + proj}}
-	} else if network != "bridge" {
-		filters = map[string][]string{"network": {network}}
-	} else {
-		return nil, nil
-	}
-	list, err := eng.ContainersFilteredAPI(ctx, false, filters)
-	if err != nil {
-		return nil, nil
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	var env, names []string
 	taken := map[string]bool{p.Type(): true}
-	for _, ct := range list {
-		if ct.ID == target.ID || ct.State != "running" {
+	served := map[string]bool{}
+	for _, s := range m.siblings(ctx, eng, target, network, "") {
+		// Beside a server that could not be given (its login is not known), a container of the same
+		// image that runs something else is no replacement.
+		if taken[s.kind] || served[s.kind] && s.role != roleServer {
 			continue
 		}
-		kind := DetectType(m.providers, TargetOfListed(ct))
-		if kind == "" || taken[kind] {
-			continue
-		}
-		details, err := eng.ContainerDetailsAPI(ctx, ct.ID)
-		if err != nil || !details.Running {
-			continue
-		}
-		if _, on := details.Networks[network]; !on {
-			continue
-		}
-		// The listed container told its image and ports; its environment may say otherwise.
-		if DetectType(m.providers, details) != kind {
-			continue
-		}
+		served[s.kind] = served[s.kind] || s.role == roleServer
 		var more []string
 		ok := false
-		if kind == "nats" {
-			if host, err := hostOn(details, network); err == nil {
-				more, ok = m.natsFor(ctx, eng, details).env(host), true
+		if s.kind == "nats" {
+			if host, err := hostOn(s.details, network); err == nil {
+				more, ok = m.natsFor(ctx, eng, s.details).env(host), true
 			}
 		} else {
-			more, ok = c.CompanionEnv(kind, m.withLogin(ctx, eng, kind, details), network)
+			more, ok = c.CompanionEnv(s.kind, m.withLogin(ctx, eng, s.kind, s.details), network)
 		}
 		if !ok {
 			continue
 		}
-		taken[kind] = true
+		taken[s.kind] = true
 		env = append(env, more...)
-		names = append(names, details.Name)
+		names = append(names, s.details.Name)
 	}
 	return env, names
 }

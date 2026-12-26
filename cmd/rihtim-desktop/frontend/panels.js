@@ -33,7 +33,8 @@ function panelList() {
   return list;
 }
 const panelOnFree = (id) => state.view === "panel" && PN.free === id;
-const panelOf = (container) => panelList().find((p) => panelSameId(p.container, container));
+// A service's panel stays its own once its container was made again under another id.
+const panelOf = (container) => panelList().find((p) => panelSameId(p.container, container)) || panelList().find((p) => p.container && panelSameId(panelContainer(p), container));
 
 // The page a panel belongs to: its service's, or without a workspace its container's. null: none.
 function panelPlace(p) {
@@ -50,6 +51,13 @@ function panelPlace(p) {
   }
   if (place) PN.places[p.id] = place;
   return place;
+}
+// The container that runs a panel's service now.
+function panelContainer(p) {
+  const at = panelPlace(p);
+  if (!at || at.view === "container") return at ? at.id : "";
+  const s = state.services.find((x) => x.name === at.name);
+  return (s && s.container && s.container.id) || "";
 }
 const panelKey = (view, name) => view + ":" + name;
 const panelsAt = (key) => panelList().filter((p) => { const at = panelPlace(p); return at && panelKey(at.view, at.name) === key; });
@@ -89,6 +97,16 @@ async function panelGo(id) {
   if (place) PN.front[panelKey(place.view, place.name)] = id;
   state.view = place ? place.view : "panel";
   render();
+}
+
+// The screen that is open now, whatever it is.
+const panelScreen = () => (state.view === "panel" ? "panel:" + PN.free : panelPage() || state.view);
+
+// A panel that came once its page was left: that page's open tab, seen on the way back.
+function panelBehind(id) {
+  const p = panelList().find((x) => x.id === id), place = p && panelPlace(p);
+  if (place) PN.front[panelKey(place.view, place.name)] = id;
+  panelsChanged();
 }
 
 // Leaves the panel that is shown, still open: to its page's own tabs, or to the screen it was opened from.
