@@ -34,7 +34,8 @@ const up = async () => { S.browser = null; if (S.pid && !S.alive()) S.pid = null
 await up();
 for (const s of list) {
   const t = Date.now(); let ok = true, note = "";
-  if (s.wholeEngine && !a["own-engine"]) { res.push({ category: s.category, name: s.name, ok: false, skip: true, note: "cleans up the whole engine: only with --own-engine", ms: 0 }); console.log(`SKIP  ${s.category} · ${s.name}\n      only with --own-engine`); continue; }
+  if (s.wholeEngine && !a["own-engine"]) { res.push({ category: s.category, name: s.name, ok: false, skip: true, note: `${s.wholeEngine === true ? "cleans up the whole engine" : s.wholeEngine}: only with --own-engine`, ms: 0 }); console.log(`SKIP  ${s.category} · ${s.name}\n      only with --own-engine`); continue; }
+  const not = await s.unless?.(S); if (not) { res.push({ category: s.category, name: s.name, ok: false, skip: true, note: not, ms: 0 }); console.log(`SKIP  ${s.category} · ${s.name}\n      ${not}`); continue; }
   // A category whose screen this version does not have yet says so, instead of failing.
   if (map.needs?.[s.category] && S.alive() && !await S.p.locator(map.needs[s.category]).count()) { res.push({ category: s.category, name: s.name, ok: false, skip: true, note: "this version has no such screen", ms: 0 }); console.log(`SKIP  ${s.category} · ${s.name}  — this version has no such screen`); continue; }
   S.errs.length = 0;

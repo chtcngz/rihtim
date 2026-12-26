@@ -31,6 +31,14 @@ func (c *Client) IsLocal() bool {
 	return isThisComputer(u.Hostname())
 }
 
+// engineAt gives the address published ports are reached at, and whether the engine is this computer's.
+func engineAt(c *Client) (address string, local bool) {
+	if c == nil {
+		return "localhost", true
+	}
+	return c.HostAddress(), c.IsLocal()
+}
+
 // iface is a network interface's name and addresses.
 type iface struct {
 	name  string

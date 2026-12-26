@@ -26,6 +26,8 @@ On GitHub: Actions > ui-test > Run workflow (`.github/workflows/ui-test.yml`), f
 - `scenarios/<category>.mjs`: `{ name, run(S), after(S)?, limit?, known?, sometimes? }`. `known` marks a fault
   that is not fixed yet: the test fails but the run does not. When it passes, the runner says to take the mark
   off. `sometimes`: the fault does not show each time.
+- `unless(S)` gives the reason a scenario cannot run here (the tray only on Windows, the disk image only with Docker
+  Desktop); it is then skipped and says so. `wholeEngine` can be a reason too.
 - `wholeEngine: true` marks a scenario that removes things of the whole engine (all of `cleanup`). It runs only with
   `--own-engine`: on GitHub's machine or an engine of your own, never on a computer somebody works on.
 - SKIP: the screen is locked, and Windows then gives no clipboard. Unlock it and run those again.

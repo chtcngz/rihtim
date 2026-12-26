@@ -99,6 +99,7 @@ type Snapshot struct {
 	ContextName string                 `json:"contextName"`
 	ContextEnv  string                 `json:"contextEnv"`
 	HostAddress string                 `json:"hostAddress"`
+	Local       bool                   `json:"local"` // the engine is this computer's, its WSL included
 	Info        *Info                  `json:"info,omitempty"`
 	Containers  []Container            `json:"containers"`
 	Stats       []Stat                 `json:"stats"`
@@ -362,16 +363,14 @@ func (sc *StatsCollector) ResetForContext() {
 	}
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
-	hostAddr := "localhost"
-	if cl != nil {
-		hostAddr = cl.HostAddress()
-	}
+	hostAddr, local := engineAt(cl)
 	sc.latest = Snapshot{
 		Timestamp:   time.Now(),
 		ContextID:   act.ID,
 		ContextName: act.Name,
 		ContextEnv:  act.Environment,
 		HostAddress: hostAddr,
+		Local:       local,
 		Containers:  []Container{},
 		Stats:       []Stat{},
 		HistoryCPU:  []float64{},
@@ -460,10 +459,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 
 	act := sc.mgr.Active()
 	cl := sc.mgr.ActiveClient()
-	hostAddr := "localhost"
-	if cl != nil {
-		hostAddr = cl.HostAddress()
-	}
+	hostAddr, local := engineAt(cl)
 
 	snap := Snapshot{
 		Timestamp:   time.Now(),
@@ -471,6 +467,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		ContextName: act.Name,
 		ContextEnv:  act.Environment,
 		HostAddress: hostAddr,
+		Local:       local,
 		Containers:  []Container{},
 		Stats:       []Stat{},
 		HistoryCPU:  []float64{},

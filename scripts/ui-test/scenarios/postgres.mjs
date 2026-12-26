@@ -6,8 +6,8 @@ const fresh = async (S) => { seedKopya(S); await S.table("kopya"); await S.rever
 const clip = (run) => async (S) => { await S.clipHold(); try { return await run(S); } finally { await S.clipBack(); } };
 const copyAs = async (S, f, ...sel) => { await S.table("musteri"); await S.format(f); await S.sel(...sel); return S.copy(); };
 const box = "a.id<10";
-import more from "./postgres-more.mjs";
-export default [...more,
+import more from "./postgres-more.mjs"; import guard from "./postgres-guard.mjs";
+export default [...more, ...guard,
   { name: "import: cancelling Windows' file dialog keeps Rıhtım open", known: "Rıhtım closes: WebView2 focus error, os.Exit (H0)", sometimes: true, async run(S) { await S.importFrom("kopya"); const d = await S.windows("cancel"); S.must(/closed/.test(d), d); await S.sleep(1500); S.must(S.alive(), "closed"); } },
   { name: "import: an .xlsx made in Excel, chosen in Windows' file dialog", known: "Rıhtım closes: WebView2 focus error, os.Exit (H0)", sometimes: true, async run(S) { await fresh(S); await S.importFrom("kopya"); const d = await S.windows("choose", S.path.join(S.project, "import.xlsx")); await S.sleep(1200); S.must(S.alive(), "closed"); await S.f.waitForSelector(".import-dialog"); await S.f.locator(".import-dialog .btn-execute").click(); await S.until("three rows", () => S.psql("select count(*) from kopya where id>100") === "3", 6); S.same(S.psql("select ad||tutar||tarih from kopya where id=101"), "Excelden İĞÜŞ 101101.252026-07-01", d); await S.f.locator(".import-dialog .btn-execute").click(); } },
   { name: "import: the same .xlsx without Windows' dialog", async run(S) { await fresh(S); const w = S.p.waitForEvent("filechooser"); await S.importFrom("kopya"); await (await w).setFiles(S.path.join(S.project, "import.xlsx")); await S.f.waitForSelector(".import-dialog"); await S.sleep(500); await S.f.locator(".import-dialog .btn-execute").click(); await S.until("three rows", () => S.psql("select count(*) from kopya where id>100") === "3", 6); S.same(S.psql("select ad||tutar||tarih from kopya where id=101"), "Excelden İĞÜŞ 101101.252026-07-01"); await S.f.locator(".import-dialog .btn-execute").click(); } },

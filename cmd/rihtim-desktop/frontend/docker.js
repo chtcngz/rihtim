@@ -24,6 +24,7 @@ const dk = {
   busiestStack: "",         // "" = all, "__standalone__" = no project, else project name
   quickLinks: null,
   hostAddress: "localhost",
+  local: true,              // the engine is this computer's, its WSL included
   host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
   filters: {},              // tab -> its filter text: each tab keeps its own
   show: { containers: "all", images: "all", volumes: "all" },
@@ -150,6 +151,7 @@ function applyDockerSnapshot(snap) {
   if (snap.security) dk.security = snap.security;
   if (snap.logRotation) dk.logRotation = snap.logRotation;
   if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
+  if (snap.local !== undefined) dk.local = snap.local;
   if (snap.domains) { dk.domains = snap.domains; dk.domainsDirect = !!snap.domainsDirect; }
   if (typeof paintContextSwitcher === "function") paintContextSwitcher();
   paintDocker(true);

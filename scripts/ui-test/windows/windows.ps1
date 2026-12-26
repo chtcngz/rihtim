@@ -29,6 +29,10 @@ public class W {
   // the file name's box: 1001 in a save dialog, 1148 in an open one; else the last box there is
   public static IntPtr Edit(IntPtr d) { IntPtr r = IntPtr.Zero, best = IntPtr.Zero; EnumChildWindows(d, (h, l) => { if (IsWindowVisible(h) && Cls(h) == "Edit") { r = h; int id = GetDlgCtrlID(h); if (id == 1001 || id == 1148) best = h; } return true; }, IntPtr.Zero); return best != IntPtr.Zero ? best : r; }
   public static string Edits(IntPtr d) { var s = ""; EnumChildWindows(d, (h, l) => { if (Cls(h) == "Edit") s += " " + GetDlgCtrlID(h) + (IsWindowVisible(h) ? "" : "-") + "=" + Text(h); return true; }, IntPtr.Zero); return s; }
+  [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr m, uint i, uint by);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuStringW(IntPtr m, uint i, StringBuilder s, int n, uint by);
+  public static string Item(IntPtr m, uint i) { var s = new StringBuilder(300); GetMenuStringW(m, i, s, 300, 0x400); return s.ToString(); }
   public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (Own.Contains(p) && IsWindowVisible(h)) r.Add(p + "|" + Cls(h) + "|" + Txt(h)); return true; }, IntPtr.Zero); return r; }
 }
 "@
@@ -50,6 +54,22 @@ if ($do -in "choose", "cancel") {
   }
   foreach ($i in 1..25) { Start-Sleep -m 200; if ([W]::Find("#32770", $true) -eq $zero) { "closed$edits"; exit 0 } }
   "still open"; exit 4
+}
+# The tray icon's menu, opened as by a right click: its lines are told, and the one named (-path) is chosen with the
+# menu's own keys. "-" is a separator.
+if ($do -eq "tray") {
+  $t = [W]::Find("SystrayClass", $false); if ($t -eq $zero) { "no tray icon"; exit 2 }
+  [void][W]::PostMessageW($t, 0x401, $zero, [IntPtr]0x205); $m = $zero
+  foreach ($i in 1..25) { Start-Sleep -m 200; $m = [W]::Find("#32768", $true); if ($m -ne $zero) { break } }
+  if ($m -eq $zero) { "no menu"; exit 3 }
+  $want = if ($path) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path)) }; $h = [W]::SendMessageW($m, 0x1E1, $zero, $null); $downs = 0; $at = 0; $all = @()
+  foreach ($i in 0..([W]::GetMenuItemCount($h) - 1)) {
+    $s = [W]::GetMenuState($h, $i, 0x400); if ($s -band 0x800) { $all += "-"; continue }
+    $x = [W]::Item($h, $i); $downs++; $all += $x + $(if ($s -band 3) { " [off]" }) + $(if ($s -band 8) { " [x]" }); if ($want -and $x -eq $want) { $at = $downs }
+  }
+  if ($at) { foreach ($i in 1..$at) { [void][W]::PostMessageW($t, 0x100, [IntPtr]0x28, $zero); Start-Sleep -m 60 }; [void][W]::PostMessageW($t, 0x100, [IntPtr]0x0D, $zero) } else { [void][W]::PostMessageW($t, 0x100, [IntPtr]0x1B, $zero) }
+  foreach ($i in 1..15) { Start-Sleep -m 200; if ([W]::Find("#32768", $true) -eq $zero) { break } }
+  [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); $all; if ($want -and !$at) { "not in the menu: $want"; exit 5 }; exit 0
 }
 $w = [W]::Find("wailsWindow", $false); if ($w -eq $zero) { "no window"; exit 2 }
 switch ($do) {

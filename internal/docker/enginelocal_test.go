@@ -4,6 +4,7 @@ import (
 	"net"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestEngineIsLocal(t *testing.T) {
@@ -60,5 +61,20 @@ func TestEngineIsLocal(t *testing.T) {
 				t.Errorf("added: %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// The folders and files of an engine reached at 127.0.0.1 or in WSL are this computer's.
+func TestSnapshotTellsLocalEngine(t *testing.T) {
+	for host, want := range map[string]bool{"tcp+tls://127.0.0.1:2376": true, "tcp://192.0.2.7:2375": false} {
+		t.Setenv("DOCKER_HOST", host)
+		sc := NewStatsCollector(NewContextManager(filepath.Join(t.TempDir(), "contexts.json")), time.Hour)
+		sc.ResetForContext()
+		if got := sc.Latest(); got.Local != want {
+			t.Errorf("%s: local %v, want %v", host, got.Local, want)
+		}
+	}
+	if address, local := engineAt(nil); address != "localhost" || !local {
+		t.Errorf("no engine: %s, %v", address, local)
 	}
 }

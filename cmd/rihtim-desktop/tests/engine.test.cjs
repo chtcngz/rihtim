@@ -137,12 +137,13 @@ test("a stopped container offers its start, not its terminal", () => {
 });
 
 test("where a project was started from: its folder and files, nothing where they are not on this computer", () => {
-  const of = (c, host = "localhost") => { const s = screen({ containers: [shop("web", c)] }); s.ctx.dk.hostAddress = host; return plain(s.run('enSource("shop")')); };
+  const of = (c, local = true, host = "localhost") => { const s = screen({ containers: [shop("web", c)] }); Object.assign(s.ctx.dk, { local, hostAddress: host }); return plain(s.run('enSource("shop")')); };
   assert.deepEqual(of(composed("/p/shop", "/p/shop/a.yml,/p/shop/sub/b.yml")), { folder: "/p/shop", files: ["/p/shop/a.yml", "/p/shop/sub/b.yml"] });
   const none = { folder: "", files: [] };
   assert.deepEqual(of({}), none);
   assert.deepEqual(of(composed("/p/shop", "-")), none);            // piped in
-  assert.deepEqual(of(composed("/p/shop", "/p/shop/a.yml"), "10.0.0.5"), none); // another computer's engine
+  assert.deepEqual(of(composed("/p/shop", "/p/shop/a.yml"), false, "10.0.0.5"), none); // another computer's engine
+  assert.equal(of(composed("/p/shop", "/p/shop/a.yml"), true, "127.0.0.1").folder, "/p/shop"); // an engine in WSL
 });
 
 test("compose files are named relative to the project, in Windows whatever the case", () => {

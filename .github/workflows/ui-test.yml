@@ -12,13 +12,18 @@ on:
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
 env:
-  REF: ${{ inputs.ref || 'main' }}
-  CATEGORIES: ${{ github.event_name == 'push' && 'spring,ready,starts,cleanup' || inputs.categories }}
+  REF: ${{ inputs.ref || (github.event_name == 'push' && github.sha) || 'main' }}
+  CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
   windows:
+    name: ${{ matrix.engine }}
     runs-on: windows-2025
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      # Docker Desktop: only what no other engine has, its disk image. It takes longer to install.
+      matrix: {engine: [wsl, desktop]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -27,9 +32,25 @@ jobs:
         with: {go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - name: Docker Engine in WSL2
+      - name: Docker Desktop
+        if: matrix.engine == 'desktop'
         timeout-minutes: 15
         shell: pwsh
+        run: |
+          Invoke-WebRequest https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe -OutFile $env:RUNNER_TEMP\dd.exe
+          Stop-Service docker -Force; Set-Service docker -StartupType Disabled
+          Start-Process $env:RUNNER_TEMP\dd.exe -ArgumentList 'install','--quiet','--accept-license','--backend=wsl-2' -Wait
+          Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
+          foreach ($i in 1..60) { Start-Sleep 5; $v = docker --context desktop-linux version --format '{{.Server.Platform.Name}} {{.Server.Version}}' 2>&1; if ($LASTEXITCODE -eq 0) { break } }
+          "$v"; docker context use desktop-linux; docker info --format '{{.OperatingSystem}}'
+          # Docker Hub counts what this address pulled; the mirror does not.
+          foreach ($i in (Get-Content scripts/ui-test/project/docker-compose.yml, scripts/ui-test/project/api/Dockerfile | Select-String '(?:image: "?|FROM )([a-z0-9/.-]+:[a-z0-9.-]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)) {
+            $m = 'mirror.gcr.io/' + $(if ($i -match '/') { $i } else { "library/$i" }); docker pull -q $m; docker tag $m $i }
+      - name: Docker Engine in WSL2
+        if: matrix.engine == 'wsl'
+        timeout-minutes: 15
+        shell: pwsh
+        env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           $env:WSL_UTF8 = '1'
           Stop-Service docker -Force -ErrorAction SilentlyContinue
@@ -65,6 +86,8 @@ jobs:
           # A service that runs in the IDE (here: a test's own server) is reached from the containers.
           New-NetFirewallRule -DisplayName ui-test -Direction Inbound -Action Allow -Protocol TCP -LocalPort 18099 | Out-Null
           docker run --rm --add-host w:host-gateway busybox:1.37.0 grep w /etc/hosts
+          # As Docker Desktop has it: the build cache and "docker build" are BuildKit's.
+          New-Item -ItemType Directory -Force "$HOME\.docker\cli-plugins" | Out-Null; gh release download -R docker/buildx -p "buildx-*.windows-amd64.exe" -O "$HOME\.docker\cli-plugins\docker-buildx.exe"; docker buildx version
           docker compose version; docker run --rm busybox:1.37.0 true; if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force "$env:APPDATA\rihtim" | Out-Null
           @{activeId='wsl'; contexts=@(@{id='wsl'; name='Ubuntu Docker Engine'; host='tcp+tls://127.0.0.1:2376'; type='tcp+tls'; environment='local'; tlsCAPath="$c\ca.pem"; tlsCertPath="$c\cert.pem"; tlsKeyPath="$c\key.pem"; tlsVerify=$true})} | ConvertTo-Json -Depth 5 | Set-Content "$env:APPDATA\rihtim\contexts.json"
@@ -80,7 +103,7 @@ jobs:
       - name: The tests
         shell: bash
         run: |
-          node scripts/ui-test/run.mjs --exe ui-test.exe --root "$RUNNER_TEMP/ui" --name rihtim-ui --cli "$PWD/rihtim.exe" --datacc-dir "$PWD/datacc" --keep --own-engine ${CATEGORIES:+--category "$CATEGORIES"} | tee result.txt; exit "${PIPESTATUS[0]}"
+          node scripts/ui-test/run.mjs --exe ui-test.exe --root "$RUNNER_TEMP/ui" --name rihtim-ui --cli "$PWD/rihtim.exe" --datacc-dir "$PWD/datacc" --keep --own-engine ${{ matrix.engine == 'desktop' && '--category docker --only "Docker Desktop"' || '${CATEGORIES:+--category "$CATEGORIES"}' }} | tee result.txt; exit "${PIPESTATUS[0]}"
       - name: The result
         if: always()
         shell: bash
@@ -91,4 +114,4 @@ jobs:
           mkdir -p report; cp result.txt "$RUNNER_TEMP"/ui/out/{report.html,results.json} report/ || true; cp "$RUNNER_TEMP"/ui/out/shots/FAIL-* report/ || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: ui-test, path: report, retention-days: 14}
+        with: {name: "ui-test-${{ matrix.engine }}", path: report, retention-days: 14}

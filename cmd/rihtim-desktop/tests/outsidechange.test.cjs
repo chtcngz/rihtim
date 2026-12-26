@@ -1,0 +1,94 @@
+// A file another program (an IDE) saved while it was open in Rıhtım: its text is not lost by a save here,
+// and the editor shows it where nothing was typed.
+// Run with node --test cmd/rihtim-desktop/tests/outsidechange.test.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const vm = require("node:vm");
+
+const app = readFileSync(require.resolve("../frontend/app.js"), "utf8");
+const part = (from, to) => { const i = app.indexOf(from), j = app.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return app.slice(i, j); };
+
+function page({ disk = "a", content = "a", draft = "mine", answer = false } = {}) {
+  const asked = [], saves = [], store = { file: disk, rihtim: disk, env: "", yaml: disk, own: disk };
+  const root = "/w", button = { textContent: "", disabled: false }, msg = { innerHTML: "" };
+  const context = vm.createContext({
+    __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: String, toast() {}, render() {}, renderTab() {}, paintFiles() {}, paintYaml() {}, codeSync() {},
+    document: { activeElement: null }, window: { addEventListener() {} }, console,
+    $: (sel) => (sel === "#config-msg" ? msg : /save/.test(sel) ? button : null),
+    askConfirm: async (title) => { asked.push(title); return answer; },
+    refreshWorkspace: async () => {},
+    state: {
+      view: "service", tab: "files", selected: "api", workspace: { root }, services: [],
+      files: { root, service: "api", path: "/w/f.yml", content, draft, data: { mounts: [{ kind: "file", files: [{ path: "/w/f.yml", rel: "f.yml", text: true }] }] } },
+      configTab: "rihtim", config: { root, file: "rihtim.yaml", rihtim: content, env: "", "file:own.env": content, envFiles: [] }, configDraft: { rihtim: draft, env: "", "file:own.env": draft },
+      yaml: { root, service: "api", section: "compose", view: "compose", data: { sections: [{ id: "compose", file: "f.yml", text: content }] }, drafts: { compose: draft } }, env: {},
+    },
+    svc: () => ({ name: "api", label: "api" }), restartButton: () => "",
+    api: () => ({
+      ReadFile: async () => { if (store.file === null) throw Error("gone"); return store.file; }, SaveFile: async (_, text) => { saves.push(text); store.file = text; },
+      ReadConfig: async () => ({ rihtim: store.rihtim, env: store.env, envFiles: [{ path: "own.env", content: store.own }] }),
+      SaveConfig: async (rihtim) => { saves.push(rihtim); store.rihtim = rihtim; }, SaveEnvFile: async (_, text) => { saves.push(text); store.own = text; },
+      ServiceYAML: async () => ({ sections: [{ id: "compose", file: "f.yml", text: store.yaml }] }), SaveServiceYAML: async (_, __, text) => { saves.push(text); store.yaml = text; },
+    }),
+  });
+  const fn = (from) => part(from, "\n}\n") + "\n}\n";
+  vm.runInContext([
+    part("function anyConfigDirty", "function canLeave"), part("function configDirty", "async function configAction"), fn("async function configAction"),
+    fn("function allFiles"), part("const baseName =", "\n"), part("async function fileOp", "// --- a new file"),
+    fn("async function loadYaml"), part("const yamlSection =", "\n"), fn("function yamlDirty"), fn("async function yamlAction"),
+    "Object.assign(globalThis, { fileOp, configAction, yamlAction }); globalThis.freshFile = typeof freshFile === 'function' ? freshFile : async () => {};",
+  ].join("\n"), context);
+  return { context, state: context.state, asked, saves, store, msg, button };
+}
+
+const ways = {
+  "a service's file": (p) => p.context.fileOp("save"),
+  "rihtim.yaml": (p) => p.context.configAction("save"),
+  "an env file": (p) => { p.state.configTab = "file:own.env"; return p.context.configAction("save"); },
+  "a service's YAML": (p) => p.context.yamlAction("save"),
+};
+const shown = (p) => ({ "a service's file": p.state.files.content, "rihtim.yaml": p.state.config?.rihtim, "an env file": p.state.config?.["file:own.env"], "a service's YAML": p.state.yaml.data.sections[0].text });
+
+for (const [what, save] of Object.entries(ways)) {
+  test(`${what}: changed by another program, a save asks and No keeps both texts`, async () => {
+    const p = page({ disk: "theirs" });
+    await save(p);
+    assert.equal(p.asked.length, 1);
+    assert.deepEqual(p.saves, []);
+    assert.equal(shown(p)[what], "theirs", "Revert gives the file as it is now");
+  });
+  test(`${what}: Yes saves over it`, async () => {
+    const p = page({ disk: "theirs", answer: true });
+    await save(p);
+    assert.deepEqual(p.saves, ["mine"]);
+  });
+  test(`${what}: not changed meanwhile, nothing is asked`, async () => {
+    const p = page();
+    await save(p);
+    assert.deepEqual([p.asked, p.saves], [[], ["mine"]]);
+  });
+}
+
+test("a file that is gone is saved without a question", async () => {
+  const p = page();
+  p.store.file = null;
+  await p.context.fileOp("save");
+  assert.deepEqual([p.asked, p.saves], [[], ["mine"]]);
+});
+
+test("the open file is read again where nothing was typed, and left alone where something was", async () => {
+  const clean = page({ disk: "theirs", draft: "a" });
+  await clean.context.freshFile();
+  assert.deepEqual([clean.state.files.content, clean.state.files.draft], ["theirs", "theirs"]);
+  const typed = page({ disk: "theirs" });
+  await typed.context.freshFile();
+  assert.deepEqual([typed.state.files.content, typed.state.files.draft], ["a", "mine"]);
+});
+
+test("a save that did not happen gives the Save button back, in every language", async () => {
+  const p = page({ disk: "theirs" });
+  p.context.__ = (s) => "TR " + s;
+  await p.context.configAction("save");
+  assert.deepEqual([p.button.textContent, p.button.disabled], ["TR Save (Ctrl+S)", false]);
+});
