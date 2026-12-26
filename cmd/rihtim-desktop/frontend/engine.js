@@ -414,7 +414,7 @@ function enJump() {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-en-open],[data-en-project],[data-en-tab],[data-en-net],[data-en-adopt]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.enOpen) return enOpen(d.enOpen);
   if (d.enProject) return enOpenProject(d.enProject);
   if (d.enTab) { EN.tabs[enKey()] = d.enTab; return enPaintPage(); }

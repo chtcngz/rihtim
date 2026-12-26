@@ -3466,7 +3466,7 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.id === "modal") { state.newFile = null; return paintModal(); }
   const el = ev.target.closest("button, [data-open]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   const name = state.selected;
 
   if ("wsMenu" in d) return toggleWsMenu();

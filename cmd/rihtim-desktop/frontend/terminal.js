@@ -343,7 +343,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-term-picker]")) return setPicker(!T.picker.open);
   const el = ev.target.closest("[data-term-open],[data-term-tab],[data-term-close],[data-term-reconnect],[data-term-font],[data-term-clear]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.termClose) { ev.stopPropagation(); return closeTerminal(Number(d.termClose)); }
   if (d.termOpen) { if (T.picker.open) T.picker = { open: false, filter: "", index: 0 }; return openTerminal(d.termOpen, d.name); }
   if (d.termTab) { T.active = Number(d.termTab); return renderTerminalTab(); }

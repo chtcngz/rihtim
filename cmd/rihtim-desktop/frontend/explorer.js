@@ -492,7 +492,7 @@ function paintExplorer() {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-studio-open],[data-xp-external],[data-xp-external-nats],[data-xp-settings],[data-xp-open],[data-xp-close],[data-xp-reload],[data-xp-retry],[data-xp-loadfile],[data-xp-pull],[data-xp-rmi],[data-xp-imgs-refresh],[data-xp-check],[data-xp-versions],[data-xp-use]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   ev.preventDefault();
   ev.stopPropagation();
   if (d.studioOpen !== undefined) return openTrafficStudio();

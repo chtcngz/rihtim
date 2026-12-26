@@ -1344,7 +1344,7 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.id === "dk-modal") return askCloseModalDk();
   const el = ev.target.closest("[data-dk-tab],[data-dk-refresh],[data-dk-show],[data-dk-act],[data-dk-group],[data-dk-prm],[data-dk-logs],[data-dk-plogs],[data-dk-files],[data-dk-src],[data-dk-inspect],[data-dk-rmi],[data-dk-rmv],[data-dk-rmn],[data-dk-pull],[data-dk-prune],[data-dk-collapse],[data-dk-goto],[data-dk-close],[data-dk-copy],[data-dk-tail],[data-dk-sec-toggle],[data-dk-bstack],[data-dk-detail],[data-dk-dtab],[data-dk-image],[data-dk-vol],[data-dk-updates],[data-dk-check],[data-dk-reveal],[data-dk-copy-env]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.dkDetail) {
     // A row opens its details, unless a button, a link or a selection in it was meant.
     if (ev.target.closest("button,a,input,select,label") || String(window.getSelection() || "")) return;

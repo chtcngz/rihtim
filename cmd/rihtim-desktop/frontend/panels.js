@@ -234,7 +234,7 @@ document.addEventListener("click", (ev) => {
   }
   ev.preventDefault();
   ev.stopPropagation();
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.panels !== undefined) { PN.menu = !PN.menu; return paintPanels(); }
   if (d.panelClose) return panelClose(d.panelClose);
   if (d.panelCloseAll !== undefined) { for (const p of panelList()) panelClose(p.id); return; }

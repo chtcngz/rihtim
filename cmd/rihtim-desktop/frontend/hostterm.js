@@ -689,7 +689,7 @@ document.addEventListener("mousedown", (ev) => {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-hostterm-toggle],[data-ht-tab],[data-ht-close],[data-ht-new],[data-ht-new-ws],[data-ht-menu],[data-ht-shell],[data-ht-ext],[data-ht-theme-menu],[data-ht-pick-theme],[data-ht-font],[data-ht-clear]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.hosttermToggle !== undefined) return openHostTerminalPage();
   if (d.htClose) { ev.stopPropagation(); return htCloseTab(Number(d.htClose)); }
   if (d.htTab) { HT.active = Number(d.htTab); return htRenderPage(); }

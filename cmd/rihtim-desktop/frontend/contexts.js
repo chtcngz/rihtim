@@ -260,7 +260,7 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.id === "ctx-modal") { CTX.modal = null; return paintContextModal(); }
   const el = ev.target.closest("[data-ctx-toggle],[data-ctx-switch],[data-ctx-add],[data-ctx-edit],[data-ctx-del],[data-ctx-test],[data-ctx-save],[data-ctx-cancel]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.ctxToggle !== undefined) {
     CTX.open = !CTX.open;
     return paintContextSwitcher();

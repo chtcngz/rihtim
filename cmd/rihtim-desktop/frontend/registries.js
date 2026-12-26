@@ -139,7 +139,7 @@ document.addEventListener("keydown", (ev) => {
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-rg-add],[data-rg-del],[data-rg-save],[data-rg-discard],[data-rg-try]");
   if (!el || el.disabled || !RG.edit) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.rgAdd !== undefined) { RG.edit.rules.push({ source: RG.edit.rules.some((r) => r.source === "docker.io") ? "" : "docker.io", targets: [] }); return paintSettings(); }
   if (d.rgDel !== undefined) { RG.edit.rules.splice(+d.rgDel, 1); return paintSettings(); }
   if (d.rgDiscard !== undefined) { RG.edit = rgClean(RG.view.settings); return paintSettings(); }

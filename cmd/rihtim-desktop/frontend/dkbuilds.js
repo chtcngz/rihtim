@@ -88,7 +88,7 @@ const BD_ASK = {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-bd-open],[data-bd-remove],[data-bd-act],[data-bd-new]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.bdOpen) return openInside(d.name, () => api().DockerBuild(d.builder, d.bdOpen), buildHTML);
   if (d.bdRemove) { if (await dkAction("DockerRemoveBuild", d.builder, d.bdRemove)) return bdLoad(); return; }
   if (d.bdNew !== undefined) {

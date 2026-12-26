@@ -362,7 +362,7 @@ document.addEventListener("click", (ev) => {
   }
   const el = ev.target.closest("[data-al-ignore],[data-al-unignore],[data-al-show],[data-ql-collapse],[data-ql-stopped]");
   if (!el) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.alIgnore) { for (const k of d.alIgnore.split(" ")) al.ignored.add(k); alSaveIgnored(); }
   else if (d.alUnignore) { al.ignored.delete(d.alUnignore); alSaveIgnored(); }
   else if (d.alShow !== undefined) al.showIgnored = !al.showIgnored;

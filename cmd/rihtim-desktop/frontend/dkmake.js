@@ -384,7 +384,7 @@ async function openPush(ref) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-dk-more],[data-mk-run],[data-mk-debug],[data-mk-image-menu],[data-mk-network-menu],[data-mk-volume-menu],[data-mk-tools],[data-mk-volume],[data-mk-network],[data-mk-connect-to],[data-mk-connect-from],[data-mk-disconnect],[data-mk-tag],[data-mk-push],[data-mk-at],[data-mk-save],[data-mk-load]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
   if (d.dkMore) {
     const c = (dk.containers || []).find((x) => x.id === d.dkMore);
     return c && dkMenu(el, containerMenuHTML(c));

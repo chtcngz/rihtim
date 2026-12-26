@@ -465,7 +465,7 @@ document.addEventListener("click", async (ev) => {
   if (ev.target.id === "bk-modal") { BK.open = false; BK.editing = null; return paintBackupModal(); }
   const el = ev.target.closest("[data-gr-save],[data-gr-discard],[data-gr-prune-now],[data-gr-test-wh],[data-bk-open],[data-bk-close],[data-bk-new],[data-bk-edit],[data-bk-edit-cancel],[data-bk-save],[data-bk-run],[data-bk-del],[data-bk-now],[data-bk-browse]");
   if (!el || el.disabled) return;
-  const d = el.dataset;
+  const d = { ...el.dataset };
 
   if (d.grDiscard !== undefined) {
     GR.edit = null;
