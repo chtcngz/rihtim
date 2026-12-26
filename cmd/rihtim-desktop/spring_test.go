@@ -77,6 +77,9 @@ func TestSpringInIDE(t *testing.T) {
 	if v, err := a.SpringTopic(root, "shop", "sql", true); err == nil {
 		t.Fatalf("%+v", v)
 	}
+	if v, err := a.SpringThreads(root, "shop"); err != nil || v.List == nil {
+		t.Fatalf("%+v %v", v, err)
+	}
 	if v, err := a.SpringSettings(root, "shop"); err != nil || v.Shown || v.CanSave || v.CanAllow || v.Saved == nil {
 		t.Fatalf("%+v %v", v, err)
 	}

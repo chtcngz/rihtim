@@ -1,10 +1,10 @@
 // The Spring tab: how a Spring Boot service does and its log levels, read and changed through its
 // Actuator while it runs (internal/spring). A click on a class name in its logs changes that one's level there.
 
-// apps: by service, what is known of it: { key, app, view, error, loading, query, wait, over, set }.
+// apps: by service, what is known of it: { key, app, view, error, loading, query, wait, over, set, threads }.
 const SP = { root: "", apps: {}, pop: null, timer: 0, pane: "overview", tick: 0 };
 
-const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), settings: __("Settings") };
+const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), settings: __("Settings"), threads: __("Threads") };
 
 const SP_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 // Rows of a search shown at once: a service has a thousand loggers or more.
@@ -48,7 +48,7 @@ async function spAsk(name, a, again) {
   try { app = await api().SpringApp(root, name); } catch { app = null; }
   if (SP.root !== root || a.key !== key) return;
   if (app) a.app = app;
-  a.view = a.over = a.set = null;
+  a.view = a.over = a.set = a.threads = null;
   a.edit = null;
   a.revealed = {};
   if (state.view !== "service" || state.selected !== name) return;
@@ -90,6 +90,7 @@ function spPaint(name) {
     spTick(name);
     const a = spOf(name);
     if (SP.pane === "settings" && a.view && a.view.state === "ready" && !a.set && !a.setError) spSettings(name);
+    if (SP.pane === "threads" && a.view && a.view.state === "ready" && !a.threads && !a.threadsError) spThreads(name);
   }
   if (SP.pop && SP.pop.name === name) spPopPaint();
 }
@@ -149,6 +150,18 @@ async function spSettings(name, fn = "SpringSettings", ...args) {
   }
   spPaint(name);
   return !!set;
+}
+
+async function spThreads(name) {
+  const a = spOf(name), root = SP.root, key = a.key;
+  if (a.counting) return;
+  a.counting = true;
+  let threads = null, error = "";
+  try { threads = await api().SpringThreads(root, name); } catch (e) { error = String(e); }
+  a.counting = false;
+  if (SP.root !== root) return;
+  if (a.key === key) Object.assign(a, { threads: threads || a.threads, threadsError: error, threadsAt: new Date() });
+  spPaint(name);
 }
 
 function renderSpring(body, s) {
@@ -358,11 +371,62 @@ function spSettingsPane(a) {
   ${spFoot(a)}`;
 }
 
+// --- its threads -------------------------------------------------------------------------------------
+
+const SP_STATES = { blocked: __("waits for a lock"), running: __("working"), sleeping: __("sleeping"), network: __("waits for the network"), waiting: __("idle") };
+
+// The threads of a pool have one name and a number each.
+const spPool = (name) => name.replace(/[-#_ ]*\d+(?:-C-\d+)?$/, "") || name;
+const spFrame = (frame) => frame.replace(/^(?:[\w.]+\/)?(?:[a-z_]\w*\.)*/, "");
+
+function spGroups(list, own) {
+  const groups = new Map();
+  for (const t of list) {
+    const name = spPool(t.name), g = groups.get(name) || { name, list: [] };
+    g.list.push(t);
+    groups.set(name, g);
+  }
+  const rank = (t) => t.state === "blocked" ? 0 : spOwnFrame(t, own) ? 1 : t.state === "running" ? 2 : 3;
+  for (const g of groups.values()) g.list.sort((x, y) => rank(x) - rank(y));
+  const of = (g) => rank(g.list[0]);
+  return [...groups.values()].sort((x, y) => of(x) - of(y) || y.list.length - x.list.length || x.name.localeCompare(y.name));
+}
+
+const spOwnFrame = (t, own) => own && t.stack.find((f) => f.startsWith(own + ".") && !/\$\$/.test(f));
+
+function spThread(a, t, own) {
+  const open = a.openThreads && a.openThreads[t.id], mine = spOwnFrame(t, own);
+  const what = t.owner ? __("{0} holds the lock", t.owner) : mine ? spFrame(mine) : t.stack.length ? spFrame(t.stack.find((f) => !/^(java|jdk|sun)\./.test(f)) || t.stack[0]) : "";
+  return `<button class="sp-row thread" data-sp-thread="${t.id}" aria-expanded="${!!open}"><span class="mono">${esc(t.name)}</span><span class="${t.state === "blocked" ? "bad" : t.state === "running" ? "ok" : "dim"}">${SP_STATES[t.state] || esc(t.state)}</span><span class="mono ${mine || t.owner ? "" : "dim"}" title="${esc(what)}">${esc(what)}</span></button>
+    ${open ? `<pre class="sp-stack selectable">${t.stack.map((f) => own && f.startsWith(own + ".") ? `<b>${esc(f)}</b>` : esc(f)).join("\n") || __("no Java calls")}</pre>` : ""}`;
+}
+
+const spDump = (list) => list.map((t) => `"${t.name}" #${t.id} ${t.state}${t.owner ? ` (${t.lock} <- "${t.owner}")` : ""}\n${t.stack.map((f) => `    at ${f}`).join("\n")}`).join("\n\n");
+
+function spThreadsPane(a) {
+  const v = a.threads, own = spOwn(a);
+  if (!v) return a.threadsError ? `<div class="note error">${esc(a.threadsError)}</div><div>${spAgain()}</div>` : loadingNote(__("Reading the threads…"));
+  if (!v.open) return `<div class="note">${__("The service does not show its threads.")} ${a.app.where === "container" && !a.view.opened ? `<button class="link" data-sp="open">${__("Open them and restart the service")}</button>` : __("Add <span class=\"mono\">threaddump</span> to its <span class=\"mono\">management.endpoints.web.exposure.include</span> setting.")}</div>${spFoot(a)}`;
+  const count = (list) => Object.entries(SP_STATES).map(([id, name]) => [list.filter((t) => t.state === id).length, name]).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(" · ");
+  const groups = spGroups(v.list, own).map((g) => {
+    if (g.list.length === 1) return spThread(a, g.list[0], own);
+    const open = a.openPools && a.openPools[g.name], stuck = g.list.some((t) => t.state === "blocked");
+    return `<button class="sp-row thread pool" data-sp-pool="${esc(g.name)}" aria-expanded="${!!open}"><span class="mono">${esc(g.name)} <small>× ${g.list.length}</small></span><span class="${stuck ? "bad" : "dim"} wide">${esc(count(g.list))}</span></button>${open ? `<div class="sp-in">${g.list.map((t) => spThread(a, t, own)).join("")}</div>` : ""}`;
+  });
+  return `${a.threadsError ? `<div class="note error">${esc(a.threadsError)}</div>` : ""}
+  ${v.dead.map((ring) => `<div class="note error"><b>${__("Deadlock")}</b> ${esc(ring.join(" → "))} → ${esc(ring[0])}<br>${__("Each waits for a lock the next one holds. None of them goes on until the service starts again.")}</div>`).join("")}
+  <div class="sp-find first"><span><b>${__("{0} threads", v.list.length)}</b> <span class="dim">${esc(count(v.list))}</span></span><span class="spacer"></span><span class="sp-meta">${a.threadsAt ? __("as of {0}", a.threadsAt.toLocaleTimeString(spLocale())) : ""}</span><button class="btn small ghost" data-sp="dump">${__("Copy all")}</button><button class="btn small" data-sp="threads">${__("Read again")}</button></div>
+  <div class="sp-row thread head"><span>${__("Thread")}</span><span>${__("State")}</span><span>${__("Where it is")}</span></div>
+  ${groups.join("")}
+  <p class="dim">${__("What stays at the same place in several readings is slow or stuck there. A click shows its calls, the newest first.")}</p>
+  ${spFoot(a)}`;
+}
+
 function spReady(a) {
   const o = a.over || {}, java = /^(1\.)?(\d+)/.exec(o.java || "");
   const about = [a.app.version && `Spring Boot ${a.app.version}`, java && `Java ${java[2]}`, o.started > 0 && __("started in {0}", spTime(o.started))].filter(Boolean).join(" · ");
   return `<div class="sp-nav">${Object.entries(SP_PANES).map(([id, name]) => `<button data-sp-pane="${id}" ${id === SP.pane ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc(about)}</span></div>
-  ${{ levels: spLevelsPane, settings: spSettingsPane }[SP.pane]?.(a) ?? spOverviewPane(a)}`;
+  ${{ levels: spLevelsPane, settings: spSettingsPane, threads: spThreadsPane }[SP.pane]?.(a) ?? spOverviewPane(a)}`;
 }
 
 // --- what keeps it from being read -------------------------------------------------------------------
@@ -551,6 +615,14 @@ document.addEventListener("click", async (ev) => {
     a.edit = { key: d.spEdit, value: d.spEdit in a.revealed ? a.revealed[d.spEdit] : x.value };
     spPaint(name);
     $("#sp-value")?.focus();
+  } else if (d.spThread || d.spPool) {
+    const list = d.spThread ? "openThreads" : "openPools", id = d.spThread || d.spPool;
+    a[list] = { ...a[list], [id]: !(a[list] && a[list][id]) };
+    spPaint(name);
+  } else if (d.sp === "threads") await spThreads(name);
+  else if (d.sp === "dump") {
+    await api().CopyText(spDump(a.threads.list));
+    toast(__("Copied"));
   } else if (d.sp === "cancel") {
     a.edit = null;
     spPaint(name);
@@ -561,7 +633,7 @@ document.addEventListener("click", async (ev) => {
     SP.pane = d.spPane;
     spPaint(name);
   } else if (d.sp === "look") {
-    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "" });
+    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "", threads: null, threadsError: "" });
     spLook(name);
     spPaint(name);
   } else if (d.sp === "add" || d.sp === "take") await spOpen(name, d.sp === "add", "SpringAdd");

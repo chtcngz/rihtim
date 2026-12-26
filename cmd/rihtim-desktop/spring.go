@@ -268,6 +268,18 @@ func (a *App) SpringAllow(root, name, what string, on bool) (string, error) {
 	return "", errors.New("nothing to allow: " + what)
 }
 
+// SpringThreads reads what the service's threads do now.
+func (a *App) SpringThreads(root, name string) (spring.Threads, error) {
+	if err := a.labStill(root); err != nil {
+		return spring.Threads{}, err
+	}
+	v, err := a.spring.Threads(a.ctx, springKey(root, name))
+	if err != nil {
+		return v, err
+	}
+	return v, a.labStill(root)
+}
+
 // SpringLevel gives a logger a level, until the service starts again; "" gives it back what it had.
 func (a *App) SpringLevel(root, name, logger, level string) (spring.View, error) {
 	if err := a.labStill(root); err != nil {

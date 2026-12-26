@@ -16,7 +16,7 @@ function page(app = {}, LANG = "en") {
     refreshService: () => calls.push("refresh"), renderTab() {}, clearTimeout() {}, toast() {},
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook, spTick, spOverview, spTime, spWhen, spJob, spEvery, spSettings });", context);
+  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook, spTick, spOverview, spTime, spWhen, spJob, spEvery, spSettings, spPool, spFrame, spDump });", context);
   return { ...context, calls };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -141,7 +141,7 @@ test("the overview: health, memory, connections, requests and jobs", () => {
   assert.match(html({ heap: 3.9e9, waiting: 2, blocked: 3 }), /sp-meter high[\s\S]*2 waiting for one[\s\S]*3 waiting for a lock/);
   // What the service does not tell is left out.
   const little = html({ metrics: false, java: "", started: null, heap: null, heapMax: null, connections: null, pool: null, threads: null, blocked: null });
-  assert.doesNotMatch(little, /Memory|Database connections|Threads|<h3>|null|NaN/);
+  assert.doesNotMatch(little, /Memory|Database connections|<span>Threads|<h3>|null|NaN/);
   assert.match(little, /data-sp="open"/);
   assert.match(html({ metrics: false }, { app: { spring: true, where: "ide" } }), /exposure\.include/);
   assert.doesNotMatch(html({ metrics: false }, {}, { opened: true }), /data-sp="open"/);
@@ -242,4 +242,30 @@ test("a refused change keeps the settings as they were", async () => {
   assert.equal(await p.spSettings("shop", "SpringSetting", "shop.timeout", "x", false), false);
   assert.equal(p.spOf("shop").set.list.length, 3);
   assert.equal(p.calls.at(-1), "SpringSetting /w shop shop.timeout x false");
+});
+
+test("the threads: deadlocks and the developer's code first, pools together", () => {
+  const { SP, spHTML, spPool, spFrame, spDump } = page();
+  SP.pane = "threads";
+  const thread = (id, name, state, stack = [], owner = "") => ({ id, name, state, stack, owner, lock: "L" });
+  const list = [thread(1, "http-nio-8080-exec-1", "waiting", ["jdk.internal.misc.Unsafe.park(Native Method)", "org.x.Pool.take(P.java:1)"]),
+    thread(2, "http-nio-8080-exec-2", "sleeping", ["java.lang.Thread.sleep0(Native Method)", "com.example.Shop$$SpringCGLIB$$0.x(<generated>)", "com.example.Shop.slow(Shop.java:12)"]),
+    thread(3, "poll", "network"), thread(4, "t-1", "blocked", ["com.example.Shop.a(Shop.java:3)"], "report<")];
+  const html = (more, view) => spHTML(service(), app(ready(view), { threads: { open: true, list, dead: [] }, ...more }));
+  const all = html();
+  assert.match(all, /4 threads/);
+  assert.match(all, /1 waits for a lock · 1 sleeping · 1 waits for the network · 1 idle/);
+  assert.ok(all.indexOf("report&lt; holds the lock") < all.indexOf("http-nio-8080-exec <small>× 2") && all.indexOf("× 2") < all.indexOf(">poll<"));
+  assert.doesNotMatch(all, /Deadlock|Shop\.slow/);
+  const open = html({ openPools: { "http-nio-8080-exec": true }, openThreads: { 2: true } });
+  assert.match(open, /title="Shop\.slow\(Shop\.java:12\)"/);
+  assert.match(open, /<b>com\.example\.Shop\.slow/);
+  assert.match(open, /Pool\.take/);
+  assert.match(html({ threads: { open: true, list, dead: [["a", "b<"]] } }), /Deadlock<\/b> a → b&lt; → a/);
+  assert.match(html({ threads: { open: false, list: [], dead: [] } }), /data-sp="open"/);
+  assert.doesNotMatch(html({ threads: { open: false, list: [], dead: [] } }, { opened: true }), /data-sp="open"/);
+  assert.equal(spPool("org.springframework.kafka.KafkaListenerEndpointContainer#0-0-C-1"), "org.springframework.kafka.KafkaListenerEndpointContainer#0");
+  assert.equal(spPool("42"), "42");
+  assert.equal(spFrame("com.example.Live$Jobs.run(Live.java:3)"), "Live$Jobs.run(Live.java:3)");
+  assert.match(spDump(list), /"t-1" #4 blocked \(L <- "report<"\)\n    at com\.example\.Shop\.a/);
 });
