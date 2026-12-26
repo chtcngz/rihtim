@@ -116,7 +116,7 @@ function dsStorageHTML(d) {
             <button class="btn small-btn" data-ds-move ${busy}>${__("Move…")}</button></div></div>` : ""}
           ${s.sharesAll ? `<div class="ds-field"><div class="ds-row"><span>${__("Shared folders")}</span><span class="dim small">${__("With WSL 2 containers can mount every folder of this computer: there is no list to keep.")}</span></div></div>`
             : `<div class="ds-field"><span>${__("Shared folders")}</span> <span class="dim small">${__("containers can mount these, and what is in them")}</span>
-              ${s.shares.map((p) => `<div class="ds-row ds-share"><span class="mono small selectable">${esc(p)}</span><button class="icon-btn danger-hover" data-ds-unshare="${esc(p)}" title="${__("Stop sharing it")}" ${busy}>${IC.trash}</button></div>`).join("") || `<div class="dim small">${__("none")}</div>`}
+              ${s.shares.map((p) => `<div class="ds-row ds-share"><span class="mono small selectable">${esc(p)}</span><button class="icon-btn danger" data-ds-unshare="${esc(p)}" title="${__("Stop sharing it")}" ${busy}>${IC.trash}</button></div>`).join("") || `<div class="dim small">${__("none")}</div>`}
               <button class="btn small-btn" data-ds-share ${busy}>${IC.plus}${__("Share a folder…")}</button></div>`}`;
   return `<div class="card"><h2>${__("Disk image and shared folders")} <span class="hint">Docker Desktop</span></h2>${body}</div>`;
 }

@@ -99,7 +99,7 @@ function registriesHTML() {
       ${rules.length ? `<table class="grid small rg-rules"><tr><th>${__("Images of")}</th><th>${__("Pulled from, in order")}</th><th></th></tr>
         ${rules.map((r, i) => `<tr><td><input type="text" class="mono" list="rg-sources" data-rg-src="${i}" value="${esc(r.source)}" placeholder="docker.io" spellcheck="false"></td>
           <td><input type="text" class="mono" style="width:100%" data-rg-tgt="${i}" value="${esc(r.targets.join(", "))}" placeholder="nexus.example.com:8082/dockerhub" spellcheck="false"></td>
-          <td><button class="btn small-btn" data-rg-del="${i}" title="${__("Remove the rule")}">${IC.trash}</button></td></tr>`).join("")}</table>` : ""}
+          <td><button class="btn small-btn danger" data-rg-del="${i}" title="${__("Remove the rule")}">${IC.trash}</button></td></tr>`).join("")}</table>` : ""}
       <button class="btn small-btn" data-rg-add>${__("＋ Add a rule")}</button></div>
     <div class="ds-field"><label class="check"><input type="checkbox" id="rg-strict" ${RG.edit.strict ? "checked" : ""}> ${__("Strict mode: never fall back to the image's own registry (Docker Hub)")}</label>
       <div class="dim small">${__("Off: an image none of the targets has comes from Docker Hub, and the pull says so. On: the pull fails instead.")}</div></div>

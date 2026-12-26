@@ -51,7 +51,7 @@ function buildsHTML() {
         <td><span class="st-badge ${cls}">${text}</span></td><td class="small dim">${esc(ago(b.started))}</td>
         <td>${b.millis ? `<div class="row" style="flex-wrap:nowrap">${meter(b.millis, max)}<span class="mono small" style="white-space:nowrap">${took(b.millis)}</span></div>` : ""}</td>
         <td class="small">${__("{0} of {1}", b.cached, b.steps)}</td>
-        <td class="acts"><button class="icon-btn danger-hover" data-bd-remove="${esc(b.id)}" data-builder="${esc(b.builder)}" title="${__("Take it out of the history; its image stays")}">${IC.trash}</button></td></tr>`;
+        <td class="acts"><button class="icon-btn danger" data-bd-remove="${esc(b.id)}" data-builder="${esc(b.builder)}" title="${__("Take it out of the history; its image stays")}">${IC.trash}</button></td></tr>`;
     }).join("")}</table>` : `<div class="dim small">${__("No build is kept.")}</div>`}</div>
   <div class="card dk-flush"><h2>${__("Builders")} <span class="hint">${__("what docker build runs on")}</span></h2>
     <table class="grid dk-table"><tr><th>${__("Name")}</th><th>${__("Driver")}</th><th>${__("Status")}</th><th>${__("Platforms")}</th><th></th></tr>
@@ -62,8 +62,8 @@ function buildsHTML() {
       <td class="acts"><span class="ct-acts">
         ${b.current ? "" : `<button class="btn small-btn" data-bd-act="use" data-name="${esc(b.name)}">${__("Use")}</button>`}
         ${b.builtin ? "" : b.status === "running" ? `<button class="icon-btn" data-bd-act="stop" data-name="${esc(b.name)}" title="${__("Stop")}">${IC.stop}</button>` : `<button class="icon-btn" data-bd-act="start" data-name="${esc(b.name)}" title="${__("Start")}">${IC.play}</button>`}
-        <button class="btn small-btn" data-bd-act="prune" data-name="${esc(b.name)}">${__("Clear its cache…")}</button>
-        ${b.builtin ? "" : `<button class="icon-btn danger-hover" data-bd-act="rm" data-name="${esc(b.name)}" title="${__("Remove")}">${IC.trash}</button>`}</span></td></tr>`).join("")}</table></div>`;
+        <button class="btn small-btn danger" data-bd-act="prune" data-name="${esc(b.name)}">${__("Clear its cache…")}</button>
+        ${b.builtin ? "" : `<button class="icon-btn danger" data-bd-act="rm" data-name="${esc(b.name)}" title="${__("Remove")}">${IC.trash}</button>`}</span></td></tr>`).join("")}</table></div>`;
 }
 
 // A build's steps, the time each took, and its log.
