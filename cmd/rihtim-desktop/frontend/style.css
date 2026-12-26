@@ -2393,6 +2393,29 @@ textarea { border-radius: 11px; }
 .sp-row.req > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .sp-row.job { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) minmax(0, .8fr) minmax(0, .5fr); }
 .sp-row.job > :last-child { text-align: right; }
+.sp-row.set { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 150px); }
+.sp-sets.live .sp-row.set { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 150px) 150px; }
+.sp-row.set > .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-sets .sp-row.set.edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; margin: 0; }
+.sp-row.edit .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-row.edit input { width: 100%; }
+.sp-val { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sp-val .mono { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.sp-val button.mono { margin: -3px -7px; padding: 3px 7px; border: 1px solid transparent; border-radius: 7px; background: none; color: inherit; text-align: left; cursor: text; }
+.sp-val button.mono:is(:hover, :focus-visible) { border-color: var(--border-hi); background: var(--panel-2); }
+.sp .faint { color: var(--faint); }
+.sp-tag.re { color: var(--muted); }
+.sp-tag.re::before { border: 1.5px solid var(--amber); background: none; box-sizing: border-box; }
+.sp-note small { display: block; margin-top: 4px; color: var(--muted); }
+.sp-sets { margin-top: 14px; }
+@media (max-width: 1000px) {
+  .sp-sets .sp-row.set.set { grid-template-columns: minmax(0, 1fr) 130px; row-gap: 3px; }
+  .sp-sets.live .sp-row.set.set { grid-template-columns: minmax(0, 1fr) 130px 150px; }
+  .sp-sets .sp-row.set > .mono:first-child { grid-column: 1 / -1; }
+  .sp-sets .sp-row.set.edit.edit { grid-template-columns: minmax(0, 1fr) auto; }
+  .sp-sets .sp-row.set.head { display: none; }
+}
+.sp-find.first { justify-content: space-between; flex-wrap: wrap; margin-top: 0; }
 .sp-row.head { padding: 3px 4px; color: var(--faint); font-size: calc(11.5px * var(--fs)); }
 .sp-lv { display: inline-flex; border: 1px solid var(--border-hi); border-radius: 7px; overflow: hidden; }
 .sp-lv button { padding: 5px 9px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--muted); font: calc(11px * var(--fs)) var(--mono); cursor: pointer; }

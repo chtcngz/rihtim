@@ -13,10 +13,10 @@ function page(app = {}, LANG = "en") {
     state: { workspace: { root: "/w" }, view: "service", selected: "shop", tab: "logs" },
     LANG, bytes: (n) => `${(n / 1e6).toFixed(1)} MB`, setTimeout: (fn, ms) => { calls.push(`timer ${ms}`); return 1; },
     document: { addEventListener() {} }, $: () => null, busy: () => false, loadingNote: (x) => `loading ${x || ""}`,
-    refreshService: () => calls.push("refresh"), renderTab() {}, clearTimeout() {},
+    refreshService: () => calls.push("refresh"), renderTab() {}, clearTimeout() {}, toast() {},
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook, spTick, spOverview, spTime, spWhen, spJob, spEvery });", context);
+  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook, spTick, spOverview, spTime, spWhen, spJob, spEvery, spSettings });", context);
   return { ...context, calls };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -186,4 +186,60 @@ test("the overview is read only while it is looked at, and a lost service is loo
   fail = false;
   await p.spOverview("shop");
   assert.equal(p.spOf("shop").overError, "");
+});
+
+const setting = (key, value, more) => ({ key, value, masked: false, secret: false, from: "file", name: "application.yml", own: true, live: false, fixed: false, ...more });
+const settings = (more) => ({ open: true, shown: true, cloud: false, live: false, canSave: true, canAllow: true, saved: [], changes: [], list: [
+  setting("shop.timeout", "3000", { live: true }), setting("spring.datasource.password", "", { secret: true }), setting("PATH", "/bin", { own: false, fixed: true, from: "env", name: "PATH" })], ...more });
+
+test("the settings: values, secrets, and what may be done with them", () => {
+  const { SP, spHTML } = page();
+  SP.pane = "settings";
+  const html = (o, more) => spHTML(service(), app(ready(), { set: settings(o), revealed: {}, ...more }));
+  const all = html();
+  assert.match(all, /data-sp-edit="shop.timeout"[^>]*>3000</);
+  assert.match(all, /••••••••<\/button> <button class="link" data-sp-reveal="spring.datasource.password"/);
+  assert.doesNotMatch(all, /PATH|data-sp-allow="live"|With a restart/);
+  assert.match(html({}, { revealed: { "spring.datasource.password": "p<w" } }), /p&lt;w/);
+  assert.match(html({}, { setAll: true }), /PATH/);
+  assert.doesNotMatch(html({}, { setAll: true }), /data-sp-edit="PATH"/);
+  // Opened only where nobody else is led to its port, and only by asking.
+  assert.match(html({ shown: false }), /data-sp-allow="values"[\s\S]*passwords included/);
+  assert.doesNotMatch(html({ shown: false, canAllow: false }), /data-sp-allow/);
+  assert.match(html({ cloud: true }), /data-sp-allow="live" data-on="1"/);
+  assert.match(html({ live: true, cloud: true }), /At once[\s\S]*With a restart[\s\S]*data-sp-allow="live" data-on=""/);
+  assert.match(html({ open: false }), /data-sp="open"/);
+  // A name that is not there may be given a value.
+  assert.match(html({}, { setQuery: "spring.jpa.show-sql" }), /data-sp-edit="spring.jpa.show-sql"/);
+  assert.match(html({}, { setQuery: "nothing" }), /No setting with this name/);
+  assert.doesNotMatch(html({ canSave: false }), /data-sp-edit/);
+  const edit = { edit: { key: "shop.timeout", value: '5"' } };
+  assert.match(html({}, edit), /value="5&quot;"[\s\S]*name="save"/);
+  assert.doesNotMatch(html({}, edit), /name="now"/);
+  assert.match(html({ live: true }, edit), /name="now"/);
+  const changed = html({ live: true, saved: [{ key: "a.b", value: "1", secret: false }, { key: "a.token", value: "", secret: true }],
+    changes: [{ key: "shop.timeout", value: "5", was: "3", undo: true }, { key: "shop.new", value: "x", undo: false }, { key: "shop.pwd", secret: true, undo: true }] });
+  assert.match(changed, /5, it was 3/);
+  assert.equal(changed.match(/data-sp-back=/g).length, 2);
+  assert.equal(changed.match(/data-sp-keep=/g).length, 2, "a secret is not written into the page");
+  assert.match(changed, /data-sp-drop="a.b"/);
+});
+
+test("a changed log level can be kept, in Docker", () => {
+  const { SP, spHTML } = page();
+  SP.pane = "levels";
+  const view = ready({ topics: [{ id: "sql", on: true }], changes: [{ name: "ROOT", level: "DEBUG", from: "INFO", topic: "" }, { name: "a", level: "DEBUG", topic: "sql" }, { name: "b", level: "TRACE", topic: "sql" }] });
+  const html = spHTML(service(), app(view));
+  assert.ok(html.includes('data-sp-keep="{&quot;logging.level.root&quot;:&quot;DEBUG&quot;}"'));
+  assert.ok(html.includes('data-sp-keep="{&quot;logging.level.a&quot;:&quot;DEBUG&quot;,&quot;logging.level.b&quot;:&quot;TRACE&quot;}"'));
+  assert.doesNotMatch(spHTML(service(), app(view, { app: { spring: true, where: "ide" } })), /data-sp-keep/);
+});
+
+test("a refused change keeps the settings as they were", async () => {
+  const p = page({ SpringSetting: async () => { throw "refused"; }, SpringSettings: async () => settings() });
+  Object.assign(p.spOf("shop"), app(ready()));
+  assert.equal(await p.spSettings("shop"), true);
+  assert.equal(await p.spSettings("shop", "SpringSetting", "shop.timeout", "x", false), false);
+  assert.equal(p.spOf("shop").set.list.length, 3);
+  assert.equal(p.calls.at(-1), "SpringSetting /w shop shop.timeout x false");
 });

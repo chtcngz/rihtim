@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/spring"
 	"github.com/chtcngz/rihtim/internal/stack"
@@ -76,6 +77,12 @@ func TestSpringInIDE(t *testing.T) {
 	if v, err := a.SpringTopic(root, "shop", "sql", true); err == nil {
 		t.Fatalf("%+v", v)
 	}
+	if v, err := a.SpringSettings(root, "shop"); err != nil || v.Shown || v.CanSave || v.CanAllow || v.Saved == nil {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if _, err := a.SpringAllow(root, "shop", "values", true); err == nil {
+		t.Fatal("on the port of the service itself")
+	}
 	if o, err := a.SpringOverview(root, "shop"); err != nil || o.Health != "UP" || o.Metrics {
 		t.Fatalf("%+v %v", o, err)
 	}
@@ -94,5 +101,46 @@ func TestSpringInIDE(t *testing.T) {
 	}
 	if !springOpened(map[string]string{spring.ExposeKey: v.Values[spring.ExposeKey] + ",prometheus"}) || springOpened(map[string]string{spring.ExposeKey: "health"}) {
 		t.Fatal("what was opened from here")
+	}
+}
+
+func TestSpringApart(t *testing.T) {
+	for _, c := range []struct {
+		port, server string
+		ports        []int
+		want         bool
+	}{{"18901", "8080", []int{8080}, true}, {"", "", nil, false}, {"8080", "8080", nil, false}, {"9001", "8080", []int{8080, 9001}, false}, {"-1", "", nil, false}} {
+		if got := springApart(map[string]string{spring.PortKey: c.port, "SERVER_PORT": c.server}, c.ports); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
+func TestSpringSaved(t *testing.T) {
+	s := springService{SpringApp: SpringApp{Where: "container"}, service: &config.Service{Name: "shop"}}
+	view := func(kept, inContainer string) SpringSettings {
+		s.state.Env = map[string]map[string]string{"shop": {}}
+		if kept != "" {
+			s.state.Env["shop"][spring.JSONKey] = kept
+		}
+		s.container.Env = map[string]string{spring.JSONKey: inContainer, spring.PortKey: "18901"}
+		v, err := s.settings(spring.Settings{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := view(`{"shop.password":"s3cret","shop.a":"1"}`, `{"shop.a":"1"}`)
+	if !v.CanSave || !v.CanAllow || len(v.Saved) != 2 || v.Saved[0] != (SpringSaved{Key: "shop.a", Value: "1"}) || v.Saved[1] != (SpringSaved{Key: "shop.password", Secret: true}) {
+		t.Errorf("%+v", v)
+	}
+	if v = view("", `{"its":"own"}`); v.CanSave {
+		t.Error("the service's own variable would be lost")
+	}
+	if v = view("{", "{"); v.CanSave {
+		t.Error("what is there is not readable")
+	}
+	if v = view("", ""); !v.CanSave {
+		t.Error("nothing saved yet")
 	}
 }

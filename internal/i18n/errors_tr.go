@@ -586,6 +586,7 @@ var trErrors = map[string]string{
 	"not a port: %q":                                         "port değil: %q",
 	"not a logger and a level":                               "geçerli bir log adı ve seviyesi değil",
 	"no such topic: %s":                                      "böyle bir konu yok: %s",
+	"nothing to allow: %s":                                   "izin verilecek bir şey yok: %s",
 	"connection refused":                                     "bağlantı reddedildi",
 	"no such service: %s":                                    "böyle bir servis yok: %s",
 	"unexpected library: %s:%s:%s":                           "beklenmeyen kütüphane: %s:%s:%s",
