@@ -134,6 +134,7 @@ async function openStudioTools(parent,scope,tab,selected,done) {
     <div class="tabs">${Object.entries(tabs).map(([k,v])=>`<button class="tab" data-tab="${k}">${v}</button>`).join("")}</div>
     <div class="studio-message" role="status"></div><section class="studio-content selectable"></section>`;
   document.body.appendChild(panel);
+  if (typeof watchTabs==="function") watchTabs(panel);
   const find=k=>panel.querySelector(k);
   const main=find("section"), msg=find(".studio-message");
   let settings,policy,busy=false,version=0,draft=selected,applied=null;
