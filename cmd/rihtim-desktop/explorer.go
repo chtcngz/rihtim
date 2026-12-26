@@ -62,8 +62,8 @@ func (a *App) startExplorers(ctx context.Context) {
 	}()
 }
 
-// watchDatacc tells of a new version of datacc, once: the manager asks the registry at most once a
-// day, and again within the hour where it did not answer.
+// watchDatacc keeps datacc up to date: the manager asks the registry at most once a day, and again
+// within the hour where it did not answer.
 func (a *App) watchDatacc(ctx context.Context, m *explorer.Manager, first, every time.Duration) {
 	for wait := first; ; wait = every {
 		select {
@@ -71,15 +71,23 @@ func (a *App) watchDatacc(ctx context.Context, m *explorer.Manager, first, every
 			return
 		case <-time.After(wait):
 		}
-		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		version, found := m.NewVersion(cctx)
-		cancel()
-		if found {
-			a.notify("datacc-update", strings.TrimSpace(i18n.F("A new version of datacc is out: %s", version)),
-				i18n.T("Update it under Tools → Service UI Images. It stays updated from then on."))
-			emit(ctx, "explorer:newversion", version)
+		if news, ok := m.AutoUpdate(ctx); ok {
+			a.tellDatacc(ctx, news)
 		}
 	}
+}
+
+// tellDatacc tells of a datacc that updated itself, or of a version that is out and was not installed.
+func (a *App) tellDatacc(ctx context.Context, news explorer.DataccNews) {
+	if news.Installed {
+		a.recordAudit("version", explorer.DataccImage(), "ok", 0, news.Version)
+		a.notify("datacc-update", i18n.F("datacc was updated to %s", news.Version),
+			i18n.T("The panels open now keep the version they opened with."))
+	} else {
+		a.notify("datacc-update", strings.TrimSpace(i18n.F("A new version of datacc is out: %s", news.Version)),
+			i18n.T("Update it under Tools → Service UI Images."))
+	}
+	emit(ctx, "explorer:newversion", news)
 }
 
 // OpenExplorer opens the explorer of a running container. It answers at once; the session's

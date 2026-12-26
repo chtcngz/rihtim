@@ -3,7 +3,7 @@
 "use strict";
 
 const I18N_TR = {
-  "The image of datacc, which Rıhtım opens a PostgreSQL, a Redis, a Kafka or a NATS with (Open UI). It comes inside Rıhtım and is updated on its own: what you update to stays, also under a later Rıhtım. On a computer without internet, load a newer one from a file.": "Rıhtım'ın bir PostgreSQL'i, Redis'i, Kafka'yı ya da NATS'ı açtığı (Arayüzü aç) datacc'nin imajı. Rıhtım'ın içinde gelir ve ondan ayrı güncellenir: güncellediğiniz sürüm, sonraki bir Rıhtım'da da kalır. İnternetsiz bir bilgisayarda yenisini dosyadan yükleyin.",
+  "The image of datacc, which Rıhtım opens a PostgreSQL, a Redis, a Kafka or a NATS with (Open UI). It comes inside Rıhtım and updates itself when a new version is out; a version you choose stays until you update. On a computer without internet, load a newer one from a file.": "Rıhtım'ın bir PostgreSQL'i, Redis'i, Kafka'yı ya da NATS'ı açtığı (Arayüzü aç) datacc'nin imajı. Rıhtım'ın içinde gelir ve yeni sürümü çıkınca kendiliğinden güncellenir; kendiniz seçtiğiniz bir sürüm, siz güncelleyene kadar kalır. İnternetsiz bir bilgisayarda yenisini dosyadan yükleyin.",
   "A Kafka or a NATS elsewhere": "Başka yerdeki bir Kafka ya da NATS",
   "One in your containers opens from its own page, already connected. One elsewhere opens by its address.": "Konteynerlerinizdeki, kendi sayfasından bağlı olarak açılır. Başka yerdeki, adresiyle açılır.",
   "Connect to a NATS by its address…": "Adresiyle bir NATS'a bağlan…",

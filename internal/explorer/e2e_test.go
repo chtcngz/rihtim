@@ -15,7 +15,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -285,6 +287,66 @@ func TestE2EDataccUpdate(t *testing.T) {
 		if u.Image == "getccapps/datacc:latest" && (u.Newer || u.Error != "" || u.Remote == "") {
 			t.Fatalf("just pulled, yet %+v", u)
 		}
+	}
+}
+
+// datacc updates itself from the registry: the container that runs the old one goes on, a second look
+// finds nothing newer, and a version chosen afterwards stays.
+func TestE2EDataccUpdatesItself(t *testing.T) {
+	cl := docker.DefaultManager().ActiveClient()
+	if cl == nil {
+		t.Skip("no Docker engine")
+	}
+	const image, old, running = "getccapps/datacc:latest", "0.16.0", "xp-auto-old"
+	ctx := context.Background()
+	m, err := explorer.NewManager(func() (explorer.Engine, error) { return cl, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown()
+	m.KeepDir = t.TempDir()
+	m.Pulls.LoggedIn = func() []string { return nil }
+	if err := m.UseVersion(ctx, old); err != nil {
+		t.Skipf("Docker Hub not reachable: %v", err)
+	}
+	m.KeepDir = t.TempDir() // the engine's alone: not a version chosen
+	exec.Command("docker", "rm", "-f", running).Run()
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", running).Run() })
+	sh(t, "run", "-d", "--name", running, image)
+
+	start := time.Now()
+	news, ok := m.AutoUpdate(ctx)
+	if !ok || !news.Installed || news.Version == old {
+		t.Fatalf("%+v %v", news, ok)
+	}
+	t.Logf("updated to %s in %s", news.Version, time.Since(start).Round(time.Millisecond))
+	info, err := cl.ImageInfoAPI(ctx, image)
+	if err != nil || info.Version != news.Version || cl.ImageExists(ctx, "getccapps/datacc:"+news.Version) {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if out, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", running).Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		t.Fatalf("the old one's container: %s %v", out, err)
+	}
+	if us, err := m.CheckUpdates(ctx); err != nil || len(us) != 1 || us[0].Newer || us[0].Error != "" {
+		t.Fatalf("just updated, yet %+v %v", us, err)
+	}
+	kept := m.KeepDir
+	m.KeepDir = t.TempDir() // a new day
+	if news, ok := m.AutoUpdate(ctx); ok {
+		t.Fatalf("again: %+v", news)
+	}
+	m.KeepDir = kept
+	if err := m.UseVersion(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(kept, "check.json")); err != nil {
+		t.Fatal(err)
+	}
+	if news, ok := m.AutoUpdate(ctx); !ok || news.Installed {
+		t.Fatalf("a version chosen: %+v %v", news, ok)
+	}
+	if info, err := cl.ImageInfoAPI(ctx, image); err != nil || info.Version != old {
+		t.Fatalf("the version chosen was replaced: %+v %v", info, err)
 	}
 }
 

@@ -22,8 +22,35 @@ func (outdated) ImageInfoAPI(context.Context, string) (docker.ImageInfo, error) 
 	return docker.ImageInfo{ID: "x", Version: "0.1.0", Digests: []string{"getccapps/datacc@sha256:old"}}, nil
 }
 func (outdated) RegistryDigest(context.Context, string) (string, error) { return "sha256:new", nil }
+func (outdated) ImagePull(context.Context, string, func(docker.PullProgress)) error {
+	return errors.New("no download")
+}
 
-// A new datacc is told in the window once, however often it is looked for.
+// A datacc that updated itself says so, and that open panels stay; one that did not says where to.
+func TestTellDatacc(t *testing.T) {
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	got := map[string]any{}
+	eventsEmit = func(_ context.Context, name string, data ...any) { got[name] = data[0] }
+	ctx := context.WithValue(context.Background(), "events", true)
+	a := &App{ctx: ctx}
+	for _, c := range []struct {
+		news        explorer.DataccNews
+		title, body string
+	}{
+		{explorer.DataccNews{Version: "0.19.0", Installed: true}, "datacc was updated to 0.19.0", "The panels open now keep the version they opened with."},
+		{explorer.DataccNews{Version: "0.19.0"}, "A new version of datacc is out: 0.19.0", "Update it under Tools → Service UI Images."},
+		{explorer.DataccNews{}, "A new version of datacc is out:", "Update it under Tools → Service UI Images."},
+	} {
+		a.tellDatacc(ctx, c.news)
+		n, _ := got["notice"].(map[string]string)
+		if n["title"] != c.title || n["body"] != c.body || got["explorer:newversion"] != c.news {
+			t.Errorf("%+v: %v", c.news, got)
+		}
+	}
+}
+
+// A new datacc that cannot be downloaded is told in the window once, however often it is tried.
 func TestNewDataccIsTold(t *testing.T) {
 	var mu sync.Mutex
 	told := map[string]int{}

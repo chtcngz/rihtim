@@ -737,6 +737,15 @@ async function xpImageOp(op, image, then, version) {
   }
 }
 
+// datacc updated itself, or a new version is out and was not installed: the card says so where it is open.
+function onDataccNews(news) {
+  XI.updates = {}; // what the registry said before
+  if (state.view !== "tools") return;
+  if (!news.installed) return xpCheckUpdates();
+  if (XI.versions) xpLoadVersions();
+  xpLoadImages();
+}
+
 function xpSourcesHTML() {
   const t = xpPlanText(XI.plan);
   if (!t) return "";
@@ -774,7 +783,7 @@ function xpImagesHTML() {
     <div class="card xp-img"><div class="row"><h2 style="margin:0">${__("A Kafka or a NATS elsewhere")}</h2></div>
       <div class="dim small">${__("One in your containers opens from its own page, already connected. One elsewhere opens by its address.")}</div>
       <div class="row"><button class="btn" data-xp-external>${__("Connect to a Kafka by its address…")}</button><button class="btn" data-xp-external-nats>${__("Connect to a NATS by its address…")}</button></div></div>
-    <p class="dim">${__("The image of datacc, which Rıhtım opens a PostgreSQL, a Redis, a Kafka or a NATS with (Open UI). It comes inside Rıhtım and is updated on its own: what you update to stays, also under a later Rıhtım. On a computer without internet, load a newer one from a file.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
+    <p class="dim">${__("The image of datacc, which Rıhtım opens a PostgreSQL, a Redis, a Kafka or a NATS with (Open UI). It comes inside Rıhtım and updates itself when a new version is out; a version you choose stays until you update. On a computer without internet, load a newer one from a file.")} <button class="link" data-xp-imgs-refresh>${__("Refresh")}</button> · <button class="link" data-xp-check ${XI.checking ? "disabled" : ""}>${XI.checking ? __("Checking…") : __("Check for updates")}</button></p>
     ${xpSourcesHTML()}
     ${XI.error ? `<div class="note">${esc(XI.error)}</div>` : XI.list ? rows : `<div class="note"><span class="spinner"></span> ${__("Reading…")}</div>`}
   </div></div>`;
@@ -783,8 +792,7 @@ function xpImagesHTML() {
 if (window.runtime) {
   window.runtime.EventsOn("explorer:status", onExplorerStatus);
   window.runtime.EventsOn("explorer:savefailed", (e) => toast(__("The file could not be saved"), String(e), "error"));
-  // A new version of datacc, told once: the card says so where it is open.
-  window.runtime.EventsOn("explorer:newversion", () => { if (state.view === "tools") xpCheckUpdates(); });
+  window.runtime.EventsOn("explorer:newversion", onDataccNews);
   // A pull of a tool's image: where from, how far (Tools → Service UI Images).
   window.runtime.EventsOn("explorer:pull", (p) => {
     XI.pull[p.image] = p;
