@@ -26,7 +26,7 @@ func (a *App) StudioReplay(root, project, contextID, method, path string) (int, 
 	if err != nil || cfg.Project != project || cfg.Gateway.Kind != config.Traefik {
 		return 0, errors.New("Traefik workspace changed")
 	}
-	if a.ActiveDockerContext().Type != "local" {
+	if !a.engineHere() {
 		return 0, errors.New("replay requires the local Docker context")
 	}
 	return studioRepeat(a.ctx, cfg.Gateway.Port, method, path)

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
-	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
@@ -20,13 +19,19 @@ import (
 
 type StudioScope struct{ Root, Project, Context string }
 
+// engineHere tells whether the active engine is this computer's, however it is reached: the gateway's
+// port is asked for on 127.0.0.1. Docker in WSL has a TCP address.
+func (a *App) engineHere() bool {
+	cl := a.contexts.ActiveClient()
+	return cl != nil && cl.IsLocal()
+}
+
 func (a *App) studioScope(scope StudioScope) (*stack.Stack, *config.Config, error) {
 	s, err := a.current()
 	if err != nil {
 		return nil, nil, err
 	}
-	active := a.ActiveDockerContext()
-	if active.Type != docker.ContextLocal || active.ID != scope.Context || s.Root != scope.Root {
+	if !a.engineHere() || a.contexts.ActiveID() != scope.Context || s.Root != scope.Root {
 		return nil, nil, errors.New("open the original workspace on the local Docker engine")
 	}
 	cfg, _, err := s.Load()
