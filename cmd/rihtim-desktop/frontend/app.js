@@ -1208,7 +1208,8 @@ function lineHTML(l, line) {
   const f = filterOf(l);
   const hits = f ? [...line.text.matchAll(f.re)].map((m) => [m.index, m.index + m[0].length]) : [];
   let start = 0;
-  const html = line.parts.map(([cls, text]) => {
+  const json = !line.more && jsonLogLine(line.text);
+  const html = (json ? jsonLogParts(line) : line.parts).map(([cls, text]) => {
     // A match can run over several parts: each marks its share of it.
     let out = "", at = 0;
     for (const [from, to] of hits) {
@@ -1222,7 +1223,7 @@ function lineHTML(l, line) {
     return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
   }).join("");
   const time = l.time ? `<span class="l-at">${line.at ? clock(line.at) : ""}</span>` : "";
-  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}">${time}${src}${html || " "}${line.more ? `<span class="l-dim"> ${__("… {0} more characters left out", line.more.toLocaleString())}</span>` : ""}</div>`;
+  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}">${json ? `<button class="l-json" tabindex="-1" title="${__("Open as JSON")}" aria-label="${__("Open as JSON")}"></button>` : ""}${time}${src}${html || " "}${line.more ? `<span class="l-dim"> ${__("… {0} more characters left out", line.more.toLocaleString())}</span>` : ""}</div>`;
 }
 
 // A note is a line too: lines are dropped and added by their count.
@@ -1279,6 +1280,25 @@ function scheduleRows(l) {
   });
 }
 
+// Makes the rows those of lines. The ones already there that stay as they are are kept: a scroll shows
+// a few new lines, and a JSON line, with its colors, is slow to lay out.
+function putRows(rows, lines, html) {
+  const now = lines.map(html), old = rows.lines || [], was = rows.html || [];
+  let from = Math.max(0, old.indexOf(lines[0]));
+  const lead = Math.max(0, lines.indexOf(old[from]));
+  let kept = 0;
+  while (lead + kept < now.length && from + kept < was.length && now[lead + kept] === was[from + kept]) kept++;
+  if (!kept) rows.innerHTML = now.join("");
+  else {
+    while (rows.children.length > from + kept) rows.lastElementChild.remove();
+    while (from--) rows.firstElementChild.remove();
+    rows.insertAdjacentHTML("afterbegin", now.slice(0, lead).join(""));
+    rows.insertAdjacentHTML("beforeend", now.slice(lead + kept).join(""));
+  }
+  rows.lines = lines;
+  rows.html = now;
+}
+
 // Puts the rows in view in the page, the view scrolled by shift first (lines added or dropped above
 // it). A following view shows its last rows.
 function paintRows(l, shift = 0) {
@@ -1314,7 +1334,7 @@ function paintRows(l, shift = 0) {
   for (let i = end; i < n; i++) down += rowHeight(l, v[i]);
   above.style.height = `${up}px`;
   below.style.height = `${down}px`;
-  rows.innerHTML = v.slice(start, end).map((line) => lineHTML(l, line)).join("");
+  putRows(rows, v.slice(start, end), (line) => lineHTML(l, line));
   const kids = rows.children;
   if (!l.wrap) {
     const h = kids.length ? kids[0].getBoundingClientRect().height : 0;

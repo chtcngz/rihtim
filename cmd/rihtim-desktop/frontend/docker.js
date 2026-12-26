@@ -1268,8 +1268,10 @@ function paintModalDk() {
     <div class="row"><h2 style="margin:0">${esc(`${m.kind} · ${m.name}`)}</h2><span class="spacer" style="flex:1"></span>
       <button class="btn" data-dk-copy>${__("Copy")}</button>
       <button class="btn" data-dk-close>${__("Close")}</button></div>
-    <pre class="dk-text" id="dk-text">${m.loading ? __("Loading…") : highlight(m.text || "", /^\s*[[{]/.test(m.text || "") ? "json" : "yaml")}</pre>
+    <pre class="dk-text" id="dk-text">${m.loading ? __("Loading…") : highlight(m.text || "", "yaml")}</pre>
   </div>`;
+  // JSON has its own copy button.
+  if (!m.loading && JsonView.upgrade($("#dk-text"))) host.querySelector("[data-dk-copy]").remove();
 }
 
 // --- input ---------------------------------------------------------------------------------------------

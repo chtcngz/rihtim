@@ -2968,6 +2968,17 @@ const I18N_TR = {
   "Open panels": "Açık paneller",
   "Closing a panel does not touch the service or its data.": "Panel kapanınca servise ve verilerine dokunulmaz.",
   "Close all": "Hepsini kapat",
+  "Depth": "Derinlik",
+  "Open {0} deep": "{0} derinliğe kadar aç",
+  "Open everything": "Hepsini aç",
+  "Copy the whole JSON": "JSON'un tamamını kopyala",
+  "Copy this value": "Bu değeri kopyala",
+  "{0} items": "{0} öğe",
+  "… {0} more": "… {0} tane daha",
+  "… {0} more characters": "… {0} karakter daha",
+  "Not all of it is open: it is too long.": "Hepsi açılmadı: çok uzun.",
+  "Open as JSON": "JSON olarak aç",
+  "Log line": "Log satırı",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };
