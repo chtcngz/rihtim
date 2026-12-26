@@ -155,7 +155,9 @@ jobs:
   # Its own job, not one of the matrix: the release waits for all of that.
   binaries-macos:
     needs: [test, test-windows, version]
-    runs-on: macos-latest
+    # Not macos-latest (macOS 26): on 2026-12-26 GitHub gave none within its 15 minutes and cancelled the job,
+    # five times, while macos-15 (arm64 too) came at once. The app opens from macOS 12 on either way.
+    runs-on: macos-15
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
