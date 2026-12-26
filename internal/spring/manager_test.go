@@ -25,6 +25,8 @@ type boot struct {
 	pass       string // asked for
 	readOnly   bool   // its security refuses changes
 	calls      []string
+	gives      map[string]string // answers by path and query
+	hangs      bool              // its health does not answer
 }
 
 func newBoot(names ...string) *boot {
@@ -46,6 +48,13 @@ func (b *boot) level(name string) string {
 
 func (b *boot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
+	hangs := b.hangs && r.URL.Path == "/actuator/health"
+	b.mu.Unlock()
+	if hangs {
+		<-r.Context().Done()
+		return
+	}
+	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.calls = append(b.calls, r.Method+" "+r.URL.Path)
 	if _, pass, _ := r.BasicAuth(); b.pass != "" && pass != b.pass {
@@ -57,6 +66,13 @@ func (b *boot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path, ok := strings.CutPrefix(r.URL.Path, "/actuator")
 	name, isLogger := strings.CutPrefix(path, "/loggers/")
+	if q := r.URL.RawQuery; q != "" {
+		path += "?" + q
+	}
+	if answer := b.gives[path]; ok && answer != "" {
+		fmt.Fprint(w, answer)
+		return
+	}
 	switch {
 	case ok && path == "/health":
 		fmt.Fprint(w, `{"status":"UP"}`)
@@ -335,6 +351,16 @@ func TestOpening(t *testing.T) {
 	}
 	if got := get(c, nil); got != all+" 18901" {
 		t.Error(got)
+	}
+	// The parts of its health are told on a port of its own alone.
+	if p := Opening(c, "shop", nil, nil)[HealthKey]; p == nil || *p != "always" {
+		t.Error(p)
+	}
+	if out := Opening(c, "shop", map[string]string{HealthKey: "never"}, nil); out[HealthKey] != nil {
+		t.Error("its own choice stays")
+	}
+	if out := Opening(c, "shop", map[string]string{PortKey: "9001"}, nil); out[HealthKey] != nil {
+		t.Error("a port others may reach")
 	}
 	if got := get(c, map[string]string{ExposeKey: "health, prometheus", PortKey: "9001"}); got != all+",prometheus" {
 		t.Error("its own port and endpoints stay:", got)

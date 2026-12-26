@@ -5,17 +5,18 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 
 const src = readFileSync(require.resolve("../frontend/spring.js"), "utf8");
-function page(app = {}) {
+function page(app = {}, LANG = "en") {
   const calls = [];
   const context = vm.createContext({
     __: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
     esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
     state: { workspace: { root: "/w" }, view: "service", selected: "shop", tab: "logs" },
+    LANG, bytes: (n) => `${(n / 1e6).toFixed(1)} MB`, setTimeout: (fn, ms) => { calls.push(`timer ${ms}`); return 1; },
     document: { addEventListener() {} }, $: () => null, busy: () => false, loadingNote: (x) => `loading ${x || ""}`,
-    refreshService: () => calls.push("refresh"), renderTab() {}, setTimeout: () => 0, clearTimeout() {},
+    refreshService: () => calls.push("refresh"), renderTab() {}, clearTimeout() {},
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook });", context);
+  vm.runInContext(src + "\nObject.assign(this, { SP, springTab, spOf, spNames, spShown, spHTML, spPopHTML, spLook, spTick, spOverview, spTime, spWhen, spJob, spEvery });", context);
   return { ...context, calls };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -72,7 +73,8 @@ test("without a search the developer's code comes first, Spring Boot's own setti
 });
 
 test("the levels, the switches and what was changed", () => {
-  const { spHTML } = page();
+  const { SP, spHTML } = page();
+  SP.pane = "levels";
   const html = spHTML(service(), app(ready({
     topics: [{ id: "sql", tool: "p6spy", on: true }], loggers: [logger("ROOT"), logger("com.example", "DEBUG", "DEBUG")],
     changes: [{ name: "com.example", level: "DEBUG", was: "", from: "INFO", topic: "" }, { name: "p6spy", level: "INFO", was: "OFF", topic: "sql" }, { name: "x", level: "DEBUG", was: "", topic: "sql" }],
@@ -88,7 +90,8 @@ test("the levels, the switches and what was changed", () => {
 });
 
 test("each state says what to do about it", () => {
-  const { spHTML } = page(), html = (state, more, where = "container") => spHTML(service(), { ...app({ state, where, values: { K: "v,w" }, ...more }), app: { spring: true, where } });
+  const { SP, spHTML } = page(), html = (state, more, where = "container") => spHTML(service(), { ...app({ state, where, values: { K: "v,w" }, ...more }), app: { spring: true, where } });
+  SP.pane = "levels";
   assert.match(html("closed"), /data-sp="open"/);
   assert.match(html("closed", { opened: true }), /management\.endpoint\.loggers/);
   assert.match(html("closed", {}, "ide"), /data-sp-copy="K=v,w"/);
@@ -116,4 +119,71 @@ test("the level of a class in the logs, or of its package", () => {
   const two = pop("Shop", ready({ loggers: [logger("a.Shop"), logger("b.Shop")] }), { choice: "b.Shop" });
   assert.match(two, /<select/);
   assert.match(two, /data-sp-name="b.Shop"/);
+});
+
+const overview = (more) => ({ health: "UP", slow: false, metrics: true, checks: [], java: "21.0.5+11-LTS", started: 12.34, heap: 38e6, heapMax: 4e9, connections: 0, pool: 10, waiting: 0,
+  threads: 29, blocked: 0, requests: [], more: 0, jobs: [], ...more });
+
+test("the overview: health, memory, connections, requests and jobs", () => {
+  const { spHTML } = page(), html = (o, more, view) => spHTML(service(), app(ready(view), { over: overview(o), ...more }));
+  const all = html({ checks: [{ name: "db", status: "UP" }, { name: "ping", status: "UP" }],
+    requests: [{ method: "GET", uri: "/a/<b>", count: 60, mean: 0.0142, max: 0.318, errors: 1 }, { method: "GET", uri: "/old", count: 1, mean: 0.0002, max: 0, errors: 0 }],
+    jobs: [{ name: "com.example.Live$Jobs.stockCheck", cron: "", every: 60000, last: "2026-12-26T10:00:00Z", status: "ERROR", error: "no \"stock\"", next: null }, { name: "a.B.nightly", cron: "0 0 3 * * *", last: null }] });
+  assert.match(all, /Spring Boot 3\.5\.8 · Java 21 · started in 12 s/);
+  assert.match(all, /Healthy[\s\S]*database: no problem/);
+  assert.match(all, /38\.0 MB <small>\/ 4000\.0 MB/);
+  assert.match(all, /GET \/a\/&lt;b&gt;<\/span><span>60<\/span><span>14 ms<\/span><span>318 ms<\/span><span class="warn">1</);
+  assert.match(all, /under 1 ms<\/span><span>–</);
+  assert.match(all, /Jobs\.stockCheck<\/span>.*every 60 s.*class="bad" title="no &quot;stock&quot;">.*failed/);
+  assert.match(all, /every day<\/span>.*not run yet/);
+  assert.match(html({ health: "DOWN", checks: [{ name: "db", status: "DOWN", error: "refused <x>" }] }), /Not healthy[\s\S]*database: a problem[\s\S]*refused &lt;x&gt;/);
+  assert.match(html({ health: "", slow: true }), /No answer/);
+  assert.match(html({ heap: 3.9e9, waiting: 2, blocked: 3 }), /sp-meter high[\s\S]*2 waiting for one[\s\S]*3 waiting for a lock/);
+  // What the service does not tell is left out.
+  const little = html({ metrics: false, java: "", started: null, heap: null, heapMax: null, connections: null, pool: null, threads: null, blocked: null });
+  assert.doesNotMatch(little, /Memory|Database connections|Threads|<h3>|null|NaN/);
+  assert.match(little, /data-sp="open"/);
+  assert.match(html({ metrics: false }, { app: { spring: true, where: "ide" } }), /exposure\.include/);
+  assert.doesNotMatch(html({ metrics: false }, {}, { opened: true }), /data-sp="open"/);
+  assert.match(spHTML(service(), app(ready(), { over: null, overError: "gone <x>" })), /gone &lt;x&gt;/);
+});
+
+test("times and jobs are written shortly", () => {
+  const { spTime, spWhen, spJob } = page({}, "tr"), now = new Date(2026, 11, 26, 18, 0);
+  assert.equal(spTime(3.25), "3,3 s");
+  assert.equal(spTime(600), "10 min");
+  assert.equal(spWhen(new Date(2026, 11, 26, 18, 1, 5), now), "18:01:05");
+  assert.equal(spWhen(new Date(2026, 11, 26, 9, 5), now), "09:05");
+  assert.equal(spWhen(new Date(2026, 11, 27, 2, 59, 59, 999), now), "tomorrow 03:00");
+  assert.equal(spWhen(new Date(2026, 11, 31, 3, 0), now), "31 Ara 03:00");
+  assert.equal(spJob("com.example.Jobs.nightly"), "Jobs.nightly");
+  assert.equal(spJob("com.example.Jobs$$Lambda/0x01@5f"), "com.example.Jobs$$Lambda/0x01@5f");
+});
+
+test("the overview is read only while it is looked at, and a lost service is looked for once", async () => {
+  let fail = false;
+  const p = page({ SpringLook: async () => ({ spring: true, ...ready() }), SpringOverview: async () => { if (fail) throw "refused"; return overview(); } });
+  const reads = () => p.calls.filter((c) => c.startsWith("SpringOverview")).length;
+  Object.assign(p.spOf("shop"), app(ready()));
+  p.spTick("shop");
+  assert.equal(reads(), 0, "another tab is open");
+  p.state.tab = "spring";
+  p.SP.pane = "levels";
+  p.spTick("shop");
+  assert.equal(reads(), 0, "the levels are open");
+  p.SP.pane = "overview";
+  p.spTick("shop");
+  await settle();
+  assert.equal(reads(), 1);
+  assert.equal(p.calls.at(-1), "timer 5000");
+  fail = true;
+  await p.spOverview("shop");
+  await settle();
+  assert.equal(p.calls.filter((c) => c.startsWith("SpringLook")).length, 1);
+  await p.spOverview("shop");
+  assert.equal(p.calls.filter((c) => c.startsWith("SpringLook")).length, 1);
+  assert.equal(p.spOf("shop").overError, "refused");
+  fail = false;
+  await p.spOverview("shop");
+  assert.equal(p.spOf("shop").overError, "");
 });

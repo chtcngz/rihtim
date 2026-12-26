@@ -1,8 +1,10 @@
-// The Spring tab: a Spring Boot service's log levels, read and changed through its Actuator while it
-// runs (internal/spring). A click on a class name in its logs changes that one's level there.
+// The Spring tab: how a Spring Boot service does and its log levels, read and changed through its
+// Actuator while it runs (internal/spring). A click on a class name in its logs changes that one's level there.
 
-// apps: by service, what is known of it: { key, app, view, error, loading, query, wait, asked }.
-const SP = { root: "", apps: {}, pop: null, timer: 0 };
+// apps: by service, what is known of it: { key, app, view, error, loading, query, wait, over }.
+const SP = { root: "", apps: {}, pop: null, timer: 0, pane: "overview", tick: 0 };
+
+const SP_PANES = { overview: __("Overview"), levels: __("Log levels") };
 
 const SP_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 // Rows of a search shown at once: a service has a thousand loggers or more.
@@ -46,7 +48,7 @@ async function spAsk(name, a, again) {
   try { app = await api().SpringApp(root, name); } catch { app = null; }
   if (SP.root !== root || a.key !== key) return;
   if (app) a.app = app;
-  a.view = null;
+  a.view = a.over = null;
   if (state.view !== "service" || state.selected !== name) return;
   refreshService();
   if (state.tab === "spring") renderTab();
@@ -83,6 +85,7 @@ function spPaint(name) {
     const box = $("#tab-body .sp");
     if (box) morphHTML(box, spHTML(svc(name), spOf(name)));
     spLater(name);
+    spTick(name);
   }
   if (SP.pop && SP.pop.name === name) spPopPaint();
 }
@@ -94,6 +97,37 @@ function spLater(name) {
   if (!a.error && (spWaiting(a) || (a.view && a.view.state === "starting"))) {
     SP.timer = setTimeout(() => { if (state.view === "service" && state.selected === name && state.tab === "spring") spLook(name); }, 3000);
   }
+}
+
+const spSeen = (name) => state.view === "service" && state.selected === name && state.tab === "spring" && SP.pane === "overview";
+
+// The overview is read again while it is looked at, with ten times the pause it took, up to 15 s.
+function spTick(name) {
+  const a = spOf(name);
+  if (!spSeen(name) || a.reading || !a.view || a.view.state !== "ready") return;
+  clearTimeout(SP.tick);
+  if (!a.over && !a.overError) return void spOverview(name);
+  SP.tick = setTimeout(() => document.hidden ? spTick(name) : spSeen(name) && spOverview(name), Math.min(15000, Math.max(5000, 10 * (a.took || 0))));
+}
+
+async function spOverview(name) {
+  const a = spOf(name), root = SP.root, key = a.key, start = Date.now();
+  if (a.reading) return;
+  a.reading = true;
+  let over = null, error = "";
+  try { over = await api().SpringOverview(root, name); } catch (e) { error = String(e); }
+  a.reading = false;
+  if (SP.root !== root) return;
+  if (a.key === key) {
+    a.took = Date.now() - start;
+    // One that started again is looked for first.
+    if (error && !a.overError) {
+      a.overError = error;
+      return spLook(name);
+    }
+    Object.assign(a, { over: over || a.over, overError: error });
+  }
+  spPaint(name);
 }
 
 function renderSpring(body, s) {
@@ -154,7 +188,7 @@ function spChanges(v) {
   return rows.length ? `<h3>${__("Changed by you")} <small>${__("lasts until the service starts again")}</small></h3>${rows.join("")}` : "";
 }
 
-function spReady(a) {
+function spLevelsPane(a) {
   const v = a.view, own = spOwn(a);
   const changed = new Set(v.changes.map((c) => c.name));
   const all = spShown(v.loggers, own, a.query), shown = all.slice(0, SP_ROWS);
@@ -171,10 +205,88 @@ function spReady(a) {
   <div class="sp-find"><h3>${__("Packages and classes")}</h3><span class="spacer"></span><input type="search" id="sp-query" value="${esc(a.query)}" placeholder="${esc(__("Find a package or class ({0})", v.loggers.length))}"></div>
   ${rows.join("") || `<p class="dim">${__("Nothing with this name. A class appears here once it wrote or was asked to write a log line.")}</p>`}
   ${all.length > shown.length ? `<p class="dim">${__("{0} more: write more of the name", all.length - shown.length)}</p>` : ""}
-  <div class="sp-foot">${a.app.version ? `<span class="dim">Spring Boot ${esc(a.app.version)}</span>` : ""}<span class="spacer"></span>${v.added ? `<span class="dim">${__("Rıhtım added Actuator to the container.")}</span> <button class="link" data-sp="take" title="${__("The container is made again without them")}">${__("Take it away")}</button>` : v.opened && a.app.where === "container" ? `<span class="dim">${__("Rıhtım opened these to itself.")}</span> <button class="link" data-sp="shut" title="${__("The container is made again without them")}">${__("Close again")}</button>` : ""}</div>`;
+  ${spFoot(a)}`;
 }
 
-// --- what keeps the levels from being read -----------------------------------------------------------
+// What Rıhtım did to read all this, and the way back.
+function spFoot(a) {
+  const v = a.view;
+  return `<div class="sp-foot"><span class="spacer"></span>${v.added ? `<span class="dim">${__("Rıhtım added Actuator to the container.")}</span> <button class="link" data-sp="take" title="${__("The container is made again without them")}">${__("Take it away")}</button>` : v.opened && a.app.where === "container" ? `<span class="dim">${__("Rıhtım opened these to itself.")}</span> <button class="link" data-sp="shut" title="${__("The container is made again without them")}">${__("Close again")}</button>` : ""}</div>`;
+}
+
+// --- how it does -------------------------------------------------------------------------------------
+
+const spLocale = () => LANG === "tr" ? "tr-TR" : "en-GB";
+const spNum = (n, digits = 0) => Number(n).toLocaleString(spLocale(), { maximumFractionDigits: digits });
+const spBytes = (n) => bytes(n).replace(".", LANG === "tr" ? "," : ".");
+
+// spTime writes seconds: 0.0142 is "14 ms".
+function spTime(s) {
+  if (s < 0.001) return __("under 1 ms");
+  return s < 1 ? __("{0} ms", spNum(s * 1000)) : s < 120 ? __("{0} s", spNum(s, s < 10 ? 1 : 0)) : __("{0} min", spNum(s / 60));
+}
+
+function spWhen(iso, now = new Date()) {
+  // Spring gives 03:00 as 02:59:59.9998.
+  const t = new Date(Math.round(new Date(iso) / 1000) * 1000), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const near = Math.abs(t - now) < 120000;
+  const clock = t.toLocaleTimeString(spLocale(), { hour: "2-digit", minute: "2-digit", ...(near && { second: "2-digit" }) });
+  const days = Math.round((day(t) - day(now)) / 86400000);
+  if (!days) return clock;
+  return `${days === 1 ? __("tomorrow") : days === -1 ? __("yesterday") : t.toLocaleDateString(spLocale(), { day: "numeric", month: "short" })} ${clock}`;
+}
+
+const SP_HEALTH = { UP: __("Healthy"), DOWN: __("Not healthy"), OUT_OF_SERVICE: __("Out of service"), UNKNOWN: __("Unknown") };
+const SP_CHECKS = { db: __("database"), diskSpace: __("disk") };
+// Checks that say nothing of what the service needs.
+const SP_QUIET = new Set(["ping", "livenessState", "readinessState", "ssl", "refreshScope"]);
+const spCheck = (name) => SP_CHECKS[name] || name;
+
+function spFacts(o) {
+  const facts = [], meter = (n, max) => `<div class="sp-meter ${n >= max * 0.9 ? "high" : ""}"><i style="width:${Math.max(0, Math.min(100, (100 * n) / max)).toFixed(1)}%"></i></div>`;
+  const add = (title, value, more) => facts.push(`<div><span>${title}</span><b>${value}</b>${more}</div>`);
+  if (o.health || o.slow) {
+    const bad = o.checks.filter((c) => c.status !== "UP" && c.status !== "UNKNOWN"), fine = o.checks.filter((c) => !bad.includes(c) && !SP_QUIET.has(c.name)).map((c) => spCheck(c.name));
+    const about = o.slow ? __("One of its checks does not come to an end") : bad.length ? __("{0}: a problem", bad.map((c) => spCheck(c.name)).join(", "))
+      : fine.length > 4 ? __("{0} checks: no problem", fine.length) : fine.length ? __("{0}: no problem", fine.join(", ")) : "";
+    add(__("Health"), `<em class="${o.health === "UP" ? "ok" : o.health === "UNKNOWN" ? "" : "bad"}">${esc(o.slow ? __("No answer") : SP_HEALTH[o.health] || o.health)}</em>`, `<small>${esc(about)}</small>`);
+  }
+  if (o.heap != null) add(__("Memory (heap)"), `${spBytes(o.heap)}${o.heapMax ? ` <small>/ ${spBytes(o.heapMax)}</small>` : ""}`, o.heapMax ? meter(o.heap, o.heapMax) : "");
+  if (o.pool > 0) add(__("Database connections"), `${spNum(o.connections)} <small>${__("/ {0} in use", spNum(o.pool))}</small>`, meter(o.connections, o.pool) + (o.waiting > 0 ? `<small class="bad">${__("{0} waiting for one", spNum(o.waiting))}</small>` : ""));
+  if (o.threads != null) add(__("Threads"), spNum(o.threads), o.blocked == null ? "" : `<small>${o.blocked > 0 ? __("{0} waiting for a lock", spNum(o.blocked)) : __("none waits for a lock")}</small>`);
+  return facts.length ? `<div class="sp-facts">${facts.join("")}</div>` : "";
+}
+
+// The class and method of a job, without its package.
+const spJob = (name) => /[/@]/.test(name) ? name : name.split(/[.$]/).filter(Boolean).slice(-2).join(".");
+const spEvery = (j) => j.cron ? (/^0 \d+ \d+ \* \* [*?]$/.test(j.cron) ? __("every day") : j.cron) : j.every ? __("every {0}", spTime(j.every / 1000)) : "";
+
+function spOverviewPane(a) {
+  const o = a.over;
+  if (!o) return a.overError ? `<div class="note error">${esc(a.overError)}</div><div>${spAgain()}</div>` : loadingNote(__("Reading how the service does…"));
+  const failing = o.checks.filter((c) => c.error && c.status !== "UP");
+  const requests = o.requests.map((r) => `<div class="sp-row req"><span class="mono" title="${esc(r.uri)}">${esc(r.method)} ${esc(r.uri)}</span><span>${spNum(r.count)}</span><span>${spTime(r.mean)}</span><span>${r.max ? spTime(r.max) : "–"}</span><span class="${r.errors ? "warn" : "dim"}">${spNum(r.errors)}</span></div>`).join("");
+  const jobs = o.jobs.map((j) => {
+    const last = !j.last ? __("not run yet") : `${spWhen(j.last)} · ${j.status === "ERROR" ? __("failed") : j.status === "STARTED" ? __("running") : __("succeeded")}`;
+    return `<div class="sp-row job"><span class="mono" title="${esc(j.name)}">${esc(spJob(j.name))}</span><span class="dim" title="${esc(j.cron)}">${esc(spEvery(j))}</span><span class="${j.status === "ERROR" ? "bad" : "dim"}" title="${esc(j.error)}">${esc(last)}</span><span class="dim">${j.next ? esc(spWhen(j.next)) : ""}</span></div>`;
+  }).join("");
+  return `${a.overError ? `<div class="note error">${esc(a.overError)}</div>` : ""}${spFacts(o)}
+  ${failing.map((c) => `<div class="note error"><b>${esc(spCheck(c.name))}</b> ${esc(c.error)}</div>`).join("")}
+  ${o.metrics ? "" : `<div class="note">${__("The service does not show its measurements (memory, requests, connections).")} ${a.app.where === "container" && !a.view.opened ? `<button class="link" data-sp="open">${__("Open them and restart the service")}</button>` : __("Add <span class=\"mono\">metrics</span> to its <span class=\"mono\">management.endpoints.web.exposure.include</span> setting.")}</div>`}
+  ${requests ? `<h3>${__("Requests")} <small>${__("since it started")}</small></h3><div class="sp-row req head"><span>${__("Address")}</span><span>${__("Requests")}</span><span>${__("Average")}</span><span title="${__("Of the last few minutes")}">${__("Slowest lately")}</span><span>${__("Errors")}</span></div>${requests}` : o.metrics ? `<h3>${__("Requests")}</h3><p class="dim">${__("None yet. They appear here once the service answers one.")}</p>` : ""}
+  ${o.more ? `<p class="dim">${__("{0} more addresses are not shown", o.more)}</p>` : ""}
+  ${jobs ? `<h3>${__("Scheduled jobs")}</h3><div class="sp-row job head"><span>${__("Job")}</span><span>${__("When")}</span><span>${__("Last run")}</span><span>${__("Next run")}</span></div>${jobs}` : ""}
+  ${spFoot(a)}`;
+}
+
+function spReady(a) {
+  const o = a.over || {}, java = /^(1\.)?(\d+)/.exec(o.java || "");
+  const about = [a.app.version && `Spring Boot ${a.app.version}`, java && `Java ${java[2]}`, o.started > 0 && __("started in {0}", spTime(o.started))].filter(Boolean).join(" · ");
+  return `<div class="sp-nav">${Object.entries(SP_PANES).map(([id, name]) => `<button data-sp-pane="${id}" ${id === SP.pane ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc(about)}</span></div>
+  ${SP.pane === "levels" ? spLevelsPane(a) : spOverviewPane(a)}`;
+}
+
+// --- what keeps it from being read -------------------------------------------------------------------
 
 const SP_MAVEN = `<dependency>
   <groupId>org.springframework.boot</groupId>
@@ -190,10 +302,10 @@ function spClosed(s, a) {
   const v = a.view;
   if (a.app.where === "ide") {
     const line = Object.entries(v.values || {}).map(([k, x]) => `${k}=${x}`).join("\n");
-    return spEmpty(__("Its log levels are not open yet"), `<p>${__("The service has Actuator, but shows only its health. Add this to the environment in your IDE's run configuration and start it again:")}</p>${spCode(line)}<div class="acts">${spAgain()}</div>`);
+    return spEmpty(__("Its Actuator is not open yet"), `<p>${__("The service has Actuator, but shows only its health. Add this to the environment in your IDE's run configuration and start it again:")}</p>${spCode(line)}<div class="acts">${spAgain()}</div>`);
   }
   if (v.opened) return spEmpty(__("Its log levels stay closed"), `<p>${__("Rıhtım opened them, but the service's own settings turn them off. Look for <span class=\"mono\">management.endpoint.loggers</span> in its application.yml.")}</p><div class="acts">${spAgain()}<button class="btn" data-sp="shut">${__("Undo what Rıhtım opened")}</button></div>`);
-  return spEmpty(__("Its log levels are not open yet"), `<p>${__("The service has Actuator, but shows only its health. Rıhtım can open the rest to itself:")}</p>
+  return spEmpty(__("Its Actuator is not open yet"), `<p>${__("The service has Actuator, but shows only its health. Rıhtım can open the rest to itself:")}</p>
     <ul><li>${__("The container is made again once, with a few variables added. Your files do not change.")}</li>
     <li>${__("No port is published and no route leads there. Passwords in the settings stay hidden.")}</li>
     <li>${__("The variables show on the Environment tab, and you can close it again from here.")}</li></ul>
@@ -208,13 +320,13 @@ function spLoginForm() {
 function spMissing(s, a) {
   const v = a.view;
   if (v.added) return spEmpty(__("The added Actuator does not answer"), `<p>${__("The container was made with it, but no Actuator answers. Its log may tell why.")}</p><div class="acts">${spAgain()}<button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take it away")}</button></div>`);
-  if (v.canAdd) return spEmpty(__("This service has no Actuator"), `<p>${__("Spring Boot changes its log levels through its Actuator library. Rıhtım can add it to the container, without a change in your project:")}</p>
+  if (v.canAdd) return spEmpty(__("This service has no Actuator"), `<p>${__("Spring Boot tells its state and changes its log levels through its Actuator library. Rıhtım can add it to the container, without a change in your project:")}</p>
     <ul><li>${__("The library of the same Spring Boot version is taken from this computer's Maven folder, else from Maven Central.")}</li>
     <li>${__("The container is made again once, and starts with it. If it does not start, it goes back to how it was.")}</li>
     <li>${__("No port is published and no route leads there. With a new image you add it again.")}</li></ul>
     <div class="acts"><button class="btn primary" data-sp="add" ${busy(s.name) ? "disabled" : ""}>${__("Add and restart {0}", esc(s.name))}</button></div>
     <details><summary>${__("Add it to the project instead")}</summary><h3>${"Maven"}</h3>${spCode(SP_MAVEN)}<h3>${"Gradle"}</h3>${spCode(SP_GRADLE)}</details>`);
-  return spEmpty(__("No Actuator found"), `<p>${__("Spring Boot changes its log levels through its Actuator library, and this service does not seem to have it. Add it to the project, then build the service again:")}</p>
+  return spEmpty(__("No Actuator found"), `<p>${__("Spring Boot tells its state and changes its log levels through its Actuator library, and this service does not seem to have it. Add it to the project, then build the service again:")}</p>
     <h3>${"Maven"}</h3>${spCode(SP_MAVEN)}<h3>${"Gradle"}</h3>${spCode(SP_GRADLE)}<div class="acts">${spAgain()}</div>`);
 }
 
@@ -222,10 +334,10 @@ function spHTML(s, a) {
   if (!s || !a.app) return loadingNote();
   const v = a.view;
   if (a.error) return `<div class="note error">${esc(a.error)}</div><div>${spAgain()}</div>`;
-  if (!v) return loadingNote(__("Reading the log levels…"));
+  if (!v) return loadingNote(__("Reading the service…"));
   if (v.state === "ready") return spReady(a);
   if (spWaiting(a)) return loadingNote(__("Waiting for the service to start…"));
-  if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its log levels can be read and changed while it runs.")}</p>${v.added ? `<div class="acts"><button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take the added Actuator away")}</button></div>` : ""}`);
+  if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its state and log levels can be read while it runs.")}</p>${v.added ? `<div class="acts"><button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take the added Actuator away")}</button></div>` : ""}`);
   if (v.state === "starting") return loadingNote(__("Waiting for the service to start…"));
   if (v.state === "closed") return spClosed(s, a);
   if (v.state === "login") return spLoginForm();
@@ -336,14 +448,18 @@ document.addEventListener("click", async (ev) => {
   else if (d.spCopy) {
     await api().CopyText(d.spCopy);
     toast(__("Copied"));
+  } else if (d.spPane) {
+    SP.pane = d.spPane;
+    spPaint(name);
   } else if (d.sp === "look") {
-    Object.assign(a, { view: null, error: "" });
+    Object.assign(a, { view: null, error: "", over: null, overError: "" });
     spLook(name);
     spPaint(name);
   } else if (d.sp === "add" || d.sp === "take") await spOpen(name, d.sp === "add", "SpringAdd");
   else if (d.sp === "open" || d.sp === "shut") await spOpen(name, d.sp === "open");
   else if (d.sp === "tab") {
     spPopClose();
+    SP.pane = "levels";
     $('#main .tabs [data-tab="spring"]')?.click();
   }
 });

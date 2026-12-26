@@ -143,6 +143,18 @@ func springOpened(env map[string]string) bool {
 	return strings.HasPrefix(env[spring.ExposeKey], strings.Join(spring.Endpoints, ","))
 }
 
+// SpringOverview reads how the service does: its health, memory, requests and scheduled jobs.
+func (a *App) SpringOverview(root, name string) (spring.Overview, error) {
+	if err := a.labStill(root); err != nil {
+		return spring.Overview{}, err
+	}
+	o, err := a.spring.Overview(a.ctx, springKey(root, name))
+	if err != nil {
+		return o, err
+	}
+	return o, a.labStill(root)
+}
+
 // SpringLevel gives a logger a level, until the service starts again; "" gives it back what it had.
 func (a *App) SpringLevel(root, name, logger, level string) (spring.View, error) {
 	if err := a.labStill(root); err != nil {
@@ -178,7 +190,7 @@ func (a *App) SpringOpen(root, name string, open bool) (string, error) {
 	if s.container.ID == "" {
 		return "", errors.New(i18n.F("%s has no container", s.service.Name))
 	}
-	values := map[string]*string{spring.ExposeKey: nil, spring.PortKey: nil}
+	values := spring.Closing()
 	if open {
 		values = spring.Opening(s.config, s.service.Name, s.container.Env, s.container.Healthcheck)
 	}
@@ -196,7 +208,7 @@ func (a *App) SpringAdd(root, name string, on bool) (string, error) {
 		return "", errors.New(i18n.F("%s has no container", s.service.Name))
 	}
 	name = s.service.Name
-	closing := map[string]*string{spring.ExposeKey: nil, spring.PortKey: nil}
+	closing := spring.Closing()
 	if !on {
 		return a.start("Take the added Actuator from "+name, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
 			return st.SetActuator(ctx, out, name, nil, closing, false)
