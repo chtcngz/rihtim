@@ -59,7 +59,7 @@ jobs:
         run: |
           rm -f go.work go.work.sum # of the tests' checkout: src is a module of its own
           (cd src && go run ./tools/relayimage && go run ./tools/dataccimage && go build -ldflags "-X main.version=$REF" -o ../rihtim.exe ./cmd/rihtim)
-          npm install --prefix scripts/ui-test --no-audit --no-fund
+          (cd scripts/ui-test && npm install --no-audit --no-fund)
           node scripts/ui-test/build.mjs src ui-test.exe
           gh release download -R chtcngz/datacc -p '*.exe' -D datacc
       - name: The tests
