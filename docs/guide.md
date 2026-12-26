@@ -90,6 +90,7 @@ Clicking any service opens:
 | **Files** | IDE-style project tree of every workspace file the service reads: its Compose file, `extends` base, `env_file`s, and bind mounts (`./imports/jasper/jasper.sh → /jasper.sh` and mounted folders). Edit text files with syntax highlighting and line numbers (`Ctrl+S`), swap binaries with **Replace…**, or add new files/mounts/env files with **＋**. Compose files are validated with `docker compose` before saving. Files outside the workspace are read-only. |
 | **YAML** | Edit the service's section in its Compose file and `rihtim.yaml` independently (validated before saving), side-by-side with the final merged Compose output. |
 | **Terminal** | Interactive TTY (`bash` or `sh`) directly inside the container. |
+| **Spring** *(Spring Boot services)* | Read and change log levels while the service runs. See [Spring log levels](#spring-log-levels). |
 | **Traefik** *(gateway only)* | Inspect static config, dynamic files, labels, Rıhtım routes (live host vs. container target), all live Traefik routers/entrypoints (via dashboard port), and **Apply** to recreate the gateway after static config changes. |
 
 **A start that hangs:** when a service never gets ready, Docker Compose waits for it with no limit. **Stop** works during a start: it ends the start, then stops the stack. A service's page and the bar at the bottom also have a button that ends only the start. Rıhtım says which container it waits for, and ends the start by itself after 5 minutes in which nothing moves (no output, no new log line from that container; a container that keeps restarting does not count as moving), or after 30 minutes of waiting for the same container. A longer `start_period` in its healthcheck is respected. Pulls and builds have no limit. What runs is left running.
@@ -97,6 +98,16 @@ Clicking any service opens:
 One-shot init containers that exit with code `0` display as **Completed** and do not keep **Start all** enabled. A server (it publishes a port, has a healthcheck, or its image listens on one) that was stopped and exited with `0` displays as **Stopped**.
 
 ---
+
+### Spring log levels
+
+A service that runs Spring Boot gets a **Spring** tab, whether it runs in Docker or in your IDE. There you give a package or a class another log level, and turn the logs of SQL queries, web requests and Kafka on or off. It takes effect at once and lasts until the service starts again; **Undo** gives back what it was. A click on a class name in **Logs** opens the same choice for that class or its package.
+
+- It works through the service's own [Actuator](https://docs.spring.io/spring-boot/reference/actuator/index.html). A service without that library shows what to add to the project.
+- Spring Boot shows only the health of a service by default. **Open and restart** makes the container again with `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE`, and with a `MANAGEMENT_SERVER_PORT` of its own unless something already asks the service for its health. Both show on the Environment tab, and **Close again** removes them. Your files do not change.
+- No port is published for it: Rıhtım connects from inside the container's network, with a small helper container that ends by itself.
+- **SQL queries** uses p6spy or datasource-proxy where the service logs through them, else Hibernate and JdbcTemplate. A p6spy that writes to a file or to the console instead of the log has no level to change.
+- A service whose security guards its Actuator asks for the login. It is kept in memory until Rıhtım closes. If the service refuses the change itself, allow POST requests to `/actuator/loggers` in its Spring Security settings.
 
 ## Without a Workspace
 

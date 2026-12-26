@@ -580,4 +580,9 @@ var trErrors = map[string]string{
 	"found character that cannot start any token":            "burada olamayacak bir karakter var (sekme olabilir)",
 	"found unexpected end of stream":                         "dosya beklenmedik biçimde bitiyor",
 	"block sequence entries are not allowed in this context": "burada liste öğesi (-) yazılamaz",
+	"not a port: %q":                                         "port değil: %q",
+	"not a logger and a level":                               "geçerli bir log adı ve seviyesi değil",
+	"no such topic: %s":                                      "böyle bir konu yok: %s",
+	"connection refused":                                     "bağlantı reddedildi",
+	"no such service: %s":                                    "böyle bir servis yok: %s",
 }

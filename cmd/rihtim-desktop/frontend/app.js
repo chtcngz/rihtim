@@ -769,6 +769,7 @@ function serviceTabs(s) {
   const on = s.container && s.container.id && (s.container.state === "running" || state.tab === "terminal");
   const li = tabs.findIndex(([k]) => k === "logs");
   tabs.splice(li + 1, 0, on ? ["terminal", __("Terminal")] : ["terminal", __("Terminal"), __("Its container is not running")]);
+  if (typeof springTab === "function" && springTab(s)) tabs.splice(li + 1, 0, ["spring", "Spring"]);
   return tabs;
 }
 
@@ -848,6 +849,7 @@ function renderTab() {
   else if (state.tab === "yaml") renderYaml(body, s);
   else if (state.tab === "traefik") renderTraefik(body, s);
   else if (state.tab === "terminal") renderServiceTerminal(body, s);
+  else if (state.tab === "spring") renderSpring(body, s);
 }
 
 // --- logs ------------------------------------------------------------------------------------------
@@ -927,6 +929,7 @@ function renderLogs(body, s) {
   body.innerHTML = `${logToolbar(l)}
     <div id="log-note">${logNote(s)}</div>
     ${logBoxHTML(l)}`;
+  if (typeof spMarkLog === "function") spMarkLog(s.name);
   if (state.hidden) return;
   if (l.service !== s.name) startLogs(s.name);
   else {
@@ -3412,6 +3415,7 @@ function onTaskDone(t) {
   if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), liveWhy(t), "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
   if (typeof snapTaskDone === "function") snapTaskDone(t);
+  if (typeof springTaskDone === "function") springTaskDone(t);
   rerenderForTasks();
   // A start can move the gateway to another port: its links follow.
   if (t.service) refreshWorkspace().then(rerenderForTasks).catch(() => {});

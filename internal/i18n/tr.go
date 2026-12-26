@@ -436,6 +436,11 @@ var tr = map[string]string{
 	"Unpacking %s, beside the data in use":                                       "%s açılıyor (kullanılan verinin yanında)",
 	"Wait for this to end, or cancel it in Activity: %s":                         "Şunun bitmesini bekleyin ya da Etkinlik'te iptal edin: %s",
 	"What was written to the volume %s does not read back the same":              "%s birimine yazılan veri geri okununca aynı çıkmıyor",
+	"The log levels of the service are not read yet":                             "Servisin log seviyeleri henüz okunmadı",
+	"Rıhtım's helper did not start: %s":                                          "Rıhtım'ın yardımcısı başlamadı: %s",
+	"The service's own security refuses the change: let POST requests to /actuator/loggers through in its Spring Security settings": "Değişikliği servisin kendi güvenliği reddediyor: Spring Security ayarında /actuator/loggers adresine POST isteklerine izin ver",
+	"The service answered HTTP %d": "Servis HTTP %d yanıtı verdi",
+	"%s has no container":          "%s servisinin konteyneri yok",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most

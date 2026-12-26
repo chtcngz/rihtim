@@ -521,6 +521,22 @@ func (c *Client) ReadTextAPI(ctx context.Context, id, p string, max int64) (stri
 	return f.Content, err
 }
 
+// ReadHead is the first bytes of a file of container id, at most max: enough of a large one (a jar)
+// to tell what it is. The container need not run.
+func ReadHead(ctx context.Context, id, p string, max int64) ([]byte, error) {
+	e, err := newEngine(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, _, err = e.resolve(ctx, id, CPath(p))
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	_, err = e.fileHeader(ctx, id, p, &b, max)
+	return b.Bytes(), err
+}
+
 func (e *engine) readFile(ctx context.Context, id, p string, max int64) (CFile, error) {
 	p, st, err := e.resolve(ctx, id, CPath(p))
 	if err != nil {
