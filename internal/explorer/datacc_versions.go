@@ -20,7 +20,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/pull"
 )
 
-// datacc comes inside Rıhtım (tools/dataccimage) and is updated on its own, as an IDE's plugin is.
+// datacc comes inside Rıhtım (tools/dataccimage) and updates itself, apart from Rıhtım (AutoUpdate).
 // Three places hold a version of it: the executable, the engine, and Rıhtım's own folder, where the
 // version last updated to or chosen is kept, as the engine's goes with a prune. The newest of them
 // is the one opened; an older one the developer chose is, until they update.
@@ -507,7 +507,7 @@ func (m *Manager) knownDigests(ctx context.Context, eng Engine, ref string) ([]s
 	return digests, nil
 }
 
-// --- the daily check --------------------------------------------------------------------------------
+// --- the daily check: datacc updates itself ---------------------------------------------------------
 
 const checkEvery = 24 * time.Hour
 
@@ -517,11 +517,20 @@ type checked struct {
 	Told string    `json:"told,omitempty"` // its digest
 }
 
-// NewVersion looks for a newer datacc, at most once a day: its version ("" where it could not be
-// read), and true once for each. A registry that does not answer is asked again at the next call.
-func (m *Manager) NewVersion(ctx context.Context) (string, bool) {
+// DataccNews is what the daily check has to tell the developer.
+type DataccNews struct {
+	Version string `json:"version"` // "" where it could not be read
+	// Installed: it opens from now on. Otherwise it is only out: the developer chose the version that
+	// opens, or it could not be installed.
+	Installed bool `json:"installed"`
+}
+
+// AutoUpdate looks for a newer datacc, at most once a day, and installs it; false where there is
+// nothing to tell. A version the developer chose stays: they are told of a newer one, once for each. A
+// registry that does not answer is asked again at the next call, as is a download that failed.
+func (m *Manager) AutoUpdate(ctx context.Context) (DataccNews, bool) {
 	if m.KeepDir == "" {
-		return "", false
+		return DataccNews{}, false
 	}
 	path := filepath.Join(m.KeepDir, "check.json")
 	var last checked
@@ -530,31 +539,118 @@ func (m *Manager) NewVersion(ctx context.Context) (string, bool) {
 	}
 	now := m.now()
 	if since := now.Sub(last.At); since >= 0 && since < checkEvery {
-		return "", false
+		return DataccNews{}, false
 	}
+	note := func() bool {
+		b, _ := json.Marshal(last)
+		return os.MkdirAll(m.KeepDir, 0o700) == nil && writeWhole(path, b) == nil
+	}
+	eng, err := m.Engine()
+	if err != nil {
+		return DataccNews{}, false
+	}
+	asking, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	u, ok := m.dataccUpdate(asking)
+	if !ok {
+		return DataccNews{}, false
+	}
+	news := DataccNews{}
+	done := true // not to be looked at again today
+	if u.Newer {
+		if versions, err := m.publishedVersions(asking); err == nil {
+			news.Version = versions[0]
+		}
+		switch m.updatable(asking, eng, news.Version) {
+		case upToDate:
+			u.Newer = false
+		case installable:
+			installed, err := m.installVersion(ctx, eng, news.Version)
+			if installed {
+				last.At, last.Told = now, u.Remote
+				note()
+				return DataccNews{Version: news.Version, Installed: true}, true
+			}
+			done = err == nil
+			u.Newer = err != nil // no error: changed by the developer meanwhile
+		}
+	}
+	tell := u.Newer && u.Remote != last.Told
+	if done {
+		last.At = now
+	}
+	if tell {
+		last.Told = u.Remote
+	}
+	if !note() || !tell {
+		return DataccNews{}, false // where it cannot be noted, it would be told every hour
+	}
+	return news, true
+}
+
+// dataccUpdate is what the registry says of the engine's datacc; false where there is none, or no answer.
+func (m *Manager) dataccUpdate(ctx context.Context) (ToolUpdate, bool) {
 	updates, err := m.CheckUpdates(ctx)
 	if err != nil {
-		return "", false
+		return ToolUpdate{}, false
 	}
 	for _, u := range updates {
-		if u.Image != dataccImage || u.Error != "" {
-			continue
+		if u.Image == dataccImage && u.Error == "" {
+			return u, true
 		}
-		tell := u.Newer && u.Remote != last.Told
-		last.At = now
-		if tell {
-			last.Told = u.Remote
-		}
-		b, _ := json.Marshal(last)
-		if os.MkdirAll(m.KeepDir, 0o700) != nil || writeWhole(path, b) != nil || !tell {
-			return "", false // where it cannot be noted, it would be told every hour
-		}
-		if versions, err := m.publishedVersions(ctx); err == nil {
-			return versions[0], true
-		}
-		return "", true
 	}
-	return "", false
+	return ToolUpdate{}, false
+}
+
+type updatability int
+
+const (
+	upToDate    updatability = iota // the one that opens is as new
+	installable                     // may take its place without asking
+	theirs                          // the developer's to decide: chosen, or not comparable
+)
+
+// updatable tells whether a published version may take the place of the one that opens now.
+func (m *Manager) updatable(ctx context.Context, eng Engine, version string) updatability {
+	if kept := m.keptDatacc(); kept != nil && kept.Chosen {
+		return theirs
+	}
+	current := m.currentVersion(ctx, eng)
+	_, known := versionOf(current)
+	_, published := versionOf(version)
+	switch {
+	case !known || !published:
+		return theirs
+	case newerVersion(version, current):
+		return installable
+	}
+	return upToDate
+}
+
+// installVersion downloads a version by its number, and only then takes datacc's lock and name: panels
+// open meanwhile. It installs none where the developer changed the version meanwhile.
+func (m *Manager) installVersion(ctx context.Context, eng Engine, version string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	ref := repoOf(dataccImage) + ":" + version
+	had := eng.ImageExists(ctx, ref)
+	if err := m.pull(ctx, eng, ref, nil); err != nil {
+		return false, err
+	}
+	lock := m.loadLock(dataccImage)
+	lock.Lock()
+	defer lock.Unlock()
+	if !had {
+		defer func() { _ = eng.RemoveImageAPI(ctx, ref, false) }() // the name alone, where datacc's own is on it
+	}
+	if m.updatable(ctx, eng, version) != installable {
+		return false, nil
+	}
+	err := m.install(ctx, eng, false, func() (string, error) { return dataccImage, eng.ImageTag(ctx, ref, dataccImage) })
+	if err != nil && m.currentVersion(ctx, eng) == version {
+		err = nil // it opens; only the copy could not be kept
+	}
+	return err == nil, err
 }
 
 // --- versions ---------------------------------------------------------------------------------------

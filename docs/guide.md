@@ -196,7 +196,7 @@ The tool runs as a helper container **on the service's own Docker network**, so 
 
 **Offline (air-gapped) use.** datacc comes inside the desktop app. Nothing is loaded at start: the first time it is needed, Rıhtım loads its image into the engine from its own executable, with no internet.
 
-**datacc's versions.** datacc is updated on its own, like an IDE's plugin, under **Tools → Service UI Images**:
+**datacc's versions.** datacc updates itself, apart from Rıhtım. Once a day, while the registry answers, Rıhtım looks whether a newer one is out, downloads it in the background and tells you. A version you chose yourself is never replaced: you are told once for each newer one. Where the download fails, you are told once and it is tried again within the hour. Until datacc was first opened, nothing is downloaded. By hand, it goes under **Tools → Service UI Images**:
 
 - **Download** (or **Update**, once a newer one is known) gets the newest version from the registry. A copy of it is kept in Rıhtım's own folder (`tools/` next to its other settings, about 5 MB, the last one only), so it stays when Docker's unused images are pruned, and opens offline.
 - The newest of the three opens: Docker's, the kept copy, the one inside Rıhtım. A newer Rıhtım never takes datacc back; where it brings a newer datacc, that one opens.
@@ -205,7 +205,7 @@ The tool runs as a helper container **on the service's own Docker network**, so 
 - **Remove** takes the image out of Docker; it is loaded again when next needed.
 - Panels already open keep the version they opened with.
 
-Once a day, while the registry answers, Rıhtım looks whether a newer datacc is out and tells you once for each version; nothing is downloaded until you ask. **Check for updates** asks right away (through the engine, nothing is pulled): *Up to date*, *Update available*, *Version unknown* (an image that names neither digest nor known version) or that the registry could not be reached.
+**Check for updates** asks right away (through the engine, nothing is pulled): *Up to date*, *Update available*, *Version unknown* (an image that names neither digest nor known version) or that the registry could not be reached.
 
 An archive next to the executable still works, where Docker and Rıhtım's folder hold no datacc: `<folder of rihtim-desktop>/tools/datacc.tar.gz` (on macOS `Rıhtım.app/Contents/Resources/tools/` too; `RIHTIM_TOOLS_DIR` points elsewhere). It comes before the version inside Rıhtım; the next opening takes the newer of the two. A Rıhtım built from source without `go run ./tools/dataccimage` holds no datacc, and downloads it when first needed.
 

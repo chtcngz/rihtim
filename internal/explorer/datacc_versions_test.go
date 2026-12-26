@@ -24,6 +24,7 @@ type storeEngine struct {
 	online     map[string]docker.ImageInfo
 	noDigests  bool // an engine that keeps none of an image loaded from a file
 	brokenSave bool
+	onPull     func(ref string) // while a pull runs
 	loadsDone  []string
 }
 
@@ -77,6 +78,9 @@ func (e *storeEngine) RemoveImageAPI(_ context.Context, ref string, _ bool) erro
 }
 func (e *storeEngine) ImagePull(_ context.Context, ref string, _ func(docker.PullProgress)) error {
 	e.pulls = append(e.pulls, ref)
+	if e.onPull != nil {
+		e.onPull(ref)
+	}
 	info, ok := e.online[ref]
 	if !ok {
 		return errors.New("offline")
@@ -451,28 +455,145 @@ func TestEmbeddedVersionIsUpToDate(t *testing.T) {
 	}
 }
 
-func TestNewVersionIsToldOnce(t *testing.T) {
-	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+// newsAsker makes a manager's clock, and asks it for news of datacc.
+func newsAsker(t *testing.T, m *Manager) (ask func(step string, want DataccNews), later func(time.Duration)) {
 	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
-	ask := func(step, want string, told bool) {
+	return func(step string, want DataccNews) {
 		t.Helper()
-		if v, ok := m.NewVersion(t.Context()); v != want || ok != told {
-			t.Fatalf("%s: %q %v", step, v, ok)
+		if got, ok := m.AutoUpdate(t.Context()); got != want || ok != (want != DataccNews{}) {
+			t.Fatalf("%s: %+v %v, want %+v", step, got, ok, want)
+		}
+	}, func(d time.Duration) { now = now.Add(d) }
+}
+
+// A new version installs itself: it opens from then on, offline and after a prune too, and is told once.
+func TestNewVersionInstallsItself(t *testing.T) {
+	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+	ask, later := newsAsker(t, m)
+	ask("offline", DataccNews{})
+	eng.publish(m, "0.14.0", "0.15.0")
+	ask("online again", DataccNews{Version: "0.15.0", Installed: true})
+	if eng.ImageExists(t.Context(), "getccapps/datacc:0.15.0") || eng.ImageExists(t.Context(), "sha256:0.14.0") {
+		t.Fatalf("left in the engine: %v", eng.named)
+	}
+	if k := m.keptDatacc(); k == nil || k.Version != "0.15.0" || k.Chosen {
+		t.Fatalf("kept %+v", k)
+	}
+	eng.publish(m, "0.15.0", "0.16.0")
+	ask("the same day, another version", DataccNews{})
+	later(25 * time.Hour)
+	ask("the next day", DataccNews{Version: "0.16.0", Installed: true})
+	later(25 * time.Hour)
+	ask("nothing new", DataccNews{})
+	eng.online = nil
+	clear(eng.named)
+	if got := opened(t, m, eng); got != "0.16.0" {
+		t.Fatalf("after a prune, offline: %s", got)
+	}
+}
+
+// One told of by a Rıhtım that installed none is installed all the same.
+func TestToldVersionIsInstalled(t *testing.T) {
+	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+	ask, _ := newsAsker(t, m)
+	eng.publish(m, "0.15.0")
+	if err := os.MkdirAll(m.KeepDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.KeepDir, "check.json"), []byte(`{"at":"2026-12-22T09:00:00Z","told":"sha256:0.15.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask("after the update of Rıhtım", DataccNews{Version: "0.15.0", Installed: true})
+}
+
+// A version the developer chose stays: a newer one is told of, once for each.
+func TestChosenVersionIsNotUpdated(t *testing.T) {
+	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+	ask, later := newsAsker(t, m)
+	eng.publish(m, "0.12.0", "0.14.0", "0.15.0")
+	if err := m.UseVersion(t.Context(), "0.12.0"); err != nil {
+		t.Fatal(err)
+	}
+	pulls := len(eng.pulls)
+	ask("a newer one", DataccNews{Version: "0.15.0"})
+	later(25 * time.Hour)
+	ask("the next day, the same version", DataccNews{})
+	eng.publish(m, "0.16.0")
+	later(25 * time.Hour)
+	ask("another one", DataccNews{Version: "0.16.0"})
+	if got := opened(t, m, eng); got != "0.12.0" || len(eng.pulls) != pulls {
+		t.Fatalf("opened %s, pulled %v", got, eng.pulls[pulls:])
+	}
+}
+
+// The registry's is not put over a newer one, nor over one that names no version (built here).
+func TestNoStepBackByItself(t *testing.T) {
+	for _, c := range []struct {
+		embedded, installed string
+		want                DataccNews
+	}{
+		{"0.14.0", "0.16.0", DataccNews{}},               // the engine's is newer
+		{"0.15.0", "0.14.0", DataccNews{}},               // Rıhtım holds the newest, not loaded yet
+		{"0.14.0", "dev", DataccNews{Version: "0.15.0"}}, // told, as it cannot be compared
+	} {
+		m, eng := versionsManager(t, c.embedded, c.installed)
+		ask, _ := newsAsker(t, m)
+		eng.publish(m, "0.15.0")
+		ask(c.installed, c.want)
+		if len(eng.pulls) != 0 {
+			t.Errorf("%s: pulled %v", c.installed, eng.pulls)
 		}
 	}
-	ask("offline", "", false)
-	eng.publish(m, "0.14.0", "0.15.0")
-	ask("online again", "0.15.0", true)
-	ask("the same day", "", false)
-	now = now.Add(25 * time.Hour)
-	ask("the next day, the same version", "", false)
-	eng.publish(m, "0.15.0", "0.16.0")
-	ask("the same day, another version", "", false)
-	now = now.Add(25 * time.Hour)
-	ask("the day after", "0.16.0", true)
+}
+
+// A download that fails is told of once and tried again at the next call; the one there still opens.
+func TestAutoUpdateThatFails(t *testing.T) {
+	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+	ask, _ := newsAsker(t, m)
+	eng.publish(m, "0.15.0")
+	eng.online = nil
+	ask("no download", DataccNews{Version: "0.15.0"})
+	ask("again", DataccNews{})
+	if got := opened(t, m, eng); got != "0.14.0" {
+		t.Fatalf("opened %s", got)
+	}
+	eng.online = map[string]docker.ImageInfo{}
+	eng.publish(m, "0.15.0")
+	ask("the network is back", DataccNews{Version: "0.15.0", Installed: true})
+
+	// No copy could be kept: it is in the engine all the same.
+	m, eng = versionsManager(t, "0.14.0", "0.14.0")
+	ask, _ = newsAsker(t, m)
+	eng.publish(m, "0.15.0")
+	eng.brokenSave = true
+	ask("no copy", DataccNews{Version: "0.15.0", Installed: true})
+
 	m.KeepDir = ""
-	ask("nowhere to note it", "", false)
+	ask("nowhere to note it", DataccNews{})
+}
+
+// While a new version downloads by itself, a panel opens at once with the one there, and a version chosen
+// meanwhile is not replaced.
+func TestAutoUpdateIsInNobodysWay(t *testing.T) {
+	m, eng := versionsManager(t, "0.14.0", "0.14.0")
+	ask, _ := newsAsker(t, m)
+	eng.publish(m, "0.12.0", "0.15.0")
+	eng.onPull = func(ref string) {
+		if ref != "getccapps/datacc:0.15.0" {
+			return
+		}
+		if got := opened(t, m, eng); got != "0.14.0" {
+			t.Errorf("opened %s", got)
+		}
+		if err := m.UseVersion(t.Context(), "0.12.0"); err != nil {
+			t.Error(err)
+		}
+	}
+	ask("one chosen meanwhile", DataccNews{})
+	if got := opened(t, m, eng); got != "0.12.0" || eng.ImageExists(t.Context(), "getccapps/datacc:0.15.0") {
+		t.Fatalf("opened %s, named %v", got, eng.named)
+	}
 }
 
 func TestNewerVersion(t *testing.T) {
