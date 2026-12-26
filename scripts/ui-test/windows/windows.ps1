@@ -15,6 +15,8 @@ public class W {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr w, StringBuilder l);
+  public static string Text(IntPtr h) { var s = new StringBuilder(1000); GetText(h, 0x0D, (IntPtr)1000, s); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   static string Cls(IntPtr h) { var s = new StringBuilder(200); GetClassNameW(h, s, 200); return s.ToString(); }
   static string Txt(IntPtr h) { var s = new StringBuilder(400); GetWindowTextW(h, s, 400); return s.ToString(); }
@@ -33,7 +35,10 @@ if ($do -in "choose", "cancel") {
   Start-Sleep -m 500
   if ($do -eq "cancel") { [void][W]::PostMessageW($d, 0x111, [IntPtr]2, $zero) }
   else {
-    if ($path) { [void][W]::SendMessageW([W]::Edit($d), 0x0C, $zero, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path))); Start-Sleep -m 400 }
+    if ($path) { # a dialog still being filled puts its own name back: written until it stays
+      $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($path)); $kept = 0
+      foreach ($i in 1..30) { $e = [W]::Edit($d); if ($e -ne $zero -and [W]::Text($e) -eq $want) { if (++$kept -ge 3) { break } } else { $kept = 0; if ($e -ne $zero) { [void][W]::SendMessageW($e, 0x0C, $zero, $want) } }; Start-Sleep -m 250 }
+    }
     [void][W]::PostMessageW([W]::GetDlgItem($d, 1), 0xF5, $zero, $zero)
   }
   foreach ($i in 1..25) { Start-Sleep -m 200; if ([W]::Find("#32770", $true) -eq $zero) { "closed"; exit 0 } }
@@ -46,5 +51,5 @@ switch ($do) {
   "restore" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF120, $zero) }
   "maximise" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF030, $zero) }
 }
-Start-Sleep -m 1800; $w = [W]::Find("wailsWindow", $false)
+foreach ($i in 1..5) { Start-Sleep -m 1200; $w = [W]::Find("wailsWindow", $false); if ($do -ne "minimise" -or $w -eq $zero -or [W]::IsIconic($w)) { break } }
 if ($w -eq $zero) { "gone" } else { "visible=$([W]::IsWindowVisible($w)) minimised=$([W]::IsIconic($w))" }

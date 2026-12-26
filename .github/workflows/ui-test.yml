@@ -40,19 +40,29 @@ jobs:
           printf '[automount]\nroot=/\n[boot]\nsystemd=true\n' >/etc/wsl.conf
           mkdir -p /etc/docker /etc/systemd/system/docker.service.d
           echo '{"registry-mirrors":["https://mirror.gcr.io"]}' >/etc/docker/daemon.json
+          # Over TLS, as an engine in WSL is reached: without it WSL's relay drops the answers of docker exec.
+          C="$1"; mkdir -p "$C" /etc/docker/tls; cd /etc/docker/tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=ui-test-ca -keyout ca-key.pem -out ca.pem 2>/dev/null
+          for n in server client; do
+            openssl req -newkey rsa:2048 -nodes -subj /CN=$n -keyout $n-key.pem -out $n.csr 2>/dev/null
+            printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n' >ext
+            openssl x509 -req -in $n.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -days 30 -extfile ext -out $n-cert.pem 2>/dev/null
+          done
+          cp ca.pem "$C/ca.pem"; cp client-cert.pem "$C/cert.pem"; cp client-key.pem "$C/key.pem"
           curl -fsSL https://get.docker.com | sh >/tmp/docker.log 2>&1 || { tail -20 /tmp/docker.log; exit 1; }
-          printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2375 --containerd=/run/containerd/containerd.sock\n' >/etc/systemd/system/docker.service.d/tcp.conf
+          printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2376 --tlsverify --tlscacert /etc/docker/tls/ca.pem --tlscert /etc/docker/tls/server-cert.pem --tlskey /etc/docker/tls/server-key.pem --containerd=/run/containerd/containerd.sock\n' >/etc/systemd/system/docker.service.d/tcp.conf
           '@.Replace("`r", '') | Set-Content -NoNewline -Encoding ascii "$env:RUNNER_TEMP\setup.sh"
           $d = $env:RUNNER_TEMP.Substring(0,1).ToLower() + $env:RUNNER_TEMP.Substring(2).Replace('\', '/')
-          wsl -d Ubuntu-24.04 -u root -- bash "/mnt/$d/setup.sh"; if ($LASTEXITCODE) { exit 1 }
+          wsl -d Ubuntu-24.04 -u root -- bash "/mnt/$d/setup.sh" "/mnt/$d/certs"; if ($LASTEXITCODE) { exit 1 }
           wsl --terminate Ubuntu-24.04
           # WSL stops a distribution nobody uses: this keeps it.
           Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','sleep','infinity' -WindowStyle Hidden
-          docker context create wsl --docker host=tcp://127.0.0.1:2375; docker context use wsl
+          $c = "$env:RUNNER_TEMP\certs"
+          docker context create wsl --docker "host=tcp://127.0.0.1:2376,ca=$c\ca.pem,cert=$c\cert.pem,key=$c\key.pem"; docker context use wsl
           foreach ($i in 1..40) { Start-Sleep 3; docker version --format '{{.Server.Version}}' 2>$null; if (!$LASTEXITCODE) { break } }
           docker compose version; docker run --rm busybox:1.37.0 true; if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force "$env:APPDATA\rihtim" | Out-Null
-          '{"activeId":"wsl","contexts":[{"id":"wsl","name":"Ubuntu Docker Engine","host":"tcp://127.0.0.1:2375","type":"tcp","environment":"local"}]}' | Set-Content "$env:APPDATA\rihtim\contexts.json"
+          @{activeId='wsl'; contexts=@(@{id='wsl'; name='Ubuntu Docker Engine'; host='tcp+tls://127.0.0.1:2376'; type='tcp+tls'; environment='local'; tlsCAPath="$c\ca.pem"; tlsCertPath="$c\cert.pem"; tlsKeyPath="$c\key.pem"; tlsVerify=$true})} | ConvertTo-Json -Depth 5 | Set-Content "$env:APPDATA\rihtim\contexts.json"
       - name: The programs
         shell: bash
         env: {GH_TOKEN: "${{ github.token }}"}
