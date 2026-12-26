@@ -143,7 +143,16 @@ func TestE2EContainers(t *testing.T) {
 	if err != nil || !slices.Equal(links, []Observation{{"client", "server", 8888}}) {
 		t.Fatal(links, err)
 	}
-	if back, err := Observe(ctx, c, "server"); err != nil || len(back) != 0 {
+	// A restart of broken's in the middle of a read asks for another try, here too.
+	back, err := Observe(ctx, c, "server")
+	for range 20 {
+		if err == nil {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+		back, err = Observe(ctx, c, "server")
+	}
+	if err != nil || len(back) != 0 {
 		t.Fatal("an incoming connection counted as the server's", back, err)
 	}
 
