@@ -462,7 +462,7 @@ function overviewHTML() {
           <td>${u.count}</td><td>${u.active}</td>
           <td><div class="row" style="flex-wrap:nowrap"><div class="stack-bar"><span class="used" style="width:${((u.size - u.reclaimable) / maxSize * 100).toFixed(1)}%"></span><span class="free" style="width:${(u.reclaimable / maxSize * 100).toFixed(1)}%"></span></div><b>${bytes(u.size)}</b></div></td>
           <td class="${u.reclaimable > 1e9 ? "warn-text" : "dim"}">${bytes(u.reclaimable)}</td>
-          <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn" data-dk-prune="${prune}" title="${label}">${tab ? __("Remove…") : label}</button>` : ""}</td></tr>`;
+          <td style="text-align:right">${prune && u.reclaimable > 0 ? `<button class="btn small-btn danger" data-dk-prune="${prune}" title="${label}">${tab ? __("Remove…") : label}</button>` : ""}</td></tr>`;
       }).join("")}</table>
       <div class="legend"><span><i class="used"></i>${__("in use")}</span><span><i class="free"></i>${__("can be freed")}</span></div>
       ${topConsumersHTML}` : `<div class="note">${__("Measuring…")}</div>`}</div>`;
@@ -672,7 +672,7 @@ function containersHTML() {
         ${run ? `<button class="icon-btn" data-dk-group="stop" data-ids="${esc(ids)}" title="${__("Stop them all")}">${IC.stop}</button>` : ""}
         ${g.key ? `<button class="icon-btn" data-dk-group="restart" data-ids="${esc(ids)}" title="${__("Restart them all")}${run < g.items.length ? __(", the stopped ones too") : ""}">${IC.restart}</button>
           ${typeof enAdoptButton === "function" ? enAdoptButton(g.key, "icon-btn") : ""}<span class="act-sep"></span>
-          <button class="icon-btn danger-hover" data-dk-prm="${esc(g.key)}" data-count="${all}" title="${__("Remove the project, as compose down: its {0} container{1} and its networks. Named volumes and images are kept.", all, all === 1 ? "" : "s")}">${IC.trash}</button>` : ""}</span>`}
+          <button class="icon-btn danger" data-dk-prm="${esc(g.key)}" data-count="${all}" title="${__("Remove the project, as compose down: its {0} container{1} and its networks. Named volumes and images are kept.", all, all === 1 ? "" : "s")}">${IC.trash}</button>` : ""}</span>`}
       </td></tr>
       ${closed ? "" : g.items.map(containerRow).join("")}`;
   }).join("");
@@ -1039,7 +1039,7 @@ function imagesHTML() {
           <button class="icon-btn" data-mk-run="${esc(ref)}" title="${__("Run a container from it")}">${IC.play}</button>
           ${im.dangling ? "" : `<button class="icon-btn" data-dk-pull="${esc(ref)}" title="${__("Pull it again: the latest image of this tag. Containers keep the old one until they are recreated.")}">${IC.download}</button>`}
           <span class="act-sep"></span>
-          <button class="icon-btn danger-hover" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" data-others="${esc((im.others || []).join(", "))}" title="${im.others ? __("Remove this name: the image stays as {0}", esc(im.others.join(", "))) : im.containers ? __("Remove: containers made of it keep running but cannot be recreated without it") : __("Remove: frees {0}; it is pulled or built again when needed.", bytes(im.unique))}">${IC.trash}</button>
+          <button class="icon-btn danger" data-dk-rmi="${esc(ref)}" data-used="${im.containers}" data-others="${esc((im.others || []).join(", "))}" title="${im.others ? __("Remove this name: the image stays as {0}", esc(im.others.join(", "))) : im.containers ? __("Remove: containers made of it keep running but cannot be recreated without it") : __("Remove: frees {0}; it is pulled or built again when needed.", bytes(im.unique))}">${IC.trash}</button>
           <button class="icon-btn" data-mk-image-menu="${esc(ref)}" data-dangling="${im.dangling ? 1 : 0}" data-id="${esc(im.id)}" data-name="${esc(imageName(im))}" aria-haspopup="menu" title="${__("More actions: layers, another name, push, save, inspect")}">${IC.more}</button>
         </span></td></tr>`;
     }).join("")}</table>`;
@@ -1079,7 +1079,7 @@ function volumesHTML() {
           <button class="icon-btn" data-in-volume="${esc(v.name)}" title="${__("Browse its files")}">${IC.folder}</button>
           <button class="icon-btn" data-bk-now="${esc(v.name)}" title="${__("Back up now (.tar.gz)")}">${IC.download}</button>
           <span class="act-sep"></span>
-          <button class="icon-btn danger-hover" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="${__("In use: remove its containers first")}"` : `title="${__("Remove: its data is lost")}"`}>${IC.trash}</button>
+          <button class="icon-btn danger" data-dk-rmv="${esc(v.name)}" ${v.links ? `disabled title="${__("In use: remove its containers first")}"` : `title="${__("Remove: its data is lost")}"`}>${IC.trash}</button>
           <button class="icon-btn" data-mk-volume-menu="${esc(v.name)}" aria-haspopup="menu" title="${__("More actions: restore, inspect")}">${IC.more}</button>
         </span></td></tr>`;
     }).join("")}</table>`;
@@ -1103,7 +1103,7 @@ function networksHTML() {
         <td class="small">${n.project ? `<span class="tag proj" title="${esc(n.project)}">${esc(n.project)}</span>` : n.builtin ? `<span class="tag">${__("docker")}</span>` : ""}</td>
         <td class="small net-users">${users.length ? users.map((c) => `<button class="link small" data-dk-goto="${esc(c.name)}">${esc(c.service || c.name)}</button>`).join(", ") : `<span class="dim">${__("none")}</span>`}</td>
         <td class="acts"><span class="ct-acts">
-          <button class="icon-btn danger-hover" data-dk-rmn="${esc(n.id)}" data-name="${esc(n.name)}" ${n.builtin || users.length ? `disabled title="${n.builtin ? __("Docker's own") : __("In use")}"` : `title="${__("Remove")}"`}>${IC.trash}</button>
+          <button class="icon-btn danger" data-dk-rmn="${esc(n.id)}" data-name="${esc(n.name)}" ${n.builtin || users.length ? `disabled title="${n.builtin ? __("Docker's own") : __("In use")}"` : `title="${__("Remove")}"`}>${IC.trash}</button>
           <button class="icon-btn" data-mk-network-menu="${esc(n.id)}" aria-haspopup="menu" title="${__("More actions: connect or disconnect a container, inspect")}">${IC.more}</button>
         </span></td></tr>`;
     }).join("")}</table>`;

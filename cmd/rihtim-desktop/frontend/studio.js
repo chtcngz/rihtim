@@ -77,7 +77,7 @@ function openTrafficStudio() {
     <footer class="studio-foot small dim">
       <span>${__("Newest 5,000 requests, read every 2 seconds")}</span>
       <label title="${__("Paths are stored unencrypted. Unticking deletes them.")}"><input type="checkbox" data-save disabled> ${__("Keep paths on this device")}</label>
-      <button class="btn ghost small-btn" data-clear>${__("Clear history")}</button>
+      <button class="btn danger small-btn" data-clear>${__("Clear history")}</button>
       <span class="warn-text" data-warning></span><span class="spacer"></span>
       <span class="row" data-pages hidden><button class="btn small-btn" data-prev aria-label="${__("Newer requests")}">←</button>
         <span data-page></span><button class="btn small-btn" data-next aria-label="${__("Older requests")}">→</button></span></footer>`;

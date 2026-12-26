@@ -274,7 +274,7 @@ function paintBackupModal() {
           <button class="btn small-btn" data-bk-run="${esc(j.id)}" ${BK.running[j.id] ? "disabled" : ""}>${BK.running[j.id] ? `<span class="spinner"></span> ${__("Running…")}` : `${IC.play}${__("Run")}`}</button>
           <button class="icon-btn" data-bk-restore="${esc((j.volumes || []).join(","))}" title="${__("Restore from a backup…")}">${IC.restore}</button>
           <button class="icon-btn" data-bk-edit="${esc(j.id)}" title="${__("Edit")}">${IC.edit}</button>
-          <button class="icon-btn danger-hover" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="${__("Delete")}">${IC.trash}</button>
+          <button class="icon-btn danger" data-bk-del="${esc(j.id)}" data-name="${esc(j.name)}" title="${__("Delete")}">${IC.trash}</button>
         </span></td>
       </tr>`).join("")}</table>` : `<div class="note" style="margin-top:12px">${__("No scheduled volume backups yet. Click <b>＋ New schedule</b> to automate local or S3 tar.gz backups.")}</div>`}</div>`}
   </div>`;

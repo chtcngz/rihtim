@@ -910,7 +910,7 @@ function logToolbar(l) {
       <span class="sep"></span>
       <button class="icon-btn" data-log="copy" data-box="${b}" title="${__("Copy visible log lines")}">${IC.copy}</button>
       <button class="icon-btn" data-log="save" data-box="${b}" title="${__("Save log to file…")}">${IC.download}</button>
-      <button class="icon-btn danger-hover" data-log="clear" data-box="${b}" title="${__("Clear log view")}">${IC.trash}</button>
+      <button class="icon-btn" data-log="clear" data-box="${b}" title="${__("Clear log view")}">${IC.trash}</button>
     </div>`;
 }
 

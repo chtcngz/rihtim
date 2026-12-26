@@ -37,6 +37,7 @@ for (const [name, theme] of Object.entries(themes)) {
       assert.ok(contrast(t.muted, t[back]) >= 4.5, `muted on ${back}`);
     }
     for (const back of ["bg", "panel", "panel-2"]) assert.ok(contrast(t.faint, t[back]) >= 4.5, `faint on ${back}`);
+    for (const back of ["bg", "panel", "panel-2"]) assert.ok(contrast(t.delete, t[back]) >= 4.5, `delete on ${back}`);
     for (const button of ["accent", "accent-hi"]) assert.ok(contrast(t["on-accent"], t[button]) >= 4, `on-accent on ${button}`);
   });
 
