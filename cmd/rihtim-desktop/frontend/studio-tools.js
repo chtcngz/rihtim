@@ -265,11 +265,10 @@ async function openStudioTools(parent,scope,tab,selected,done) {
       <label>${__("Host (optional)")}<input type="text" data-host placeholder="localhost" value="${esc(draft?.Host||"")}"></label>
       <label>${__("Path and query")}<input type="text" data-path value="${esc(path)}"></label></div>
       <label>${__("Headers (JSON)")}<textarea data-headers rows="2">${esc(JSON.stringify(draft?.body?{"Content-Type":"application/json"}:{}))}</textarea></label>
-      <label>${__("Body")}<textarea data-body rows="5">
-${esc(draft?.body||"")}</textarea></label>
+      <div class="json-body" data-body><span>${__("Body")}</span>${codeEditor({lang:JsonView.is(draft?.body||"{}")?"json":"plain",text:draft?.body||""})}</div>
       <div class="row"><button class="btn primary" data-send>${__("Send")}</button>
         <button class="btn" data-collect title="${__("Keeps the method, host and path; not the query, headers or body")}">${__("Save to collection")}</button></div>
-      <pre data-output></pre><h3>${__("Collection")}</h3>
+      <p class="mono" data-status-line></p><pre data-output></pre><h3>${__("Collection")}</h3>
       ${saved.map((s,i)=>`<div class="row"><button class="btn mono" data-item="${i}">${esc(s.Method+" "+s.Host+s.Path)}</button>
        <button class="btn ghost" data-delete="${i}">${__("Remove")}</button></div>`).join("")||`<p class="studio-hint">${__("Requests you save are listed here, on this device.")}</p>`}`;
     const headers=text=>{
@@ -279,7 +278,7 @@ ${esc(draft?.body||"")}</textarea></label>
       return v;
     };
     const request=()=>({Path:find("[data-path]").value,Method:find("[data-method]").value,Host:find("[data-host]").value,
-      Body:find("[data-body]").value,Headers:headers(find("[data-headers]").value)});
+      Body:find("[data-body] textarea").value,Headers:headers(find("[data-headers]").value)});
     find("[data-send]").onclick=async()=>{
       const output=find("[data-output]");
       try{
@@ -288,8 +287,11 @@ ${esc(draft?.body||"")}</textarea></label>
           call.Method+" "+state.workspace.gatewayUrl+call.Path.slice(1)+"\n\n"+__("It can change the application's data."),{ok:__("Send")})))return;
         find("[data-send]").disabled=true;
         const result=await api().StudioSend(scope,call);
-        output.textContent="HTTP "+result.Status+" · "+result.ContentType+" · "+result.DurationMS.toFixed(2)+" ms"+(result.Truncated?" · 64 KiB…":"")+"\n"+result.Body;
-      }catch(e){output.textContent=String(e);}finally{if(output.isConnected)find("[data-send]").disabled=false;}
+        const head="HTTP "+result.Status+" · "+result.ContentType+" · "+result.DurationMS.toFixed(2)+" ms"+(result.Truncated?" · 64 KiB…":"");
+        const json=JsonView.is(result.Body);
+        find("[data-status-line]").textContent=json?head:"";
+        jsonInto(output,json?result.Body:head+"\n"+result.Body);
+      }catch(e){find("[data-status-line]").textContent="";jsonInto(output,String(e));}finally{if(output.isConnected)find("[data-send]").disabled=false;}
     };
     const save=()=>{localStorage.setItem(key,JSON.stringify(saved));client();};
     find("[data-collect]").onclick=()=>{try{saved.unshift(studioCollectionItem(request()));save();}catch(e){fail(e);}};
@@ -342,7 +344,15 @@ ${esc(draft?.body||"")}</textarea></label>
         main.innerHTML=`<div class="row"><button class="btn" data-refresh>${__("Refresh")}</button><button class="btn" data-wipe>${__("Clear captures")}</button></div>`+(events.length?"":`<p class="studio-hint">${__("No request in the last five minutes.")}</p>`)+events.map((e,i)=>`<details>
           <summary><span class="mono">${esc(new Date(e.at).toLocaleTimeString())}</span> <b>${esc(e.method+" "+e.path)}</b><span class="tag">${esc(e.status)}</span><span class="dim">${esc(e.route)}</span></summary>
           <div class="row"><button class="btn" data-edit="${i}">${__("Edit request")}</button></div>
-          <pre>${esc(JSON.stringify(e,null,2))}</pre></details>`).join("");
+          <pre data-event></pre>${JsonView.is(e.body)?`<h4>${__("Body")}</h4><pre data-event-body></pre>`:""}</details>`).join("");
+        // Drawn when it is opened: there can be hundreds.
+        main.querySelectorAll("details").forEach((d,i)=>d.ontoggle=()=>{
+          if(!d.open||d.drawn)return;
+          d.drawn=true;
+          jsonInto(d.querySelector("[data-event]"),JSON.stringify(events[i],null,2));
+          const body=d.querySelector("[data-event-body]");
+          if(body)jsonInto(body,events[i].body);
+        });
         find("[data-refresh]").onclick=()=>show(tab);
         find("[data-wipe]").onclick=async()=>{try{await api().StudioCaptures(scope,true);if(seq===version)show(tab);}catch(e){fail(e);}};
         for(const btn of main.querySelectorAll("[data-edit]"))btn.onclick=()=>{draft=events[btn.dataset.edit];show("client");};

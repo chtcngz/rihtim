@@ -1,0 +1,52 @@
+/* The look of json-view.js. The page around it may set the --jv-… colors; Rıhtım has a copy of this file. */
+:root {
+  --jv-text: #bdc6d0; --jv-key: #c9a5e0; --jv-str: #82b88a; --jv-num: #5fb7c4; --jv-word: #d69a78;
+  --jv-dim: #8592a3; --jv-line: #222c38; --jv-hover: #18212c; --jv-accent: #a3d65c; --jv-bad: #ff8f8f;
+}
+:root[data-theme="light"] {
+  --jv-text: #2b313b; --jv-key: #7a1f8f; --jv-str: #067d17; --jv-num: #1750eb; --jv-word: #0033b3;
+  --jv-dim: #627083; --jv-line: #e0e6ed; --jv-hover: #eef2f6; --jv-accent: #1a8a4a; --jv-bad: #c81e1e;
+}
+.jv-key { color: var(--jv-key); }
+.jv-str { color: var(--jv-str); }
+.jv-num { color: var(--jv-num); }
+.jv-word { color: var(--jv-word); }
+
+.jv { display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--jv-text); }
+.jv-bar { display: flex; flex: none; align-items: center; gap: 8px; min-height: 30px; padding: 3px 8px; border-bottom: 1px solid var(--jv-line); font-size: 12px; }
+.jv-levels { display: flex; align-items: center; gap: 2px; }
+.jv-label { margin-right: 4px; color: var(--jv-dim); }
+.jv-note { flex: 1; min-width: 0; color: var(--jv-dim); }
+.jv button { height: auto; min-height: 0; margin: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+.jv button:focus-visible { outline: 1.5px solid var(--jv-accent); outline-offset: -1px; }
+.jv button.jv-level, .jv button.jv-copy-all { height: 22px; padding: 0 8px; }
+.jv button.jv-level { min-width: 24px; color: var(--jv-dim); }
+.jv button.jv-level:hover, .jv button.jv-copy-all:hover { background: var(--jv-hover); color: var(--jv-text); }
+.jv button.jv-level[aria-pressed="true"] { background: var(--jv-hover); color: var(--jv-accent); }
+.jv button.jv-copy-all { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+
+.jv-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font-family: var(--font-mono, var(--mono, monospace)); font-size: 12.5px; line-height: 1.6; outline: none; user-select: text; tab-size: 2; }
+/* The indentation is text; a long value goes on under its own start. */
+.jv-row { --in: calc(var(--d, 0) * 2ch + 2ch); position: relative; padding: 0 34px 0 calc(12px + var(--in)); text-indent: calc(var(--d, 0) * -2ch); white-space: pre-wrap; overflow-wrap: anywhere; }
+.jv-row > * { text-indent: 0; }
+.jv-row:hover { background: var(--jv-hover); }
+.jv-branch { cursor: pointer; }
+.jv button.jv-toggle { position: absolute; top: 0; left: calc(var(--in) - 8px); width: 18px; height: 1.6em; padding: 0; user-select: none; }
+.jv-toggle::before { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border: solid var(--jv-dim); border-width: 0 1.5px 1.5px 0; transform: translate(-70%, -50%) rotate(-45deg); }
+.jv-toggle[aria-expanded="true"]::before { transform: translate(-50%, -70%) rotate(45deg); }
+.jv-branch:hover > .jv-toggle::before { border-color: var(--jv-accent); }
+.jv-dots { padding: 0 3px; color: var(--jv-dim); }
+.jv-count { margin-left: 1ch; color: var(--jv-dim); font-size: .92em; user-select: none; }
+.jv button.jv-more { padding: 0 6px; color: var(--jv-accent); user-select: none; }
+.jv button.jv-more:hover { background: var(--jv-hover); }
+
+.jv button.jv-copy { position: absolute; top: 0; right: 6px; width: 24px; height: 1.6em; padding: 0; background: var(--jv-hover); user-select: none; opacity: 0; }
+.jv-row:hover > button.jv-copy, .jv button.jv-copy:focus-visible, .jv-row:focus-within > button.jv-copy { opacity: 1; }
+/* Two sheets of paper, then a tick once it is copied, or a cross. */
+.jv-copy::before, .jv-copy-all::before { content: ""; display: inline-block; width: 7px; height: 9px; border: 1.3px solid var(--jv-dim); border-radius: 2px; box-shadow: 2px -2px 0 -.3px var(--jv-hover), 2.6px -2.6px 0 0 var(--jv-dim); vertical-align: -1px; }
+.jv-copy:hover::before, .jv-copy-all:hover::before { border-color: var(--jv-text); }
+.jv-copy.done::before, .jv-copy-all.done::before { width: 4px; height: 8px; border: solid var(--jv-accent); border-width: 0 2px 2px 0; border-radius: 0; box-shadow: none; transform: rotate(45deg); }
+.jv-copy.failed::before, .jv-copy-all.failed::before { content: "×"; width: auto; height: auto; border: 0; box-shadow: none; color: var(--jv-bad); }
+
+/* A JSON value on one line of a table, which opens under it. */
+.jv-inline { color: var(--jv-text); }

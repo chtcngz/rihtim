@@ -262,18 +262,19 @@ function labCurl(port, r) {
 // The request form. Its history is of this form only and holds no query, body, header or token.
 function labForm(panel) {
   const q = (s) => panel.querySelector(s);
-  const method = q("[data-method]"), path = q("[data-path]"), body = q("[data-body]"), token = q("[data-token]");
+  const method = q("[data-method]"), path = q("[data-path]"), body = q("[data-bodybox] textarea"), token = q("[data-token]");
   const inputs = q("[data-params]"), schemas = q("[data-schemas]"), history = q("[data-history]"), scheme = q("[data-https]");
   const entries = [];
   let fields = [];
   const sync = () => { q("[data-bodybox]").hidden = LAB_READS.includes(method.value) && !body.value; };
-  const clearResponse = () => { q("pre").textContent = ""; q("[data-response]").hidden = true; };
+  const clearResponse = () => { jsonInto(q("pre.lab-code"), ""); q("[data-response]").hidden = true; };
   const kinds = { path: __("path"), query: __("query"), header: __("header") };
 
   // An endpoint of the list, or a path alone. The token stays: it is the target's.
   function choose(op) {
     q("[data-headers]").value = "";
     body.value = "";
+    codeRefresh(body);
     clearResponse();
     method.value = op.Method;
     path.value = op.Path;
@@ -282,7 +283,7 @@ function labForm(panel) {
     if (op.BodySchema) schema.body = JSON.parse(op.BodySchema);
     schema.responses = Object.fromEntries(Object.entries(op.Responses || {}).filter(([, v]) => v).map(([k, v]) => [k, JSON.parse(v)]));
     schemas.hidden = !params.length && !schema.body && !Object.keys(schema.responses).length;
-    schemas.querySelector("div").textContent = JSON.stringify(schema, null, 2);
+    jsonInto(schemas.querySelector("pre"), JSON.stringify(schema, null, 2));
     for (const [, name] of op.Path.matchAll(/\{([^}]+)\}/g)) {
       if (!params.some((p) => p.In === "path" && p.Name === name)) params.push({ Name: name, In: "path", Required: true });
     }
@@ -334,8 +335,8 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
     <div><div class="card"><div class="lab-row"><select data-method aria-label="${__("Method")}">${["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => `<option>${m}</option>`).join("")}</select>
         <input type="text" class="mono" data-path value="/" spellcheck="false" autocomplete="off" aria-label="${__("Path")}"><button class="btn primary" data-send>${__("Send")}</button></div>
       <div class="lab-fields" data-params hidden></div>
-      <label class="lab-field" data-bodybox><span>${__("Body (JSON)")}</span><textarea data-body rows="5" spellcheck="false"></textarea></label>
-      <details data-schemas hidden><summary>${__("Request and response schemas")}</summary><div class="lab-code selectable"></div></details>
+      <div class="lab-field json-body" data-bodybox><span>${__("Body (JSON)")}</span>${codeEditor({ lang: "json" })}</div>
+      <details data-schemas hidden><summary>${__("Request and response schemas")}</summary><pre class="selectable"></pre></details>
       <details><summary>${__("Authorization and headers")}</summary>
         <label class="lab-field"><span>${__("Bearer token (forgotten when the service, port or HTTPS changes)")}</span><input type="password" data-token autocomplete="off"></label>
         <label class="lab-field"><span>${__("Headers (JSON)")}</span><textarea data-headers rows="2" spellcheck="false" placeholder='{"Accept":"application/json"}'></textarea></label></details>
@@ -358,7 +359,7 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
   const respond = (title, text) => {
     find("[data-response]").hidden = false;
     find("[data-status]").innerHTML = title;
-    find("pre").textContent = text;
+    jsonInto(find("pre.lab-code"), text);
   };
 
   find("[data-discover]").onclick = () => run(async () => {
