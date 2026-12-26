@@ -4,11 +4,12 @@
 
 const GR = {
   cfg: null,
+  edit: null,    // the form with changes that are not saved: every repaint draws it, so none is lost
   error: "",
   pruning: false,
   testing: false,
   saving: false,
-  dirty: false,
+  get dirty() { return this.edit !== null; },
 };
 
 const BK = {
@@ -35,7 +36,6 @@ async function grLoad() {
   try {
     GR.cfg = await api().GuardrailsConfig();
     GR.error = "";
-    GR.dirty = false;
   } catch (e) {
     GR.error = String(e);
   }
@@ -54,6 +54,13 @@ function grUpdateSavebar() {
   if (save) save.disabled = GR.saving || !GR.dirty;
   const disc = bar.querySelector("[data-gr-discard]");
   if (disc) disc.disabled = GR.saving || !GR.dirty;
+}
+
+// Saves the form as it is now. What is typed while the save is on its way stays unsaved.
+async function grSave() {
+  const sent = GR.edit;
+  GR.cfg = await api().SaveGuardrailsConfig(sent || GR.cfg);
+  if (GR.edit === sent) GR.edit = null;
 }
 
 function grFormConfig() {
@@ -92,8 +99,11 @@ function grFormConfig() {
 
 function guardrailsHTML() {
   if (!GR.cfg) return (GR.error ? `<div class="note">${esc(GR.error)}</div>` : loadingNote(__("Loading production guardrails…")));
-  const ap = GR.cfg.autoPrune || {};
-  const ca = GR.cfg.crashAlert || {};
+  const form = GR.edit || GR.cfg;
+  const ap = form.autoPrune || {};
+  const ca = form.crashAlert || {};
+  const ran = GR.cfg.autoPrune || {};
+  const sent = GR.cfg.crashAlert || {};
   return `<div class="ds-cols gr-cols">
     <div class="card">
       <h2>${__("Auto-Prune <span class=\"hint\">automatic dangling image &amp; build cache cleanup</span>")}</h2>
@@ -103,7 +113,7 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-img" ${ap.pruneDanglingImages !== false ? "checked" : ""}> <span>${__("Prune dangling images")}</span></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-bc" ${ap.pruneBuildCache !== false ? "checked" : ""}> <span>${__("Prune build cache")}</span></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>${__("Dry run only (log without deleting)")}</span></label></div>
-      ${ap.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last check: {0}", esc(ago(ap.lastRun)))}${ap.lastFreedBytes ? ` ${__("· freed")} <b>${bytes(ap.lastFreedBytes)}</b>` : ""}${ap.lastError ? ` · <span class="bad-text">${esc(ap.lastError)}</span>` : ""}</div>` : ""}
+      ${ran.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last check: {0}", esc(ago(ran.lastRun)))}${ran.lastFreedBytes ? ` ${__("· freed")} <b>${bytes(ran.lastFreedBytes)}</b>` : ""}${ran.lastError ? ` · <span class="bad-text">${esc(ran.lastError)}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px">
         <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? `<span class="spinner"></span>${__("Checking…")}` : `${IC.play}${__("Run prune check now")}`}</button>
       </div>
@@ -123,7 +133,7 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="ds-row"><span>${__("Services")}</span><input type="text" class="ds-text" id="gr-ca-services" value="${esc((ca.services || []).join(", "))}" placeholder="${__("postgres, kafka")}" spellcheck="false"></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ca-all" ${ca.notifyAll ? "checked" : ""}> <span>${__("Alert on all containers (ignore group/service filter)")}</span></label></div>
       <div class="ds-field"><label class="ds-row"><span>${__("Cooldown")}</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">${__("seconds per container")}</span></label></div>
-      ${ca.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last alert: {0}", esc(ago(ca.lastSent)))}${ca.lastError ? ` · <span class="bad-text">${esc(ca.lastError)}</span>` : __(" · delivered")}</div>` : ""}
+      ${sent.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last alert: {0}", esc(ago(sent.lastSent)))}${sent.lastError ? ` · <span class="bad-text">${esc(sent.lastError)}</span>` : __(" · delivered")}</div>` : ""}
       <div class="row" style="margin-top:12px">
         <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? `<span class="spinner"></span>${__("Sending…")}` : __("Send test webhook")}</button>
       </div>
@@ -436,11 +446,11 @@ function readBackupForm() {
 
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "bk-vol-q") { BK.volQuery = ev.target.value; bkFilterVolumes(); return; }
-  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.dirty = true; grUpdateSavebar(); }
+  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.edit = grFormConfig(); grUpdateSavebar(); }
 });
 
 document.addEventListener("change", (ev) => {
-  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.dirty = true; grUpdateSavebar(); return; }
+  if (ev.target.id && ev.target.id.startsWith("gr-")) { GR.edit = grFormConfig(); grUpdateSavebar(); return; }
   if (ev.target.id === "bk-vol-anon") { BK.showAnon = ev.target.checked; bkFilterVolumes(); return; }
   if ((ev.target.id === "bk-dest-type" || ev.target.id === "bk-sched" || ev.target.id === "bk-stop" || ev.target.classList.contains("bk-vol-chk")) && BK.editing) {
     readBackupForm();
@@ -458,7 +468,7 @@ document.addEventListener("click", async (ev) => {
   const d = el.dataset;
 
   if (d.grDiscard !== undefined) {
-    GR.dirty = false;
+    GR.edit = null;
     paintSettings();
     return;
   }
@@ -466,8 +476,7 @@ document.addEventListener("click", async (ev) => {
     GR.saving = true;
     paintSettings();
     try {
-      GR.cfg = await api().SaveGuardrailsConfig(grFormConfig());
-      GR.dirty = false;
+      await grSave();
       toast(__("Guardrails saved"));
     } catch (e) {
       toast(__("Could not save guardrails"), String(e), "error");
@@ -480,7 +489,7 @@ document.addEventListener("click", async (ev) => {
     GR.pruning = true;
     paintSettings();
     try {
-      await api().SaveGuardrailsConfig(grFormConfig());
+      await grSave();
       const res = await api().RunAutoPruneNow(false);
       await grLoad();
       toast(res.triggered ? __("Auto-prune complete") : __("Auto-prune check"), res.detail);
@@ -496,8 +505,7 @@ document.addEventListener("click", async (ev) => {
     GR.testing = true;
     paintSettings();
     try {
-      const cfg = grFormConfig();
-      await api().TestCrashWebhook(cfg.crashAlert);
+      await api().TestCrashWebhook((GR.edit || GR.cfg).crashAlert);
       toast(__("Webhook delivered"), __("Test crash payload accepted"));
     } catch (e) {
       toast(__("Webhook test failed"), String(e), "error");
