@@ -38,7 +38,16 @@ A dependency map, plus an API explorer, chaos tests, snapshots and live database
 
 ## Install
 
-Download the file for your system from the [latest release](https://github.com/chtcngz/rihtim/releases/latest) and unzip it. It holds the desktop app and the CLI. The macOS file may be added a little later than the others.
+Download the file for your system from the [latest release](https://github.com/chtcngz/rihtim/releases/latest). Each holds the desktop app and the CLI.
+
+| System | File | |
+|---|---|---|
+| Windows | `rihtim-windows-amd64-setup.exe` | Installer: for your user only, no administrator rights |
+| Windows, portable | `rihtim-windows-amd64.zip` | Unzip and run, nothing is installed |
+| Linux | `rihtim-linux-amd64.zip` | Unzip and run |
+| macOS | `rihtim-macos-arm64.zip` | Unzip and run; may be added a little later than the others |
+
+Windows may warn about an unknown publisher, as the files are not signed: **More info → Run anyway**.
 
 You need Docker with **Docker Compose 2.27 or newer**. On Linux the desktop app also needs WebKitGTK 4.1 (`libwebkit2gtk-4.1`).
 

@@ -4,6 +4,21 @@ This guide covers the desktop application, Docker Engine management, extensions,
 
 ---
 
+## Installing on Windows
+
+A release has two Windows files with the same app and CLI inside:
+
+- **Installer** (`rihtim-windows-amd64-setup.exe`): installs into `%LOCALAPPDATA%\Programs\Rihtim` for your user only, without administrator rights. Adds a Start menu entry, puts the `rihtim` command on your `PATH` (can be unticked) and, if you want, a desktop shortcut.
+- **Portable** (`rihtim-windows-amd64.zip`): unzip anywhere and run `rihtim-desktop.exe`. Nothing is installed.
+
+**Updating:** run the newer installer over the installed one, or unzip the newer portable version over the old one. Quit Rıhtım first (tray icon → **Quit Rıhtım**); the installer asks for it if you forget. Rıhtım does not update itself.
+
+**Switching between the two:** both use the same settings and workspaces (`%APPDATA%\rihtim`), so you can move from one to the other. Only one runs at a time.
+
+**Uninstalling:** Windows **Settings → Apps → Rıhtım**. Your settings, workspaces, containers and volumes stay.
+
+---
+
 ## Importing & Workspaces
 
 ### Workspace Location & Copy Semantics

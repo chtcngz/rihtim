@@ -37,6 +37,8 @@ For Windows icons/manifest, run `go run github.com/tc-hib/go-winres@v0.3.3 make 
 
 The app icon (the title bar's anchor) is drawn by [`cmd/rihtim-desktop/icons/make.py`](cmd/rihtim-desktop/icons/make.py): it writes the SVG sources, `winres/icon.ico` (Windows), `winres/icon.png` (Linux window), `winres/icon-tray.png` (the tray, painted in the state's color), `icons/icon.icns` (macOS) and `icons/png/` (Linux sizes). On macOS the release puts the desktop app in `Rihtim.app` with that icon.
 
+The Windows installer is [`installer/windows/rihtim.iss`](installer/windows/rihtim.iss) ([Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+). With both executables in `bin/`, `iscc installer\windows\rihtim.iss` writes it there. CI builds it on every pull request, then installs, updates and uninstalls with it (`installer/windows/test.ps1`, which changes the account it runs in).
+
 Always build into `bin/`, which Git ignores. [`examples/`](examples) has workspaces to try your change on.
 
 ## Where things go
@@ -49,6 +51,7 @@ Always build into `bin/`, which Git ignores. [`examples/`](examples) has workspa
 | `cmd/rihtim-desktop/frontend/` | Desktop UI, plain JavaScript | `cmd/rihtim-desktop/tests/<name>.test.cjs` |
 | `docs/guide.md` | User guide | |
 | `scripts/perf*` | Load tests ([README](scripts/perf/README.md)) | |
+| `installer/windows/` | Windows installer | `test.ps1` in the same folder, run by CI; `cmd/rihtim-desktop/installer_test.go` |
 | `tools/` | Development and CI tools | `*_test.go` in the same folder |
 
 Logic belongs in `internal/`; keep `cmd/` thin.
