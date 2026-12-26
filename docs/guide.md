@@ -67,7 +67,7 @@ Clicking any service opens:
 
 | Tab | Description |
 |---|---|
-| **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. |
+| **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. A JSON line is colored; the arrow at its start opens it as a tree, to fold by depth and copy as a whole or in part. |
 | **Environment** | Resolved environment variables with source attribution (which `.env` or `env_file` each value comes from). |
 | **Build / Image** | Rebuild, pull, or switch Git branch for repo-backed services. |
 | **Files** | IDE-style project tree of every workspace file the service reads: its Compose file, `extends` base, `env_file`s, and bind mounts (`./imports/jasper/jasper.sh → /jasper.sh` and mounted folders). Edit text files with syntax highlighting and line numbers (`Ctrl+S`), swap binaries with **Replace…**, or add new files/mounts/env files with **＋**. Compose files are validated with `docker compose` before saving. Files outside the workspace are read-only. |
@@ -293,6 +293,8 @@ Available on Windows and Linux desktops with a status area (KDE, Xfce, Cinnamon,
 ### Appearance
 
 Click **◐** at the bottom of the sidebar to switch between **Dark** (default), **Light**, and **System** themes, and adjust font size (12–16 px, or `Ctrl +` / `Ctrl −` / `Ctrl 0`). Syntax highlighting, logs, terminals, and the Windows title bar all update together.
+
+The theme, the font sizes, the language and the shortcuts you changed are kept in `rihtim/settings.json` in your user config directory, so they stay when the `.exe` is renamed or replaced. Font sizes and shortcuts chosen in v0.47.0 or older return to their defaults once.
 
 The code editors (service files, the YAML tab, `rihtim.yaml` / `.env`, Docker's `daemon.json`) look and work like IntelliJ IDEA's: the bundled JetBrains Mono font, its New UI dark (or light) colors, indent guides, and folding. Hover the gutter for a block's chevron, or press `Ctrl −` / `Ctrl +` to fold / unfold the block at the caret (`Ctrl Shift −` / `Ctrl Shift +` for all; inside an editor these keys fold instead of changing the font size). What is folded is still saved, checked and searched (`Ctrl+F` opens the folds).
 
