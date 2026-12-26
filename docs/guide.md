@@ -24,8 +24,10 @@ Workspaces are tracked in `%APPDATA%\rihtim\workspaces.json` (on Windows) or you
 
 ### Volumes on First Start
 
-- **Desktop:** The first start preserves existing Docker volumes. Workspaces sharing the same Compose project name can reuse the same data. Choose a different project name for isolated data, or use **Delete data…** to wipe volumes intentionally.
-- **CLI:** The first start of a workspace created with `rihtim import` may remove leftover volumes for that project. Pass `--keep-volumes` during import to preserve them.
+The first start keeps the Docker volumes the project already has, in the app and in the terminal. Workspaces sharing the same Compose project name can reuse the same data: choose a different project name for isolated data.
+
+- **Deleting them instead:** Use **Delete data…** in the app or `rihtim reset` in the terminal. `rihtim import --fresh` makes a new workspace whose first start from the terminal deletes the volumes left from before.
+- **Older versions:** Up to v0.48.1, `rihtim import` without `--keep-volumes` deleted them on the first start. The flag is still accepted and changes nothing.
 - **In-place migration (`migrate`):** Always preserves existing data.
 
 ### Deriving a Workspace from Another

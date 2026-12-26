@@ -50,9 +50,9 @@ type Options struct {
 	Name string `json:"name"`
 	// Replace a rihtim.yaml already in the target.
 	Overwrite bool `json:"overwrite"`
-	// The volumes the compose project has from before stay: the new workspace's first start uses
-	// them instead of installing afresh.
-	KeepVolumes bool `json:"keepVolumes"`
+	// The new workspace's first start deletes the volumes the compose project has from before and
+	// installs it afresh, instead of using them. Only the CLI's --fresh asks for it: the app cannot.
+	DeleteVolumes bool `json:"-"`
 	// NoPreview: the plan is made to be applied, not shown: what only the preview tells (what is
 	// copied, how many files, the volumes Docker has) is not worked out. Walking a big project
 	// once more, and asking Docker, would only make the creation longer.
@@ -121,7 +121,7 @@ func Make(opts Options) (*Plan, error) {
 		return nil, err
 	}
 	if opts.Link {
-		opts.InPlace, opts.KeepVolumes = false, true
+		opts.InPlace, opts.DeleteVolumes = false, false
 	}
 	p := &Plan{Options: opts, ProjectDir: d.ProjectDir, Name: d.Name, Link: opts.Link}
 	var up Up
@@ -177,9 +177,9 @@ func Make(opts Options) (*Plan, error) {
 	}
 	for _, w := range workspaces.List() {
 		if w.Name == p.Name && !w.Missing && !samePath(w.Root, p.Target) {
-			text := "The workspace %s has the same project name, %s: both would share containers and volumes, and this one's first start deletes the volumes. Give this one another name to run them side by side."
-			if opts.KeepVolumes {
-				text = "The workspace %s has the same project name, %s: both would share containers and volumes. Give this one another name to run them side by side."
+			text := "The workspace %s has the same project name, %s: both would share containers and volumes. Give this one another name to run them side by side."
+			if opts.DeleteVolumes {
+				text = "The workspace %s has the same project name, %s: both would share containers and volumes, and this one's first start deletes the volumes. Give this one another name to run them side by side."
 			}
 			p.Warnings = append(p.Warnings, i18n.F(text, w.Root, p.Name))
 			break
@@ -317,7 +317,7 @@ func Make(opts Options) (*Plan, error) {
 	for _, t := range c.Templates {
 		p.Warnings = append(p.Warnings, i18n.F("%s has no image: a base of extends, not a service of its own", t))
 	}
-	p.Fresh = !opts.KeepVolumes && !isWorkspace(p.Target)
+	p.Fresh = opts.DeleteVolumes && !isWorkspace(p.Target)
 	if opts.NoPreview {
 		return p, nil
 	}
@@ -326,7 +326,7 @@ func Make(opts Options) (*Plan, error) {
 			return nil, err
 		}
 	}
-	// What the first start deletes, as Docker has it now (nothing when Docker does not answer).
+	// What the first start uses, or deletes, as Docker has it now (nothing when Docker does not answer).
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	p.Volumes, _ = docker.ProjectVolumes(ctx, p.Name)

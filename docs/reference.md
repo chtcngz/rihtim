@@ -38,7 +38,7 @@ services:
 
 | Command | Description |
 |---|---|
-| `rihtim import <path\|zip>` | Import a Compose project or `.zip` bundle into a workspace (`--link`, `--in-place`, `--dry-run`, `--json`) |
+| `rihtim import <path\|zip>` | Import a Compose project or `.zip` bundle into a workspace (`--link`, `--in-place`, `--fresh`, `--dry-run`, `--json`) |
 | `rihtim export zip\|compose <target>` | Export workspace as a `.zip` bundle or standalone Compose project |
 | `rihtim workspaces [home <folder>]` | List workspaces or configure the workspaces directory |
 | `rihtim up [service...]` / `down` / `reset [-y]` | Start / stop (keeps data) / stop and wipe volumes |

@@ -196,8 +196,9 @@ func IsZip(path string) bool {
 }
 
 // Extract unpacks a zip into target, which must be empty or missing. A zip of a single folder is
-// unpacked without it. Returns the manifest when it is a rihtim bundle.
-func Extract(zipPath, target string, keepVolumes bool) (*Manifest, error) {
+// unpacked without it. deleteVolumes: the workspace's first start deletes the volumes its compose
+// project has in Docker (state.Fresh). Returns the manifest when it is a rihtim bundle.
+func Extract(zipPath, target string, deleteVolumes bool) (*Manifest, error) {
 	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty", target)
 	}
@@ -243,7 +244,7 @@ func Extract(zipPath, target string, keepVolumes bool) (*Manifest, error) {
 		}
 	}
 	// The caller's first-start policy takes precedence over any state in the archive.
-	if _, err := state.NewStore(target).Update(func(st *state.State) { st.Fresh = !keepVolumes }); err != nil {
+	if _, err := state.NewStore(target).Update(func(st *state.State) { st.Fresh = deleteVolumes }); err != nil {
 		return manifest, err
 	}
 	return manifest, nil

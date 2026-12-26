@@ -2015,7 +2015,6 @@ func (a *App) WorkspaceFolder(name string) string {
 
 // PlanImport works an import out without writing anything: the services, the gateway, rihtim.yaml.
 func (a *App) PlanImport(opts importer.Options) (*importer.Plan, error) {
-	opts.KeepVolumes = true
 	return importer.Make(opts)
 }
 
@@ -2092,7 +2091,7 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 			return a.Workspace(), errors.New("a bundle needs a folder to be unpacked into")
 		}
 		begin("unpack", "Unpacking "+opts.Source+" into "+opts.Target)
-		if _, err := bundle.Extract(opts.Source, opts.Target, true); err != nil {
+		if _, err := bundle.Extract(opts.Source, opts.Target, false); err != nil {
 			return a.Workspace(), err
 		}
 		end("")
@@ -2107,7 +2106,6 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 		// A zip of a compose project: imported where it was unpacked (a copy already).
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
-	opts.KeepVolumes = true
 	opts.NoPreview = true
 	begin("read", i18n.T("Reading the project with docker compose config"))
 	plan, err := importer.Make(opts)

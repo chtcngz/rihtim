@@ -736,10 +736,11 @@ func (s *Stack) down(ctx context.Context, c *config.Config, st state.State, out 
 	return s.clearStudio(ctx, c, st, out)
 }
 
-// installFresh: before a new workspace's first container, the volumes its compose project has
+// installFresh: before the first container of a workspace made with import --fresh, the volumes its compose project has
 // from before (an earlier run of the project, a workspace of the same name) are deleted with the
 // project's containers, so it is installed afresh, as a database's init scripts expect. Done once:
-// a workspace marked fresh when it was made (state.MarkFresh), never one in use.
+// a workspace marked fresh when it was made (state.MarkFresh), never one in use. Any other
+// workspace uses the volumes that are there.
 func (s *Stack) installFresh(ctx context.Context, c *config.Config, st state.State, out io.Writer) error {
 	if cur, err := s.Store.Load(); err != nil || !cur.Fresh {
 		return err

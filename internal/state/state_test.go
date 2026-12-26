@@ -81,3 +81,28 @@ func TestABrokenFileIsAnErrorAndIsKept(t *testing.T) {
 		t.Errorf("now %q", data)
 	}
 }
+
+// Older versions marked every import "fresh", and its first start deleted the project's volumes. A
+// workspace made by one and not started yet keeps them now.
+func TestOldFreshMarkIgnored(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, Dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, Dir, fileName), []byte(`{"fresh": true, "profiles": ["dev"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := NewStore(root).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Fresh || len(st.Profiles) != 1 {
+		t.Errorf("an older version's mark: %+v", st)
+	}
+	if err := MarkFresh(root); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := NewStore(root).Load(); err != nil || !st.Fresh {
+		t.Errorf("asked for now: %+v %v", st, err)
+	}
+}

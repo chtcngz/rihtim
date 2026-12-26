@@ -263,7 +263,7 @@ func TestLinkedVariantAndBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	into := filepath.Join(t.TempDir(), "there")
-	if _, err := bundle.Extract(zip, into, true); err != nil {
+	if _, err := bundle.Extract(zip, into, false); err != nil {
 		t.Fatal(err)
 	}
 	c, err := config.Load(into)
