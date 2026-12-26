@@ -1,4 +1,4 @@
-// What deletes is red before the mouse is on it, on every screen.
+// What deletes has a soft red before the mouse is on it, on every screen.
 // Run with node --test cmd/rihtim-desktop/tests/delete-buttons.test.cjs
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -24,7 +24,7 @@ test("every button that deletes has the red look", () => {
 for (const theme of ["dark", "light"]) {
   test(`a button that deletes is red at rest and gray while disabled (${theme})`, { skip: !hasBrowser }, async (t) => {
     const page = `<!DOCTYPE html><html data-theme="${theme}"><meta charset="utf-8"><style>${readFileSync(join(frontend, "style.css"), "utf8")} * { transition: none !important; }</style>
-      <i id="red" style="color:var(--red-soft-text)"></i>
+      <i id="red" style="color:var(--delete)"></i>
       <button id="icon" class="icon-btn danger"></button><button id="small" class="btn small-btn danger"></button>
       <button id="off" class="icon-btn danger" disabled></button><button id="other" class="icon-btn"></button><script>
       const color = (id) => getComputedStyle(document.getElementById(id)).color;
