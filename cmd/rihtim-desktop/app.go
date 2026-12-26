@@ -1250,6 +1250,8 @@ type ConfigFiles struct {
 	File string `json:"file"`
 	// The services' env files, each with the services that read it.
 	EnvFiles []EnvFile `json:"envFiles"`
+	// Values the bundle this workspace came in was made without, not filled in yet.
+	Unfilled []bundle.Need `json:"unfilled,omitempty"`
 }
 
 type EnvFile struct {
@@ -1284,6 +1286,7 @@ func (a *App) ReadConfig() (ConfigFiles, error) {
 			return ConfigFiles{}, err
 		}
 	}
+	out.Unfilled = bundle.Unfilled(s.Root)
 	if c, _, err := s.Load(); err == nil {
 		index := map[string]int{}
 		for _, svc := range c.Services {
@@ -1991,13 +1994,22 @@ type ImportSource struct {
 	// workspace that is linked to the folder already.
 	Up     *importer.Up `json:"up,omitempty"`
 	Linked string       `json:"linked,omitempty"`
+	// A bundle: the values it was made without, and the files that did not go into it.
+	Needs   []bundle.Need `json:"needs,omitempty"`
+	Missing []string      `json:"missing,omitempty"`
 }
 
 // InspectImport tells what a path to import is: a bundle, or a project and its compose files.
 func (a *App) InspectImport(path string) (ImportSource, error) {
 	if bundle.IsZip(path) {
 		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		return ImportSource{Path: path, Zip: true, Target: workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(name)), Home: workspaces.Home()}, nil
+		src := ImportSource{Path: path, Zip: true, Target: workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(name)), Home: workspaces.Home()}
+		if m, err := bundle.ReadManifest(path); err != nil {
+			return src, err
+		} else if m != nil {
+			src.Needs, src.Missing = m.Needs, m.Missing
+		}
+		return src, nil
 	}
 	d, err := importer.Detect(path)
 	if err != nil {
@@ -2097,7 +2109,13 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 			return a.Workspace(), errors.New("a bundle needs a folder to be unpacked into")
 		}
 		begin("unpack", "Unpacking "+opts.Source+" into "+opts.Target)
-		if _, err := bundle.Extract(opts.Source, opts.Target, false); err != nil {
+		m, err := bundle.Extract(opts.Source, opts.Target, false)
+		if err != nil {
+			return a.Workspace(), err
+		}
+		if err := bundle.Fill(opts.Target, m, opts.Values); err != nil {
+			// Unpacked anew the next time: the folder must be empty for it.
+			_ = os.RemoveAll(opts.Target)
 			return a.Workspace(), err
 		}
 		end("")
@@ -2166,11 +2184,24 @@ func (a *App) openImported(root string, begin func(step, text string), end func(
 	return info, nil
 }
 
-// ExportZip saves the workspace as a bundle where the developer says; returns its path.
-func (a *App) ExportZip(withEnv bool) (string, error) {
+// PreviewZip is what a bundle of the workspace takes out: its passwords and keys, by name.
+func (a *App) PreviewZip() (bundle.Report, error) {
+	s, err := a.current()
+	if err != nil {
+		return bundle.Report{}, err
+	}
+	return bundle.Preview(s.Root)
+}
+
+// ExportZip saves the workspace as a bundle where the developer says; returns its path. seen is the
+// report they were shown (its ID), choices what they said of its questions.
+func (a *App) ExportZip(seen string, choices map[string]bool) (string, error) {
 	s, err := a.current()
 	if err != nil {
 		return "", err
+	}
+	if seen == "" {
+		return "", bundle.ErrChanged
 	}
 	c, _, err := s.Load()
 	if err != nil {
@@ -2187,8 +2218,10 @@ func (a *App) ExportZip(withEnv bool) (string, error) {
 	if !strings.HasSuffix(strings.ToLower(path), ".zip") {
 		path += ".zip"
 	}
-	_, err = bundle.ExportZip(s.Root, path, version, withEnv)
-	return path, err
+	if _, _, err = bundle.ExportZip(s.Root, path, version, bundle.ZipOptions{Seen: seen, Choices: choices}); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // ExportCompose writes the workspace as a plain docker compose project into a new folder under

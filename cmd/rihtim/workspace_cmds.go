@@ -62,7 +62,8 @@ func importCmd(args []string) error {
 			}
 			target = workspaces.FreeFolder(workspaces.Home(), importer.ProjectName(folder))
 		}
-		if _, err := bundle.Extract(source, target, *fresh); err != nil {
+		m, err := bundle.Extract(source, target, *fresh)
+		if err != nil {
 			return err
 		}
 		fmt.Printf("Unpacked into %s\n", target)
@@ -78,6 +79,7 @@ func importCmd(args []string) error {
 			if err := workspaces.Add(*name, target, false); err != nil {
 				return err
 			}
+			printMissing(target, m)
 			fmt.Printf("Workspace ready: rihtim -C %s up\n", target)
 			return nil
 		}
@@ -247,20 +249,21 @@ func printPlan(p *importer.Plan) {
 
 func exportCmd(s *stack.Stack, args []string) error {
 	if len(args) < 2 {
-		return errors.New("export zip <file.zip> [--with-env] | export compose <folder>")
+		return errors.New("export zip <file.zip> [--with-env] [--leave-out <id>] [--keep <id>] | export compose <folder>")
 	}
 	switch args[0] {
 	case "zip":
-		withEnv := len(args) > 2 && args[2] == "--with-env"
-		m, err := bundle.ExportZip(s.Root, args[1], version, withEnv)
+		opts, err := zipOptions(args[2:])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s: %d files of %s", args[1], m.Files, m.Project)
-		if !withEnv {
-			fmt.Print(" (.env left out; .env.example in its place)")
+		m, report, err := bundle.ExportZip(s.Root, args[1], version, opts)
+		if err != nil {
+			return err
 		}
-		fmt.Println("\nOn another machine: rihtim import " + filepath.Base(args[1]))
+		fmt.Printf("%s: %d files of %s\n", args[1], m.Files, m.Project)
+		printReport(report, opts)
+		fmt.Println("On another machine: rihtim import " + filepath.Base(args[1]))
 		return nil
 	case "compose":
 		c, st, err := s.Load()
@@ -274,10 +277,89 @@ func exportCmd(s *stack.Stack, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Written to %s: docker compose -f %s up -d\n", args[1], bundle.ComposeFile)
+		fmt.Printf("Written to %s: docker compose -f %s up -d\nIt runs as it is: your .env and every password are in it.\n", args[1], bundle.ComposeFile)
 		return nil
 	}
 	return fmt.Errorf("export %s: zip or compose", args[0])
+}
+
+func zipOptions(args []string) (bundle.ZipOptions, error) {
+	opts := bundle.ZipOptions{Choices: map[string]bool{}}
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--with-env":
+			opts.WithEnv = true
+		case (args[i] == "--leave-out" || args[i] == "--keep") && i+1 < len(args):
+			opts.Choices[args[i+1]] = args[i] == "--leave-out"
+			i++
+		default:
+			return opts, fmt.Errorf("export zip: %s: --with-env, --leave-out <id> or --keep <id>", args[i])
+		}
+	}
+	return opts, nil
+}
+
+// whyTexts are the reasons of a bundle's report, for the command line.
+var whyTexts = map[string]string{
+	"env": "your own values, .env.example stands in for it", "key": "a private key or a store of keys", "login": "somebody's own logins",
+	"secret": "a secret of several lines", "whole": "a secret in it cannot be taken out of the text", "name": "written under a password's name",
+	"random": "looks random", "code": "written out in code", "certificate": "a certificate without its key", "opaque": "not text",
+	"large": "too large to look through",
+}
+
+func printReport(r bundle.Report, opts bundle.ZipOptions) {
+	if opts.WithEnv {
+		fmt.Println("Everything went as it is, .env and every password included.")
+		return
+	}
+	if len(r.Taken) > 0 {
+		fmt.Println("\nTaken out (FILL_IN_… is in their place):")
+		for _, t := range r.Taken {
+			fmt.Printf("  %s: %s\n", t.File, strings.Join(t.Names, ", "))
+		}
+	}
+	if len(r.LeftOut) > 0 {
+		fmt.Println("\nLeft out:")
+		for _, l := range r.LeftOut {
+			fmt.Printf("  %s (%s)\n", l.File, whyTexts[l.Why])
+		}
+	}
+	if len(r.Questions) > 0 {
+		fmt.Println("\nNot certain, look at these (--leave-out or --keep with the word in brackets changes it):")
+		for _, q := range r.Questions {
+			out, said := opts.Choices[q.ID]
+			if !said {
+				out = q.Out
+			}
+			state := "KEPT"
+			if out {
+				state = "taken out"
+			}
+			what := q.File
+			if len(q.Names) > 0 {
+				what += ": " + strings.Join(q.Names, ", ")
+			}
+			fmt.Printf("  %s, %s: %s [%s]\n", what, whyTexts[q.Why], state, q.ID)
+		}
+	}
+	fmt.Println()
+}
+
+// printMissing tells what an unpacked bundle was made without.
+func printMissing(root string, m *bundle.Manifest) {
+	if left := bundle.Unfilled(root); len(left) > 0 {
+		fmt.Println("Taken out of the bundle, fill these in before the first start:")
+		for _, n := range left {
+			var files []string
+			for _, p := range n.Places {
+				files = append(files, p.File)
+			}
+			fmt.Printf("  %s in %s\n", n.Name, strings.Join(files, ", "))
+		}
+	}
+	if m != nil && len(m.Missing) > 0 {
+		fmt.Printf("Not in the bundle, put them back where they are needed: %s\n", strings.Join(m.Missing, ", "))
+	}
 }
 
 func workspacesCmd(args []string) error {

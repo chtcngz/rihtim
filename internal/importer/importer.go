@@ -50,6 +50,8 @@ type Options struct {
 	Name string `json:"name"`
 	// Replace a rihtim.yaml already in the target.
 	Overwrite bool `json:"overwrite"`
+	// A bundle's: the values it was made without (bundle.Need), by name.
+	Values map[string]string `json:"values,omitempty"`
 	// The new workspace's first start deletes the volumes the compose project has from before and
 	// installs it afresh, instead of using them. Only the CLI's --fresh asks for it: the app cannot.
 	DeleteVolumes bool `json:"-"`

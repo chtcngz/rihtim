@@ -69,7 +69,7 @@ func TestImportKeepsData(t *testing.T) {
 				t.Fatal(err)
 			}
 			zip := filepath.Join(t.TempDir(), "shop.zip")
-			if _, err := bundle.ExportZip(made, zip, "test", false); err != nil {
+			if _, _, err := bundle.ExportZip(made, zip, "test", bundle.ZipOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			if err := importCmd(append([]string{zip, "--to", target}, c.flags...)); err != nil {

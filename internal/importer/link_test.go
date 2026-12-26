@@ -259,7 +259,7 @@ func TestLinkedVariantAndBundle(t *testing.T) {
 	}
 
 	zip := filepath.Join(t.TempDir(), "b.zip")
-	if _, err := bundle.ExportZip(s.Root, zip, "test", true); err != nil {
+	if _, _, err := bundle.ExportZip(s.Root, zip, "test", bundle.ZipOptions{WithEnv: true}); err != nil {
 		t.Fatal(err)
 	}
 	into := filepath.Join(t.TempDir(), "there")
