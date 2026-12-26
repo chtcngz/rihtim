@@ -18,7 +18,7 @@ const (
 
 // Closing takes back what Opening gives.
 func Closing() map[string]*string {
-	return map[string]*string{ExposeKey: nil, PortKey: nil, HealthKey: nil}
+	return map[string]*string{ExposeKey: nil, PortKey: nil, HealthKey: nil, ShowKey: nil, PostKey: nil, RegexKey: nil}
 }
 
 // Endpoints Rıhtım opens: what its screens read. The values in env and configprops stay hidden

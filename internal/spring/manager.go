@@ -46,6 +46,8 @@ type service struct {
 	at         endpoint
 	user, pass string
 	changes    []Change
+	given      []SettingChange
+	cloud      bool // Spring Cloud is among its loggers
 }
 
 // service is what is remembered of one, and a context that ends with Close too.
@@ -118,7 +120,7 @@ func (s *service) look(ctx context.Context, t Target, way func() Way) (View, err
 	defer cancel()
 	if s.id != t.ID { // another container: it started with its own levels
 		s.leave()
-		s.id, s.changes = t.ID, nil
+		s.id, s.changes, s.given = t.ID, nil, nil
 	}
 	if s.at != (endpoint{}) {
 		if list, err := s.client.loggers(ctx, s.at); err == nil {
@@ -156,8 +158,10 @@ func (s *service) look(ctx context.Context, t Target, way func() Way) (View, err
 
 func (s *service) view(list []Logger) View {
 	now := map[string]string{}
+	s.cloud = false
 	for _, l := range list {
 		now[l.Name] = l.Configured
+		s.cloud = s.cloud || l.Name == "org.springframework.cloud.context"
 	}
 	// A program that started again in the meantime, or was told otherwise elsewhere, no longer has it.
 	s.changes = slices.DeleteFunc(s.changes, func(c Change) bool { return now[c.Name] != c.Level })

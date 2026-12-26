@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,6 +156,116 @@ func (a *App) SpringOverview(root, name string) (spring.Overview, error) {
 		return o, err
 	}
 	return o, a.labStill(root)
+}
+
+// SpringSettings are the service's settings, and what may be done with them.
+type SpringSettings struct {
+	spring.Settings
+	Saved    []SpringSaved `json:"saved"`
+	CanSave  bool          `json:"canSave"`
+	CanAllow bool          `json:"canAllow"` // its Actuator has a port nobody else is led to
+}
+
+// SpringSaved is a setting kept for the service: it starts with it.
+type SpringSaved struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"`
+}
+
+// SpringSettings reads the service's settings and those saved for it.
+func (a *App) SpringSettings(root, name string) (SpringSettings, error) {
+	s, err := a.springService(a.ctx, root, name)
+	if err != nil {
+		return SpringSettings{}, err
+	}
+	v, err := a.spring.Settings(a.ctx, springKey(root, s.service.Name))
+	if err != nil {
+		return SpringSettings{}, err
+	}
+	return s.settings(v)
+}
+
+func (s springService) settings(v spring.Settings) (SpringSettings, error) {
+	out := SpringSettings{Settings: v, Saved: []SpringSaved{}}
+	out.CanAllow = s.Where == "container" && springApart(s.container.Env, s.service.ContainerPorts())
+	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
+	out.CanSave = s.Where == "container" && (own || s.container.Env[spring.JSONKey] == "")
+	saved, err := spring.Saved(kept)
+	if err != nil {
+		out.CanSave = false
+	}
+	for _, k := range slices.Sorted(maps.Keys(saved)) {
+		x := SpringSaved{Key: k, Value: saved[k], Secret: spring.Secretive(k, saved[k])}
+		if x.Secret {
+			x.Value = ""
+		}
+		out.Saved = append(out.Saved, x)
+	}
+	return out, nil
+}
+
+// springApart: the Actuator has a port of its own, which the workspace leads nobody to.
+func springApart(env map[string]string, ports []int) bool {
+	port, err := strconv.Atoi(strings.TrimSpace(env[spring.PortKey]))
+	return err == nil && port > 0 && env[spring.PortKey] != env["SERVER_PORT"] && !slices.Contains(ports, port)
+}
+
+// SpringSecret is the value of a setting shown only when asked for.
+func (a *App) SpringSecret(root, name, key string) (string, error) {
+	if err := a.labStill(root); err != nil {
+		return "", err
+	}
+	return a.spring.Secret(a.ctx, springKey(root, name), key)
+}
+
+// SpringSetting gives the running service a value for a setting, or gives it back the one it had.
+func (a *App) SpringSetting(root, name, key, value string, undo bool) (SpringSettings, error) {
+	s, err := a.springService(a.ctx, root, name)
+	if err != nil {
+		return SpringSettings{}, err
+	}
+	v, err := a.spring.SetSetting(a.ctx, springKey(root, s.service.Name), key, value, undo)
+	if err != nil {
+		return SpringSettings{}, err
+	}
+	return s.settings(v)
+}
+
+// SpringSave keeps settings for the service (nil: no longer), which starts again with them.
+func (a *App) SpringSave(root, name string, values map[string]*string) (string, error) {
+	s, err := a.springService(a.ctx, root, name)
+	if err != nil {
+		return "", err
+	}
+	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
+	if !own && s.container.Env[spring.JSONKey] != "" {
+		return "", errors.New(i18n.F("%s sets %s itself: change the setting there", s.service.Name, spring.JSONKey))
+	}
+	text, err := spring.Save(kept, values)
+	if err != nil {
+		return "", err
+	}
+	return a.SetEnv(s.service.Name, map[string]*string{spring.JSONKey: text})
+}
+
+// SpringAllow lets Rıhtım read the values of the service's settings ("values"), or change the
+// application's own while it runs ("live"), or takes that back.
+func (a *App) SpringAllow(root, name, what string, on bool) (string, error) {
+	s, err := a.springService(a.ctx, root, name)
+	if err != nil {
+		return "", err
+	}
+	if on && !springApart(s.container.Env, s.service.ContainerPorts()) {
+		return "", errors.New(i18n.T("Its Actuator shares the service's port, which others may reach"))
+	}
+	switch what {
+	case "values":
+		return a.SetEnv(s.service.Name, spring.Showing(on))
+	case "live":
+		return a.SetEnv(s.service.Name, spring.Changing(on, s.container.Env))
+	}
+	return "", errors.New("nothing to allow: " + what)
 }
 
 // SpringLevel gives a logger a level, until the service starts again; "" gives it back what it had.

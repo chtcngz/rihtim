@@ -4,14 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
 // Overview is how a service does now. What it does not tell is left out: a nil number, no rows.
@@ -69,15 +66,11 @@ const mostAddresses = 100
 
 // Overview reads how the service does.
 func (m *Manager) Overview(ctx context.Context, key string) (Overview, error) {
-	s, ctx, done := m.service(ctx, key)
+	s, ctx, done, err := m.known(ctx, key)
 	defer done()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.client == nil || s.at == (endpoint{}) {
-		return Overview{}, errors.New(i18n.T("The service is not read yet"))
+	if err != nil {
+		return Overview{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	return s.client.overview(ctx, s.at)
 }
 
