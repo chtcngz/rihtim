@@ -97,6 +97,9 @@ type Chromium struct {
 	focusTimer uintptr
 	focusTries int
 
+	// When the page was loaded again because its process ended
+	revives []time.Time
+
 	shuttingDown bool
 
 	// Resize debouncing
@@ -580,7 +583,37 @@ func (e *Chromium) ProcessFailed(sender *ICoreWebView2, args *ICoreWebView2Proce
 	if e.ProcessFailedCallback != nil {
 		e.ProcessFailedCallback(sender, args)
 	}
+	if kind, err := args.GetProcessFailedKind(); err == nil && kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+		e.reviveAt(time.Now())
+	}
 	return 0
+}
+
+// How often a page whose process ends is loaded again: one that ends at once each time is left to the
+// browser's error page.
+const (
+	revivesMax  = 3
+	revivesSpan = time.Minute
+)
+
+// reviveAt loads the page again once its render process ended: the browser puts an error page in its
+// place, which has none of the window's own buttons.
+func (e *Chromium) reviveAt(now time.Time) {
+	recent := e.revives[:0]
+	for _, t := range e.revives {
+		if now.Sub(t) < revivesSpan {
+			recent = append(recent, t)
+		}
+	}
+	e.revives = recent
+	if e.shuttingDown || e.webview == nil || len(recent) >= revivesMax {
+		return
+	}
+	e.revives = append(e.revives, now)
+	log.Println("[WebView2] the page's process ended: loading the page again")
+	if err := e.webview.Reload(); err != nil {
+		e.callFailed("Reload", err)
+	}
 }
 
 func (e *Chromium) NotifyParentWindowPositionChanged() error {

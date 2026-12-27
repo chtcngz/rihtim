@@ -518,18 +518,33 @@ document.addEventListener("click", (ev) => {
   if (d.xpImgsRefresh !== undefined) return xpLoadImages();
   if (d.xpCheck !== undefined) return xpCheckUpdates();
   if (d.xpRetry) {
-    const s = XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry);
-    if (s) closeExplorer(s.id);
-    if (s && s.type === "nats" && d.xpRetry.startsWith("external-")) return openNATSAddress();
-    const kafka = !!s && isKafka(s), typed = kafka ? kafkaDraft(d.xpRetry) : null;
-    if (kafka && d.xpRetry.startsWith("external-") && !typed) return configureKafka("");
-    return openExplorer(kafka ? kafkaDraftKey(d.xpRetry) : d.xpRetry, kafka, typed);
+    return xpReopen(XP.order.map((id) => XP.sessions[id]).find((t) => t.targetId === d.xpRetry), d.xpRetry);
   }
-  if (d.xpReload !== undefined) {
-    const f = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(XP.active)}"]`);
-    if (f) { f.remove(); paintExplorer(); } // the same address again would only be a jump inside the page
-  }
+  if (d.xpReload !== undefined) return xpReload(XP.active);
 }, true);
+
+// Opens a service's panel anew, in the place of its session s: with what was typed for its connection.
+function xpReopen(s, target) {
+  const kafka = !!s && isKafka(s), typed = kafka ? kafkaDraft(s.targetId) : null;
+  if (s) closeExplorer(s.id);
+  if (s && s.type === "nats" && target.startsWith("external-")) return openNATSAddress();
+  if (kafka && target.startsWith("external-") && !typed) return configureKafka("");
+  return openExplorer(kafka ? kafkaDraftKey(target) : target, kafka, typed);
+}
+
+// Loads a panel's page again. Its tool may be gone (its container removed, Docker started again): the
+// address leads nowhere then, and the panel is opened anew.
+async function xpReload(id) {
+  const s = XP.sessions[id];
+  if (!s || s.reloading) return;
+  s.reloading = true;
+  const alive = await api().ExplorerAlive(id).catch(() => true);
+  delete s.reloading;
+  if (XP.sessions[id] !== s) return; // closed meanwhile
+  if (!alive) return xpReopen(s, panelContainer(panelList().find((p) => p.id === id)) || s.targetId);
+  const f = document.querySelector(`#explorer iframe[data-xp-frame="${CSS.escape(id)}"]`);
+  if (f) { f.remove(); paintExplorer(); } // the same address again would only be a jump inside the page
+}
 
 // The login the panel asked for (a Kafka's): the session is opened again with it.
 document.addEventListener("submit", async (ev) => {

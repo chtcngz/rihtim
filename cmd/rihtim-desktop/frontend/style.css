@@ -414,12 +414,12 @@ body.sb-resizing, body.sb-resizing * { cursor: col-resize !important; user-selec
 /* search bar with embedded icon and Ctrl+K badge */
 .search-wrap { position: relative; margin: 12px 12px 2px; display: flex; align-items: center; }
 .search-wrap .search-ic { position: absolute; left: 9px; color: var(--faint); pointer-events: none; display: inline-flex; }
-#service-search { width: 100%; margin: 0; min-width: 0; padding-left: 29px; padding-right: 54px; height: 30px; }
+#service-search { width: 100%; margin: 0; min-width: 0; padding-left: 29px; padding-right: calc(12px + 46px * var(--fs)); height: calc(18px + 12px * var(--fs)); }
 .search-wrap .kbd-btn { position: absolute; right: 6px; }
 .services { flex: 1; overflow-y: auto; padding: 6px 8px 12px; }
 .group-title { font-size: calc(11px * var(--fs)); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); padding: 12px 8px 4px; }
 .profiles { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 6px; }
-.chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 2px 10px; font-size: calc(12px * var(--fs)); cursor: pointer; transition: border-color .12s, color .12s, background .12s; }
+.chip { white-space: nowrap; border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 2px 10px; font-size: calc(12px * var(--fs)); cursor: pointer; transition: border-color .12s, color .12s, background .12s; }
 .chip:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
 .chip.on { color: var(--green); border-color: rgba(61, 220, 132, .45); background: rgba(61, 220, 132, .08); }
 .chip:disabled { opacity: .5; cursor: default; }
@@ -457,6 +457,27 @@ body.sb-resizing, body.sb-resizing * { cursor: col-resize !important; user-selec
 .nav-kbd { margin-left: auto; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); background: var(--panel-2); color: var(--faint); font: 500 calc(10px * var(--fs))/1.3 var(--mono); white-space: nowrap; }
 .nav-item:hover .nav-kbd, .nav-item.selected .nav-kbd { border-color: var(--border-hi); color: var(--muted); }
 .nav-run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px rgba(61, 220, 132, .18); margin-left: 2px; flex: none; }
+/* In a low window the services come first: a warning takes one line (the rest is in its tooltip), the menu less room. */
+@media (max-height: 860px) {
+  .health { gap: 4px; padding-top: 4px; }
+  .health-item { align-items: center; }
+  .health .hi-main { align-items: center; padding: 3px 4px 3px 8px; }
+  .health .hi-icon { width: 15px; height: 15px; margin: 0; }
+  .health .hi-text > span { display: none; }
+  .health .hi-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .health .hi-actions { flex-direction: row; padding: 0 4px 0 0; }
+  .sidebar-footer { padding: 3px 8px 5px; gap: 0; }
+  .nav-sec { padding: 3px 8px 1px; }
+  .nav-sec.spaced { margin-top: 3px; padding-top: 4px; }
+  .nav-item { padding: 3px 8px; }
+  .foot-row { margin-top: 2px; padding-top: 2px; }
+  .look-btn { height: 22px; }
+}
+@media (max-height: 740px) {
+  .nav-sec { display: none; }
+  .nav-sec.spaced { display: block; height: 0; padding: 0; overflow: hidden; }
+  .nav-item { padding: 2px 8px; }
+}
 .app-version { font-size: calc(10.5px * var(--fs)); color: var(--faint); padding: 0 8px 2px; user-select: text; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; padding-top: 5px; border-top: 1px solid rgba(var(--ink), .05); }
 .look-btn { flex: none; width: 26px; height: 26px; margin-right: 2px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; font-size: calc(13px * var(--fs)); line-height: 1; display: inline-flex; align-items: center; justify-content: center; transition: background .12s, color .12s, border-color .12s; }
@@ -688,6 +709,8 @@ pre.output { margin: 0; color: var(--pre-text); padding: 12px 14px; background: 
 .task:hover { background: var(--panel-2); }
 .task.selected { background: var(--raised); }
 .task .t { display: flex; gap: 8px; align-items: center; }
+.task .where { color: var(--faint); font-size: calc(11px * var(--fs)); margin-left: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-where { flex: 0 1 auto; min-width: 0; max-width: 40%; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: calc(11px * var(--fs)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task .when { color: var(--faint); font-size: calc(11px * var(--fs)); margin-left: 22px; }
 /* The live task (livetask.js). */
 .lt { display:flex; flex-direction:column; min-height:0; min-width:0; }
@@ -1023,8 +1046,13 @@ table.dk-table td.im-name .cname { max-width: 100%; }
 /* The containers' Image column takes the width left over, and only then ends in "…". */
 table.dk-table th.ct-image, table.dk-table td.ct-image { width: 100%; max-width: 0; }
 table.dk-table td.ct-image .clip { display: block; max-width: 100%; }
-/* In a narrow window the other columns give way too: what was left for the image was a few letters. */
-@media (max-width: 1120px) {
+/* The other columns give way to the image in all but a wide window: what was left for it was a few letters. */
+@media (min-width: 1281px) and (max-width: 1500px) {
+  table.dk-table :is(th, td).ct-image { min-width: 180px; }
+  table.dk-table tr.ct-row :is(.dom-link, .st-badge ~ .sub) { max-width: 140px; }
+  table.dk-table tr.ct-row :is(.cname, .cname + .sub) { max-width: 165px; }
+}
+@media (max-width: 1280px) {
   table.dk-table :is(th, td).ct-image { min-width: 146px; }
   table.dk-table:has(.ct-image) :is(th, td) { padding-inline: 5px; }
   table.dk-table tr.ct-row :is(.cname, .sub, .dom-link) { max-width: 88px; }
@@ -1557,6 +1585,9 @@ table.sw-env td.state { width: auto; max-width: 260px; overflow: hidden; text-ov
 .jobbar-more { color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
 .jobbar.done .ok { color: var(--green); }
 body.has-jobbar .toasts { bottom: 56px; }
+/* Above the live task's last row, whose link a toast would lie on. */
+body:has(#live-task .lt-ft) .toasts { bottom: calc(40px + 22px * var(--fs)); }
+body.has-jobbar:has(#live-task .lt-ft) .toasts { bottom: calc(80px + 22px * var(--fs)); }
 /* A container's details: what it runs, its logs, env, mounts, ports and networks. */
 .modal.dk-modal.dk-detail { width: 1100px; height: 82vh; }
 .modal-back:has(.dk-detail) { padding-top: 6vh; }

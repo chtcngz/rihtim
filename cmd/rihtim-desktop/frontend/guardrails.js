@@ -113,7 +113,7 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-img" ${ap.pruneDanglingImages !== false ? "checked" : ""}> <span>${__("Prune dangling images")}</span></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-bc" ${ap.pruneBuildCache !== false ? "checked" : ""}> <span>${__("Prune build cache")}</span></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ap-dry" ${ap.dryRun ? "checked" : ""}> <span>${__("Dry run only (log without deleting)")}</span></label></div>
-      ${ran.lastRun ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last check: {0}", esc(ago(ran.lastRun)))}${ran.lastFreedBytes ? ` ${__("· freed")} <b>${bytes(ran.lastFreedBytes)}</b>` : ""}${ran.lastError ? ` · <span class="bad-text">${esc(ran.lastError)}</span>` : ""}</div>` : ""}
+      ${ago(ran.lastRun) ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last check: {0}", esc(ago(ran.lastRun)))}${ran.lastFreedBytes ? ` ${__("· freed")} <b>${bytes(ran.lastFreedBytes)}</b>` : ""}${ran.lastError ? ` · <span class="bad-text">${esc(ran.lastError)}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px">
         <button class="btn" data-gr-prune-now ${GR.pruning ? "disabled" : ""}>${GR.pruning ? `<span class="spinner"></span>${__("Checking…")}` : `${IC.play}${__("Run prune check now")}`}</button>
       </div>
@@ -133,7 +133,7 @@ function guardrailsHTML() {
       <div class="ds-field"><label class="ds-row"><span>${__("Services")}</span><input type="text" class="ds-text" id="gr-ca-services" value="${esc((ca.services || []).join(", "))}" placeholder="${__("postgres, kafka")}" spellcheck="false"></label></div>
       <div class="ds-field"><label class="check"><input type="checkbox" id="gr-ca-all" ${ca.notifyAll ? "checked" : ""}> <span>${__("Alert on all containers (ignore group/service filter)")}</span></label></div>
       <div class="ds-field"><label class="ds-row"><span>${__("Cooldown")}</span><input type="number" min="5" step="5" class="ds-num" id="gr-ca-cool" value="${esc(ca.cooldownSeconds ?? 60)}"><span class="dim small">${__("seconds per container")}</span></label></div>
-      ${sent.lastSent ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last alert: {0}", esc(ago(sent.lastSent)))}${sent.lastError ? ` · <span class="bad-text">${esc(sent.lastError)}</span>` : __(" · delivered")}</div>` : ""}
+      ${ago(sent.lastSent) ? `<div class="small dim ds-help" style="margin-left:0;margin-top:8px">${__("Last alert: {0}", esc(ago(sent.lastSent)))}${sent.lastError ? ` · <span class="bad-text">${esc(sent.lastError)}</span>` : __(" · delivered")}</div>` : ""}
       <div class="row" style="margin-top:12px">
         <button class="btn" data-gr-test-wh ${GR.testing ? "disabled" : ""}>${GR.testing ? `<span class="spinner"></span>${__("Sending…")}` : __("Send test webhook")}</button>
       </div>

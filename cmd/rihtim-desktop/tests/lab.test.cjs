@@ -96,10 +96,29 @@ test("a response is indented without changing a digit of it", () => {
   assert.deepEqual(JSON.parse(ctx.labPretty(big)), JSON.parse(big));
 });
 
-test("what changes data asks each time, a read only the first", () => {
-  assert.equal(ctx.labAsks("GET", false), true);
-  assert.equal(ctx.labAsks("GET", true), false);
-  for (const m of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(ctx.labAsks(m, true), true);
+test("what changes data asks once for each method, a read only where the port may be another program's", () => {
+  const none = new Set(), some = new Set(["GET"]);
+  assert.equal(ctx.labAsks("GET", none, false), true);
+  assert.equal(ctx.labAsks("GET", none, true), false);
+  assert.equal(ctx.labAsks("GET", some, false), false);
+  for (const m of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(ctx.labAsks(m, some, true), true);
+    assert.equal(ctx.labAsks(m, new Set([m]), false), false);
+  }
+});
+
+test("the port is the service's own while its container runs and publishes it", () => {
+  const c = { id: "abc", state: "running", ports: [{ public: 8080, private: 80, protocol: "tcp" }] };
+  let where = "docker";
+  ctx.svc = (name) => (name === "api" ? { name, where } : undefined);
+  ctx.dockerContainerOf = () => c;
+  assert.equal(ctx.labOwnPort("api", 8080), true);
+  assert.equal(ctx.labOwnPort("api", 9090), false);
+  assert.equal(ctx.labOwnPort("gone", 8080), false);
+  c.state = "exited";
+  assert.equal(ctx.labOwnPort("api", 8080), false);
+  c.state = "running"; where = "host"; // in the IDE: another program
+  assert.equal(ctx.labOwnPort("api", 8080), false);
 });
 
 test("a request being written survives a look at another screen, not another workspace", async () => {

@@ -192,7 +192,15 @@ test("a new gateway is reported as a possible gap", async () => {
   const ui = await openStudio(async () => answers.shift());
   assert.ok(!ui.fields["[data-warning]"].textContent);
   await ui.tick();
-  assert.equal(ui.fields["[data-warning]"].textContent, "History may have gaps");
+  assert.equal(ui.fields["[data-warning]"].textContent, "The gateway was started again: requests from just before are not listed.");
+});
+
+test("a list that starts in the middle says so, and later on what was missed", async () => {
+  const answers = ["1", "2"].map((c) => ({Requests: [request("/" + c)], Skipped: 0, Cursor: c, Gateway: "g", Limited: true}));
+  const ui = await openStudio(async () => answers.shift());
+  assert.equal(ui.fields["[data-warning]"].textContent, "The list starts with the newest requests; older ones are not listed.");
+  await ui.tick();
+  assert.match(ui.fields["[data-warning]"].textContent, /^Requests came faster than they are read/);
 });
 
 test("closing the details goes on reading, unless reading was paused before", async () => {

@@ -1338,14 +1338,18 @@ func (a *App) SaveEnvFile(path, content string, root string) error {
 	return fmt.Errorf("%s is not an env file of a service", path)
 }
 
-// CheckConfig validates rihtim.yaml and .env as given, without saving them.
-func (a *App) CheckConfig(rihtim, env string) error {
+// CheckConfig validates rihtim.yaml and .env as given, without saving them. What it returns loads but
+// is left aside (the settings of a service the project does not have).
+func (a *App) CheckConfig(rihtim, env string) ([]string, error) {
 	s, err := a.current()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = parseConfig(s.Root, rihtim, env)
-	return err
+	c, err := parseConfig(s.Root, rihtim, env)
+	if err != nil {
+		return nil, err
+	}
+	return c.Warnings, nil
 }
 
 // SaveConfig saves rihtim.yaml and .env once they are valid together. The stack takes them on the

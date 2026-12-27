@@ -75,7 +75,7 @@ test("requests and answers of the Traefik tools and the API explorer are trees, 
   const page = `<!DOCTYPE html><html data-theme="dark"><meta charset="utf-8"><style>${read("json-view.css")}${read("style.css")}</style><body><script>
     const body='{"id":9007199254740993,"o":{"a":[1]}}', sent=[];
     const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;"), __=(s,...a)=>s.replace(/\\{(\\d)\\}/g,(m,i)=>a[i]);
-    const studioHistoryKey=()=>"k", askConfirm=async()=>true, state={workspace:{gatewayUrl:"http://localhost/"}};
+    const studioHistoryKey=()=>"k", askConfirm=async()=>true, svc=()=>null, state={workspace:{gatewayUrl:"http://localhost/"}};
     const codeEditor=({text=""})=>"<div class='code-editor'><textarea>"+esc(text)+"</textarea></div>", codeRefresh=()=>{};
     const api=()=>({
       StudioManagement:async()=>({Store:{Current:{Rules:[{Mode:"inspect"}]}}}),

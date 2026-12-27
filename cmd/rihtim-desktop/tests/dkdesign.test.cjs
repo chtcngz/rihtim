@@ -81,3 +81,26 @@ test("counts follow the language: no English plural in Turkish", () => {
   const { ctx } = screen("tr", { objects: { images: [image], volumes: [] } });
   assert.match(ctx.imagesHTML(), /2 konteyner</);
 });
+
+test("no network says so, and a filter that hides them says that", () => {
+  const { ctx } = screen("en", { networks: [] });
+  assert.match(ctx.networksHTML(), /No networks\./);
+  vm.runInContext("dkFilter = () => 'x'", ctx);
+  assert.match(ctx.networksHTML(), /No network matches\./);
+  assert.ok(!ctx.networksHTML().includes("<table"));
+});
+
+test("Settings: this computer's engine reached by its address is not a remote environment", () => {
+  const settings = read("settings.js"), fn = (n) => settings.slice(settings.indexOf(`function ${n}(`), settings.indexOf("\n}\n", settings.indexOf(`function ${n}(`)) + 3);
+  const html = (local) => {
+    const ctx = vm.createContext({ __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: String, ds: { data: null, edit: {} }, dk: { local }, dsIsRemote: () => true, domainsHTML: () => "[names]",
+      registriesHTML: () => "[registries]", guardrailsHTML: () => "[guardrails]", CTX: { active: { name: "WSL", host: "tcp://127.0.0.1:2375", environment: "dev" } }, envBadgeClass: () => "", envBadgeLabel: () => "", IC: {} });
+    vm.runInContext(fn("settingsHTML") + fn("settingsToolbarHTML"), ctx);
+    assert.match(ctx.settingsToolbarHTML(), /WSL/); // the toolbar is drawn for both
+    return ctx.settingsHTML();
+  };
+  assert.match(html(true), /this computer's engine by its address/);
+  assert.ok(!/remote environment/.test(html(true)));
+  assert.match(html(true), /\[names\]\[registries\]\[guardrails\]/);
+  assert.match(html(false), /remote environment <b>WSL/);
+});

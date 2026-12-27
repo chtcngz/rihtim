@@ -79,7 +79,7 @@ func (a *App) freshDomains(ctx context.Context) []docker.Domain {
 	if err != nil {
 		return snap.Domains
 	}
-	return docker.DomainTable(cs, snap.HostAddress, snap.DomainsDirect)
+	return docker.DomainTable(cs, snap.HostAddress, snap.Local, snap.DomainsDirect)
 }
 
 func (d *domainServer) closeLocked() {

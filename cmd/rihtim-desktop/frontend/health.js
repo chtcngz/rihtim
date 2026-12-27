@@ -87,7 +87,8 @@ function paintHealth() {
   if (el) {
     el.classList.toggle("hidden", !list.length);
     el.innerHTML = list.map((w) => `<div class="health-item ${w.level}">
-        <button class="hi-main" data-health="${w.go}" title="${__("Open {0}", w.go === "computer" ? __("This computer") : __("Docker's overview"))}">
+        <button class="hi-main" data-health="${w.go}" title="${esc(w.title)}: ${esc(w.body)}
+${__("Open {0}", w.go === "computer" ? __("This computer") : __("Docker's overview"))}">
           <span class="hi-icon">${w.level === "bad" ? "!" : "◔"}</span>
           <span class="hi-text"><b>${esc(w.title)}</b><span>${esc(w.body)}</span></span>
         </button>

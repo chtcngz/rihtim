@@ -450,6 +450,21 @@ func TestProxyFramingCookiesAndWebSocket(t *testing.T) {
 	}
 }
 
+// A tool's container removed behind Rıhtım's back: the session is told dead, and the panel opens anew.
+func TestAlive(t *testing.T) {
+	m, eng := newTestManager(t)
+	s := openReady(t, m)
+	if !m.Alive(t.Context(), s.ID) {
+		t.Fatal("an open session's tool does not run")
+	}
+	eng.mu.Lock()
+	clear(eng.running)
+	eng.mu.Unlock()
+	if m.Alive(t.Context(), s.ID) || m.Alive(t.Context(), "nobody") {
+		t.Error("a tool that is gone runs")
+	}
+}
+
 func TestStripBase(t *testing.T) {
 	cases := map[[2]string]string{
 		{"/api/explorer-proxy/a.b/api/query", "/api/explorer-proxy/a.b"}:   "/api/query",

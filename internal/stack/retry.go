@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 )
 
 // Docker Desktop drops the engine's connection while it restarts its VM (after a file share is
@@ -43,6 +44,51 @@ var mountDenied = []string{
 	"filesharing",
 	"drive has not been shared",
 }
+
+// buildSpokePlainly tells whether docker compose's build step spoke plain HTTP to an engine that takes
+// TLS alone (one at tcp://…:2376): the rest of compose reaches it, and the same build may pass when it
+// is run again.
+func buildSpokePlainly(output string) bool {
+	return strings.Contains(strings.ToLower(output), "client sent an http request to an https server")
+}
+
+// buildxOld tells whether compose refused to build because buildx is older than what it asks for.
+func buildxOld(output string) bool {
+	return strings.Contains(strings.ToLower(output), "requires buildx")
+}
+
+// buildError adds to a failed build what can be done about it, where it is not the project's fault.
+func buildError(err error, output string) error {
+	switch {
+	case buildSpokePlainly(output):
+		return errors.Join(err, errBuildPlain)
+	case buildxOld(output):
+		return errors.Join(err, errors.New(docker.BuildxHowTo()))
+	}
+	return err
+}
+
+// building runs a compose build, once more where its first try spoke plainly to the engine.
+func building(ctx context.Context, out io.Writer, run func(out io.Writer) error) error {
+	for attempt := 1; ; attempt++ {
+		tail := &tailWriter{out: out, max: 16 << 10}
+		err := run(tail)
+		if err == nil {
+			return nil
+		}
+		text := tail.String() + "\n" + err.Error()
+		if attempt == 1 && ctx.Err() == nil && buildSpokePlainly(text) {
+			fmt.Fprintln(out, buildAgain)
+			continue
+		}
+		return buildError(err, text)
+	}
+}
+
+const buildAgain = "\nThe build step spoke to Docker without encryption: trying once more."
+
+var errBuildPlain = errors.New("this is not the project's fault: Docker's address takes only encrypted connections (TLS), and docker compose's build step spoke to it without. " +
+	"Try again; if it stays, update docker compose and docker buildx, or build the image with docker build")
 
 // ConnectionLost tells whether docker's output says the engine's connection broke.
 func ConnectionLost(output string) bool {
@@ -154,7 +200,12 @@ func (s *Stack) composeRetrying(ctx context.Context, c *config.Config, out io.Wr
 		if MountDenied(text) {
 			return mountError(c, err)
 		}
+		if ctx.Err() == nil && attempt == 1 && buildSpokePlainly(text) {
+			fmt.Fprintln(out, buildAgain)
+			continue
+		}
 		if ctx.Err() != nil || !ConnectionLost(text) || attempt == composeAttempts {
+			err = buildError(err, text)
 			break
 		}
 		fmt.Fprintf(out, "\nDocker's connection broke (attempt %d of %d).\n", attempt, composeAttempts)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,10 +68,26 @@ func BuildHistory(ctx context.Context, builder string) ([]Build, error) {
 	return parseBuilds(out)
 }
 
+// How buildx, Docker's build tool, is brought up to date.
+const (
+	buildxDesktop = "to update docker buildx, update Docker Desktop, which brings it; without Docker Desktop, " +
+		"download it from github.com/docker/buildx/releases and put it into the .docker/cli-plugins folder of your user folder as docker-buildx.exe (docker-buildx on macOS)"
+	buildxLinux = "to update docker buildx, update the package docker-buildx-plugin (sudo apt install docker-buildx-plugin), " +
+		"or download it from github.com/docker/buildx/releases to ~/.docker/cli-plugins/docker-buildx"
+)
+
+// BuildxHowTo says how to get a newer buildx on this computer.
+func BuildxHowTo() string {
+	if runtime.GOOS == "linux" {
+		return buildxLinux
+	}
+	return buildxDesktop
+}
+
 // buildxProblem says what is missing where buildx is too old to have a history.
 func buildxProblem(err error) error {
 	if msg := err.Error(); strings.Contains(msg, "unknown command") || strings.Contains(msg, "is not a docker command") || strings.Contains(msg, "unknown flag") {
-		return errors.New("the build history needs docker buildx 0.20 or newer")
+		return errors.Join(errors.New("the build history needs docker buildx 0.20 or newer"), errors.New(BuildxHowTo()))
 	}
 	return err
 }

@@ -33,7 +33,7 @@ go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-
 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -o bin/rihtim-desktop ./cmd/rihtim-desktop  # macOS
 ```
 
-For Windows icons/manifest, run `go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc` inside `cmd/rihtim-desktop`.
+For Windows icons/manifest, run `go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc` inside `cmd/rihtim-desktop` and inside `cmd/rihtim` (the `rihtim` command). A release adds its own version with `--file-version` and `--product-version`.
 
 The app icon (the title bar's anchor) is drawn by [`cmd/rihtim-desktop/icons/make.py`](cmd/rihtim-desktop/icons/make.py): it writes the SVG sources, `winres/icon.ico` (Windows), `winres/icon.png` (Linux window), `winres/icon-tray.png` (the tray, painted in the state's color), `icons/icon.icns` (macOS) and `icons/png/` (Linux sizes). On macOS the release puts the desktop app in `Rihtim.app` with that icon.
 

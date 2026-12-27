@@ -66,3 +66,19 @@ func TestReleaseHasInstallerAndPortable(t *testing.T) {
 		}
 	}
 }
+
+// Windows shows a file's version in its properties: both programs get the release's number, and the
+// build stops where they do not have it.
+func TestReleaseFilesTellTheirVersion(t *testing.T) {
+	workflow := readText(t, "../../.github/workflows/build.yml")
+	for _, want := range []string{"for app in rihtim rihtim-desktop", "--file-version \"$number\" --product-version \"$number\"", "$info.FileVersion -ne $version"} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("build.yml lacks %s", want)
+		}
+	}
+	for _, app := range []string{"rihtim", "rihtim-desktop"} {
+		if !strings.Contains(readText(t, "../"+app+"/winres/winres.json"), `"RT_VERSION"`) {
+			t.Errorf("%s has no version resource", app)
+		}
+	}
+}

@@ -881,7 +881,7 @@ func scenarioProxy(mgr *docker.ContextManager, r *relay) {
 		if err != nil {
 			return snap.Domains
 		}
-		return docker.DomainTable(cs, snap.HostAddress, snap.DomainsDirect)
+		return docker.DomainTable(cs, snap.HostAddress, snap.Local, snap.DomainsDirect)
 	}
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(l) }()

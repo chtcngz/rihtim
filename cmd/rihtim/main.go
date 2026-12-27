@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -111,6 +112,14 @@ rihtim.yaml: -C (a folder or a listed workspace's name), else RIHTIM_HOME, else 
 directory or a parent, else the program's own.
 `
 
+// The commands of a workspace. Any other word is a mistake wherever it is typed, so it is told before a
+// workspace is looked for.
+var workspaceCommands = []string{
+	"check", "generate", "up", "watch", "down", "reset", "status", "start", "stop", "restart", "recreate", "replace-realm",
+	"update", "build", "ref", "branches", "enable", "disable", "profiles", "profile", "logs", "env", "local", "docker",
+	"export", "files", "yaml", "traefik", "trace",
+}
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "rihtim:", err)
@@ -122,6 +131,7 @@ func run(args []string) error {
 	global := flag.NewFlagSet("rihtim", flag.ContinueOnError)
 	global.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	dir := global.String("C", "", "the workspace: the directory with rihtim.yaml")
+	showVersion := global.Bool("version", false, "print the version")
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -129,6 +139,9 @@ func run(args []string) error {
 		return err
 	}
 	args = global.Args()
+	if *showVersion {
+		args = []string{"version"}
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Print(usage)
 		return nil
@@ -151,6 +164,9 @@ func run(args []string) error {
 			return err
 		}
 		return migrateCmd(root, args)
+	}
+	if !slices.Contains(workspaceCommands, cmd) {
+		return fmt.Errorf("unknown command %q (rihtim help)", cmd)
 	}
 
 	root, err := workspace(*dir)
@@ -182,6 +198,9 @@ func run(args []string) error {
 			fmt.Printf(", gateway http://localhost:%d", c.Gateway.Port)
 		}
 		fmt.Println()
+		for _, w := range c.Warnings {
+			fmt.Println("warning:", w)
+		}
 		return nil
 	case "generate":
 		c, st, err := s.Load()
@@ -411,9 +430,8 @@ func run(args []string) error {
 			return printJSON(t)
 		}
 		return printTrace(t)
-	default:
-		return fmt.Errorf("unknown command %q (rihtim help)", cmd)
 	}
+	return fmt.Errorf("unknown command %q (rihtim help)", cmd)
 }
 
 func workspace(flagDir string) (string, error) {

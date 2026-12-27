@@ -17,7 +17,7 @@ function page({ disk = "a", content = "a", draft = "mine", answer = false } = {}
     document: { activeElement: null }, window: { addEventListener() {} }, console,
     $: (sel) => (sel === "#config-msg" ? msg : /save/.test(sel) ? button : null),
     askConfirm: async (title) => { asked.push(title); return answer; },
-    refreshWorkspace: async () => {},
+    refreshWorkspace: async () => {}, swDirty: () => false, swPortProblem: () => "", swSave: async () => {}, task: async (...a) => { saves.push(a.join(" ")); return true; },
     state: {
       view: "service", tab: "files", selected: "api", workspace: { root }, services: [],
       files: { root, service: "api", path: "/w/f.yml", content, draft, data: { mounts: [{ kind: "file", files: [{ path: "/w/f.yml", rel: "f.yml", text: true }] }] } },
@@ -34,10 +34,10 @@ function page({ disk = "a", content = "a", draft = "mine", answer = false } = {}
   });
   const fn = (from) => part(from, "\n}\n") + "\n}\n";
   vm.runInContext([
-    part("function anyConfigDirty", "function canLeave"), part("function configDirty", "async function configAction"), fn("async function configAction"),
+    part("function anyConfigDirty", "// Whether what shows may be left"), part("async function canLeave(", "function resetService"), part("function configDirty", "async function configAction"), fn("async function configAction"),
     fn("function allFiles"), part("const baseName =", "\n"), part("async function fileOp", "// --- a new file"),
     fn("async function loadYaml"), part("const yamlSection =", "\n"), fn("function yamlDirty"), fn("async function yamlAction"),
-    "Object.assign(globalThis, { fileOp, configAction, yamlAction }); globalThis.freshFile = typeof freshFile === 'function' ? freshFile : async () => {};",
+    "Object.assign(globalThis, { fileOp, configAction, yamlAction, canLeave, canLeaveFile }); globalThis.freshFile = typeof freshFile === 'function' ? freshFile : async () => {};",
   ].join("\n"), context);
   return { context, state: context.state, asked, saves, store, msg, button };
 }
@@ -99,4 +99,47 @@ test("a save's own change of the file, told before the save is over, is no error
   p.context.api = () => ({ ...api, SaveConfig: async (rihtim) => { p.saves.push(rihtim); p.state.config = null; } });
   await p.context.configAction("save");
   assert.deepEqual([p.saves, p.msg.innerHTML], [["mine"], ""]);
+});
+
+// --- leaving with something typed --------------------------------------------------------------------------
+
+const left = (p) => ({ file: p.store.file, rihtim: p.store.rihtim, own: p.store.own, yaml: p.store.yaml });
+
+test("leaving with Save saves everything typed, with Discard nothing, and Cancel stays", async () => {
+  const saved = page({ answer: "save" });
+  saved.state.env = { service: "api", edits: { A: "1" } };
+  assert.equal(await saved.context.canLeave(true), true);
+  assert.deepEqual(saved.asked, ["Save your changes?"]);
+  assert.deepEqual(left(saved), { file: "mine", rihtim: "mine", own: "mine", yaml: "mine" });
+  assert.ok(saved.saves.includes("SetEnv api [object Object]"));
+  assert.equal(saved.state.configTab, "rihtim", "the tab that was open stays");
+  for (const answer of [true, false]) {
+    const p = page({ answer });
+    assert.equal(await p.context.canLeave(true), answer);
+    assert.deepEqual(p.saves, []);
+  }
+});
+
+test("leaving a service leaves its workspace's configuration as it is typed", async () => {
+  const p = page({ answer: "save" });
+  assert.equal(await p.context.canLeave(false), true);
+  assert.deepEqual(left(p), { file: "mine", rihtim: "a", own: "a", yaml: "mine" });
+});
+
+test("what could not be saved is not left", async () => {
+  const p = page({ answer: "save" }), save = p.context.api;
+  p.context.api = () => ({ ...save(), SaveFile: async () => { throw Error("read-only"); } });
+  assert.equal(await p.context.canLeave(false), false);
+  assert.equal(p.state.files.draft, "mine");
+  assert.equal(await p.context.canLeaveFile(), false);
+});
+
+test("nothing typed, nothing asked; another file is opened once this one is saved", async () => {
+  const clean = page({ draft: "a" });
+  assert.equal(await clean.context.canLeave(true), true);
+  assert.equal(await clean.context.canLeaveFile(), true);
+  assert.deepEqual(clean.asked, []);
+  const p = page({ answer: "save" });
+  assert.equal(await p.context.canLeaveFile(), true);
+  assert.deepEqual(p.saves, ["mine"]);
 });

@@ -214,9 +214,15 @@ function labEnvView({ panel, find, run, live, target, svc, services }) {
 
 // --- the API explorer ----------------------------------------------------------------------------
 
-// What changes data asks each time; the first request to a target asks too, as a configured port may
-// belong to another program.
-function labAsks(method, known) { return !known || !LAB_READS.includes(method); }
+// The first request to a target asks, as a configured port may belong to another program, unless the
+// service's own container is what listens there (own). What changes data asks once for each method.
+function labAsks(method, sent, own) { return LAB_READS.includes(method) ? !own && !sent.size : !sent.has(method); }
+
+// Whether the service's container, not another program, answers on that port of this computer.
+function labOwnPort(name, port) {
+  const s = svc(name), c = s && s.where === "docker" && dockerContainerOf(s);
+  return !!c && c.state === "running" && (c.ports || []).some((p) => p.public === port && p.protocol === "tcp");
+}
 
 function labURL(port, r) { return (r.HTTPS ? "https" : "http") + "://127.0.0.1:" + port + r.Path; }
 
@@ -347,7 +353,7 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
   const form = labForm(panel);
   const hint = () => { ops.textContent = __("Find the endpoints, or write a path yourself."); };
   hint();
-  let known = false; // a request was allowed to this target
+  const sent = new Set(); // the methods allowed to this target
   port.onchange = () => {
     const value = port.value;
     draw(true);
@@ -355,7 +361,7 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
     next.value = value;
     next.focus();
   };
-  find("[data-https]").onchange = () => { known = false; hint(); search.value = ""; search.disabled = true; form.reset(); };
+  find("[data-https]").onchange = () => { sent.clear(); hint(); search.value = ""; search.disabled = true; form.reset(); };
   const respond = (title, text) => {
     find("[data-response]").hidden = false;
     find("[data-status]").innerHTML = title;
@@ -393,12 +399,14 @@ function labApiView({ panel, find, run, say, live, target, port, draw }) {
   const send = async () => {
     const dest = target(), req = read();
     if (!req) return;
-    if (labAsks(req.Method, known)) {
-      const text = req.Method + " " + labURL(dest.Port, req) + (known ? "" : "\n\n" + __("The port is the one in the settings; another program may be using it."));
+    const own = labOwnPort(dest.Service, dest.Port);
+    if (labAsks(req.Method, sent, own)) {
+      const text = req.Method + " " + labURL(dest.Port, req) + (own || sent.size ? "" : "\n\n" + __("The port is the one in the settings; another program may be using it."))
+        + (LAB_READS.includes(req.Method) ? "" : "\n\n" + __("It may change data. {0} is not asked about again here.", req.Method));
       const yes = await askConfirm(__("Send the request?"), text, { danger: !LAB_READS.includes(req.Method), ok: __("Send") });
       if (!yes || !live()) return;
     }
-    known = true;
+    sent.add(req.Method);
     run(async () => {
       form.clearResponse();
       const since = Date.now(), res = await api().LabCall(dest, req), took = Date.now() - since;

@@ -205,6 +205,9 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 			return withPatience(ctx, out, func(ctx context.Context, out io.Writer) error { return once(ctx, out, env) })
 		})
 	}
+	if len(args) > 0 && args[0] == "build" {
+		return building(ctx, out, func(out io.Writer) error { return once(ctx, out, nil) })
+	}
 	return once(ctx, out, nil)
 }
 

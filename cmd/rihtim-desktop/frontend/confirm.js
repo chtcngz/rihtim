@@ -6,6 +6,9 @@
 // opts.ok names the button that says yes (opts.no the other), opts.danger paints it red. Left out, both follow the
 // title's first word: "Remove …?" gets a red Remove button, "Turn X on?" a Yes button.
 //
+// opts.also is a third button, for a way out that is neither: {value, label}. It is the main one then (blue,
+// focused), and pressing it gives its value instead of true.
+//
 // Layout, as every dialog of the app: Cancel on the left, the action on the right (red when it
 // deletes or stops something).
 //
@@ -36,9 +39,11 @@ function askConfirm(title, message, opts = {}) {
       <div class="confirm-message selectable">${body}</div>
       <div class="row cf-actions"><button class="btn" data-cf="no">${esc(opts.no || __("Cancel"))}</button>
         <span class="spacer" style="flex:1"></span>
-        <button class="btn ${danger ? "danger-solid" : "primary"}" data-cf="yes">${esc(ok)}</button></div>
+        <button class="btn ${danger ? (opts.also ? "danger" : "danger-solid") : "primary"}" data-cf="yes">${esc(ok)}</button>
+        ${opts.also ? `<button class="btn primary" data-cf="also">${esc(opts.also.label)}</button>` : ""}</div>
     </div>`;
     const before = document.activeElement;
+    const answer = (b) => (b.dataset.cf === "also" ? opts.also.value : b.dataset.cf === "yes");
     const buttons = () => [...back.querySelectorAll("button")];
 
     const done = (v) => {
@@ -65,12 +70,13 @@ function askConfirm(title, message, opts = {}) {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
         const b = back.contains(document.activeElement) && document.activeElement.closest("[data-cf]");
-        return done(b ? b.dataset.cf === "yes" : false);
+        return done(b ? answer(b) : false);
       }
       if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
         ev.preventDefault();
         const bs = buttons();
-        bs[ev.key === "ArrowLeft" ? 0 : bs.length - 1].focus();
+        const i = Math.max(0, bs.indexOf(document.activeElement));
+        bs[Math.min(bs.length - 1, Math.max(0, i + (ev.key === "ArrowLeft" ? -1 : 1)))].focus();
       }
     };
 
@@ -80,7 +86,7 @@ function askConfirm(title, message, opts = {}) {
         if (type !== "click") return;
         if (ev.target === back) return done(false);
         const b = ev.target.closest("[data-cf]");
-        if (b) done(b.dataset.cf === "yes");
+        if (b) done(answer(b));
       });
     }
 
@@ -92,6 +98,6 @@ function askConfirm(title, message, opts = {}) {
     // Gone with its dialog, the question is a no: it must not keep the keyboard.
     if (host) host.addEventListener("close", () => done(false), { once: true });
     window.addEventListener("keydown", onKey, true);
-    back.querySelector(danger ? '[data-cf="no"]' : '[data-cf="yes"]').focus();
+    back.querySelector(opts.also ? '[data-cf="also"]' : danger ? '[data-cf="no"]' : '[data-cf="yes"]').focus();
   });
 }

@@ -227,7 +227,9 @@ function openTrafficStudio() {
       if (state.workspace?.root !== root || (CTX.active && CTX.active.id !== contextID)) return panel.close();
       tell(__("Live") + " · " + new Date().toLocaleTimeString() +
         (sample.Skipped ? " · " + __("{0} other log lines", sample.Skipped) : ""));
-      if (sample.Limited || (gateway && sample.Gateway !== gateway)) warning.textContent = __("History may have gaps");
+      if (gateway && sample.Gateway !== gateway) warning.textContent = __("The gateway was started again: requests from just before are not listed.");
+      else if (sample.Limited && cursor) warning.textContent = __("Requests came faster than they are read: some are not listed. There is nothing to do, new ones go on being added.");
+      else if (sample.Limited) warning.textContent = __("The list starts with the newest requests; older ones are not listed.");
       const next = studioMerge(rows, sample.Requests, 5000, cleared);
       if (cursor !== sample.Cursor || gateway !== sample.Gateway) cleared = [];
       cursor = sample.Cursor;

@@ -50,7 +50,7 @@ func TestBuildHistoryAndDetail(t *testing.T) {
 	if d, err = InspectBuild(ctx, "", "nolog"); err != nil || !strings.Contains(d.Log, "exit status 1") {
 		t.Errorf("no log: %q %v", d.Log, err)
 	}
-	if _, err := InspectBuild(ctx, "", "other"); err == nil || !strings.Contains(err.Error(), "buildx 0.20") {
+	if _, err := InspectBuild(ctx, "", "other"); err == nil || !strings.Contains(err.Error(), "buildx 0.20 or newer\nto update docker buildx") {
 		t.Errorf("an old buildx: %v", err)
 	}
 	if err := RemoveBuild(ctx, "b", "id1"); err != nil {

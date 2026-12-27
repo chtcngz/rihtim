@@ -133,6 +133,8 @@ func (c *Client) CLIEnv() []string {
 	if c.cfg.Type == ContextTCPTLS || c.cfg.TLSVerify {
 		if c.cfg.TLSVerify {
 			env = append(env, "DOCKER_TLS_VERIFY=1")
+		} else {
+			env[0] = "DOCKER_TLS=1" // the certificates' folder alone does not turn TLS on
 		}
 		if c.cfg.TLSCertPath != "" {
 			env = append(env, "DOCKER_CERT_PATH="+filepath.Dir(expandHome(c.cfg.TLSCertPath)))
@@ -880,6 +882,8 @@ type ContainerInspectSummary struct {
 	User         string            `json:"user"`
 	Privileged   bool              `json:"privileged"`
 	Ports        []Port            `json:"ports"`
+	// A server, not a job that runs once: it publishes a port, has a healthcheck, or listens and is kept running.
+	Serves bool `json:"serves"`
 }
 
 // ContainerInspectAPI inspects a container via GET /containers/{id}/json.
@@ -890,10 +894,17 @@ func (c *Client) ContainerInspectAPI(ctx context.Context, id string) (ContainerI
 		RestartCount int    `json:"RestartCount"`
 		LogPath      string `json:"LogPath"`
 		Config       struct {
-			User   string            `json:"User"`
-			Labels map[string]string `json:"Labels"`
+			User         string                     `json:"User"`
+			Labels       map[string]string          `json:"Labels"`
+			ExposedPorts map[string]json.RawMessage `json:"ExposedPorts"`
+			Healthcheck  *struct {
+				Test []string `json:"Test"`
+			} `json:"Healthcheck"`
 		} `json:"Config"`
 		HostConfig struct {
+			RestartPolicy struct {
+				Name string `json:"Name"`
+			} `json:"RestartPolicy"`
 			Privileged bool `json:"Privileged"`
 			LogConfig  struct {
 				Type   string            `json:"Type"`
@@ -939,7 +950,10 @@ func (c *Client) ContainerInspectAPI(ctx context.Context, id string) (ContainerI
 			}
 		}
 	}
+	hc := raw.Config.Healthcheck
 	return ContainerInspectSummary{
+		Serves: len(raw.HostConfig.PortBindings) > 0 || hc != nil && len(hc.Test) > 0 && hc.Test[0] != "NONE" ||
+			len(raw.Config.ExposedPorts) > 0 && (raw.HostConfig.RestartPolicy.Name == "always" || raw.HostConfig.RestartPolicy.Name == "unless-stopped"),
 		ID:           raw.ID,
 		Name:         strings.TrimPrefix(raw.Name, "/"),
 		Project:      raw.Config.Labels["com.docker.compose.project"],

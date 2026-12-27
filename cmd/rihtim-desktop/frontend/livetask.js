@@ -23,6 +23,7 @@ function liveNew(title) {
     builds: new Map(),   // service -> {name, k: wait | run | done | error, text, step, of, from, to, tail}
     steps: {},           // BuildKit's step number -> {name, text, exporting, tail}
     rows: new Map(),     // service -> {name, k: docker compose's last word, from, to, text}
+    watching: false,     // docker compose watches the source files
     ready: {},           // service -> ms it took to be ready, for the next time
   };
 }
@@ -78,6 +79,7 @@ function liveFeed(m, text, now, names) {
     if (!line.trim()) continue;
     m.lines++;
     let x;
+    if (/^\s*(?:\S\s+)?Watch enabled\b/.test(line)) m.watching = true;
     if ((x = LIVE_STEP.exec(line))) liveContainer(m, liveService(m, x[1], names), x[1], x[2], x[3], now);
     else if (line[0] === "#" && (x = LIVE_BUILD.exec(line))) liveBuildLine(m, x[1], x[2], now);
     else if ((x = LIVE_IMAGE.exec(line))) liveBuildImage(m, x[1], x[2], now);
@@ -317,10 +319,19 @@ function liveView(m, t, o) {
   }
 
   const v = { phases, tone: "", big: "", sub: "", pct: null, line: "", error: error && !cancelled ? error : "", acts: [], logsOf: "" };
+  // Everything is up, and docker compose waits for the files to change: nothing is left to count.
+  const watching = running && m.watching;
+  if (watching) for (const p of phases) p.k = "ok";
   const stuck = phases.find((p) => p.k !== "ok");
   v.frac = stuck ? Math.min(0.99, stuck.frac) : phases.length ? 1 : null; // of the bar, also when it is over
   const act = phases.find((p) => p.k === "act") || (running ? phases.find((p) => p.k === "wait") : null);
   const names = (l, max = 4) => l.slice(0, max).map(label).join(", ") + (l.length > max ? ` +${l.length - max}` : "");
+  if (watching) {
+    v.tone = "ok";
+    v.big = __("Watching the source files");
+    v.sub = __("What you save reaches the containers. Cancel ends the watching; the services go on running.");
+    return v;
+  }
   if (running) {
     v.big = __("Working…");
     if (act) {
@@ -386,6 +397,7 @@ function liveView(m, t, o) {
     return v;
   }
   v.tone = "ok";
+  if (phases.length) v.frac = 1; // also where images were here already
   v.big = t.title === "Start the stack" ? __("The stack is up") : __("Done");
   if (list.length && !liveStopping(m)) {
     const jobs = rows.filter((r) => r.k === "Exited").map((r) => r.name), slow = list.filter((r) => r.tone === "act").map((r) => r.service);
@@ -443,7 +455,7 @@ function liveHTML(t, v, m) {
   if (at) at.why = v.error;
   const sub = [v.sub, known ? v.error.split("\n")[0] : ""].filter(Boolean).join(" ");
   return `<div class="lt-sc">
-      <div class="lt-head"><h2 title="${esc(t.label || t.title)}">${esc(t.label || t.title)}</h2><span class="el">${isFinite(ms) ? liveTime(ms) : ""}</span><span class="spacer"></span>
+      <div class="lt-head"><h2 title="${esc(t.label || t.title)}">${esc(t.label || t.title)}</h2><span class="el">${isFinite(ms) ? liveTime(ms) : ""}</span>${t.root ? `<span class="lt-where" title="${esc(t.root)}">${esc(baseName(t.root.replace(/[\\/]+$/, "")))}</span>` : ""}<span class="spacer"></span>
         ${acts.map((a) => liveActHTML(a, v, (state.workspace || {}).gatewayUrl || "")).join("")}${t.running ? `<button class="btn danger" data-cancel="${esc(t.id)}">${__("Cancel")}</button>` : ""}</div>
       <div class="lt-now ${v.tone}"><div class="l1"><span class="big" title="${esc(v.big)}">${esc(v.big)}</span><span class="pct">${v.pct == null ? "" : LANG === "tr" ? "%" + v.pct : v.pct + "%"}</span></div>
         ${liveBar(v.frac || 0, v.frac == null ? "none" : v.tone)}
@@ -559,6 +571,12 @@ function livePaint() {
   liveCards();
 }
 
+// The workspace a task is of: tasks of the ones opened before stay in the list.
+function liveWhere(t) {
+  if (!t.root) return "";
+  return `<div class="where" title="${esc(t.root)}">${esc(__("Workspace: {0}", baseName(t.root.replace(/[\\/]+$/, ""))))}</div>`;
+}
+
 // The cards on the left: how far the running ones are, how the others ended.
 function liveCard(t) {
   const v = t.running ? liveViewOf(t) : null;
@@ -569,7 +587,7 @@ function liveCard(t) {
     : [ago(t.started), cancelled ? __("cancelled") : t.error ? liveWhy(t) : isFinite(ms) ? __("took {0}", liveTime(ms)) : ""];
   return `<button class="task ${t.id === state.selectedTask ? "selected" : ""}" data-task="${esc(t.id)}">
     <div class="t">${liveIcon(t.running ? "act" : cancelled ? "off" : t.error ? "bad" : "ok")}<span>${esc(t.label || t.title)}</span></div>
-    <div class="when">${esc(when.filter(Boolean).join(" · "))}</div>${v && v.pct != null ? liveBar(v.pct / 100, v.tone) : ""}</button>`;
+    <div class="when">${esc(when.filter(Boolean).join(" · "))}</div>${liveWhere(t)}${v && v.pct != null ? liveBar(v.pct / 100, v.tone) : ""}</button>`;
 }
 
 function liveCardsHTML() {

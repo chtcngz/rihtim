@@ -645,6 +645,24 @@ func waitReady(ctx context.Context, eng Engine, helper, u string, timeout time.D
 	}
 }
 
+// Alive tells whether a session's tool still answers: its container may have been removed or ended behind
+// Rıhtım's back, and its address is dead then for good.
+func (m *Manager) Alive(ctx context.Context, id string) bool {
+	m.mu.Lock()
+	s := m.sessions[id]
+	var helper string
+	var to *url.URL
+	if s != nil {
+		helper, to = s.helper, s.upstream
+	}
+	m.mu.Unlock()
+	if helper == "" || to == nil {
+		return false
+	}
+	d, err := s.eng.ContainerDetailsAPI(ctx, helper)
+	return err == nil && d.Running
+}
+
 // Close ends a session: its tool's container is stopped and removed, its place behind the proxy
 // gone.
 func (m *Manager) Close(id string) {
