@@ -1,0 +1,130 @@
+// Run with node --test cmd/rihtim-desktop/tests/frontend.test.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const vm = require("node:vm");
+
+const src = readFileSync(require.resolve("../frontend/frontend.js"), "utf8");
+function page(app = {}) {
+  const calls = [], timers = [];
+  let click;
+  const box = { innerHTML: "" };
+  const context = vm.createContext({
+    __: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
+    esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
+    state: { workspace: { root: "/w" }, view: "service", selected: "shop", tab: "frontend" },
+    LANG: "en", setTimeout: (fn, ms) => { timers.push(ms); return 1; }, clearTimeout() {}, toast: (t) => calls.push(`toast ${t}`),
+    document: { hidden: false, addEventListener: (_, fn) => { click = fn; } }, $: () => box, morphHTML: (el, html) => { el.innerHTML = html; }, loadingNote: () => "loading",
+    refreshService: () => calls.push("refresh"),
+    api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
+  });
+  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feHint, feText, feLook });", context);
+  return { ...context, calls, timers, box, press: (dataset) => click({ target: { closest: () => ({ dataset }) } }) };
+}
+const settle = () => new Promise((r) => setImmediate(r));
+const service = (id = "c1") => ({ name: "shop", where: "docker", container: { id, state: "running" } });
+const problem = (more) => ({ id: 1, kind: "code", text: "TypeError: x", method: "", url: "", status: 0, ms: 0, count: 1, first: "2026-01-01T10:00:00Z", last: "2026-01-01T10:00:05Z", page: "/shop/", places: [], stack: "", ...more });
+const place = (file, line, own = true) => ({ file, line, code: `code of ${line}`, own });
+const app = { page: true, framework: "Vue", why: "", url: "http://localhost/shop/" };
+const shown = (view, more) => ({ app, view: view && { on: true, pages: 1, noMap: false, problems: [], ...view }, error: "", starting: false, ...more });
+
+test("only a service with a page has the tab; asked again when its container changes", async () => {
+  const p = page({ FrontendApp: async () => app });
+  p.state.tab = "logs";
+  assert.equal(p.frontendTab({ name: "gateway", generated: true }), false);
+  assert.equal(p.frontendTab(service()), false);
+  await settle();
+  assert.equal(p.frontendTab(service()), true);
+  assert.deepEqual(p.calls, ["FrontendApp /w shop", "refresh"]);
+  assert.equal(p.frontendTab(service("c2")), true);
+  await settle();
+  assert.deepEqual(p.calls.slice(2, 4), ["FrontendRebuilt /w shop", "FrontendApp /w shop"]); // its scripts may be others
+  p.state.workspace.root = "/other";
+  assert.equal(p.frontendTab(service("c2")), false);
+});
+
+test("before it is turned on, or why it cannot be", () => {
+  const { feHTML } = page();
+  assert.equal(feHTML(shown(null)), "loading");
+  const off = feHTML(shown({ on: false }));
+  assert.match(off, /aria-checked="false" data-fe="start"/);
+  assert.match(off, /See what goes wrong in the page/);
+  assert.doesNotMatch(off, /data-open/);
+  for (const [why, words] of Object.entries({ stopped: /not running/, ide: /runs in your IDE/, gateway: /not Traefik/, route: /none of its routes/, "<new>": /&lt;new&gt;/ })) {
+    const html = feHTML(shown({ on: false }, { app: { ...app, why } }));
+    assert.match(html, words);
+    assert.doesNotMatch(html, /switch/);
+  }
+  // What was found stays readable when the service stops.
+  assert.match(feHTML(shown({ problems: [problem()] }, { app: { ...app, why: "stopped" } })), /TypeError: x/);
+});
+
+test("waiting for the page, no error yet, an error of Rıhtım's own", () => {
+  const { feHTML } = page();
+  assert.match(feHTML(shown({ pages: 0 })), /Waiting for the page.*reload it/);
+  assert.match(feHTML(shown({})), /No error so far/);
+  assert.match(feHTML(shown({}, { error: "<b>" })), /note error">&lt;b&gt;/);
+  assert.match(feHTML(shown({}, { starting: true })), /disabled.*Ending…/);
+  assert.match(feHTML(shown({ noMap: true })), /--sourcemap/);
+});
+
+test("a problem: once with its count, its lines, and nothing of the page taken as HTML", () => {
+  const { feHTML, FE } = page();
+  const list = [problem({ count: 5, text: "<img src=x onerror=1>", places: [place("src/a.js", 6), place("src/App.vue", 9), place("src/<c>.js", 1)] }), problem({ id: 2, kind: "http", method: "GET", url: "/api/orders/1", status: 404, ms: 12 }),
+    problem({ id: 3, kind: "http", method: "GET", url: "/api/x", status: 500 }), problem({ id: 4, kind: "load", text: "img", url: "/logo.png" })];
+  let html = feHTML(shown({ problems: list }));
+  assert.match(html, /4 problems <small>came 8 times/);
+  assert.match(html, /<b>5 times<\/b>/);
+  assert.match(html, /src\/a\.js:6.*src\/App\.vue:9/s);
+  assert.doesNotMatch(html, /<img|<c>|c&gt;\.js/); // the third line waits for "More"
+  assert.match(html, /fe-kind mild">404/);
+  assert.match(html, /fe-kind ">500/);
+  assert.match(html, /Did not load.*\/logo\.png/s);
+  assert.equal(html.match(/data-fe-more/g).length, 1);
+  FE.open[1] = true;
+  html = feHTML(shown({ problems: list }));
+  assert.match(html, /src\/&lt;c&gt;\.js:1/);
+  assert.match(html, />Less</);
+});
+
+test("what a request without an answer tells", () => {
+  const { feHint } = page(), hint = (url, status = 0) => feHint(problem({ kind: "http", url, status }));
+  for (const u of ["http://localhost:8080/api", "http://127.0.0.1/api", "https://localhost"]) assert.match(hint(u), /past the gateway/, u);
+  assert.match(hint("https://localhost.example/api"), /CORS/);
+  assert.match(hint("/api"), /No answer came/);
+  assert.equal(hint("http://localhost:8080/api", 500), "");
+});
+
+test("the text to copy", () => {
+  const { feText } = page();
+  const text = feText(problem({ kind: "http", method: "GET", url: "/api/x", status: 500, count: 3, places: [place("src/a.js", 6)] }));
+  assert.match(text, /^500: GET \/api\/x\n3 times, last at .*, on \/shop\/\n {4}src\/a\.js:6 {2}code of 6$/);
+});
+
+test("it is read again only while it collects and is looked at", async () => {
+  const p = page({ FrontendSeen: async () => ({ on: true, pages: 1, problems: [problem()] }) });
+  p.feOf("shop").app = app;
+  await p.feLook("shop");
+  assert.deepEqual(p.timers, [1500]);
+  assert.match(p.box.innerHTML, /TypeError: x/);
+  p.state.tab = "logs";
+  await p.feLook("shop");
+  assert.equal(p.timers.length, 1);
+});
+
+test("turned on, cleared and copied", async () => {
+  const view = { on: true, pages: 1, problems: [problem()] };
+  const p = page({ FrontendCollect: async (_r, _n, on) => ({ ...view, on }), FrontendClear: async () => ({ ...view, problems: [] }) });
+  p.feOf("shop").app = app;
+  await p.press({ fe: "start" });
+  assert.equal(p.calls[0], "FrontendCollect /w shop true");
+  assert.equal(p.feOf("shop").starting, false);
+  await p.press({ feCopy: "1" });
+  assert.match(p.calls[1], /^CopyText Code error: TypeError: x/);
+  await p.press({ feMore: "1" });
+  assert.equal(p.FE.open[1], true);
+  await p.press({ fe: "clear" });
+  assert.match(p.box.innerHTML, /No error so far/);
+  await p.press({ fe: "stop" });
+  assert.equal(p.calls.at(-1), "FrontendCollect /w shop false");
+});

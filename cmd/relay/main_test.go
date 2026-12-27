@@ -77,3 +77,26 @@ func TestOtherArgumentsAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// As the Frontend tab runs it: the page of the service with the script, until the input ends.
+func TestPage(t *testing.T) {
+	cmd := child("page", "127.0.0.1:1", "/shop")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if first, err := bufio.NewReader(out).ReadString('\n'); err != nil || !strings.HasPrefix(first, "ready ") {
+		t.Error(first, err)
+	}
+	in.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+}

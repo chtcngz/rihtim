@@ -20,7 +20,7 @@ datacc-desktop.exe (the `standalone` tests), `--root`, `--name`, `--port`, `--ke
 
 On GitHub: Actions > ui-test > Run workflow (`.github/workflows/ui-test.yml`), for any version and any categories.
 
-- Categories: core (always), services, workspace, spring, ready, starts, cleanup, docker, tools, settings, layout, datacc, postgres, redis,
+- Categories: core (always), services, workspace, spring, frontend, ready, starts, cleanup, docker, tools, settings, layout, datacc, postgres, redis,
   kafka-nats, http, standalone, cli.
 - `map.json`: which source paths touch which category. No rule for a file: everything runs.
 - `scenarios/<category>.mjs`: `{ name, run(S), after(S)?, limit?, known?, sometimes? }`. `known` marks a fault
@@ -65,5 +65,6 @@ behind it are real; the window, the clipboard and file dialogs are not (only the
 
 Find buttons by role, name or `data-*`, not by class. Look at a screen with no, little and much data. Use only `S.name`'s own
 containers. In datacc use `S.datacc("db")` first, then `S.f` (its frame) in place of `S.p`. The test project is `project/`
-(web, api, db, redis, kafka, nats and small helpers; siparis and yalin, two Spring Boot services, in the profile "spring");
+(web, api, db, redis, kafka, nats and small helpers; siparis and yalin, two Spring Boot services, in the profile "spring"; magaza, yonetim and
+eski, a Vue and two React pages with faults in them, in the profile "arayuz");
 a service a screen needs is added there.

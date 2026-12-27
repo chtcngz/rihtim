@@ -29,6 +29,11 @@ export function driver(o = {}) {
   // The Spring Boot services' image: only their own tests need it. Its first build takes a minute or two.
   S.spring = () => { const n = S.name + "-spring"; if (S.docker("images", "-q", n)) return; const out = S.docker("build", "-t", n, at("project/spring")); S.must(S.docker("images", "-q", n), "the Spring image: " + out.slice(-600)); };
 
+  // The web pages with faults in them: only their own tests need these images, which npm fills.
+  S.pages = () => { for (const n of ["magaza", "yonetim", "eski"]) { const i = `${S.name}-${n}`; if (S.docker("images", "-q", i)) continue; const out = S.docker("build", "-t", i, at("project", n === "eski" ? "yonetim" : n)); S.must(S.docker("images", "-q", i), `the image of ${n}: ` + out.slice(-600)); } };
+  /** A page of the developer's, in a browser of its own beside Rıhtım. */
+  S.visit = async (url) => { S.edge ??= await S.launch(); const p = await S.edge.newPage(); await p.goto(url); return p; };
+
   // ---- the trial itself
   S.setup = async () => {
     for (const d of ["appdata/rihtim", "ws/" + S.name, "out/shots"]) fs.mkdirSync(at(d), { recursive: true });
@@ -37,7 +42,7 @@ export function driver(o = {}) {
       const c = at("project", "docker-compose.yml"); fs.writeFileSync(c, fs.readFileSync(c, "utf8").replaceAll("__NAME__", S.name));
     }
     const y = at("ws", S.name, "rihtim.yaml");
-    if (!fs.existsSync(y)) fs.writeFileSync(y, `project: ${S.name}\ncompose:\n  dir: ${S.project.replaceAll("\\", "/")}\n  files:\n    - docker-compose.yml\ngateway:\n  port: 18080\n  dashboard_port: 18090\nservices:\n  web: {route: /, port: 80}\n  api: {route: /api, port: 8080, strip_prefix: true, local_port: 18099, switch: true}\n`);
+    if (!fs.existsSync(y)) fs.writeFileSync(y, `project: ${S.name}\ncompose:\n  dir: ${S.project.replaceAll("\\", "/")}\n  files:\n    - docker-compose.yml\ngateway:\n  port: 18080\n  dashboard_port: 18090\nservices:\n  web: {route: /, port: 80}\n  api: {route: /api, port: 8080, strip_prefix: true, local_port: 18099, switch: true}\n  magaza: {route: /magaza, port: 80, strip_prefix: true}\n  yonetim: {route: /yonetim, port: 80, strip_prefix: false}\n  eski: {route: /eski, port: 80, strip_prefix: false}\n`);
     const real = path.join(process.env.APPDATA || "", "rihtim", "contexts.json"), cx = at("appdata/rihtim/contexts.json"); // the user's engines, read only
     if (!fs.existsSync(cx) && fs.existsSync(real)) fs.copyFileSync(real, cx);
     // Docker Desktop's settings are found next to the app's: with an engine of its own the trial has the real ones.
@@ -49,7 +54,7 @@ export function driver(o = {}) {
     await S.quit();
     for (const id of S.docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + S.name).split(/\s+/).filter(Boolean)) S.docker("rm", "-f", id);
     for (const k of ["volume", "network"]) for (const n of S.docker(k, "ls", "--filter", "label=com.docker.compose.project=" + S.name, "--format", "{{.Name}}").split(/\s+/).filter(Boolean)) S.docker(k, "rm", n);
-    S.docker("rm", "-f", S.name + "-dk"); S.docker("volume", "rm", S.name + "-dk"); S.docker("rmi", S.name + "-api", S.name + "-spring");
+    S.docker("rm", "-f", S.name + "-dk"); S.docker("volume", "rm", S.name + "-dk"); S.docker("rmi", ...["api", "spring", "magaza", "yonetim", "eski"].map((n) => `${S.name}-${n}`));
     fs.rmSync(at("appdata/Docker"), { force: true }); // the link alone: what it leads to is Docker Desktop's own
     if (path.basename(S.root) === "rihtim-ui-test") fs.rmSync(S.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   };
@@ -75,7 +80,8 @@ export function driver(o = {}) {
 
   // ---- looking
   S.shot = async (n) => { const f = path.join(S.shots, n + ".png"); await S.p.screenshot({ path: f, timeout: 15000, scale: "css" }); return f; };
-  S.sheet = async (name, list) => { list = list.filter((n) => fs.existsSync(path.join(S.shots, n + ".png"))); S.edge ??= await chromium.launch({ channel: "msedge", headless: true }); const g = await S.edge.newPage({ viewport: { width: 1900, height: 1230 } }); await g.setContent(`<body style="margin:0;background:#555;display:grid;grid-template-columns:1fr 1fr;gap:6px">${list.map((n) => `<div style="color:#fff;font:14px sans-serif">${n}<img src="data:image/png;base64,${fs.readFileSync(path.join(S.shots, n + ".png")).toString("base64")}" style="width:100%;display:block"></div>`).join("")}</body>`); const f = path.join(S.shots, "_" + name + ".png"); await g.screenshot({ path: f, fullPage: true }); await g.close(); return f; };
+  S.launch = () => chromium.launch(linux ? { executablePath: process.env.CHROMIUM } : { channel: "msedge", headless: true });
+  S.sheet = async (name, list) => { list = list.filter((n) => fs.existsSync(path.join(S.shots, n + ".png"))); S.edge ??= await S.launch(); const g = await S.edge.newPage({ viewport: { width: 1900, height: 1230 } }); await g.setContent(`<body style="margin:0;background:#555;display:grid;grid-template-columns:1fr 1fr;gap:6px">${list.map((n) => `<div style="color:#fff;font:14px sans-serif">${n}<img src="data:image/png;base64,${fs.readFileSync(path.join(S.shots, n + ".png")).toString("base64")}" style="width:100%;display:block"></div>`).join("")}</body>`); const f = path.join(S.shots, "_" + name + ".png"); await g.screenshot({ path: f, fullPage: true }); await g.close(); return f; };
   // the size lasts as long as this session does, so it is kept open
   S.size = async (w, h) => { if (S.sizer?.of !== S.p) S.sizer = Object.assign(await S.p.context().newCDPSession(S.p), { of: S.p }); if (w) await S.sizer.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 0, mobile: false }); else await S.sizer.send("Emulation.clearDeviceMetricsOverride"); await sleep(600); if (w) S.same(await S.p.evaluate(() => innerWidth), w, "the window's width"); };
   S.txt = async (s = "#main") => (await S.p.locator(s).first().innerText()).replace(/\n+/g, " | ");

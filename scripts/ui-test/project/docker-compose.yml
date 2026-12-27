@@ -51,4 +51,8 @@ services:
     profiles: [spring]
     init: true
     command: ["java", "-Xmx160m", "-jar", "/yalin.jar"]
+  # Two small web pages with faults in them, as people make them (scenarios/frontend.mjs).
+  magaza: {build: ./magaza, profiles: [arayuz]}
+  yonetim: {build: ./yonetim, profiles: [arayuz]}
+  eski: {build: ./yonetim, profiles: [arayuz]}
 volumes: {pgdata: {}, redisdata: {}, natsdata: {}}

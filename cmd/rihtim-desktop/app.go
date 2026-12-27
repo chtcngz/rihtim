@@ -20,6 +20,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/audit"
 	"github.com/chtcngz/rihtim/internal/backup"
+	"github.com/chtcngz/rihtim/internal/browser"
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
@@ -35,6 +36,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/snapshot"
 	"github.com/chtcngz/rihtim/internal/spring"
 	"github.com/chtcngz/rihtim/internal/stack"
+	"github.com/chtcngz/rihtim/internal/state"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
 
@@ -45,6 +47,7 @@ type App struct {
 	working sync.WaitGroup
 	chaos   lab.Chaos
 	spring  spring.Manager
+	browser browser.Manager
 	perf    perfWork
 	// See daemon.
 	wslDaemon wslDaemon
@@ -155,6 +158,7 @@ func (a *App) startup(ctx context.Context) {
 	a.contexts.OnChange(func(docker.DockerContext) {
 		go a.chaos.Close()
 		go a.spring.Close()
+		go a.browser.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
 			go a.explorers.CloseAll()
@@ -206,6 +210,7 @@ func (a *App) shutdown(context.Context) {
 	a.stopWatch()
 	a.chaos.Close()
 	a.spring.Close()
+	a.browser.Close()
 	closeAllHostTerminals()
 	closeAllTerminals()
 	closeAllTools()
@@ -302,7 +307,9 @@ func (a *App) open(root string) error {
 		a.closePanels(panelsOf(before))
 		a.chaos.Close()
 		a.spring.Close()
+		a.browser.Close()
 		lab.CleanChaos(s.Store.Dir())
+		browser.Clean(filepath.Join(s.Store.Dir(), state.SwitchDir))
 	}
 	a.saveSettings()
 	_ = workspaces.Add("", s.Root, true)
@@ -1901,6 +1908,7 @@ func (a *App) closeWorkspace() {
 func (a *App) leaveWorkspace() {
 	a.chaos.Close()
 	a.spring.Close()
+	a.browser.Close()
 	a.mu.Lock()
 	a.stack = nil
 	a.mu.Unlock()
