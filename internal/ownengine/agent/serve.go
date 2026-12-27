@@ -3,34 +3,88 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/ownengine/channel"
+	"github.com/chtcngz/rihtim/internal/ownengine/outside"
 )
 
 // Server is the agent's side of the channel.
 type Server struct {
 	Engine *Supervisor
 	Socket string // the engine's
+	Logs   []string
 
 	mu   sync.Mutex
 	sess channel.Session
+	net  Network
+
+	// The proxy and the name server at channel.Gate are there.
+	gate bool
+	web  outside.Web
+	// route has what the containers send go by way of Windows, or not.
+	route func(byWindows bool) error
+	// names is WSL's own name server, for when Windows cannot be asked.
+	names string
+}
+
+// Network is how the engine reaches the world.
+type Network struct {
+	// By way of Windows; the engine's own way out otherwise.
+	ByWindows bool `json:"byWindows"`
+	// Windows trusts certificates the running engine does not know yet: it reads them as it starts.
+	NewRoots bool `json:"newRoots,omitempty"`
+	// The certificates this computer's Windows trusts beside the world's usual ones.
+	Roots []string `json:"roots,omitempty"`
 }
 
 // Handler is what the helper asks the agent itself.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(s.Engine.Status())
+		tell(w, s.Engine.Status())
 	})
 	mux.HandleFunc("POST /start", func(http.ResponseWriter, *http.Request) { s.Engine.Start() })
 	mux.HandleFunc("POST /stop", func(http.ResponseWriter, *http.Request) { s.Engine.Stop() })
+	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, _ *http.Request) { tell(w, s.logs()) })
+	mux.HandleFunc("GET /network", func(w http.ResponseWriter, _ *http.Request) { tell(w, s.Network()) })
+	mux.HandleFunc("POST /network/way", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.setWay(r.FormValue("windows") == "true"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	mux.HandleFunc("POST /network/roots", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.setRoots(io.LimitReader(r.Body, 16<<20)); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	mux.HandleFunc("GET /network/check", func(w http.ResponseWriter, r *http.Request) {
+		tell(w, s.check(r.Context(), r.FormValue("host"), r.FormValue("address"), r.FormValue("only") == "direct"))
+	})
 	return mux
+}
+
+// logs are the ends of the engine's and the agent's logs, by their names.
+func (s *Server) logs() map[string]string {
+	out := map[string]string{}
+	for _, f := range s.Logs {
+		if l := tail(f, 0, 2000); len(l) > 0 {
+			out[filepath.Base(f)] = strings.Join(l, "\n") + "\n"
+		}
+	}
+	return out
+}
+
+func tell(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // Attach serves the helper at the other end of c, until it is gone. A new helper takes the place of
@@ -83,8 +137,11 @@ const hostTimeout = 10 * time.Second
 
 // Host opens a port of Windows; an error where nothing listens on it.
 func (s *Server) Host(ctx context.Context, port int) (net.Conn, error) {
+	return s.session().DialHost(ctx, port)
+}
+
+func (s *Server) session() channel.Session {
 	s.mu.Lock()
-	sess := s.sess
-	s.mu.Unlock()
-	return sess.DialHost(ctx, port)
+	defer s.mu.Unlock()
+	return s.sess
 }

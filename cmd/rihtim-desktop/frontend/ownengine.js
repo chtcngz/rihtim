@@ -10,6 +10,8 @@ const OE = {
   at: 0,        // when it was asked for last
   timer: 0,
   open: false,  // "what it said" is unfolded
+  host: "",     // the address to check the network with
+  checking: false,
 };
 const OE_EVERY = 3000;
 
@@ -46,6 +48,23 @@ const OE_EVENTS = {
   lost: __("The connection to it was lost"), failed: __("It did not start"),
 };
 
+// How the engine reaches the network, and why so.
+const OE_WAYS = { auto: __("Automatic"), windows: __("Always through Windows"), direct: __("Never through Windows") };
+const OE_BY = {
+  vpn: __("A VPN is on, so Docker's connections go through Windows, as those of every other program here."),
+  proxy: __("This network has a proxy, so Docker's connections go through Windows, which knows it."),
+  blocked: __("Docker did not get out by itself but Windows does, so its connections go through Windows."),
+};
+// What the check comes to: [what is wrong, what to do].
+const OE_NET = {
+  "": [__("Docker reaches this address."), ""],
+  offline: [__("This computer does not reach the address either."), __("The fault is not Docker's. Check the internet connection and the VPN, and whether the address is right.")],
+  "proxy-login": [__("The network's proxy asks for a user name and password."), __("Rıhtım cannot sign in to it by itself. Ask your IT department to let Docker through, or set HTTPS_PROXY for your Windows user with the name and password in it and restart the computer.")],
+  certificate: [__("Docker does not trust the certificate this address shows."), __("Your company's certificate has to be installed in Windows, for this user or for the computer. Rıhtım takes it from there; then restart Docker.")],
+  names: [__("Docker cannot find this name."), __("Windows finds it. Choose \"Always through Windows\" and check again.")],
+  engine: [__("Windows reaches this address and Docker does not."), __("Choose \"Always through Windows\" and check again.")],
+};
+
 const oeWhy = (p) => OE_WHY[p && p.code] || OE_WHY.crash;
 const oeBusy = () => !!(OE.data && OE.data.busy) || !!OE.asked;
 
@@ -72,6 +91,8 @@ async function oeLoad() {
   const banner = $("#banner");
   if (oeTells() && banner?.dataset.kind === "docker") setBanner(banner.innerText, "docker");
   oePaint(JSON.stringify(OE.data) !== before);
+  // A VPN that comes or goes changes the way while it is looked at.
+  if (OE.data.network && state.view === "docker" && dk.tab === "settings") oeWant();
 }
 
 // changed false: nothing is new, and what is being filled in on the settings is left alone.
@@ -157,6 +178,45 @@ function oeEventsHTML(d) {
     <td>${OE_EVENTS[e.kind] || esc(e.kind)}${e.code ? ` · <span title="${esc(e.text || "")}">${oeWhy(e)[0]}</span>` : ""}</td></tr>`).join("")}</table></div>`;
 }
 
+function oeNetworkHTML() {
+  const n = OE.data.network;
+  if (!n) return "";
+  const by = n.byWindows ? OE_BY[n.why] || __("Docker's connections go through Windows.") : __("Docker uses its own way out, which is the quickest.");
+  const what = n.why === "vpn" ? (n.vpn || []).join(", ") : n.why === "proxy" ? n.proxy : "";
+  return `<div class="card oe" data-oe="network"><h2>${__("Network, VPN and proxy")}</h2>
+    <p data-oe-way="${n.byWindows ? "windows" : "direct"}">${by}${what ? ` <span class="dim">(${esc(what)})</span>` : ""}</p>
+    ${n.error ? `<p class="oe-why">${esc(n.error)}</p>` : ""}
+    ${(n.roots || []).length ? `<details class="small"><summary>${__("Certificates taken from Windows: {0}", n.roots.length)}</summary><pre class="selectable oe-roots">${esc(n.roots.join("\n"))}</pre></details>` : ""}
+    ${n.newRoots ? `<p class="oe-why" data-oe-roots>${__("Windows trusts certificates Docker does not know yet. It reads them when it starts.")} <button class="btn small" data-oe-restart ${ds.task ? "disabled" : ""}>${__("Restart Docker")}</button></p>` : ""}
+    <div class="row"><label class="oe-net">${__("Docker's connections")} <select id="oe-ways">${Object.keys(OE_WAYS).map((w) => `<option value="${w}" ${w === n.way ? "selected" : ""}>${OE_WAYS[w]}</option>`).join("")}</select></label></div>
+    <div class="row"><input type="text" id="oe-host" class="oe-host" spellcheck="false" placeholder="registry-1.docker.io" aria-label="${__("Address to check")}" value="${esc(OE.host)}">
+      <button class="btn" data-oe-check ${OE.checking ? "disabled" : ""}>${OE.checking ? __("Checking…") : __("Check the network")}</button></div>
+    ${n.check && !OE.checking ? oeCheckHTML(n.check) : ""}</div>`;
+}
+
+function oeCheckHTML(k) {
+  const [what, how] = OE_NET[k.code] || OE_NET.engine, e = k.engine || {};
+  const row = (name, s) => `<tr><td>${s && s.ok ? "✓" : "✗"} ${name}</td><td class="dim nowrap">${s && s.ms ? `${s.ms} ms` : ""}</td><td class="selectable">${esc(s && !s.ok ? s.error || "" : s && s.issuer ? __("certificate by {0}", s.issuer) : "")}</td></tr>`;
+  return `<div class="oe-events" data-oe-check-code="${esc(k.code)}"><div class="oe-why"><b>${what}</b> ${how}</div>
+    <h3>${esc(k.host)} · ${esc(new Date(k.at).toLocaleString())}</h3>
+    <table class="grid">${row(__("Windows finds the name"), k.names)}${row(__("Windows opens the page"), k.web)}${row(__("Docker finds the name"), e.names)}${row(__("Docker opens the page"), e.web)}${row(__("Docker by its own way, without Windows"), e.direct)}</table>
+    ${(k.overlaps || []).length ? `<p>${__("The VPN and a Docker network use the same addresses, so containers may not reach some addresses of the VPN: {0}. Other ones for Docker can be set with \"default-address-pools\" in daemon.json.", esc(k.overlaps.join(", ")))}</p>` : ""}</div>`;
+}
+
+async function oeCheck() {
+  if (OE.checking) return;
+  OE.checking = true;
+  document.activeElement?.blur?.(); // the card is not drawn again while somebody is in it
+  oePaint();
+  try {
+    const k = await api().CheckOwnEngineNetwork(OE.host);
+    if (OE.data?.network) OE.data.network.check = k;
+  } catch (e) { toast(__("The network was not checked"), String(e), "error"); }
+  OE.checking = false;
+  document.activeElement?.blur?.();
+  oePaint();
+}
+
 // Its card in the settings, where it is the engine Rıhtım uses.
 function oeSettingsHTML() {
   if (!OE.data) { oeWant(); return ""; }
@@ -164,7 +224,7 @@ function oeSettingsHTML() {
   return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
     <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
     ${oeEventsHTML(OE.data)}
-    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>`;
+    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeNetworkHTML()}`;
 }
 
 async function oeSetUp() {
@@ -178,14 +238,24 @@ async function oeSetUp() {
 }
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove]");
+  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart]");
   if (!el || el.disabled) return;
   if (el.dataset.oeSetup !== undefined) return oeSetUp();
   if (el.dataset.oeStart !== undefined) return dsRun("Start Docker", () => api().DockerEngine("start", false)).then(oePaint);
+  if (el.dataset.oeCheck !== undefined) return oeCheck();
+  if (el.dataset.oeRestart !== undefined) return dsRun("Restart Docker", () => api().DockerEngine("restart", false)).then(oePaint);
   if (!(await askConfirm(__("Remove Rıhtım's Docker engine?"), __("Every image, container and volume in it is deleted, with the data in them. This cannot be undone.\n\nWSL and your other Linux distributions stay."), { ok: __("Remove"), danger: true }))) return;
   try { await api().RemoveOwnEngine(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
 });
 
+document.addEventListener("input", (ev) => { if (ev.target.id === "oe-host") OE.host = ev.target.value; });
+document.addEventListener("keydown", (ev) => { if (ev.target.id === "oe-host" && ev.key === "Enter") oeCheck(); });
+document.addEventListener("change", async (ev) => {
+  if (ev.target.id !== "oe-ways") return;
+  try { await api().OwnEngineWay(ev.target.value); } catch (e) { toast(__("The setting was not changed"), String(e), "error"); }
+  ev.target.blur();
+  return oeLoad();
+});
 document.addEventListener("toggle", (ev) => { if (ev.target.classList?.contains("oe-said")) OE.open = ev.target.open; }, true);
 
 if (window.runtime) {

@@ -114,7 +114,7 @@ func (f File) fetch(ctx context.Context, client *http.Client, dir string, add fu
 
 func webClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
+		Proxy:               systemProxy,
 		DialContext:         (&net.Dialer{Timeout: 20 * time.Second}).DialContext,
 		TLSHandshakeTimeout: 20 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ForceAttemptHTTP2: true,
 	}}

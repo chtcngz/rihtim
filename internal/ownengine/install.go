@@ -56,6 +56,11 @@ type Computer interface {
 	Check() (build int, arch string, free int64, err error)
 	// WSL runs wsl.exe.
 	WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error)
+	// ByWindows runs a command in the distribution; its web requests go by way of this program, through
+	// whatever proxy Windows has.
+	ByWindows(ctx context.Context, args ...string) error
+	// Roots are the certificates this computer trusts beside the world's usual ones (PEM).
+	Roots() ([]byte, error)
 	// Elevated runs wsl.exe as administrator, which Windows asks the person about.
 	Elevated(ctx context.Context, args ...string) error
 	// Booted is when the computer was started.
@@ -342,9 +347,13 @@ func (i *Installer) distro(ctx context.Context, _ *Step) error {
 	}
 	// What Docker needs of Alpine beside its own files; iptables is how ports and networks are made.
 	i.say("apk add iptables")
-	_, err := i.Computer.WSL(ctx, nil, "-d", Distro, "-u", "root", "-e", "sh", "-c",
+	if roots, err := i.Computer.Roots(); err != nil {
+		i.say("Windows' certificates: %v", err)
+	} else if _, err := i.Computer.WSL(ctx, bytes.NewReader(roots), "-d", Distro, "-u", "root", "-e", "/"+agentPath, "roots"); err != nil {
+		i.say("Windows' certificates: %v", err)
+	}
+	return i.Computer.ByWindows(ctx, "sh", "-c",
 		"command -v iptables >/dev/null && command -v ip6tables >/dev/null || apk add --no-cache iptables ip6tables ca-certificates")
-	return err
 }
 
 func (i *Installer) importDistro(ctx context.Context) error {

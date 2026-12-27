@@ -214,6 +214,10 @@ Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one u
 - When the engine does not run, the Docker screen says why in one sentence (disk full, port taken, WSL closed, a mistake in `daemon.json`…), with the engine's own words and the last events below.
 - Published ports are open on this computer only, not on the network. A container whose port a Windows program holds is refused, with that program's name.
 - `host.docker.internal` also reaches programs that listen on `127.0.0.1` alone.
+- **VPN, proxy and company certificates.** Docker uses its own way out where that works. When Windows has a VPN or a proxy (also one named by a script), or when only Windows gets out, Docker's connections, image downloads, name lookups and the containers' own traffic go through Windows, as those of any other program. It does not matter which VPN it is. Certificates your company installed in Windows are trusted by Docker too, from its next start on. *Settings → Network, VPN and proxy* shows the way in use, lets you fix it, and **Check the network** tells which step fails for an address.
+  - A proxy that asks for a user name and password is not signed in to by itself: set `HTTPS_PROXY` (`http://name:password@proxy:port`) for your Windows user.
+  - Programs inside a container have their own list of certificates: behind a proxy that opens HTTPS, add your company's certificate to the image.
+  - Through Windows go TCP and UDP over IPv4, not `ping`, and not containers with `network_mode: host`.
 - Docker Settings removes it again. Its images, containers and volumes go with it.
 
 ### Linux Notes
