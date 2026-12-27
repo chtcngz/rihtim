@@ -9,9 +9,16 @@ const ds = {
   edit: { wsl: {}, daemon: null },
   failed: "",
   task: "",
+  slow: false,    // the engine is starting for longer than it should
+  stopped: false, // the person stopped it here
 };
 
+// What the banner would say of Docker is what the person asked for.
+const dsExpected = () => !!ds.task || ds.stopped;
+const DS_SLOW = 90e3;
+
 const DS_TASKS = ["Change Docker's settings", "Start Docker", "Stop Docker", "Restart Docker", "Move Docker's disk image", "Change Docker's shared folders"];
+const DS_STARTS = ["Change Docker's settings", "Start Docker", "Restart Docker"];
 const DS_WSL = [
   ["processors", __("Processors"), (d) => `${__("all {0}", d.threads)}`, ""],
   ["memory", __("Memory"), (d) => `${__("half of {0} GB", Math.round(d.memoryMB / 1024))}`, __("such as 8GB · ")],
@@ -20,7 +27,25 @@ const DS_WSL = [
 
 const dsRunning = () => (dk.containers || []).filter((c) => c.state === "running").length;
 const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.type && CTX.active.type !== "local";
-const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "wsl" ? __("WSL 2 Engine") : __("Docker Engine"));
+const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
+
+// Rıhtım stops and starts Docker Desktop and the engines of this computer, not one something else runs.
+const dsControls = (d) => !!d && d.kind !== "none" && d.kind !== "other" && !d.distroError;
+
+// Where two Dockers of this computer can be taken for each other (engine.go).
+async function dkLoadNotes() {
+  try { dk.notes = (await api().DockerNotes()) || []; } catch (e) { dk.notes = []; }
+}
+
+function dockerNotesHTML() {
+  if (dsIsRemote()) return "";
+  const os = (dk.info && dk.info.os) || __("another engine");
+  const text = {
+    "desktop-too": __("Docker Desktop runs as well, but Rıhtım is connected to another engine: <b>{0}</b>. The containers here, and Stop, are that one's.", esc(os)),
+    "cli-elsewhere": __("The <span class=\"mono\">docker</span> command speaks to another engine than Rıhtım: what you start in a terminal is not listed here. <span class=\"mono\">docker context ls</span> shows which one it uses."),
+  };
+  return (dk.notes || []).filter((n) => text[n.kind]).map((n) => `<div class="note warn small" data-dk-note="${esc(n.kind)}" style="margin-bottom:10px">${text[n.kind]}</div>`).join("");
+}
 
 async function dsLoad() {
   if (typeof dkLoadDomains === "function") await dkLoadDomains();
@@ -77,6 +102,8 @@ function settingsToolbarHTML() {
       <span class="dim small">${__("Engine daemon.json &amp; WSL apply to the local host; Guardrails apply to the active engine.")}</span>`;
   }
   if (!d || d.kind === "none") return "";
+  if (!dsControls(d)) return `<span class="dot ${d.running ? "docker" : ""}"></span><span>${__("Docker at {0}", `<span class="mono small">${esc(d.host)}</span>`)}</span>
+    <span class="spacer"></span><span class="dim small">${__("Rıhtım cannot start or stop this engine")}</span>`;
   const n = dsChanges().length, busy = ds.task ? "disabled" : "";
   return `<span class="dot ${d.running ? "docker" : ""}"></span>
     <span>${dsEngineLabel(d)} ${ds.task ? `<span class="dim">· ${esc(__(ds.task))}… <button class="link" data-view="activity">${__("Activity")}</button></span>` : d.running ? __("runs") : __("is stopped")}</span>
@@ -195,7 +222,8 @@ function settingsHTML() {
   const rot = dk.logRotation;
   const rotTag = rot ? (rot.configured ? `<span class="tag on">${__("log rotation ok")}</span>` : `<span class="tag warnt">${__("log rotation missing")}</span>`) : "";
 
-  return `${ds.error ? `<div class="note error">${esc(ds.error)}</div>` : ""}
+  return `${dockerNotesHTML()}${ds.slow && d.kind === "desktop" ? `<div class="note warn small" data-ds-slow style="margin-bottom:10px">${__("Docker Desktop does not answer yet. If its own window shows an error, press <b>Quit</b> there, cancel this task on Activity and start it again. <b>Reset to factory defaults</b> there deletes every image, container and volume.")}</div>` : ""}${ds.error ? `<div class="note error">${esc(ds.error)}</div>` : ""}
+    ${d.distroError ? `<div class="note error">${esc(d.distroError)}</div>` : ""}
     ${ds.failed ? `<div class="note error">${esc(ds.failed)}</div>` : ""}
     ${d.paths && d.paths.daemon ? `<div class="card"><h2>${__("Docker Engine <span class=\"hint\">daemon.json · log rotation, registry mirrors, DNS, address pools</span> {0}", rotTag)}</h2>
       ${rot && !rot.configured ? `<div class="note warn small" style="margin-bottom:10px;display:flex;align-items:center;gap:10px">
@@ -204,7 +232,7 @@ function settingsHTML() {
         ${d.daemonWritable ? `<button class="btn small-btn" data-ds-add-logrot>${__("＋ Add log rotation defaults (10m × 3)")}</button>` : ""}
       </div>` : ""}
       <div class="ds-daemon">${codeEditor({ id: "ds-daemon", text: daemon, lang: "json", readonly: !d.daemonWritable })}</div>
-      <div class="small dim ds-help"><span class="mono">${esc(d.paths.daemon)}</span>${d.daemonWritable ? __(" · validated JSON; previous file is backed up before applying") : __(" · administrator permission required; edit with sudo and restart Docker")}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">${__("backups")}</button>` : ""}</div></div>` : ""}
+      <div class="small dim ds-help"><span class="mono">${d.distro ? `${esc(d.distro)}: ` : ""}${esc(d.paths.daemon)}</span>${d.daemonWritable ? __(" · validated JSON; previous file is backed up before applying") : __(" · administrator permission required; edit with sudo and restart Docker")}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">${__("backups")}</button>` : ""}</div></div>` : ""}
     ${d.wsl ? dsWSLHTML(d) : ""}
     ${dsStorageHTML(d)}
     ${domainsHTML()}
@@ -281,7 +309,7 @@ document.addEventListener("click", async (ev) => {
   const action = el.dataset.dsEngine;
   if (action === "stop") {
     const n = dsRunning();
-    if (!(await askConfirm(`${__("Stop {0}?", dsEngineLabel(ds.data))}`, `${n ? `${__("{0} running container(s) will stop", n)}` : __("No container is running")}${__(". Nothing is deleted.")}`))) return;
+    if (!(await askConfirm(`${__("Stop {0}?", dsEngineLabel(ds.data))}`, `${n ? `${__("{0} running container(s) will stop", n)}` : __("No container is running")}${__(". Nothing is deleted.")}${ds.data.kind === "wsl" ? ` ${__("Only this engine stops: WSL, and Docker Desktop if it runs, stay as they are.")}` : ""}`))) return;
   }
   let again = false;
   if (action === "restart") {
@@ -313,6 +341,9 @@ async function dsApply() {
 async function dsRun(title, start) {
   ds.failed = "";
   ds.task = title;
+  clearTimeout(ds.timer);
+  if (DS_STARTS.includes(title)) ds.timer = setTimeout(() => { ds.slow = !!ds.task; paintSettings(); }, DS_SLOW);
+  if ($("#banner")?.dataset.kind === "docker") setBanner("");
   paintSettings();
   try { await start(); } catch (e) { ds.task = ""; paintSettings(); toast(__("Could not start"), String(e), "error"); }
 }
@@ -352,10 +383,14 @@ window.addEventListener("DOMContentLoaded", () => {
   window.runtime.EventsOn("task:done", (t) => {
     if (!t || !DS_TASKS.includes(t.title)) return;
     ds.task = "";
+    ds.slow = false;
+    clearTimeout(ds.timer);
+    if (DS_STARTS.includes(t.title) || t.title === "Stop Docker") ds.stopped = t.title === "Stop Docker" && !t.error;
     ds.failed = t.error && t.error !== "cancelled" ? t.error : "";
     if (!t.error && t.title === DS_TASKS[0]) dsReset();
     dk.info = null; dk.df = null; dk.objects = null; dk.networks = null;
     dsLoad();
+    dkLoadNotes().then(() => paintDocker());
     dkPoll();
   });
 });
