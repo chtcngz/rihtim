@@ -2,7 +2,7 @@
 // restarting, and a terminal in an image.
 const REG = (S) => S.name + "-kayit", PORT = 18500, HOST = "localhost:" + PORT, IMAGE = HOST + "/deneme/kutu:1";
 const LOGIN = "deneme:$2y$05$3rW5iynHbhSlnwf/PjyJF.Gb1h6zViQOu83aqs09o1WMO.pV1EPKW"; // deneme / deneme, of this registry alone
-const go = async (S, t, filter = "") => { await S.p.keyboard.press("Escape"); await S.nav("docker"); await S.p.locator(`#main [data-dk-tab="${t}"]`).first().click(); await S.sleep(700); await S.p.locator("[data-dk-refresh]").first().click(); await S.sleep(900); const q = S.p.locator("#dk-filter"); if (await q.count()) { await q.fill(filter); await S.sleep(500); } };
+const go = async (S, t, filter = "") => { await S.p.keyboard.press("Escape"); await S.nav("docker"); await S.rowTab(`data-dk-tab="${t}"`); await S.sleep(700); await S.p.locator("[data-dk-refresh]").first().click(); await S.sleep(900); const q = S.p.locator("#dk-filter"); if (await q.count()) { await q.fill(filter); await S.sleep(500); } };
 const row = (S, t) => S.p.locator("#main tr").filter({ hasText: t }).last();
 const account = async (S, item) => { await S.p.locator("[data-sr-account]").click(); await S.p.locator(`${item}:visible`).last().click(); await S.sleep(400); };
 const known = (S) => S.p.evaluate((h) => { const r = (SR.regs || []).find((r) => r.host === h); return { in: !!r?.signedIn, user: r?.user }; }, HOST);

@@ -7,7 +7,7 @@ const linux = process.platform === "win32" ? null : await import("./linux.mjs");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export function driver(o = {}) {
-  const S = { modules: o.modules, root: path.resolve(o.root || path.join(os.tmpdir(), "rihtim-ui-test")), name: o.name || "rihtim-ui-test", port: o.port || 9333, exe: o.exe, errs: [], sleep, fs, path };
+  const S = { modules: o.modules || HERE, root: path.resolve(o.root || path.join(os.tmpdir(), "rihtim-ui-test")), name: o.name || "rihtim-ui-test", port: o.port || 9333, exe: o.exe, errs: [], sleep, fs, path };
   const { chromium } = createRequire(path.join(o.modules || HERE, "x.js"))("playwright-core"), at = (...a) => path.join(S.root, ...a); S.chromium = chromium; S.opt = { dataccDir: o["datacc-dir"], cli: o.cli };
   Object.assign(S, { at, out: at("out"), shots: at("out", "shots"), project: at("project"), ws: at("ws", S.name) });
 
@@ -95,7 +95,14 @@ export function driver(o = {}) {
   S.open = async (n) => { await S.p.locator(`#services [data-select="${n}"]`).first().click(); await S.until(n + " is open", () => S.p.evaluate((n) => state.selected === n, n), 5); await sleep(300); };
   /** Opens a workspace by its folder; what runs in the one that is left goes on. */
   S.workspace = async (root) => { const at = () => S.p.evaluate(() => (state.workspace?.root || "").replaceAll("\\", "/").toLowerCase()), want = root.replaceAll("\\", "/").toLowerCase(); if (await at() === want) return; await S.clear(); await S.p.evaluate((r) => void openWorkspace(r), root); await S.until("the workspace is open", async () => { const b = S.p.locator('[data-sw="leave"]:visible'); if (await b.count()) await b.click(); return await at() === want; }, 25); await sleep(700); };
-  S.tab = async (k) => { await S.p.locator(`#main [data-tab="${k}"]`).first().click(); await sleep(500); };
+  /** A tab of a row, by its attribute; where the window has no room for it, from the row's "N more" menu. */
+  S.rowTab = async (attr) => { let t = S.p.locator(`#main [${attr}]`).first(); await t.waitFor({ state: "attached" });
+    for (let i = 0; ; i++) try { // an open panel lies over the page, with the tabs in its own bar; it can open meanwhile
+      const bar = S.p.locator(`#explorer:visible .xp-bar [${attr}]`); t = await bar.count() ? bar.first() : S.p.locator(`#main [${attr}]`).first();
+      if (!await t.evaluate((e) => e.classList.contains("tab-out"))) return await t.click({ timeout: 2000 });
+      if (!await S.p.locator(`.tab-menu [${attr}]`).count()) await t.locator("xpath=..").locator("[data-tab-more]").click({ timeout: 2000 }); return await S.p.locator(`.tab-menu [${attr}]`).click({ timeout: 2000 });
+    } catch (e) { if (i === 3) throw e; } };
+  S.tab = async (k) => { await S.rowTab(`data-tab="${k}"`); await sleep(500); };
   S.nav = async (v) => { await S.p.locator(`aside [data-view="${v}"]`).first().click(); await sleep(900); };
   S.where = (n) => S.p.evaluate((n) => state.services.find((s) => s.name === n)?.where, n);
   S.idle = async (s = 60) => { await sleep(600); return S.until("the tasks end", () => S.p.evaluate(async () => !(await api().Tasks()).some((t) => t.running)), s); };

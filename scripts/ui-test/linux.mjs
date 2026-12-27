@@ -9,7 +9,7 @@ export async function start(S, log) {
   const at = "127.0.0.1:" + (S.port + 1), opt = { cwd: S.root, stdio: ["ignore", log, log], env: S.env() };
   const app = spawn(S.exe, ["-devserver", at, "-assetdir", frontend], opt);
   await S.until("the dev server", () => fetch(`http://${at}/`).then((r) => r.ok, () => false), 30);
-  S.page = spawn(process.env.CHROMIUM || S.chromium.executablePath(), ["--headless=new", "--no-sandbox", "--no-first-run", "--remote-debugging-port=" + S.port, "--user-data-dir=" + S.at("browser"), "--window-size=1320,840", `http://${at}/`], { stdio: "ignore" });
+  S.page = spawn(process.env.CHROMIUM || S.chromium.executablePath(), ["--headless=new", "--no-sandbox", "--no-first-run", "--remote-debugging-port=" + S.port, "--user-data-dir=" + S.at("browser"), "--window-size=1044,988", `http://${at}/`], { stdio: "ignore" });
   return app;
 }
 

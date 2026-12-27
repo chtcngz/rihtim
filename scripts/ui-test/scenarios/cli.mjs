@@ -9,7 +9,7 @@ const own = (S) => ({ name: S.name + "-k", src: S.at("out", "cli-src"), to: S.at
 const gone = (S) => { const o = own(S); R(S, ["workspaces", "delete", "--yes", o.to], { ok: null }); S.fs.rmSync(o.src, { recursive: true, force: true }); };
 const t = (name, run, more = {}) => ({ name, limit: 60, run, ...more });
 export default [
-  t("version, help, and a wrong command", async (S) => { has(S, R(S, ["version"]), /\d+\.\d+\.\d+/); has(S, R(S, ["--help"], { ok: null }), /Usage: rihtim/); has(S, R(S, ["-C", S.ws, "olmayan-komut"], { ok: false }), /olmayan-komut|unknown/i); }),
+  t("version, help, and a wrong command", async (S) => { has(S, R(S, ["version"]), /^rihtim \S+/); has(S, R(S, ["--help"], { ok: null }), /Usage: rihtim/); has(S, R(S, ["-C", S.ws, "olmayan-komut"], { ok: false }), /olmayan-komut|unknown/i); }),
   t("--version prints the version", async (S) => { const r = R(S, ["--version"], { ok: "both" }); S.must(r.code === 0 && r.out.length < 200, "an error and the whole help"); }, { known: "only 'rihtim version' does (K)" }),
   t("status, also as JSON, tells what docker tells", async (S) => { has(S, W(S, "status"), /\bdb\b/, /redis/); const j = JSON.parse(W(S, "status", "--json")); const n = JSON.stringify(j); has(S, n, /"db"/, /"kafka"/); }),
   t("check: right, and wrong with its place", async (S) => { W(S, "check"); const f = S.path.join(S.ws, "rihtim.yaml"), was = S.fs.readFileSync(f); try { S.fs.writeFileSync(f, was + "\nservices2: [\n"); has(S, R(S, ["-C", S.ws, "check"], { ok: false }), /line|yaml/i); } finally { S.fs.writeFileSync(f, was); } }),

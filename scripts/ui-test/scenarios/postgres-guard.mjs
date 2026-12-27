@@ -7,8 +7,9 @@ const seed = (S) => S.psql(`drop schema if exists k_sol cascade; drop schema if 
   insert into k_sol.urun select g, 'ürün '||g, g, 1 from generate_series(1,600) g; insert into k_sag.urun select g, 'ürün '||g, g from generate_series(2,601) g; update k_sag.urun set ad='farklı' where id=5`);
 const compare = async (S, node) => {
   seed(S); await S.table("musteri"); await F(S).locator('button[title="Refresh schema"]').click(); await S.sleep(1200); await F(S).getByText("k_sol", { exact: true }).first().waitFor();
-  const k = F(S).locator('div:has(> .tree-row[title="Schema: k_sol"])'), leaf = k.getByText("yalniz", { exact: true });
-  if (node === "urun") for (let i = 0; i < 4 && !await leaf.count(); i++) { const inner = k.getByText("tables", { exact: true }); await (await inner.count() ? inner : k.getByText("k_sol", { exact: true })).first().dblclick(); await S.sleep(500); }
+  const k = F(S).locator('div:has(> .tree-row[title="Schema: k_sol"])'), inner = k.getByText("tables", { exact: true }), leaf = k.getByText("yalniz", { exact: true });
+  const there = (x, ms) => x.first().waitFor({ state: "attached", timeout: ms }).then(() => 1, () => 0), unfold = async (x, what) => { if (await there(what, 1200)) return; await x.first().click(); S.must(await there(what, 8000), "the tree does not open"); };
+  if (node === "urun" && !await there(leaf, 500)) { await unfold(k.getByText("k_sol", { exact: true }), inner); await unfold(inner, leaf); }
   await k.getByText(node, { exact: true }).first().click({ button: "right" }); await S.sleep(300); await F(S).getByText("Compare With…", { exact: true }).click(); await F(S).locator(".compare-modal").waitFor();
 };
 const pick = (S, what, v) => F(S).getByLabel(what, { exact: true }).selectOption(v);
