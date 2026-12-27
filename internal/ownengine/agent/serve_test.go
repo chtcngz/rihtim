@@ -18,7 +18,11 @@ import (
 func attached(t *testing.T, s *Server) channel.Session {
 	t.Helper()
 	x, y := net.Pipe()
+	before := s.session()
 	go s.Attach(y)
+	for end := time.Now().Add(5 * time.Second); s.session() == before && time.Now().Before(end); { // else what comes next still meets the one before
+		time.Sleep(time.Millisecond)
+	}
 	c, err := channel.Client(x)
 	if err != nil {
 		t.Fatal(err)
