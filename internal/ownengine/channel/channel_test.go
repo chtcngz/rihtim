@@ -2,8 +2,11 @@ package channel
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -141,5 +144,55 @@ func BenchmarkChannel(b *testing.B) {
 		if _, err := c.Write(buf); err != nil {
 			once.Do(func() { b.Fatal(err) })
 		}
+	}
+}
+
+func TestDialTo(t *testing.T) {
+	x, y := net.Pipe()
+	a, err := Client(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Server(y)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	defer b.Close()
+	go b.Serve(func(k Kind, _ int, c net.Conn) {
+		defer c.Close()
+		switch to, err := To(c); {
+		case err != nil || k != TCP:
+			_ = Reached(c, errors.New(""))
+		case to == "10.0.0.1:1":
+			_ = Reached(c, errors.New("connection refused"))
+		default:
+			_ = Reached(c, nil)
+			_, _ = io.WriteString(c, "at "+to)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := a.DialTo(ctx, TCP, "10.0.0.2:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(c); string(got) != "at 10.0.0.2:443" {
+		t.Errorf("%s", got)
+	}
+	if _, err := a.DialTo(ctx, TCP, "10.0.0.1:1"); err == nil || err.Error() != "connection refused" {
+		t.Error("why is not passed on:", err)
+	}
+	if _, err := a.DialTo(ctx, UDP, "x"); err == nil || err.Error() != "not reached" {
+		t.Error("a reason without words is still one:", err)
+	}
+	if err := Frame(io.Discard, make([]byte, 1<<16)); err == nil {
+		t.Error("longer than its length can say")
+	}
+	if _, err := Framed(strings.NewReader("\x00\x05abc")); err == nil {
+		t.Error("cut short")
+	}
+	if _, err := (Session{}).DialTo(ctx, TCP, "x"); err == nil {
+		t.Error("not connected")
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -144,5 +146,53 @@ func TestOwnNames(t *testing.T) {
 	}
 	if was, _ := ownNames(now); was != "" {
 		t.Error("it would ask itself: ", was)
+	}
+}
+
+// What is asked of iptables: only a container's packets are ever marked, and what goes by Windows
+// already goes on doing so.
+func TestSetRoute(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	for _, name := range []string{"iptables", "ip"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho \"$@\" >>"+log+"\n[ ! -e "+dir+"/bad ]\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	rules := func(by bool) []string {
+		t.Helper()
+		_ = os.Remove(log)
+		if err := setRoute(by); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(log)
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	marks := func(l []string) (n int) {
+		for _, r := range l {
+			if strings.Contains(r, "CONNMARK --set-mark") {
+				n++
+			}
+		}
+		return n
+	}
+	on, off := rules(true), rules(false)
+	if marks(on) != 2 || marks(off) != 0 || !strings.HasSuffix(on[0], "-F "+wayChain) {
+		t.Error(on, off)
+	}
+	for _, l := range [][]string{on, off} {
+		if !strings.Contains(l[1], "-i lo -j RETURN") || !strings.Contains(strings.Join(l[:6], "\n"), "-i "+hostDevice+" -j RETURN") || !strings.Contains(l[len(l)-1], "--mark "+wayMark+" -j MARK") {
+			t.Error(l)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bad"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setRoute(true); err == nil || !strings.Contains(err.Error(), "iptables -F") {
+		t.Error(err)
+	}
+	if err := ip("link"); err == nil {
+		t.Error("ip's failure is not told")
 	}
 }

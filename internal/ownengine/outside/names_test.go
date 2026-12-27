@@ -147,3 +147,22 @@ func TestReversed(t *testing.T) {
 		}
 	}
 }
+
+// It does not grow without end, and an address of ours keeps its name: without it, it leads nowhere.
+func TestOldNamesAreForgotten(t *testing.T) {
+	n := &Names{}
+	given := n.give("behind.example")
+	for i := range 3 * keepNames {
+		n.remember(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), "x")
+	}
+	if len(n.known) > keepNames+1 {
+		t.Error(len(n.known))
+	}
+	if name, made := n.NameOf(given); name != "behind.example" || !made {
+		t.Error(name, made)
+	}
+	last := 3*keepNames - 1
+	if name, _ := n.NameOf(netip.AddrFrom4([4]byte{10, byte(last >> 16), byte(last >> 8), byte(last)})); name != "x" {
+		t.Error("the newest is gone")
+	}
+}

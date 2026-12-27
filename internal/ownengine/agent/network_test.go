@@ -15,6 +15,9 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -194,5 +197,39 @@ func TestCheck(t *testing.T) {
 	}
 	if k := s.check(ctx, "", "", true); k.Direct.OK || k.Direct.Error == "" {
 		t.Errorf("%+v", k)
+	}
+}
+
+// dockerd's proxy: answered by Windows while the way is by it, and here otherwise.
+func TestWebProxyOfTheGate(t *testing.T) {
+	s := &Server{Engine: &Supervisor{}}
+	windowsSide(attached(t, s), func(_ channel.Kind, _ string, c net.Conn) error {
+		_, _ = io.ReadAtLeast(c, make([]byte, 100), 10)
+		_, _ = io.WriteString(c, "HTTP/1.0 200 OK\r\n\r\nby windows")
+		return c.Close()
+	})
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go s.serveWeb(l)
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "by itself") }))
+	defer page.Close()
+	by, _ := url.Parse("http://" + l.Addr().String())
+	c := http.Client{Transport: &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return by, nil }, DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	for _, want := range []string{"by itself", "by windows"} {
+		if err := s.setWay(want == "by windows"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := c.Get(page.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if string(b) != want {
+			t.Errorf("%s, want %s", b, want)
+		}
 	}
 }

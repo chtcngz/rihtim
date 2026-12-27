@@ -11,7 +11,8 @@ import (
 
 var errWindows = errors.New("Rıhtım's own engine is for Windows")
 
-func dialPipe(context.Context, string) (net.Conn, error) { return nil, errWindows }
+// Replaced in tests.
+var dialPipe = func(context.Context, string) (net.Conn, error) { return nil, errWindows }
 
 // HelperFlag is what the app is run with to be the helper.
 const HelperFlag = "--engine-helper"

@@ -291,3 +291,48 @@ func TestReport(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The window's questions, over the address the helper has on Windows, and a check of a network whose
+// proxy wants a user name.
+func TestCheckFromTheWindow(t *testing.T) {
+	d := newDistro(t, good)
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusProxyAuthRequired) }))
+	defer gate.Close()
+	by, _ := url.Parse(gate.URL)
+	h := helperIn(t, d, Net{Resolver: phonebook{}, Every: 5 * time.Millisecond,
+		Proxy: func(*url.URL) (*url.URL, error) { return by, nil },
+		Around: func() (Around, error) {
+			return Around{Mark: "vpn", VPN: []string{"x"}, Routes: []netip.Prefix{netip.MustParsePrefix("172.17.4.0/24")}}, nil
+		}})
+	l, err := net.Listen("unix", filepath.Join(d.dir, "control"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go http.Serve(l, h.Control(func() {}))
+	was := dialPipe
+	dialPipe = func(ctx context.Context, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", l.Addr().String())
+	}
+	t.Cleanup(func() { dialPipe = was })
+	eventually(t, "it runs by Windows", func() bool {
+		s, err := Network(t.Context())
+		return err == nil && s.ByWindows && Now(t.Context()).State == agent.Running
+	})
+	k, err := CheckNetwork(t.Context(), " https://"+checkHost+"/library/x ")
+	if err != nil || k.Host != checkHost || !k.Names.OK {
+		t.Errorf("%+v %v", k, err)
+	}
+	if k.Web.OK || k.Code != NetworkLogin {
+		t.Errorf("%+v", k)
+	}
+	if !slices.Equal(k.Overlaps, []string{"172.17.0.0/16 = 172.17.4.0/24"}) {
+		t.Error(k.Overlaps)
+	}
+	if err := errors.Join(SetWay(t.Context(), WayDirect), Stop(t.Context())); err != nil {
+		t.Error(err)
+	}
+	if st := Now(t.Context()); st.State != agent.Stopped {
+		t.Errorf("%+v", st)
+	}
+}

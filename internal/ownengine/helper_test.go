@@ -51,6 +51,8 @@ func newDistro(t *testing.T, script string) *distro {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			io.WriteString(w, d.list)
+		case "/networks":
+			io.WriteString(w, `[{"IPAM":{"Config":[{"Subnet":"172.17.0.0/16"}]}},{"IPAM":{"Config":null}}]`)
 		case "/events":
 			w.(http.Flusher).Flush()
 			for {
