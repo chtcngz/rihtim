@@ -241,3 +241,23 @@ func TestNetworkCheck(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A password that stands plainly in the workspace's files too, in a command, is one all the same.
+func TestPasswordThatIsPlainElsewhere(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "docker-compose.yml")
+	text := "services:\n  db:\n    image: postgres:16\n    command: serve Wrong-Word-91 cokgizli GizliKelime postgres\n    environment:\n      DB_PASSWORD: Wrong-Word-91\n      API_PASSWORD: cokgizli\n      MAIL_PASSWORD: GizliKelime\n      PG_PASSWORD: postgres\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := fixed()
+	a.LearnFiles(file)
+	got := a.Text("started with Wrong-Word-91, cokgizli, GizliKelime on postgres") + a.Settings(file, text)
+	for _, w := range []string{"Wrong-Word-91", "cokgizli", "GizliKelime"} {
+		if strings.Contains(got, w) {
+			t.Errorf("%s is told:\n%s", w, got)
+		}
+	}
+	if !strings.Contains(got, "on postgres") {
+		t.Errorf("a word everybody has is hidden:\n%s", got)
+	}
+}
