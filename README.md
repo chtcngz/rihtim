@@ -36,6 +36,10 @@ A dependency map, plus an API explorer, chaos tests, snapshots and live database
 
 ![Dependency map of a workspace](docs/images/dependency-map.webp)
 
+### Shows what a service is busy with
+
+Connections and slow queries of each service on PostgreSQL, and who waits for whom. A Spring Boot service also shows its health and memory, and its log levels can be changed while it runs. More in the [guide](docs/guide.md#performance).
+
 ## Install
 
 Download the file for your system from the [latest release](https://github.com/chtcngz/rihtim/releases/latest). Each holds the desktop app and the CLI.
