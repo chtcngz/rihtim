@@ -57,7 +57,7 @@ export default [
   { name: "who waits for whom: told, shown in detail, and gone once it ends", limit: 90, async run(S) {
     await block(S); await screen(S); await S.until("it is told", async () => /^api has kept a transaction open for .* yazar waits for it\./.test(await line(S)), 15);
     const y = await row(S, "yazar"); S.must(/waits/.test(y.join(" ")) && /update musteri/.test(y.join(" ")), "the query beside its time: " + y);
-    await S.p.locator(".pm-watch button").click(); const d = await detail(S);
+    await S.p.locator(".pm-watch button").click(); await S.until("it is told as left open", async () => /Left open/.test(await detail(S)), 12); const d = await detail(S); // after some seconds only
     S.must(/Left open/.test(d) && /Who waits for whom/.test(d) && /earlier one may have taken the lock/.test(d), d); S.must(!/gizli-deger/.test(d) && /select \?/.test(d), "a value is shown: " + d);
     await S.p.locator("dialog.pm-dlg [data-pm-values]").click(); await S.until("the values, asked for", async () => /gizli-deger/.test(await detail(S)), 10);
     S.docker("rm", "-f", S.name + "-pm-left"); await S.until("it says that it ended", async () => /It has ended/.test(await detail(S)), 12); await shut(S);
