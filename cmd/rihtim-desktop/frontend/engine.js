@@ -297,7 +297,7 @@ function enNetworksHTML(items) {
 function enSource(project) {
   const c = enOf(project).find((x) => (x.labels || {})["com.docker.compose.project.config_files"]);
   const none = { folder: "", files: [] };
-  if (!c || dk.hostAddress !== "localhost") return none;
+  if (!c || !dk.local) return none;
   const files = c.labels["com.docker.compose.project.config_files"].split(",").map((f) => f.trim());
   const folder = c.labels["com.docker.compose.project.working_dir"] || "";
   return !folder || files.some((f) => !/^([A-Za-z]:)?[\\/]/.test(f)) ? none : { folder, files };

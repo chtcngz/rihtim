@@ -11,7 +11,7 @@ const LIVE_SLOW = 60 * 1000;            // ms a service may take to be ready bef
 const LIVE_USUAL = "rihtim.readyTimes"; // browser storage: how long each service took the last time
 const LIVE_STEP_TAIL = 6;               // the lines kept of a build step, for the one that fails
 
-const LIVE_STEP = /^\s*Container (\S+)\s+(Creating|Created|Recreate|Recreated|Starting|Started|Restarting|Restarted|Waiting|Healthy|Exited|Running|Stopping|Stopped|Killing|Killed|Removing|Removed|Error|Skipped|not started)\b:?\s*(.*)$/;
+const LIVE_STEP = /^\s*Container (\S+)\s+(Creating|Created|Recreate|Recreated|Starting|Started|Restarting|Restarted|Waiting|Healthy|Exited|Running|Stopping|Stopped|Killing|Killed|Removing|Removed|Error|Skipped|not started|(?=service ".*" didn't complete))\b:?\s*(.*)$/;
 const LIVE_IMAGE = /^\s*Image (\S+)\s+(Building|Built)\b/;
 const LIVE_BUILD = /^#(\d+) (.*)$/;
 const LIVE_REMOVAL = ["Stopping", "Stopped", "Killing", "Killed", "Removing", "Removed"];
@@ -85,6 +85,7 @@ function liveFeed(m, text, now, names) {
 }
 
 function liveContainer(m, name, container, k, text, now) {
+  k ||= "Error"; // docker compose 2 tells a job that failed without the word
   // Compose goes on to the containers once every image is built.
   for (const b of m.builds.values()) if (b.k === "run") liveBuildEnd(b, "done", now);
   let r = m.rows.get(name);

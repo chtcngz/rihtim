@@ -122,6 +122,16 @@ test("a job that fails: which one, and what did not start because of it", () => 
   assert.deepEqual(rows(v), { db: ["ok", "ready"], mig: ["bad", "its job failed"], api: ["off", "not started"], web: ["ok", "runs"] });
 });
 
+test("a job that fails with docker compose 2, whose line has no Error in it", () => {
+  const m = started(1000);
+  L.liveFeed(m, steps("shop-db-1 Healthy", "shop-mig-1 Starting", "shop-mig-1 Started", "shop-mig-1 Waiting", `shop-mig-1  service "mig" didn't complete successfully: exit 4`), 4000);
+  const v = view(m, { ...START, running: false, error: "docker compose up -d: exit status 1" });
+  assert.equal(v.big, "mig did not start");
+  assert.match(v.sub, /^Not started because of it: api\./);
+  assert.equal(v.error, `service "mig" didn't complete successfully: exit 4`);
+  assert.deepEqual(rows(v).mig, ["bad", "its job failed"]);
+});
+
 test("a start ended by the time limit blames the container it waited for", () => {
   const error = "Waited 5 min and stopped: shop-db-1 (its healthcheck does not pass yet)\nLook at its log.";
   const v = view(started(), { running: false, error });

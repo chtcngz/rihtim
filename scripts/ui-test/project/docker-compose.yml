@@ -1,0 +1,54 @@
+name: __NAME__
+services:
+  web:
+    image: nginx:1.27.3-alpine
+    ports: ["127.0.0.1:18081:80"]
+    volumes: ["./web:/usr/share/nginx/html:ro"]
+    depends_on: [api]
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"], interval: 5s}
+  api:
+    build: ./api
+    init: true
+    env_file: [api.env]
+    environment: {DB_HOST: db, REDIS_HOST: redis, MODE: "${MODE:-deneme}"}
+    ports: ["127.0.0.1:18082:8080"]
+    develop: {watch: [{path: ./api/www, action: sync, target: /www}]}
+    depends_on: {db: {condition: service_healthy}}
+  db:
+    image: postgres:16.6-alpine
+    environment: {POSTGRES_USER: demo, POSTGRES_PASSWORD: demo, POSTGRES_DB: shop}
+    ports: ["127.0.0.1:18432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "demo", "-d", "shop"], interval: 3s}
+  redis:
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--requirepass", "demo"]
+    ports: ["127.0.0.1:18379:6379"]
+    volumes: ["redisdata:/data"]
+  kafka:
+    image: "apache/kafka-native:3.9.0"
+    environment: {KAFKA_NODE_ID: "1", KAFKA_PROCESS_ROLES: "broker,controller", KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093", KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092", KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER, KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT", KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093", KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1", KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1", KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"}
+  nats: {image: "nats:2.10", command: ["-js"], volumes: ["natsdata:/tmp/nats"]}
+  yazar:
+    image: busybox:1.37.0
+    init: true
+    command: ["sh", "-c", "i=0; while true; do i=$$((i+1)); echo '{\"level\":\"warn\",\"msg\":\"sipariş geldi\",\"siparis\":{\"no\":'$$i',\"sehir\":\"İzmir\",\"kalemler\":[1,2,3]}}'; echo \"INFO satır $$i\"; [ $$((i%7)) = 0 ] && printf 'ERROR hata %s\\n  at com.ornek.Sinif(Sinif.java:12)\\n' $$i; sleep 2; done"]
+  
+  tekrar:
+    image: busybox:1.37.0
+    command: ["sh", "-c", "echo hazirlik bitti; exit 0"]
+  bozuk:
+    image: busybox:1.37.0
+    profiles: [hata]
+    command: ["sh", "-c", "echo baslayamadi >&2; exit 3"]
+  siparis:
+    image: __NAME__-spring
+    profiles: [spring]
+    init: true
+    command: ["java", "-Xmx160m", "-jar", "/siparis.jar"]
+  yalin:
+    image: __NAME__-spring
+    profiles: [spring]
+    init: true
+    command: ["java", "-Xmx160m", "-jar", "/yalin.jar"]
+volumes: {pgdata: {}, redisdata: {}, natsdata: {}}

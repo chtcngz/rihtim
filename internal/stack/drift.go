@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -75,6 +76,9 @@ func (s *Stack) composeOutput(ctx context.Context, c *config.Config, args ...str
 	cmd := run.Command(ctx, "docker", full...)
 	cmd.Dir = s.Root
 	cmd.Env = composeEnv(ctx, c)
+	if !slices.Contains(args, "--hash") { // the hash is of what compose runs
+		cmd.Env = config.ReadingEnv(cmd.Env)
+	}
 	b, err := cmd.Output()
 	if err != nil {
 		return "", false

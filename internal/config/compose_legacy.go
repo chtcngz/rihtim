@@ -8,13 +8,14 @@ import (
 	"sync"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // docker compose config --no-env-resolution (which env files a service reads, and what its own
-// environment is) came with docker compose 2.35. Rıhtım works with 2.27 and newer: on a docker
-// compose without it, the same is read from the compose files.
+// environment is) came with docker compose 2.35, but up to 2.40 its answer lacks the env files and
+// has their variables under environment, as if the compose file wrote them; 5.0 is the first that
+// tells them apart. Rıhtım works with 2.27 and newer: on an older docker compose the same is read
+// from the compose files.
+const envResolutionVersion = "5.0.0"
 
 var composeChecked struct {
 	sync.Mutex
@@ -40,28 +41,11 @@ var composeNewEnough = func(ctx context.Context) error {
 	return nil
 }
 
-var envResolutionFlag struct {
-	sync.Mutex
-	known, has bool
-}
-
-// composeKeepsEnvFiles tells whether docker compose config takes --no-env-resolution. Asked of
-// docker compose once; an error leaves it unknown (and the flag unused).
+// composeKeepsEnvFiles tells whether docker compose config --no-env-resolution answers with the
+// services' env files. Where docker compose does not tell its version, the flag is not used.
 var composeKeepsEnvFiles = func(ctx context.Context) bool {
-	envResolutionFlag.Lock()
-	defer envResolutionFlag.Unlock()
-	if envResolutionFlag.known {
-		return envResolutionFlag.has
-	}
-	cmd := run.Command(ctx, "docker", "compose", "config", "--help")
-	cmd.Env = ComposeEnv()
-	out, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	envResolutionFlag.known = true
-	envResolutionFlag.has = strings.Contains(string(out), "--no-env-resolution")
-	return envResolutionFlag.has
+	v, err := ComposeVersion(ctx)
+	return err == nil && !versionLess(v, envResolutionVersion)
 }
 
 // composeLookup is what docker compose expands the compose files' variables with: the shell's,

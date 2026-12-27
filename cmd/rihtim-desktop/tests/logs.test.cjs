@@ -54,3 +54,39 @@ test("a line of millions of characters is kept and shown only in part", () => {
   assert.deepEqual([plain.text.length, plain.more], [20000, 5000]);
   assert.equal(usual.more, undefined);
 });
+
+// --- the log of a service that is not running ------------------------------------------------------
+const slice = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return app.slice(i, j); };
+function logPage(startLogs) {
+  const on = {}, painted = [], rendered = [];
+  const c = vm.createContext({
+    __: (s) => s, setTimeout() {}, setInterval: () => 1, clearInterval() {}, svc: () => null, paintLog() {}, fillLog() {},
+    renderTab: () => rendered.push(c.state.selected), receiveLog: (text) => painted.push(text), on: (name, f) => { on[name] = f; },
+    state: { view: "service", tab: "logs", selected: "mig", logs: { id: null, stream: 0, service: null, lines: [], follow: true } },
+    api: () => ({ StopLogs() {}, StartLogs: (id, name) => startLogs(on, id, name) }),
+  });
+  vm.runInContext(slice("async function startLogs", "// The heads of the log lines") + slice('  on("logs:output"', '  on("notice"') + "\nObject.assign(globalThis, { startLogs, logsTaskDone });", c);
+  return { c, painted, rendered, logs: () => c.state.logs };
+}
+
+test("a stopped container's log, over before the call that asks for it returns, is shown", async () => {
+  const p = logPage(async (on, id) => { on["logs:output"]({ id, text: "it failed\n" }); on["logs:end"]({ id, error: "" }); });
+  await p.c.startLogs("mig");
+  assert.deepEqual(p.painted, ["it failed\n"]);
+  assert.deepEqual([p.logs().ended, p.logs().id], [true, null]);
+});
+
+test("a service that fails at once: its log is read again once the start is over", async () => {
+  const p = logPage(async (on, id) => on["logs:end"]({ id, error: "" }));
+  await p.c.startLogs("mig");
+  p.c.logsTaskDone({ service: "other" });
+  assert.deepEqual(p.rendered, []);
+  p.c.logsTaskDone({ service: "mig" });
+  assert.deepEqual(p.rendered, ["mig"]);
+  assert.equal(p.logs().service, null, "renderTab starts it");
+  // Reading up in an old log: it stays where it is.
+  await p.c.startLogs("mig");
+  Object.assign(p.logs(), { follow: false, lines: [{}] });
+  p.c.logsTaskDone({ service: "*" });
+  assert.deepEqual(p.rendered, ["mig"]);
+});

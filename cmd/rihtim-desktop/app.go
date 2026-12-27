@@ -1399,16 +1399,14 @@ func parseConfig(root, rihtim, env string) (*config.Config, error) {
 
 // StartLogs streams a service's log as logs:output events until StopLogs, each line after Docker's
 // timestamp (OlderLogs goes by it); logs:end tells that the stream ended by itself (the container
-// stopped).
-func (a *App) StartLogs(name string, tail int) (string, error) {
+// stopped). The caller names it (id): a stopped container's log is over before this returns.
+func (a *App) StartLogs(id, name string, tail int) error {
 	s, err := a.current()
 	if err != nil {
-		return "", err
+		return err
 	}
-	a.mu.Lock()
-	a.nextID++
-	id := fmt.Sprintf("l%d", a.nextID)
 	ctx, cancel := context.WithCancel(a.ctx)
+	a.mu.Lock()
 	a.logs[id] = cancel
 	a.mu.Unlock()
 	go func() {
@@ -1429,7 +1427,7 @@ func (a *App) StartLogs(name string, tail int) (string, error) {
 			emit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
 		}
 	}()
-	return id, nil
+	return nil
 }
 
 type LogPage struct {

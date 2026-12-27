@@ -113,6 +113,21 @@ func ComposeEnvOf(ctx context.Context) []string {
 	return append(out, "COMPOSE_PROFILES=")
 }
 
+// ReadingEnv is env for a docker compose that only tells the project: its mounts with this computer's
+// paths, whatever COMPOSE_CONVERT_WINDOWS_PATHS says. With it compose writes D:\proje\web as
+// /d/proje/web, for the engine; Rıhtım opens these files.
+func ReadingEnv(env []string) []string {
+	const convert = "COMPOSE_CONVERT_WINDOWS_PATHS"
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, convert) {
+			out = append(out, kv)
+		}
+	}
+	// Not only left out: the project's .env may set it too.
+	return append(out, convert+"=0")
+}
+
 // ServiceSettings is a service's entry in rihtim.yaml of a compose workspace: only what compose has
 // no word for. The service itself (image, build, environment, volumes...) is the compose file's.
 type ServiceSettings struct {
@@ -386,8 +401,8 @@ func runComposeModel(c *Config, sc scan) (*composeModel, []string, error) {
 			return nil, nil, err
 		}
 	} else {
-		// docker compose before 2.35 has no --no-env-resolution: the env files and the inline
-		// environment are read from the compose files themselves.
+		// docker compose before 5.0 does not tell the env files: they and the inline environment
+		// are read from the compose files themselves.
 		m.Unresolved = unresolvedFromFiles(sc, mapOf(m.Resolved["services"]), composeLookup(c))
 	}
 
@@ -471,7 +486,7 @@ func composeOutput(ctx context.Context, c *Config, args ...string) (string, erro
 	full := append(c.ComposeArgs(), args...)
 	cmd := run.Command(ctx, "docker", full...)
 	cmd.Dir = c.Root
-	cmd.Env = ComposeEnv()
+	cmd.Env = ReadingEnv(ComposeEnv())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
