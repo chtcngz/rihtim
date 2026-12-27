@@ -123,6 +123,9 @@ func TestE2EAnswersFromARealContainer(t *testing.T) {
 		}
 	}
 	log, _ := call(t, cs, "service_log", map[string]any{"service": "api", "contains": "AUTHENTICATION"})
+	if text, bad := call(t, cs, "why_not_working", map[string]any{"service": "ap"}); bad || !strings.Contains(text, "there are: api") || !strings.Contains(text, "Service: api") {
+		t.Error(text)
+	}
 	status, _ := call(t, cs, "workspace_status", nil)
 	if !strings.Contains(why, "refused its user name or password") || !strings.Contains(log, "[secret]") || !strings.Contains(status, "api: down") {
 		t.Errorf("why:\n%s\nlog:\n%s\nstatus:\n%s", why, log, status)

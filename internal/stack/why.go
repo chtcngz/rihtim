@@ -63,7 +63,7 @@ func (s *Stack) Why(ctx context.Context, name string) (Why, error) {
 		by[ss.Name] = ss
 	}
 	if _, ok := by[name]; !ok {
-		return Why{}, fmt.Errorf("unknown service %q", name)
+		return Why{}, fmt.Errorf("no service is named %q; there are: %s", name, strings.Join(serviceNames(c), ", "))
 	}
 	return why(c, by, name, func(id string) containerFacts { return readFacts(ctx, id) }), nil
 }
@@ -190,7 +190,7 @@ func whyOne(c *config.Config, by map[string]ServiceStatus, name string, facts fu
 				"Check that address, and whether this computer reaches it (VPN, firewall).")
 		}
 		w.Certain = hit.sure
-		return say(name+": "+hit.cause, hit.advice)
+		return say(name+": "+hit.cause, strings.ReplaceAll(hit.advice, "{service}", name))
 	}
 	// A dependency that is down explains it, unless its own log said something else above.
 	if svc != nil {
@@ -305,7 +305,7 @@ var logSigns = []logSign{
 	{kind: "port", re: regexp.MustCompile(`(?i)EADDRINUSE|address already in use|port \d+ was already in use`),
 		cause: "the port it wants to listen on is in use inside its container.", advice: "Two programs of the container want the same port, or it is started twice.", sure: true},
 	{kind: "setting", re: regexp.MustCompile(`(?i)could not resolve placeholder|(?:missing|required) (?:required )?env(?:ironment)?(?: variable)?|environment variable \S+ (?:is )?(?:not set|required|missing)|must specify POSTGRES_PASSWORD|superuser password is not specified`),
-		cause: "a setting it needs is not given.", advice: "Add the variable the line names to the service's environment or env file, then rihtim recreate it.", sure: true},
+		cause: "a setting it needs is not given.", advice: "Add the variable the line names to the environment or env file of {service}, then: rihtim recreate {service}", sure: true},
 	{kind: "platform", re: regexp.MustCompile(`(?i)exec format error`),
 		cause: "its image is for another kind of processor, or its start script has no first line (#!/bin/sh).", advice: "Build or pull it for this computer's processor.", sure: true},
 	{kind: "permission", re: regexp.MustCompile(`(?i)permission denied|EACCES`),

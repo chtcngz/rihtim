@@ -43,6 +43,9 @@ func TestWhyFromTheLog(t *testing.T) {
 		if tc.cause == "" && w.Cause != "" || !strings.Contains(w.Cause, tc.cause) || w.Certain != tc.certain || w.Origin != "" {
 			t.Errorf("%s: %+v", tc.name, w)
 		}
+		if strings.Contains(strings.Join(w.Advice, " "), "{") || tc.name == "placeholder" && !strings.Contains(w.Advice[0], "recreate api") {
+			t.Errorf("%s: %q", tc.name, w.Advice)
+		}
 		if tc.cause != "" && (len(w.Lines) != 1 || w.Lines[0] != tc.log) {
 			t.Errorf("%s: lines %q", tc.name, w.Lines)
 		}
