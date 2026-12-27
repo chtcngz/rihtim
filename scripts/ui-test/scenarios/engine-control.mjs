@@ -12,7 +12,7 @@ const button = (S, a) => S.p.locator(`[data-ds-engine="${a}"]:visible`).first();
 const bar = (S) => S.p.evaluate(() => document.querySelector("[data-ds-engine]")?.parentElement.innerText.replace(/\s+/g, " ") || "");
 const failed = (S) => S.p.evaluate(() => ds.failed || ds.error || "");
 /** Until the task that was started is over; what it failed with is the test's error. */
-const over = async (S, what) => { await S.until(what, () => S.p.evaluate(() => !ds.task), 300); S.same(await failed(S), "", what + ":"); };
+const over = async (S, what) => { await S.until(what, () => S.p.evaluate(() => !ds.task), 300); S.same(await failed(S), "", what + ":"); await S.idle(120); }; // its containers are started by a task of their own
 
 /** The app connected as DOCKER_HOST says: the engine is then this computer's own, not an environment added to the list. */
 const as = async (S, env) => {

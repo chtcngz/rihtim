@@ -123,3 +123,39 @@ func pump(d time.Duration) {
 		}
 	}
 }
+
+// The page is loaded again when its process ends, and not without end when it ends each time.
+func TestThePageComesBackWhenItsProcessEnds(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	reloads, told := 0, 0
+	kind := COREWEBVIEW2_PROCESS_FAILED_KIND(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+	args := &ICoreWebView2ProcessFailedEventArgs{vtbl: &_ICoreWebView2ProcessFailedEventArgsVtbl{
+		GetProcessFailedKind: NewComProc(func(this uintptr, out *COREWEBVIEW2_PROCESS_FAILED_KIND) uintptr { *out = kind; return 0 }),
+	}}
+	e := refusing()
+	e.webview.vtbl.Reload = NewComProc(func(this uintptr) uintptr { reloads++; return 0 })
+	e.ProcessFailedCallback = func(*ICoreWebView2, *ICoreWebView2ProcessFailedEventArgs) { told++ }
+	for i := 0; i < 5; i++ {
+		e.ProcessFailed(e.webview, args)
+	}
+	if told != 5 || reloads != revivesMax {
+		t.Errorf("told %d times, loaded again %d times, want 5 and %d", told, reloads, revivesMax)
+	}
+	e.reviveAt(time.Now().Add(2 * revivesSpan))
+	if reloads != revivesMax+1 {
+		t.Errorf("a later end is not made good: %d", reloads)
+	}
+	for _, kind = range []COREWEBVIEW2_PROCESS_FAILED_KIND{COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED} {
+		e.revives = nil
+		e.ProcessFailed(e.webview, args)
+	}
+	if reloads != revivesMax+1 {
+		t.Error("loaded again for a process that is not the page's")
+	}
+	e.ShuttingDown()
+	e.reviveAt(time.Now())
+	if reloads != revivesMax+1 {
+		t.Error("loaded again while the window closes")
+	}
+}

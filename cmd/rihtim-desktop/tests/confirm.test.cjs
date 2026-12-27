@@ -17,7 +17,7 @@ function page(dialogs) {
     window: {addEventListener: (_, fn) => keys.add(fn), removeEventListener: (_, fn) => keys.delete(fn)},
   });
   vm.runInContext(source, context);
-  return {body, keys, ask: context.askConfirm};
+  return {body, keys, document: context.document, ask: context.askConfirm};
 }
 
 test("a question over an open dialog is in it, and a no once the dialog closes", async () => {
@@ -45,4 +45,20 @@ test("without a dialog the question is on the page", () => {
   const p = page([]);
   p.ask("Apply?", "");
   assert.equal(p.body.children.length, 1);
+});
+
+test("a third button gives its own answer, and is the one Enter presses", async () => {
+  const p = page([]);
+  let focused;
+  const make = p.document.createElement;
+  p.document.createElement = () => Object.assign(make(), {querySelector: sel => ({focus() { focused = sel; }})});
+  const answer = p.ask("Save your changes?", "", {ok: "Discard", danger: true, also: {value: "save", label: "Save"}});
+  const back = p.body.children[0];
+  assert.match(back.innerHTML, /data-cf="no">Cancel<[^]*class="btn danger" data-cf="yes">Discard<[^]*class="btn primary" data-cf="also">Save</);
+  assert.equal(focused, '[data-cf="also"]');
+  const button = {dataset: {cf: "also"}, closest: () => button};
+  p.document.activeElement = button;
+  back.contains = () => true;
+  for (const fn of [...p.keys]) fn({key: "Enter", preventDefault() {}, stopImmediatePropagation() {}});
+  assert.equal(await answer, "save");
 });

@@ -17,7 +17,7 @@ const ctx = vm.createContext({
   explorerButton: () => "", panelOf: () => undefined, statusText: String,
 });
 for (const f of ["i18n-tr.js", "i18n.js"]) vm.runInContext(read(f), ctx);
-for (const f of ["dockerContainerOf", "serviceHeader"]) vm.runInContext(fnOf(read("app.js"), f), ctx);
+for (const f of ["statsOf", "dockerContainerOf", "serviceHeader"]) vm.runInContext(fnOf(read("app.js"), f), ctx);
 vm.runInContext(fnOf(read("studio.js"), "studioButton"), ctx);
 
 const container = (state) => ({ id: "0123456789ab", state, status: "" });

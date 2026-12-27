@@ -13,9 +13,9 @@ function load() {
     __: (s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => String(a[i])),
     esc: (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
     state: { services: [{ name: "db", label: "db" }], workspace: { gatewayUrl: "http://localhost:81/" } },
-    svc: (n) => context.state.services.find((s) => s.name === n), IC: { external: "" },
+    svc: (n) => context.state.services.find((s) => s.name === n), IC: { external: "" }, baseName: (p) => String(p).split(/[\\/]/).pop(),
   });
-  vm.runInContext(file("livetask.js") + "\nObject.assign(this, { liveNew, livePlan, liveFeed, livePull, liveView, liveHTML, liveWhy, LIVE });", context);
+  vm.runInContext(file("livetask.js") + "\nObject.assign(this, { liveNew, livePlan, liveFeed, livePull, liveView, liveHTML, liveWhere, liveWhy, LIVE });", context);
   return context;
 }
 const L = load();
@@ -290,4 +290,31 @@ test("a long image's sentence keeps its verb; an error is under the row that fai
   assert.match(story().find((x) => x.name === "failed").html, /<\/section>\s*<pre class="lt-err">Waited 5 min/);
   delete L.LIVE.open["t1:services"];
   assert.deepEqual([s.up.v.frac, s["nothing known yet"].v.frac], [1, null]);
+});
+
+test("a watch that goes on says it watches, not that it is still starting", () => {
+  const m = L.liveNew("Watch the source files");
+  L.livePlan(m, plan);
+  L.liveFeed(m, steps("shop-db-1 Running", "shop-web-1 Running"), 1000);
+  const t = { title: "Watch the source files" };
+  assert.notEqual(view(m, t).pct, null);
+  L.liveFeed(m, " ⦿ Watch enabled\n", 2000);
+  const v = view(m, t, { now: 3000 });
+  assert.equal(v.big, "Watching the source files");
+  assert.deepEqual([v.pct, v.line, v.tone, v.frac], [null, "", "ok", 1]);
+  assert.equal(view(m, { ...t, running: false }).big, "Done");
+  for (const line of ["Watch enabled\n", "⦿ Watch enabled\n"]) {
+    const n = L.liveNew("");
+    L.liveFeed(n, line, 0);
+    assert.ok(n.watching, line);
+  }
+});
+
+test("a task says which workspace it is of, one of the engine none", () => {
+  const m = started(), t = { ...START, started: new Date().toISOString(), root: "C:\\work\\shop\\" };
+  assert.match(L.liveHTML(t, view(m), m), /class="lt-where" title="[^"]*">shop</);
+  assert.equal(L.liveWhere(t).replace(/<[^>]*>/g, ""), "Workspace: shop");
+  assert.equal(L.liveWhere({ ...t, root: "/home/a/other" }).replace(/<[^>]*>/g, ""), "Workspace: other");
+  assert.equal(L.liveWhere({ ...t, root: "" }), "");
+  assert.doesNotMatch(L.liveHTML({ ...t, root: "" }, view(m), m), /lt-where/);
 });

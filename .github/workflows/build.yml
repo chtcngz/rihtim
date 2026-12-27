@@ -114,8 +114,14 @@ jobs:
       # The executable's icon, version and manifest (DPI awareness, common controls).
       - name: Windows resources
         if: runner.os == 'Windows'
-        working-directory: cmd/rihtim-desktop
-        run: go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc
+        shell: bash
+        run: |
+          # Numbers only: a build that is no release has 0.0.0.
+          number=0.0.0
+          if [[ $VERSION =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then number=${BASH_REMATCH[1]}; fi
+          for app in rihtim rihtim-desktop; do
+            (cd "cmd/$app" && go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --out rsrc --file-version "$number" --product-version "$number")
+          done
       - name: Build
         shell: bash
         run: |
@@ -124,6 +130,15 @@ jobs:
           go run ./tools/dataccimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
+      - name: The files tell their version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = if ($env:VERSION -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '0.0.0' }
+          foreach ($file in 'dist\rihtim.exe', 'dist\rihtim-desktop.exe') {
+            $info = (Get-Item $file).VersionInfo
+            if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version) { throw "$file says $($info.FileVersion) / $($info.ProductVersion), not $version" }
+          }
       # The Windows installer, of the same two files as the zip. Inno Setup comes with the runner.
       - name: Windows installer
         if: runner.os == 'Windows'

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,12 @@ func TestClientHostAndCLIEnv(t *testing.T) {
 	if !strings.Contains(env, "DOCKER_HOST=tcp://docker.example.com:2376") || !strings.Contains(env, "DOCKER_TLS_VERIFY=1") {
 		t.Fatalf("tls CLIEnv = %q", env)
 	}
+	// Without the check of its certificate the engine still speaks TLS: docker is told so, or it would
+	// "send an HTTP request to an HTTPS server".
+	unchecked := NewClient(DockerContext{Host: "tcp+tls://docker.example.com:2376", Type: ContextTCPTLS, TLSCertPath: "/etc/docker/certs/cert.pem"})
+	if env := unchecked.CLIEnv(); !slices.Contains(env, "DOCKER_TLS=1") || slices.Contains(env, "DOCKER_TLS=") {
+		t.Fatalf("unchecked tls CLIEnv = %q", env)
+	}
 }
 
 func TestClientAPIAndCollector(t *testing.T) {
@@ -126,7 +133,7 @@ func TestClientAPIAndCollector(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"Id": "old999999999", "Name": "/kafka-lab", "RestartCount": 0,
 				"Config":     map[string]any{"User": "", "Labels": map[string]string{"com.docker.compose.project": "kafka-lab"}},
-				"HostConfig": map[string]any{"Privileged": false, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{}}},
+				"HostConfig": map[string]any{"Privileged": false, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{}}, "PortBindings": map[string]any{"9092/tcp": []any{map[string]string{"HostPort": "9092"}}}},
 				"State": map[string]any{
 					"Running": false, "Restarting": false, "OOMKilled": false, "ExitCode": 0,
 					"Health": map[string]any{"Status": "unhealthy"},
@@ -189,6 +196,10 @@ func TestClientAPIAndCollector(t *testing.T) {
 	}
 	if len(snap.Containers) != 2 || !snap.Containers[0].OOMKilled || !snap.Containers[0].CrashLoop {
 		t.Fatalf("unexpected container alerts: %+v", snap.Containers)
+	}
+	// Ended with 0, a server was stopped; the other one publishes nothing.
+	if snap.Containers[0].Serves || !snap.Containers[1].Serves {
+		t.Errorf("serves: %v, %v", snap.Containers[0].Serves, snap.Containers[1].Serves)
 	}
 	if len(snap.Health.Unhealthy) != 1 || snap.Health.TotalAlerts != 3 {
 		t.Fatalf("expected 1 running unhealthy and 3 total alerts (exited unhealthy ignored), got %+v", snap.Health)

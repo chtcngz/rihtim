@@ -20,8 +20,8 @@ function screen({ lang = "en", containers = [] } = {}) {
     imageFacts: () => "", domainLink: () => "", portLinks: () => "", explorerButton: () => "", panelOf: () => undefined,
   });
   for (const f of ["i18n-tr.js", "i18n.js"]) vm.runInContext(read(f), ctx);
-  for (const f of ["containerState", "restartBadge", "containerRow", "statusText"]) vm.runInContext(fnOf(read("docker.js"), f), ctx);
-  for (const f of ["dockerContainerOf", "serviceHeader"]) vm.runInContext(fnOf(read("app.js"), f), ctx);
+  for (const f of ["isServer", "containerState", "restartBadge", "containerRow", "statusText"]) vm.runInContext(fnOf(read("docker.js"), f), ctx);
+  for (const f of ["statsOf", "dockerContainerOf", "serviceHeader"]) vm.runInContext(fnOf(read("app.js"), f), ctx);
   return ctx;
 }
 
@@ -39,6 +39,29 @@ test("a container that was never restarted has no badge", () => {
   const { containerRow } = screen();
   assert.equal(badge(containerRow(container({}))), undefined); // the backend leaves a 0 out
   assert.equal(badge(containerRow(container({ restartCount: 0 }))), undefined);
+});
+
+test("a stopped container shows no CPU and memory of before", () => {
+  const ctx = screen({ containers: [container()] });
+  Object.assign(ctx, { pct: (n) => `cpu${n}`, bytes: (n) => `mem${n}` });
+  ctx.dk.stats[ID] = { cpu: 7, memory: 9 };
+  ctx.state.stats.api = { cpu: "7%", memory: "9MiB / 1GiB" };
+  assert.match(ctx.containerRow(container()), /cpu7[^]*mem9/);
+  assert.doesNotMatch(ctx.containerRow(container({ state: "exited", status: "Exited (0) 1 minute ago" })), /cpu7|mem9/);
+  assert.equal(ctx.statsOf(service()).cpu, "7%");
+  assert.equal(ctx.statsOf(service({ container: { id: ID, state: "exited" } })), undefined);
+  assert.equal(ctx.statsOf(service({ container: null })), undefined);
+});
+
+test("a server that ended with 0 is stopped, a job completed", () => {
+  const ctx = screen(), ended = (over) => container({ state: "exited", status: "Exited (0) 1 minute ago", ...over });
+  assert.equal(ctx.containerState(ended()).label, "Completed");
+  assert.equal(ctx.containerState(ended({ serves: true })).label, "Stopped");
+  // The workspace knows its own services better than Docker does.
+  ctx.state.services = [service({ where: "done" })];
+  assert.equal(ctx.containerState(ended({ serves: true })).label, "Completed");
+  ctx.state.services = [service({ where: "stopped" })];
+  assert.equal(ctx.containerState(ended()).label, "Stopped");
 });
 
 test("the service's page shows its own container's count", () => {

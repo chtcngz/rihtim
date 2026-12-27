@@ -60,7 +60,7 @@ func TestDomainTable(t *testing.T) {
 		return m
 	}
 
-	got := hosts(DomainTable(cs, "localhost", false))
+	got := hosts(DomainTable(cs, "localhost", true, false))
 	want := map[string]struct {
 		id, target string
 		port       int
@@ -91,7 +91,7 @@ func TestDomainTable(t *testing.T) {
 	}
 
 	// Its address reached: the exposed port gets a name, the published one still goes by its port.
-	direct := hosts(DomainTable(cs, "localhost", true))
+	direct := hosts(DomainTable(cs, "localhost", true, true))
 	if d := direct["web.shop.localhost"]; d.Target != "172.18.0.4:80" || !d.Direct || d.Port != 80 {
 		t.Errorf("web.shop.localhost = %+v", d)
 	}
@@ -100,7 +100,7 @@ func TestDomainTable(t *testing.T) {
 	}
 
 	// A remote engine: its host, and nothing published on its loopback.
-	remote := hosts(DomainTable(cs, "10.0.0.5", true))
+	remote := hosts(DomainTable(cs, "10.0.0.5", false, true))
 	if d := remote["shop-api-1.localhost"]; d.Target != "10.0.0.5:8081" {
 		t.Errorf("remote shop-api-1.localhost = %+v", d)
 	}
@@ -108,13 +108,20 @@ func TestDomainTable(t *testing.T) {
 		t.Errorf("a remote engine's loopback port got a name")
 	}
 
+	// This computer's engine at an address (tcp://127.0.0.1, WSL's own): its loopback is this one's.
+	for _, addr := range []string{"127.0.0.1", "172.24.0.1"} {
+		if d := hosts(DomainTable(cs, addr, true, false))["loop.localhost"]; d.Target != "127.0.0.1:4443" {
+			t.Errorf("engine at %s: loop.localhost = %+v", addr, d)
+		}
+	}
+
 	// A compose service's name goes to its first replica when no label takes it.
-	only := hosts(DomainTable(cs[:2], "localhost", false))
+	only := hosts(DomainTable(cs[:2], "localhost", true, false))
 	if only["api.shop.localhost"].ID != "a1" {
 		t.Errorf("api.shop.localhost = %+v, want the first replica", only["api.shop.localhost"])
 	}
 	// A container's names together, in the containers' order.
-	list := DomainTable(cs[:2], "localhost", false)
+	list := DomainTable(cs[:2], "localhost", true, false)
 	if len(list) != 3 || list[0].Host != "api.shop.localhost" || list[1].Host != "shop-api-1.localhost" || list[2].Host != "shop-api-2.localhost" {
 		t.Errorf("order: %+v", list)
 	}

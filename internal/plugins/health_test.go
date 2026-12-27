@@ -5,7 +5,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/chtcngz/rihtim/internal/config"
 )
 
 func TestProbe(t *testing.T) {
@@ -77,5 +80,47 @@ func TestProbeRedis(t *testing.T) {
 	// Not set up yet: RedisInsight reads databases.json as it starts.
 	if h := got[3]; h.OK || !h.Starting || h.Error != "RedisInsight is not answering yet" {
 		t.Errorf("new: %+v", h)
+	}
+}
+
+// AKHQ waits in vain for a broker that sends it on to localhost: the card says so.
+func TestExplain(t *testing.T) {
+	late := Health{Name: "ws-shop", Error: "Kafka did not answer in time", timedOut: true}
+	for _, c := range []struct {
+		conn Conn
+		h    Health
+		want string
+	}{
+		{Conn{homebound: "kafka"}, late, "kafka tells its clients to come to localhost"},
+		{Conn{Connection: Connection{Bootstrap: "host.docker.internal:9092"}}, late, "it likely tells its clients to come to localhost"},
+		{Conn{Connection: Connection{Bootstrap: "kafka:9092"}}, late, "Kafka did not answer in time"},
+		{Conn{homebound: "kafka"}, Health{Error: "Topic authorization failed."}, "Topic authorization failed."},
+		{Conn{homebound: "kafka"}, Health{OK: true}, ""},
+	} {
+		h := c.h
+		h.explain(c.conn)
+		if !strings.Contains(h.Error, c.want) || c.want == "" && h.Error != "" {
+			t.Errorf("%+v: %q", c.conn, h.Error)
+		}
+	}
+}
+
+func TestHomebound(t *testing.T) {
+	for image, cases := range map[string]map[string]bool{
+		"apache/kafka:3.9.0": {
+			"": true, "PLAINTEXT://localhost:9092": true, "PLAINTEXT://kafka:9092": false,
+			"INTERNAL://kafka:29092,EXTERNAL://localhost:9092": false,
+		},
+		"bitnami/kafka:3.7": {"": false, "PLAINTEXT://127.0.0.1:9092": true},
+	} {
+		for adv, want := range cases {
+			s := &config.Service{Name: "kafka", Image: image}
+			if adv != "" {
+				s.Env = append(s.Env, config.Pair{Key: "KAFKA_ADVERTISED_LISTENERS", Value: adv})
+			}
+			if got := homebound(s); got != want {
+				t.Errorf("%s %q: %v", image, adv, got)
+			}
+		}
 	}
 }

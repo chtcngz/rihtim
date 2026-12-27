@@ -213,6 +213,10 @@ function settingsHTML() {
   const remote = dsIsRemote();
   const gr = typeof guardrailsHTML === "function" ? guardrailsHTML() : "";
   const rg = typeof registriesHTML === "function" ? registriesHTML() : "";
+  if (remote && dk.local) {
+    // This computer's own engine, reached by an address (WSL's, a port): not another computer.
+    return `<div class="note info">${__("Connected to this computer's engine by its address, as <b>{0}</b> (<span class=\"mono\">{1}</span>). <code>daemon.json</code> and <code>.wslconfig</code> are edited where that engine runs; Production Guardrails below watch over it.", esc(CTX.active.name), esc(CTX.active.host))}</div>${domainsHTML()}${rg}${gr}`;
+  }
   if (remote) {
     return `<div class="note info">${__("Connected to remote environment <b>{0}</b> (<span class=\"mono\">{1}</span>). Local <code>daemon.json</code> and <code>.wslconfig</code> controls are hidden for remote engines; Production Guardrails below monitor and protect the active engine.", esc(CTX.active.name), esc(CTX.active.host))}</div>${domainsHTML()}${rg}${gr}`;
   }

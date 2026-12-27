@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -178,13 +180,30 @@ func (a *App) RunBackupJobNow(id string) ([]backup.BackupArtifact, error) {
 	return a.backups.RunJob(ctx, id)
 }
 
+// dialogFolder is where a dialog for dir opens: dir, or the nearest folder above it that is there. Windows
+// opens no dialog at all for a folder that does not exist.
+func dialogFolder(dir string) string {
+	for dir != "" {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			return dir
+		}
+		up := filepath.Dir(dir)
+		if up == dir || up == "." {
+			return ""
+		}
+		dir = up
+	}
+	return ""
+}
+
 // BackupVolumeNow opens a folder picker (when dir is empty) and writes an immediate tar.gz archive of volume.
 // With stopContainers, the containers using it are stopped for the copy and started again after.
 func (a *App) BackupVolumeNow(volume, dir string, stopContainers bool) (backup.BackupArtifact, error) {
 	if dir == "" {
+		_ = os.MkdirAll(backup.DefaultBackupDir(), 0o755)
 		chosen, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 			Title:                i18n.F("Select folder for %s backup", volume),
-			DefaultDirectory:     backup.DefaultBackupDir(),
+			DefaultDirectory:     dialogFolder(backup.DefaultBackupDir()),
 			CanCreateDirectories: true,
 		})
 		if err != nil {
@@ -215,7 +234,7 @@ func (a *App) BackupArchives(volume string) []backup.BackupArtifact {
 func (a *App) ChooseBackupArchive(volume string) (string, error) {
 	return openFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:            i18n.F("Backup to restore into %s", volume),
-		DefaultDirectory: backup.DefaultBackupDir(),
+		DefaultDirectory: dialogFolder(backup.DefaultBackupDir()),
 		Filters:          []runtime.FileFilter{{DisplayName: i18n.T("Volume backups (*.tar.gz)"), Pattern: "*.tar.gz;*.tgz"}},
 	})
 }

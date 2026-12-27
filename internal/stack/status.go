@@ -79,8 +79,10 @@ type ServiceStatus struct {
 	// The service that gets the route instead of this one, when several have the same.
 	RouteTo string `json:"routeTo"`
 	// Built from a repository: what it is to be built from, and what its image was built from.
-	Built      bool       `json:"built"`
-	Repo       string     `json:"repo"`
+	Built bool   `json:"built"`
+	Repo  string `json:"repo"`
+	// Built from a folder as it is, with no repository: that folder, or the git address compose takes.
+	BuiltFrom  string     `json:"builtFrom,omitempty"`
 	DesiredRef string     `json:"desiredRef"`
 	ImageName  string     `json:"imageName"`
 	Image      Image      `json:"image"`
@@ -94,6 +96,18 @@ type ServiceStatus struct {
 	Idle bool `json:"idle,omitempty"`
 	// Something that serves until it is stopped (a web server, a database), not a one-shot job.
 	serves bool
+}
+
+// builtFrom is the folder a service's image is built from, "" for one that is pulled or built from a
+// repository's ref.
+func builtFrom(c *config.Config, svc *config.Service) string {
+	if !svc.Build.Plain() {
+		return ""
+	}
+	if strings.Contains(svc.Build.Context, "://") {
+		return svc.Build.Context
+	}
+	return c.Abs(svc.Build.Context)
 }
 
 // Status tells, per service, where it answers and what runs.
@@ -129,6 +143,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			LocalPort:    svc.LocalPort,
 			Route:        svc.Route,
 			Built:        svc.Build != nil && !svc.Build.Plain(),
+			BuiltFrom:    builtFrom(c, svc),
 			DesiredRef:   RefOf(svc, st),
 			ImageName:    generate.ImageOf(c, svc),
 			Container:    containers[svc.Name],

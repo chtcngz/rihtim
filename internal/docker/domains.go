@@ -59,11 +59,12 @@ var notHTTP = map[int]bool{
 var httpPorts = []int{80, 8080, 3000, 8000, 5000, 4000, 5173, 4200, 8888, 9000, 8081, 3001, 8443, 443}
 
 // DomainTable gives the running containers' names. hostAddr is where the engine's published ports
-// are reached (localhost, or a remote engine's host); direct says that the containers' own addresses
+// are reached (localhost, or a remote engine's host), local whether that engine is this computer's, its
+// WSL included; direct says that the containers' own addresses
 // are reached from here too, as on Linux with the engine on this machine's kernel: then a port that is
 // not published gets a name as well. The list is sorted as Containers sorts it; a name two containers
 // would get goes to the first (a name a label asks for comes before the ones given by themselves).
-func DomainTable(cs []Container, hostAddr string, direct bool) []Domain {
+func DomainTable(cs []Container, hostAddr string, local, direct bool) []Domain {
 	type route struct {
 		c      *Container
 		port   int
@@ -76,7 +77,7 @@ func DomainTable(cs []Container, hostAddr string, direct bool) []Domain {
 		if !strings.EqualFold(c.State, "running") {
 			continue
 		}
-		port, target, viaIP := domainTarget(*c, hostAddr, direct)
+		port, target, viaIP := domainTarget(*c, hostAddr, local, direct)
 		if target == "" {
 			continue
 		}
@@ -120,7 +121,7 @@ func DomainTable(cs []Container, hostAddr string, direct bool) []Domain {
 
 // domainTarget picks the container's port its names lead to and how the proxy reaches it: its
 // published port, or (direct) its own address. No target: nothing of it can be reached.
-func domainTarget(c Container, hostAddr string, direct bool) (port int, target string, viaIP bool) {
+func domainTarget(c Container, hostAddr string, local, direct bool) (port int, target string, viaIP bool) {
 	reach := map[int]string{} // container port → what to dial
 	var ports []int
 	consider := func(p int) {
@@ -136,7 +137,7 @@ func domainTarget(c Container, hostAddr string, direct bool) (port int, target s
 		if p.Public <= 0 || reach[p.Private] != "" {
 			continue
 		}
-		if t := publishedTarget(p, hostAddr); t != "" {
+		if t := publishedTarget(p, hostAddr, local); t != "" {
 			reach[p.Private] = t
 		}
 	}
@@ -180,15 +181,14 @@ func httpRank(p int) int {
 
 // publishedTarget is where a published port is dialled from here: the engine's host for a port
 // published on every address, the address itself for one published on a single address of this
-// machine. A port published only on a remote engine's loopback cannot be reached.
-func publishedTarget(p Port, hostAddr string) string {
+// machine. A port published only on a remote engine's loopback cannot be reached; one on the loopback of
+// this computer's engine can, whatever address the engine itself is at (tcp://127.0.0.1, WSL's own).
+func publishedTarget(p Port, hostAddr string, local bool) string {
 	public := strconv.Itoa(p.Public)
 	switch h := p.Host; {
 	case h == "" || h == "0.0.0.0" || h == "::":
 		return net.JoinHostPort(hostAddr, public)
-	case hostAddr == "localhost":
-		return net.JoinHostPort(h, public)
-	case net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback():
+	case !local && net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback():
 		return ""
 	default:
 		return net.JoinHostPort(h, public)

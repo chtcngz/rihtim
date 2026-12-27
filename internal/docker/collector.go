@@ -559,6 +559,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 			c.RestartCount = ins.RestartCount
 			c.OOMKilled = ins.OOMKilled
 			c.ExitCode = ins.ExitCode
+			c.Serves = ins.Serves
 			if ins.Health != "" {
 				c.Health = ins.Health
 			}
@@ -613,7 +614,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	snap.Health.TotalAlerts = len(snap.Health.Unhealthy) + len(snap.Health.CrashLoop) + len(snap.Health.Failed) + len(snap.Health.OOMKilled)
 	snap.Containers = containers
 	snap.DomainsDirect = reachesContainers(isLocalHost, hostAddr, snap.Info)
-	snap.Domains = DomainTable(containers, hostAddr, snap.DomainsDirect)
+	snap.Domains = DomainTable(containers, hostAddr, snap.Local, snap.DomainsDirect)
 
 	sort.SliceStable(topDisk, func(i, j int) bool {
 		if topDisk[i].Size != topDisk[j].Size {

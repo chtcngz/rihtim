@@ -55,10 +55,19 @@ async function cfGo(dir, select = "") {
   if (!f.asked) paintCfPane();
 }
 
+// Whether the file open in the container may be left: nothing unsaved, saved now, or given up.
+async function cfCanLeave() {
+  if (!cfDirty()) return true;
+  const answer = await askUnsaved(`${__("{0} was changed and not saved.", dk.files.file.path)}`);
+  if (answer !== "save") return answer;
+  await cfSave();
+  return !cfDirty() || notSaved();
+}
+
 // cfOpen shows file p (asked: the entry's own path, a link's for one) on the right.
 async function cfOpen(p, sel) {
   const f = dk.files;
-  if (cfDirty() && !(await askConfirm(__("Discard the changes?"), `${__("{0} was changed and not saved.", f.file.path)}`))) return;
+  if (!await cfCanLeave()) return;
   f.sel = sel || "";
   f.asked = p;
   f.file = null;

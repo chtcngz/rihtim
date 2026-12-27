@@ -98,6 +98,16 @@ func (a *App) OpenExplorer(containerID string) (explorer.SessionInfo, error) {
 	})
 }
 
+// ExplorerAlive tells whether an open session's tool still runs; where it does not, the panel is opened anew.
+func (a *App) ExplorerAlive(id string) bool {
+	if a.explorers == nil {
+		return false
+	}
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	return a.explorers.Alive(ctx, id)
+}
+
 // OpenKafka opens a Kafka in datacc with the connection settings the developer typed (none:
 // the container's own); with no container, the brokers at the addresses in them.
 func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.SessionInfo, error) {

@@ -107,7 +107,7 @@ async function gtOpen(file, pos) {
   const f = state.files;
   if (f.service === file.service && f.data) {
     if (f.path !== file.path) {
-      if (fileDirty() && !(await askConfirm(__("Leave it unsaved?"), __("Your changes to this file are lost.")))) return;
+      if (!await canLeaveFile()) return;
       gtList(f, file);
       await loadFile(file.path);
     }

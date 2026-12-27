@@ -1,0 +1,38 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "../../rihtim-desktop/winres/icon.ico"
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "rihtim",
+          "version": ""
+        },
+        "description": "Rıhtım's command line",
+        "minimum-os": "win10",
+        "execution-level": "as invoker",
+        "long-path-aware": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.1.0.0",
+          "product_version": "0.1.0.0"
+        },
+        "info": {
+          "0409": {
+            "FileDescription": "Rıhtım's command line",
+            "ProductName": "Rıhtım",
+            "OriginalFilename": "rihtim.exe"
+          }
+        }
+      }
+    }
+  }
+}

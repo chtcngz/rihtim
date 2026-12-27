@@ -436,7 +436,7 @@ function renderSidebar() {
     ${header}
     ${!closed && off && !g.items.length ? `<div class="group-off-note">${__("Off: {0}. Turn it on to add them to the stack.", esc(p.services.join(", ") || __("no services")))}</div>` : ""}
     ${closed ? "" : g.items.map((s) => {
-      const st = state.stats[s.name];
+      const st = statsOf(s);
       const w = displayWhere(s);
       const isSvcBusy = serviceBusy(s);
       const meta = isSvcBusy ? `<span class="spinner"></span>`
@@ -659,6 +659,11 @@ function renderWelcome(main) {
 }
 
 // A service's container as the Docker screens know it (the collector's last pass), or undefined.
+// What the service's container uses now: a stopped one uses nothing, whatever it did when last asked.
+function statsOf(s) {
+  return s.container && ["running", "restarting", "paused"].includes(s.container.state) ? state.stats[s.name] : undefined;
+}
+
 function dockerContainerOf(s) {
   const id = s.container && s.container.id;
   return id && typeof dk !== "undefined" ? (dk.containers || []).find((c) => c.id.startsWith(id)) : undefined;
@@ -671,7 +676,7 @@ function serviceHeader(s) {
     : s.generated ? "" : `${__("Image")} <b class="selectable">${esc(s.imageName)}</b>`;
   const stale = s.built && s.image.exists && s.desiredRef && s.image.ref !== s.desiredRef
     ? `<span style="color:var(--amber)">${__("Builds from <b>{0}</b> on the next update", esc(s.desiredRef))}</span>` : "";
-  const st = state.stats[s.name];
+  const st = statsOf(s);
   const restarts = typeof restartBadge === "function" ? restartBadge(dockerContainerOf(s)) : "";
   const container = s.container ? `${__("Container")} <b>${esc(statusText(s.container.status))}</b>${restarts ? ` ${restarts}` : ""}` : `${__("No container")}`;
   const isBusy = busy(s.name);
@@ -710,8 +715,8 @@ function serviceHeader(s) {
             <span class="ps">${__("Pick up changed mounts, env or compose config")}</span>
           </button>
           <button class="pop-item" data-op="update" ${isBusy ? "disabled" : ""}>
-            <span class="pt">${IC.update}${s.built ? `${__("Rebuild from {0}", esc(s.desiredRef))}` : __("Pull latest image &amp; restart")}</span>
-            <span class="ps">${s.built ? __("Build from latest commit and restart") : __("Pull tag again and restart container")}</span>
+            <span class="pt">${IC.update}${s.built ? `${__("Rebuild from {0}", esc(s.desiredRef))}` : s.builtFrom ? __("Rebuild the image &amp; restart") : __("Pull latest image &amp; restart")}</span>
+            <span class="ps">${s.built ? __("Build from latest commit and restart") : s.builtFrom ? __("Build its folder as it is and restart container") : __("Pull tag again and restart container")}</span>
           </button>
           ${state.facts.realm[s.name] ? `<div class="pop-sep"></div><button class="pop-item" data-op="replace-realm" ${noContainerOps ? "disabled" : ""}>
             <span class="pt">${IC.upload}${__("Replace Keycloak realms…")}</span>
@@ -1025,6 +1030,11 @@ const LOG_FORMATS = [
   // zerolog write the short names: 2026-12-10T16:56:09Z WRN message).
   [String.raw`(\[?${LOG_TIME}\]?)(.{0,80}?\b)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL|TRC|DBG|INF|WRN|ERR|FTL)(\b.*)`, ["time", "", "level", "msg"]],
   [String.raw`(${LOG_TIME})( .*)`, ["time", "msg"]],
+  // Only the time of day (logback's own default): 16:56:09.123 [main] ERROR logger -- message
+  [String.raw`(\[?\d\d:\d\d:\d\d(?:[.,]\d+)?\]?)( .{0,80}?\b| )(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL|TRC|DBG|INF|WRN|ERR|FTL)(\b.*)`, ["time", "", "level", "msg"]],
+  // No time at all: ERROR message, WARN: message, [error] message
+  [String.raw`( {0,2}\[?)(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|CRITICAL|FATAL)(\]?:?(?: .*)?)`, ["", "level", "msg"]],
+  [String.raw`(\[)(trace|debug|info|warn|warning|error|critical|fatal)(\]:?(?: .*)?)`, ["", "level", "msg"]],
   // initdb: warning: message; a tool's own output, so the lines after it are not its rest
   [String.raw`([\w./-]+: )(warning|error|fatal)(: .*)`, ["", "level", "msg"], "alone"],
 ].map(([re, parts, alone]) => ({ re: new RegExp(`^${re}$`, "s"), parts, alone }));
@@ -1722,8 +1732,10 @@ function renderBuild(body, s) {
   const t = lastTaskOf(s.name);
   if (!s.built) {
     body.innerHTML = `<div class="scroll">
-      <div class="card"><div class="small" style="color:var(--muted)">${__("Pulled image")}</div><div class="big selectable">${esc(s.imageName)}</div>
-      <div class="small" style="color:var(--faint);margin-top:6px">${__("Its tag is in its compose file or .env. Update pulls it again and restarts the service.")}</div></div>
+      ${s.builtFrom ? `<div class="card"><div class="small" style="color:var(--muted)">${__("Image built from")}</div><div class="big selectable">${esc(s.builtFrom)}</div>
+      <div class="small" style="color:var(--faint);margin-top:6px">${__("Built on this computer as <b>{0}</b>, from the folder as it is. Update builds it again and restarts the service.", esc(s.imageName))}</div></div>`
+      : `<div class="card"><div class="small" style="color:var(--muted)">${__("Pulled image")}</div><div class="big selectable">${esc(s.imageName)}</div>
+      <div class="small" style="color:var(--faint);margin-top:6px">${__("Its tag is in its compose file or .env. Update pulls it again and restarts the service.")}</div></div>`}
       <h2>${__("Last update")}</h2><pre class="output" id="build-output"></pre></div>`;
     return renderBuildOutput();
   }
@@ -2010,9 +2022,54 @@ function serviceDirty() {
   return fileDirty() || anyYamlDirty() || Object.keys(state.env.edits || {}).length || swDirty();
 }
 
-function canLeave(workspace) {
+// Whether what shows may be left: with nothing unsaved, once it is saved, or once its loss is accepted.
+async function canLeave(workspace) {
   if (!serviceDirty() && !(workspace && anyConfigDirty())) return true;
-  return askConfirm(__("Discard unsaved changes?"), __("Leaving will discard your unsaved edits."), { ok: __("Discard") });
+  const answer = await askUnsaved(__("What you typed here is not saved. Save it before you go on, or discard it."));
+  return answer === "save" ? saveEdits(workspace) : answer;
+}
+
+// The same for the open file alone, before another one takes its place.
+async function canLeaveFile() {
+  if (!fileDirty()) return true;
+  const answer = await askUnsaved(__("Your changes to this file are not saved."));
+  if (answer !== "save") return answer;
+  await fileOp("save");
+  return !fileDirty() || notSaved();
+}
+
+function askUnsaved(message) {
+  return askConfirm(__("Save your changes?"), message, { ok: __("Discard"), danger: true, also: { value: "save", label: __("Save") } });
+}
+
+function notSaved() {
+  toast(__("Not saved"), __("What kept it from being saved is told where it is edited."), "error");
+  return false;
+}
+
+// Saves everything typed and not saved: the open file, the YAML entries, the environment, the switch, and
+// with a workspace to leave its configuration. False when something could not be.
+async function saveEdits(workspace) {
+  if (fileDirty()) await fileOp("save");
+  const y = state.yaml;
+  for (const id of y.data ? (y.data.sections || []).map((x) => x.id) : []) {
+    const sec = y.data.sections.find((x) => x.id === id);
+    if (state.yaml !== y || !sec || y.drafts[id] === sec.text) continue;
+    y.view = id;
+    await yamlAction("save");
+  }
+  if (Object.keys(state.env.edits || {}).length && await task("SetEnv", state.env.service, state.env.edits)) state.env = { service: null, docker: [], edits: {}, host: null };
+  if (swDirty() && !swPortProblem()) await swSave();
+  if (workspace && anyConfigDirty()) {
+    const shown = state.configTab, d = state.configDraft, c = state.config;
+    for (const tab of Object.keys(d)) {
+      if (state.configDraft !== d || d[tab] === c[tab]) continue;
+      state.configTab = tab;
+      await configAction("save");
+    }
+    if (state.configDraft !== d || !anyConfigDirty()) state.configTab = shown;
+  }
+  return !serviceDirty() && !(workspace && anyConfigDirty()) || notSaved();
 }
 
 function resetService() {
@@ -2082,7 +2139,7 @@ async function configAction(kind) {
   // As they were at the click: a change of the file on disk (this save's too) has them read again.
   const d = state.configDraft, c = state.config;
   if (!c || !d || (kind === "save" && (!configDirty() || configSaving))) return;
-  const msg = $("#config-msg");
+  const msg = $("#config-msg") || document.createElement("div"); // saved from another screen, on leaving
   const tab = state.configTab;
   if (kind === "save") {
     configSaving = true;
@@ -2117,8 +2174,9 @@ async function configAction(kind) {
       return render();
     }
     if (kind === "check") {
-      await api().CheckConfig(d.rihtim, d.env);
-      msg.innerHTML = `<div class="note info">${__("rihtim.yaml and .env are valid.")}</div>`;
+      const aside = await api().CheckConfig(d.rihtim, d.env);
+      msg.innerHTML = (aside || []).length ? `<div class="note warn">${__("It loads, but a part of it does nothing:")}<br>${aside.map(esc).join("<br>")}</div>`
+        : `<div class="note info">${__("rihtim.yaml and .env are valid.")}</div>`;
     } else if (kind === "save") {
       const { rihtim, env } = d;
       const now = await api().ReadConfig(), names = { rihtim: c.file || "rihtim.yaml", env: ".env" };
@@ -2620,7 +2678,7 @@ function paintYaml() {
   const d = y.data;
   const sec = yamlSection(y);
   const dirty = yamlDirty(y);
-  const tabs = (d.sections || []).map((x) => `<button class="${y.view === x.id ? "on" : ""}" data-yaml-view="${esc(x.id)}">${esc(x.file)} › ${esc(x.path)}${y.drafts[x.id] !== x.text ? " •" : ""}</button>`).join("");
+  const tabs = (d.sections || []).map((x) => `<button class="${y.view === x.id ? "on" : ""}" data-yaml-view="${esc(x.id)}" title="${esc(x.file)} › ${esc(x.path)}">${esc(baseName(x.file))} › ${esc(x.path)}${y.drafts[x.id] !== x.text ? " •" : ""}</button>`).join("");
   body.innerHTML = `<div class="toolbar">
       <div class="seg">
         ${tabs}
@@ -3627,8 +3685,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.config) return configAction(d.config);
   if (d.file) {
-    const f = state.files;
-    if (f.draft !== null && f.draft !== f.content && !(await askConfirm(__("Leave it unsaved?"), __("Your changes to this file are lost.")))) return;
+    if (!await canLeaveFile()) return;
     await loadFile(d.file);
     const top = $("#file-tree") ? $("#file-tree").scrollTop : 0;
     paintFiles();

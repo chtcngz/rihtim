@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,6 +25,9 @@ type Cluster struct {
 	Protocol string `json:"protocol"`
 	// Password is a Redis server's (--requirepass, REDIS_PASSWORD).
 	Password string `json:"password,omitempty"`
+	// Homebound are the brokers that send who comes to them to localhost: one in a container is then
+	// sent to itself.
+	Homebound []string `json:"homebound,omitempty"`
 }
 
 // Images of Kafka brokers, by the last part of their repository, without the tag.
@@ -151,6 +155,25 @@ func containerListener(s *config.Service) (addr, proto string) {
 	return net.JoinHostPort(best.host, best.port), proto
 }
 
+// homebound tells whether every address the broker gives its clients is this machine's. apache/kafka
+// says localhost:9092 where nothing is set.
+func homebound(s *config.Service) bool {
+	adv := env(s, "ADVERTISED_LISTENERS")
+	if adv == "" && imageName(s.Image) == "redpanda" {
+		if m := redpandaAddr.FindStringSubmatch(commandLine(s)); m != nil {
+			adv = m[1]
+			if !strings.Contains(adv, "://") {
+				adv = "PLAINTEXT://" + adv
+			}
+		}
+	}
+	if adv == "" {
+		return strings.Contains(s.Image, "apache/kafka") && env(s, "LISTENERS") == ""
+	}
+	all := listeners(adv)
+	return len(all) > 0 && !slices.ContainsFunc(all, func(l listener) bool { return !machineHost(l.host) })
+}
+
 func commandLine(s *config.Service) string {
 	var parts []string
 	for _, k := range []string{"entrypoint", "command"} {
@@ -264,6 +287,9 @@ func DiscoverKafka(c *config.Config) []Cluster {
 			order = append(order, nets[0])
 		}
 		cl.Services = append(cl.Services, s.Name)
+		if homebound(s) {
+			cl.Homebound = append(cl.Homebound, s.Name)
+		}
 		if cl.Bootstrap == "" {
 			cl.Bootstrap = addr
 		} else {

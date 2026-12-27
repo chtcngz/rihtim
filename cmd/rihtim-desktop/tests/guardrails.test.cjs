@@ -128,3 +128,13 @@ test("what is typed while a save is on its way is not lost", async () => {
   assert.equal(s.field("gr-ap-min").value, "45");
   assert.equal(s.dirty(), true);
 });
+
+test("a time that was never is not told as the last alert or check", () => {
+  const app = readFileSync(require.resolve("../frontend/app.js"), "utf8");
+  const context = vm.createContext({ __: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)])), esc: String, bytes: String, loadingNote: String, IC: {}, window: {}, document: { addEventListener() {}, getElementById: () => null } });
+  vm.runInContext(app.slice(app.indexOf("function ago("), app.indexOf("\n}\n", app.indexOf("function ago(")) + 3) + src + "\nthis.show = (sent, ran) => { GR.cfg = { crashAlert: { groups: [], services: [], lastSent: sent }, autoPrune: { lastRun: ran } }; return guardrailsHTML(); };", context);
+  assert.ok(!/Last alert|Last check/.test(context.show("0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z")));
+  const now = new Date().toISOString();
+  assert.match(context.show(now, now), /Last alert: just now/);
+  assert.match(context.show(now, now), /Last check: just now/);
+});

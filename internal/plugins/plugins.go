@@ -269,6 +269,8 @@ type Conn struct {
 	NetworkMissing bool `json:"networkMissing,omitempty"`
 	// Service is the workspace's compose service it was found as.
 	Service string `json:"service,omitempty"`
+	// homebound: its broker tells its clients to come to localhost (Cluster.Homebound).
+	homebound string
 }
 
 var nameRe = regexp.MustCompile(`[^a-z0-9._-]+`)
@@ -302,9 +304,13 @@ func connections(need string, inst *Installed, ws *Workspace) []Conn {
 				if i > 0 {
 					name += "-" + cl.Services[0]
 				}
-				out = append(out, Conn{Kind: KindAuto, Service: cl.Services[0], Connection: Connection{
+				conn := Conn{Kind: KindAuto, Service: cl.Services[0], Connection: Connection{
 					Name: ConnName(name), Bootstrap: cl.Bootstrap, Network: cl.Network, Protocol: cl.Protocol, Password: cl.Password,
-				}})
+				}}
+				if len(cl.Homebound) > 0 {
+					conn.homebound = cl.Homebound[0]
+				}
+				out = append(out, conn)
 			}
 		}
 	}

@@ -173,6 +173,7 @@ type Container struct {
 	RestartCount int               `json:"restartCount,omitempty"`
 	OOMKilled    bool              `json:"oomKilled,omitempty"`
 	ExitCode     int               `json:"exitCode,omitempty"`
+	Serves       bool              `json:"serves,omitempty"` // a server: ended with 0 it was stopped, not done
 	CrashLoop    bool              `json:"crashLoop,omitempty"`
 	SizeRw       int64             `json:"sizeRw,omitempty"`
 	SizeRootFs   int64             `json:"sizeRootFs,omitempty"`

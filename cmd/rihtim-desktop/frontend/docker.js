@@ -702,12 +702,19 @@ function containerState(c) {
   if (c.state === "paused") return { cls: "warn", label: __("Paused") };
   if (c.state === "dead") return { cls: "fail", label: __("Dead") };
   if (c.state === "created") return { cls: "stop", label: __("Created") };
-  if (exit && exit[1] === "0") return { cls: "done", label: __("Completed") };
+  // Ended with 0: a job did its work; a server was stopped, whatever its last word.
+  if (exit && exit[1] === "0") return isServer(c) ? { cls: "stop", label: __("Stopped") } : { cls: "done", label: __("Completed") };
   // 255 is what Docker gives the containers it stopped when Docker Desktop or the engine restarted:
   // they did not fail, they were stopped with it.
   if (exit && exit[1] === "255") return { cls: "stop", label: __("Stopped"), tip: __("Exited with 255: stopped when Docker restarted") };
   if (exit && exit[1] !== "0") return { cls: "fail", label: `${__("Failed · {0}", exit[1])}` };
   return { cls: "stop", label: __("Stopped") };
+}
+
+// The workspace tells its own services apart by their compose file (internal/stack: serves), Docker the rest.
+function isServer(c) {
+  const s = typeof state !== "undefined" && (state.services || []).find((x) => x.container && x.container.id && c.id && c.id.startsWith(x.container.id));
+  return s ? s.where !== "done" : !!c.serves;
 }
 
 // How often Docker started a container again after it ended on its own; nothing where it never did.
@@ -717,8 +724,8 @@ function restartBadge(c) {
 }
 
 function containerRow(c) {
-  const s = dk.stats[c.id];
   const on = c.state === "running";
+  const s = on || c.state === "paused" ? dk.stats[c.id] : null;
   const b = dk.busy[c.id];
   const st = containerState(c);
   const dot = { run: "docker", warn: "pinned", fail: "down", stop: "stopped", done: "done" }[st.cls];
@@ -729,7 +736,7 @@ function containerRow(c) {
     <td>${domainLink(c)}${portLinks(c)}</td>
     <td class="mono small">${s ? pct(s.cpu) : ""}</td>
     <td class="mono small">${s ? bytes(s.memory) : ""}</td>
-    <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span>${restartBadge(c)}<div class="sub dim">${esc(statusText(c.status))}</div></td>
+    <td class="small"><span class="st-badge ${st.cls}"${st.tip ? ` title="${esc(st.tip)}"` : ""}>${esc(st.label)}</span>${restartBadge(c)}<div class="sub dim" title="${esc(statusText(c.status))}">${esc(statusText(c.status))}</div></td>
     <td class="acts">${b ? `<span class="spin">●</span>` : `<span class="ct-acts">
       ${on ? `<button class="icon-btn" data-dk-act="stop" data-id="${c.id}" title="${__("Stop")}">${IC.stop}</button>`
         : c.state === "paused" ? `<button class="icon-btn" data-dk-act="unpause" data-id="${c.id}" title="${__("Resume")}">${IC.play}</button>`
@@ -1104,6 +1111,7 @@ function networksHTML() {
   const list = dk.networks.filter((n) => matches(n.name, n.project, n.driver));
   const sum = $("#dk-summary");
   if (sum) sum.textContent = `${__("{0} networks", list.length)}`;
+  if (!list.length) return `${down()}<div class="note">${dkFilter() ? __("No network matches.") : __("No networks.")}</div>`;
   return `<table class="grid dk-table">
     <tr><th>${__("Network")}</th><th>${__("Driver")}</th><th>${__("Scope")}</th><th>${__("Project")}</th><th>${__("Containers")}</th><th></th></tr>
     ${list.map((n) => {
@@ -1164,7 +1172,7 @@ function closeModalDk() {
 
 // Closing the dialog by hand asks first when a file in it was changed and not saved.
 async function askCloseModalDk() {
-  if (dk.modal && dk.modal.kind === "files" && cfDirty() && !(await askConfirm(__("Discard the changes?"), `${__("{0} was changed and not saved.", dk.files.file.path)}`))) return;
+  if (dk.modal && dk.modal.kind === "files" && !await cfCanLeave()) return;
   closeModalDk();
 }
 

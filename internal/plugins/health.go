@@ -28,6 +28,8 @@ type Health struct {
 	// Starting: the extension itself does not answer yet (it was just started); asked again later.
 	Starting bool   `json:"starting,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// timedOut: what is behind the extension was asked and did not answer.
+	timedOut bool
 }
 
 // probeTimeout: AKHQ (RedisInsight) waits for an unreachable broker (server); the card does not.
@@ -108,6 +110,7 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Timeout() {
+			h.timedOut = true
 			h.Error = i18n.Error(p.behind + " did not answer in time")
 		} else {
 			h.Starting = true
@@ -132,6 +135,7 @@ func probeOne(ctx context.Context, client *http.Client, p prober, u, name string
 		return h
 	}
 	h.Error = extError(p.app, resp.StatusCode, body)
+	h.timedOut = strings.Contains(string(body), "Timed out") || strings.Contains(string(body), "TimeoutException")
 	return h
 }
 
@@ -158,6 +162,23 @@ func extError(app string, status int, body []byte) string {
 	return msg
 }
 
+// explain adds why AKHQ waits in vain for a broker that answers: it is sent on to localhost, which is
+// AKHQ's own container there. Where that is only likely (a broker of this machine added by hand), it
+// says so.
+func (h *Health) explain(c Conn) {
+	if h.OK || h.Starting || !h.timedOut {
+		return
+	}
+	switch {
+	case c.homebound != "":
+		h.Error = i18n.Error(fmt.Sprintf("%s tells its clients to come to localhost, and to AKHQ, in a container of its own, that is AKHQ itself. "+
+			"Give the broker an address for containers, such as PLAINTEXT://%s:9092, in KAFKA_ADVERTISED_LISTENERS", c.homebound, c.homebound))
+	case strings.Contains(c.Bootstrap, "host.docker.internal"):
+		h.Error = i18n.Error(fmt.Sprintf("%s did not answer in time. If that Kafka runs, it likely tells its clients to come to localhost, "+
+			"which containers cannot follow: give it a listener that it advertises as host.docker.internal", c.Bootstrap))
+	}
+}
+
 // Health asks the running extension whether it reaches each of its connections. Nil when it is
 // not installed, not running, or connects to nothing.
 func (m *Manager) Health(ctx context.Context, id string, ws *Workspace) []Health {
@@ -175,7 +196,11 @@ func (m *Manager) Health(ctx context.Context, id string, ws *Workspace) []Health
 		base := fmt.Sprintf("http://127.0.0.1:%d", s.Port)
 		switch s.need() {
 		case NeedKafka:
-			return Probe(ctx, base, names)
+			health := Probe(ctx, base, names)
+			for i, c := range s.Connections {
+				health[i].explain(c)
+			}
+			return health
 		case NeedRedis:
 			return ProbeRedis(ctx, base, names)
 		}

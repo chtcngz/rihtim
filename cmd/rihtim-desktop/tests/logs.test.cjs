@@ -44,6 +44,24 @@ test("Traefik's and zerolog's short level names", () => {
   ])), ["warn", "info", "error"]);
 });
 
+test("lines without a date have the level they name, not the one of the line above", () => {
+  assert.deepEqual(levels([
+    "INFO satır 7",
+    "ERROR hata 7",
+    "  at com.ornek.Sinif(Sinif.java:12)",
+    "INFO satır 8",
+    "WARN: disk is filling up",
+    "[error] no route",
+    "16:56:09.123 [main] ERROR c.e.App -- it failed",
+    "java.lang.IllegalStateException: it failed",
+    "16:56:09.200 [main] INFO  c.e.App -- going on",
+    "ERRORS found so far: 0", // a word, not a level
+    "    ERROR in a quoted block stays with its line",
+  ]), ["info", "error", "error", "info", "warn", "error", "error", "error", "info", "info", "info"]);
+  const [line] = parse(["ERROR hata 7"]);
+  assert.deepEqual(line.parts, [["", ""], ["level", "ERROR"], ["msg", " hata 7"]]);
+});
+
 test("a line of millions of characters is kept and shown only in part", () => {
   const huge = (n) => "2026-12-17T17:05:09.123456789Z " + `{"level":"error","msg":"dump","data":"${"x".repeat(n)}"}`;
   const [json, plain, usual] = parse([huge(3e6), "y".repeat(25000), huge(100)]);
