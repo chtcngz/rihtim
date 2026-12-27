@@ -216,8 +216,10 @@ function spChanges(a) {
   const v = a.view, keep = (list) => a.app.where === "container" ? spKeep(Object.fromEntries(list.map((c) => [spLevelKey(c.name), c.level]))) : "";
   const rows = [], topics = new Set();
   for (const c of v.changes) {
+    if (c.under) continue; // with its package
     if (!c.topic) {
-      rows.push(`<div class="sp-changed"><span class="mono">${esc(c.name)}</span><span class="sp-tag">${esc(__("{0}, it was {1}", c.level, c.from))}</span><span class="spacer"></span>${keep([c])}<button class="btn small" data-sp-undo="${esc(c.name)}">${__("Undo")}</button></div>`);
+      const along = v.changes.filter((x) => x.under === c.name);
+      rows.push(`<div class="sp-changed"><span class="mono">${esc(c.name)}</span><span class="sp-tag">${esc(__("{0}, it was {1}", c.level, c.from))}</span>${along.length ? `<span class="dim" title="${esc(along.map((x) => `${x.name}: ${x.from}`).join("\n"))}">${__("with {0} under it that had a level of their own", along.length)}</span>` : ""}<span class="spacer"></span>${keep([c, ...along])}<button class="btn small" data-sp-undo="${esc(c.name)}">${__("Undo")}</button></div>`);
     } else if (!topics.has(c.topic)) {
       topics.add(c.topic);
       const t = v.topics.find((x) => x.id === c.topic);
@@ -229,12 +231,14 @@ function spChanges(a) {
 
 function spLevelsPane(a) {
   const v = a.view, own = spOwn(a);
-  const changed = new Set(v.changes.map((c) => c.name));
+  // Those that follow a changed package are shown as changed with it.
+  const names = v.changes.map((c) => c.name);
+  const changed = (l) => names.includes(l.name) || (!l.configured && names.some((n) => l.name.startsWith(n + ".")));
   const all = spShown(v.loggers, own, a.query), shown = all.slice(0, SP_ROWS);
   const rows = shown.map((l) => {
     const child = !a.query.trim() && own && l.name.startsWith(own + ".");
     const about = l.name === "ROOT" ? __("the whole app") : l.name === own ? __("your code") : "";
-    return `<div class="sp-row"><span class="mono ${child ? "in" : ""}" title="${esc(l.name)}">${esc(child ? l.name.slice(own.length + 1) : l.name)}</span><span class="dim">${about}</span>${spLevels(l.name, l.level, changed.has(l.name))}</div>`;
+    return `<div class="sp-row"><span class="mono ${child ? "in" : ""}" title="${esc(l.name)}">${esc(child ? l.name.slice(own.length + 1) : l.name)}</span><span class="dim">${about}</span>${spLevels(l.name, l.level, changed(l))}</div>`;
   });
   return `<div class="sp-top">${v.topics.map((t) => {
     const [name, what] = SP_TOPICS[t.id] || [t.id, ""];
