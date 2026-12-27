@@ -13,7 +13,7 @@ permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
 env:
   REF: ${{ inputs.ref || (github.event_name == 'push' && github.sha) || 'main' }}
-  CATEGORIES: ${{ inputs.categories }}
+  CATEGORIES: ${{ inputs.categories || (github.event_name == 'push' && 'tools,performance') || '' }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
   windows:
