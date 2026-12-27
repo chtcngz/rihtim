@@ -1469,6 +1469,57 @@ func (a *App) OlderLogs(name, before string, newer, count int) (LogPage, error) 
 	return LogPage{Lines: lines, Start: start}, err
 }
 
+// logContainer is the container a log view shows: the one named, or the service's.
+func (a *App) logContainer(ctx context.Context, service, container string) (string, error) {
+	if container != "" {
+		return container, nil
+	}
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	id, err := s.LogContainer(ctx, service)
+	if err == nil && id == "" {
+		err = errors.New("the service has no container")
+	}
+	return id, err
+}
+
+// SearchLog finds the lines of a service's log (or a container's) that match q, in the Go side: only
+// they go to the window. Until it returns, StopLogs(id) stops it, and logs:search events tell how
+// many lines it has read.
+func (a *App) SearchLog(id, service, container string, q docker.LogQuery) (docker.LogMatches, error) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	defer cancel()
+	a.mu.Lock()
+	a.logs[id] = cancel
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.logs, id)
+		a.mu.Unlock()
+	}()
+	target, err := a.logContainer(ctx, service, container)
+	if err != nil {
+		return docker.LogMatches{}, err
+	}
+	return docker.SearchLog(ctx, target, q, func(read int) {
+		emit(a.ctx, "logs:search", map[string]any{"id": id, "read": read})
+	})
+}
+
+// LogAround is the part of a service's log (or a container's) around the line stamped at: up to
+// before lines above it, and after from it on. Without at, the log's first lines.
+func (a *App) LogAround(service, container, at string, before, after int) (docker.LogPart, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	target, err := a.logContainer(ctx, service, container)
+	if err != nil {
+		return docker.LogPart{}, err
+	}
+	return docker.LogAround(ctx, target, at, before, after)
+}
+
 func (a *App) StopLogs(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -1175,15 +1175,11 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 	// project (every compose file, include, env file) before the first line, seconds on Docker
 	// Desktop.
 	if len(names) == 1 {
-		name := names[0]
-		if !isGenerated(c, name) {
-			svc, err := service(c, name)
-			if err != nil {
-				return err
-			}
-			name = svc.Name
+		id, err := logContainer(ctx, c, names[0])
+		if err != nil {
+			return err
 		}
-		if id := containerOf(ctx, c.Project, name); id != "" {
+		if id != "" {
 			err := dockerLogs(ctx, out, id, opts)
 			if ctx.Err() != nil {
 				return nil
@@ -1220,6 +1216,26 @@ func (s *Stack) Logs(ctx context.Context, out io.Writer, opts LogOptions, names 
 		return nil
 	}
 	return err
+}
+
+// LogContainer is the container whose log is the service's, "" if it has none.
+func (s *Stack) LogContainer(ctx context.Context, name string) (string, error) {
+	c, _, err := s.Load()
+	if err != nil {
+		return "", err
+	}
+	return logContainer(ctx, c, name)
+}
+
+func logContainer(ctx context.Context, c *config.Config, name string) (string, error) {
+	if !isGenerated(c, name) {
+		svc, err := service(c, name)
+		if err != nil {
+			return "", err
+		}
+		name = svc.Name
+	}
+	return containerOf(ctx, c.Project, name), nil
 }
 
 // containerOf is the container of a service of the compose project, "" if it has none.

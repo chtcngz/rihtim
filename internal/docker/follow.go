@@ -422,10 +422,16 @@ func sourcesOf(list []Container, byService bool) []LogSource {
 func (e *engineLogs) read(ctx context.Context, id, since string, tail int, follow bool, line func(string)) error {
 	w := &lineWriter{line: line}
 	defer w.Close()
+	return readLog(ctx, w, func() bool { return w.wrote }, id, since, tail, follow)
+}
+
+// readLog writes container id's log to w as ContainerLogStreamAPI does, by the docker command where
+// the engine cannot be asked itself. wrote tells whether w has been given anything.
+func readLog(ctx context.Context, w io.Writer, wrote func() bool, id, since string, tail int, follow bool) error {
 	if cl := DefaultManager().ActiveClient(); cl != nil {
 		err := cl.ContainerLogStreamAPI(ctx, w, id, since, tail, follow)
 		// A stream cut in the middle is not read again: its lines would come twice.
-		if err == nil || w.wrote || ctx.Err() != nil || !cliFallback(cl, err) {
+		if err == nil || wrote() || ctx.Err() != nil || !cliFallback(cl, err) {
 			return err
 		}
 	}
