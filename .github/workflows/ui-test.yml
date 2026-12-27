@@ -2,6 +2,7 @@
 # (scripts/ui-test). By hand from the Actions tab.
 name: ui-test
 on:
+  push: {branches: [claude/project-thread-6jvb29]}
   workflow_dispatch:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
@@ -9,7 +10,7 @@ on:
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
 env:
-  REF: ${{ inputs.ref || 'main' }}
+  REF: ${{ inputs.ref || github.ref_name }}
   CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
