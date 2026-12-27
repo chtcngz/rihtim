@@ -68,9 +68,10 @@ type Helper struct {
 	status  Status
 	sess    channel.Session
 	wanted  bool
-	stops   int           // how often it was asked to stop
-	since   time.Time     // of the agent's status taken last
-	changed chan struct{} // closed, and made anew, at every change of status
+	stops   int            // how often it was asked to stop
+	looking sync.WaitGroup // what watches the network; it may still be asking Windows as its connection ends
+	since   time.Time      // of the agent's status taken last
+	changed chan struct{}  // closed, and made anew, at every change of status
 	wake    chan struct{}
 }
 
@@ -243,7 +244,7 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		}
 		if !reached {
 			reached = true
-			go h.watchNetwork(ctx)
+			h.looking.Go(func() { h.watchNetwork(ctx) })
 			if n := len(st.Crashes); n > 0 { // of the time before this helper
 				crashes = st.Crashes[n-1].At
 			}

@@ -280,7 +280,11 @@ func (s *Server) check(ctx context.Context, host, address string, directly bool)
 		})
 	})
 	all.Go(func() {
-		out.Web = outside.Look(ctx, host, http.ProxyURL(&url.URL{Scheme: "http", Host: net.JoinHostPort(channel.Gate, strconv.Itoa(channel.WebPort))}), trusted())
+		var by func(*http.Request) (*url.URL, error)
+		if s.gate { // dockerd is told of it only then
+			by = http.ProxyURL(&url.URL{Scheme: "http", Host: net.JoinHostPort(channel.Gate, strconv.Itoa(channel.WebPort))})
+		}
+		out.Web = outside.Look(ctx, host, by, trusted())
 	})
 	all.Wait()
 	return out

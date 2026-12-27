@@ -113,7 +113,7 @@ func helperIn(t *testing.T, d *distro, n Net) *Helper {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan bool)
 	go func() { h.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { cancel(); <-done; h.looking.Wait() }) // it writes into d.dir
 	return h
 }
 

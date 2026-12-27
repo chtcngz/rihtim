@@ -233,3 +233,18 @@ func TestWebProxyOfTheGate(t *testing.T) {
 		}
 	}
 }
+
+// Where the way through Windows could not be set up, dockerd has no proxy, and neither has the check.
+func TestCheckGoesAsDockerdDoes(t *testing.T) {
+	web := httptest.NewTLSServer(http.NotFoundHandler())
+	defer web.Close()
+	host := web.Listener.Addr().String()
+	if k := (&Server{}).check(t.Context(), host, host, false); !k.Direct.OK || k.Web.Issuer != "O=Acme Co" {
+		t.Errorf("%+v", k)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if k := (&Server{gate: true}).check(ctx, host, host, false); k.Web.Issuer != "" {
+		t.Errorf("not by the gate: %+v", k)
+	}
+}

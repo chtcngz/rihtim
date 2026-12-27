@@ -319,8 +319,8 @@ func TestCheckFromTheWindow(t *testing.T) {
 		s, err := Network(t.Context())
 		return err == nil && s.ByWindows && Now(t.Context()).State == agent.Running
 	})
-	k, err := CheckNetwork(t.Context(), " https://"+checkHost+"/library/x ")
-	if err != nil || k.Host != checkHost || !k.Names.OK {
+	k, err := CheckNetwork(t.Context(), " https://docker.invalid/library/x ")
+	if err != nil || k.Host != "docker.invalid" || !strings.Contains(k.Names.Error, "no such host") {
 		t.Errorf("%+v %v", k, err)
 	}
 	if k.Web.OK || k.Code != NetworkLogin {
