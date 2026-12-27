@@ -166,13 +166,13 @@ const HT_THEMES = [
     drawBoldTextInBrightColors: false,
     accentDark: "none",
     accentLight: "none",
-    barDark: "#131a23", lineDark: "#222c38",
+    barDark: "#222b38", lineDark: "#2b3645",
     barLight: "#ffffff", lineLight: "#e3e8ef",
     dark: {
-      background: "#0f141b", foreground: "#c8ccd4", cursor: "#a3d65c", cursorAccent: "#0f141b",
+      background: "#1c242f", foreground: "#c8ccd4", cursor: "#a3d65c", cursorAccent: "#1c242f",
       selectionBackground: "rgba(163, 214, 92, .24)", selectionInactiveBackground: "rgba(163, 214, 92, .13)",
-      black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
-      brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
+      black: "#303947", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
+      brightBlack: "#707b8c", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
     },
     light: {
       background: "#ffffff", foreground: "#2b313b", cursor: "#1a8a4a", cursorAccent: "#ffffff",
