@@ -235,9 +235,9 @@ type failing struct{ err error }
 
 func (f failing) Read([]byte) (int, error) { return 0, f.err }
 
-// linger is how long it goes on once it is ended: the gateway leads past it only after the switch
-// (every 1 or 2 s) and then Traefik (2 s) saw that.
-var linger = 6 * time.Second
+// linger is how long it goes on once it is ended: Traefik takes changed routes within 2 s, and when
+// Rıhtım itself ended, nobody waited for the switch, whose round can take several.
+var linger = 12 * time.Second
 
 // Run is the container's program: it serves until in ends, which is the end of the Rıhtım that
 // started it however it ended.
