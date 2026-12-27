@@ -780,6 +780,7 @@ function serviceTabs(s) {
   const li = tabs.findIndex(([k]) => k === "logs");
   tabs.splice(li + 1, 0, on ? ["terminal", __("Terminal")] : ["terminal", __("Terminal"), __("Its container is not running")]);
   if (typeof springTab === "function" && springTab(s)) tabs.splice(li + 1, 0, ["spring", "Spring"]);
+  if (typeof frontendTab === "function" && frontendTab(s)) tabs.splice(li + 1, 0, ["frontend", __("Frontend")]);
   if (typeof pmFact === "function" && !s.generated) tabs.splice(li + 1, 0, ["perf", __("Performance")]);
   return tabs;
 }
@@ -861,6 +862,7 @@ function renderTab() {
   else if (state.tab === "traefik") renderTraefik(body, s);
   else if (state.tab === "terminal") renderServiceTerminal(body, s);
   else if (state.tab === "spring") renderSpring(body, s);
+  else if (state.tab === "frontend") renderFrontend(body, s);
   else if (state.tab === "perf") renderPerfTab(body);
 }
 

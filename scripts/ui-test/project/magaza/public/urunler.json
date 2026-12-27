@@ -1,0 +1,5 @@
+[
+  { "no": 1, "ad": "Çay bardağı", "fiyat": 45, "resim": "urunler/bardak.svg" },
+  { "no": 2, "ad": "Demlik", "fiyat": 320, "resim": "urunler/demlik.svg" },
+  { "no": 3, "ad": "Semaver", "resim": "urunler/semaver.svg" }
+]

@@ -2617,3 +2617,24 @@ button.pm-row { cursor: pointer; }
 .note .zx-list { max-height: 150px; overflow: auto; }
 .zx-need { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .zx-needs .field textarea { width: 100%; }
+
+/* The Frontend tab (frontend.js): the errors of a service's page. */
+[data-tab=frontend] { --ti: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 3h11a.8.8 0 0 1 .8.8v8.4a.8.8 0 0 1-.8.8h-11a.8.8 0 0 1-.8-.8V3.8a.8.8 0 0 1 .8-.8zM1.7 6.2h12.6' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.fe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
+.fe-bar .link { overflow-wrap: anywhere; }
+.fe-problem { margin-bottom: 8px; padding: 11px 14px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.fe-top { display: flex; align-items: baseline; gap: 12px; }
+.fe-top > b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.fe-kind { flex: none; padding: 1px 8px; border: 1px solid currentColor; border-radius: 6px; color: var(--red); font-size: calc(11px * var(--fs)); white-space: nowrap; }
+.fe-kind.mild { color: var(--amber); }
+.fe-count { flex: none; color: var(--faint); font-size: calc(12px * var(--fs)); font-variant-numeric: tabular-nums; }
+.fe-count b { color: var(--text); }
+.fe-place { display: flex; gap: 14px; margin-top: 6px; font-size: calc(12px * var(--fs)); }
+.fe-place .mono { flex: none; max-width: 60%; color: var(--accent); overflow-wrap: anywhere; }
+.fe-place.dim .mono { color: var(--muted); }
+.fe-place code { min-width: 0; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-problem p { margin: 7px 0 0; color: var(--muted); }
+.fe-stack { margin: 8px 0 0; color: var(--muted); font: calc(11.5px * var(--fs))/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fe-foot { display: flex; align-items: center; gap: 12px; margin-top: 7px; font-size: calc(12px * var(--fs)); }
+.fe-none { padding: 34px 0; text-align: center; }
+.fe-none p { margin: 6px 0 0; color: var(--muted); }

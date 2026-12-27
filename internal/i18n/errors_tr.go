@@ -646,4 +646,10 @@ var trErrors = map[string]string{
 	"a container's port does not answer at %s on Windows: %v":                    "bir konteynerin portu Windows'ta %s adresinde yanıt vermiyor: %v",
 	"it was ended from outside (%s)":                                             "dışarıdan kapatıldı (%s)",
 	"it ended without a word (%v)":                                               "hiçbir şey söylemeden kapandı (%v)",
+	"no answer":                                                                  "yanıt yok",
+	"not a source map":                                                           "kaynak haritası değil",
+	"an inline map that is not base64":                                           "base64 olmayan gömülü harita",
+	"the map is elsewhere: %s":                                                   "harita başka yerde: %s",
+	"%s is too large":                                                            "%s çok büyük",
+	"nothing to collect from: %s":                                                "toplanacak bir şey yok: %s",
 }

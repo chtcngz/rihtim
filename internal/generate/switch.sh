@@ -247,12 +247,27 @@ trap leave TERM INT
 ROUTES_DIR=/routes
 BT='`'
 
+# While Rıhtım's Frontend tab collects a page's errors, the service's route goes through a relay of
+# its own (/state/browser, a line "<service> <container> <port>"; internal/browser). Only while that
+# container runs: it ends with the Rıhtım that started it, and the route is the service's own again.
+through_page_relay() {
+  [ -s /state/browser ] || return 1
+  while read -r of relay relay_port; do
+    [ "$of" = "$1" ] && [ "$(docker inspect -f '{{.State.Running}}' "$relay" 2> /dev/null)" = true ] || continue
+    echo "http://$relay:$relay_port"
+    return 0
+  done < /state/browser
+  return 1
+}
+
 # The URL a route goes to now: the developer's machine while its port is open there, else the
-# container; a service that is off has only the former.
+# container; a service that is off has only the former. $3 is the service.
 upstream_of() {
   up="$1" port="$2"
   if [ "$port" != 0 ] && listening "$port"; then
     echo "http://$HOST:$port"
+  elif [ "$up" != "-" ] && through_page_relay "$3"; then
+    :
   elif [ "$up" != "-" ]; then
     echo "$up"
   else
@@ -358,7 +373,7 @@ EOT
           echo "    rihtim-$name:"
           echo "      loadBalancer:"
           echo "        servers:"
-          echo "          - url: \"$(upstream_of "$up" "$port")\""
+          echo "          - url: \"$(upstream_of "$up" "$port" "$name")\""
         done
         studio_entries service
       fi
