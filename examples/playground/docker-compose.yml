@@ -7,6 +7,14 @@
 #   PostgreSQL localhost:15432 (shop / shop)      Redis localhost:16379 (password shop)
 #   Kafka      localhost:19092                    NATS  localhost:14222 (shop / shop)
 #
+# The order it starts in:
+#   1. traefik, on its own: it waits for nobody, so a broken service never closes the gateway, and it
+#      leads to each service as soon as that is healthy
+#   2. postgres, redis, kafka, nats, mailpit
+#   3. init (topics and streams), once these are healthy
+#   4. catalog-service and the workers, once init has ended; then order-service, which calls catalog-service
+#   5. ui and traffic, once the services they call are healthy
+#
 # The ports are not the usual ones, so it runs beside another project. Every value has a default;
 # .env.example lists them, copy it to .env to change one. Start over: docker compose down -v
 
@@ -175,9 +183,19 @@ services:
 
   # --- the shop: run any of these three from your IDE ----------------------------------------------
 
+  # required: false: with one of the services in your IDE, or broken, the page starts all the same.
   ui:
     <<: *service
     build: ./ui
+    depends_on:
+      catalog-service: {condition: service_healthy, required: false}
+      order-service: {condition: service_healthy, required: false}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
     labels:
       - traefik.enable=true
       - traefik.http.routers.ui.rule=PathPrefix(`/`)
@@ -196,6 +214,12 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
       init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/api/catalog/whoami"]
+      interval: 10s
+      timeout: 3s
+      start_period: 90s
+      start_interval: 2s
     labels:
       - traefik.enable=true
       - traefik.http.routers.catalog.rule=PathPrefix(`/api/catalog`)
@@ -212,6 +236,13 @@ services:
       CATALOG_URL: http://catalog-service:8081
     depends_on:
       init: {condition: service_completed_successfully}
+      catalog-service: {condition: service_healthy, required: false}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/api/orders/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 90s
+      start_interval: 2s
     labels:
       - traefik.enable=true
       - traefik.http.routers.orders.rule=PathPrefix(`/api/orders`)
@@ -225,6 +256,11 @@ services:
     environment:
       <<: *worker-env
       ORDERS_PER_MINUTE: ${ORDERS_PER_MINUTE:-30}
+    depends_on:
+      init: {condition: service_completed_successfully}
+      traefik: {condition: service_healthy}
+      catalog-service: {condition: service_healthy, required: false}
+      order-service: {condition: service_healthy, required: false}
 
   payment:
     <<: *worker
@@ -236,6 +272,9 @@ services:
   shipping:
     <<: *worker
     command: ["shipping"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+      mailpit: {condition: service_healthy}
 
   analytics:
     <<: *worker

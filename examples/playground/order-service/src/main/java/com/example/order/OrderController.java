@@ -49,6 +49,12 @@ public class OrderController {
         this.catalog = http.baseUrl(catalogUrl).build();
     }
 
+    /** For the container's health check: only that this service answers, whatever the others do. */
+    @GetMapping("/health")
+    public Map<String, String> health() {
+        return Map.of("status", "UP");
+    }
+
     /** Which copy answers, and which copy of catalog-service this one reaches. */
     @GetMapping("/whoami")
     public Map<String, Object> whoami() throws Exception {
