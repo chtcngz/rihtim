@@ -242,6 +242,7 @@ func TestE2EOwnEngine(t *testing.T) {
 
 	networks(t, ok, alpine)
 	runs("the networks tried", time.Minute)
+	started = ok("", "", "inspect", "-f", "{{.State.StartedAt}}", "ownengine-web-1") // it was restarted for a certificate
 	took("networks")
 
 	// Docker Desktop is installed later: its address is left to it.

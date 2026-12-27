@@ -91,6 +91,8 @@ async function oeLoad() {
   const banner = $("#banner");
   if (oeTells() && banner?.dataset.kind === "docker") setBanner(banner.innerText, "docker");
   oePaint(JSON.stringify(OE.data) !== before);
+  // A VPN that comes or goes changes the way while it is looked at.
+  if (OE.data.network && state.view === "docker" && dk.tab === "settings") oeWant();
 }
 
 // changed false: nothing is new, and what is being filled in on the settings is left alone.
@@ -194,7 +196,7 @@ function oeNetworkHTML() {
 
 function oeCheckHTML(k) {
   const [what, how] = OE_NET[k.code] || OE_NET.engine, e = k.engine || {};
-  const row = (name, s) => `<tr><td class="nowrap">${s && s.ok ? "✓" : "✗"} ${name}</td><td class="dim nowrap">${s && s.ms ? `${s.ms} ms` : ""}</td><td class="selectable">${esc(s && !s.ok ? s.error || "" : s && s.issuer ? __("certificate by {0}", s.issuer) : "")}</td></tr>`;
+  const row = (name, s) => `<tr><td>${s && s.ok ? "✓" : "✗"} ${name}</td><td class="dim nowrap">${s && s.ms ? `${s.ms} ms` : ""}</td><td class="selectable">${esc(s && !s.ok ? s.error || "" : s && s.issuer ? __("certificate by {0}", s.issuer) : "")}</td></tr>`;
   return `<div class="oe-events" data-oe-check-code="${esc(k.code)}"><div class="oe-why"><b>${what}</b> ${how}</div>
     <h3>${esc(k.host)} · ${esc(new Date(k.at).toLocaleString())}</h3>
     <table class="grid">${row(__("Windows finds the name"), k.names)}${row(__("Windows opens the page"), k.web)}${row(__("Docker finds the name"), e.names)}${row(__("Docker opens the page"), e.web)}${row(__("Docker by its own way, without Windows"), e.direct)}</table>

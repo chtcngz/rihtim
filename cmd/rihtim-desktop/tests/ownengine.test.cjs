@@ -166,6 +166,11 @@ test("the settings tell how Docker reaches the network, and why it does not", as
   assert.match(html, /i\/o &lt;timeout>/);
   assert.match(html, /172\.17\.0\.0\/16 = 172\.16\.0\.0\/12/);
   assert.match(html, /value="registry\.company\.example"/);
+  c.timer = null;
+  c.dk.tab = "settings";
+  await c.oeLoad();
+  assert.ok(c.timer, "the way is looked at again for as long as it is shown");
+  c.OE.timer = 0;
   c.data = { ...c.data, network: { way: "direct", byWindows: false } };
   await c.oeLoad();
   assert.match(c.oeSettingsHTML(), /data-oe-way="direct">Docker uses its own way/);

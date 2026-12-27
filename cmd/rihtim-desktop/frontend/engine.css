@@ -66,3 +66,4 @@
 .oe-events h3 { font-size: 12px; margin: 0 0 6px; }
 .oe-why + h3 { margin-top: 12px; }
 .oe-events td { overflow-wrap: anywhere; }
+.oe-events td.nowrap { white-space: nowrap; }
