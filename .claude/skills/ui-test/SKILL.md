@@ -1,0 +1,90 @@
+---
+name: ui-test
+description: Write, choose and run the tests of Rıhtım's real window (scripts/ui-test), datacc inside it included. Use when a screen of Rıhtım or datacc changed or gets a new feature, when asked to try something in the real app or on Windows, or when a screen test fails.
+---
+
+# Screen tests
+
+`scripts/ui-test` works the real app and says pass or fail by itself. Its [README](../../../scripts/ui-test/README.md)
+has every option, the helpers and how to add a test: read it first. This page is the order to work in, and the traps.
+
+A screen test comes on top of the unit tests CLAUDE.md asks for, not in their place.
+
+## 1. What is affected
+
+```bash
+cd scripts/ui-test
+node run.mjs --list --git origin/main..HEAD --repo-dir ../.. --repo rihtim   # only says what would run, and why
+```
+
+For a change in datacc: `--repo-dir <datacc folder> --repo datacc`. While you work, run the affected categories only.
+Everything runs before a release, and when shared code or a library changes (a file `map.json` does not know does that by itself).
+
+A new screen or source file needs a line in `map.json`, or each change of it runs all the tests.
+
+## 2. Rehearse on Linux
+
+Takes about two minutes to set up and shows most faults. In a cloud container:
+
+```bash
+docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 &)     # installed there, but not started
+apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev xvfb
+go run ./tools/relayimage && go run ./tools/engineagent && go run ./tools/dataccimage   # from the repository's root
+go build -tags dev,webkit2_41 -o /tmp/rdesk ./cmd/rihtim-desktop
+(Xvfb :99 >/dev/null 2>&1 &); export DISPLAY=:99
+cd scripts/ui-test && npm install --no-audit --no-fund
+export CHROMIUM=$(ls -d /opt/pw-browsers/chromium-*/chrome-linux*/chrome | head -1)     # when Playwright's own is missing
+node run.mjs --exe /tmp/rdesk --root /tmp/ui --keep --category core                     # once first: it starts the stack
+node run.mjs --exe /tmp/rdesk --root /tmp/ui --keep --only "<part of the name>"
+```
+
+- Docker Hub answers 429: put `{"registry-mirrors": ["https://mirror.gcr.io"]}` into `/etc/docker/daemon.json` before
+  dockerd starts.
+- With `--keep` the app stays open. After a change of the frontend, restart the app and the browser; after a change of Go
+  code, build again too. Otherwise you test the old one.
+- `--keep` also leaves data behind. When a test fails only on a second run, try it with a new `--root`.
+- Not real on Linux: the window, the tray, the clipboard, file dialogs. Tests of those are for Windows.
+
+## 3. Write the test
+
+Follow "Adding a test" in the README. What goes wrong most:
+
+- **Wait for a state** (`S.until`), never for a time: GitHub's machines are several times slower.
+- **Layout is part of the test.** Call `S.layout` with no, little and much data. Nothing may cover content, and controls may
+  not move with the amount of data.
+- **See it fail once**, against the version before the change or with the checked thing broken. A test that never failed proves nothing.
+- **`known`** is for a fault that is real and not fixed yet, with what it is. Never use it, or a longer `limit`, to get a run green.
+- `after` puts back what the test changed; the next one runs in the same app.
+- A file dialog on Windows does not open at all when its default folder does not exist: the app must go through `dialogFolder`.
+  A test never sends keys to a dialog; `S.windows("choose", path)` works it.
+
+## 4. Run it on Windows
+
+GitHub's machine has the real window, with Docker in WSL, with Docker Desktop and without Docker:
+
+```bash
+gh api repos/chtcngz/rihtim/actions/workflows/ui-test.yml/dispatches -f ref=<branch> \
+  -f 'inputs[ref]=<branch>' -f 'inputs[categories]=docker,layout'      # leave categories out for everything (about an hour)
+gh api 'repos/chtcngz/rihtim/actions/workflows/ui-test.yml/runs?per_page=5' --jq '.workflow_runs[] | "\(.id) \(.head_branch) \(.status) \(.conclusion)"'
+gh api repos/chtcngz/rihtim/actions/runs/<run>/jobs --jq '.jobs[] | "\(.id) \(.name) \(.conclusion)"'
+gh api repos/chtcngz/rihtim/actions/jobs/<job>/logs | grep -A1 -E 'FAIL  |[0-9]+ passed'
+```
+
+The first `ref` is where the tests come from, `inputs[ref]` the app they test. A second run on the same branch cancels the
+first. The run's artifact has `report.html` and a picture of each failure.
+
+## On somebody's own computer
+
+- Only when its owner agreed to a trial there.
+- **Never `--own-engine`**, and nothing else that prunes, removes images, moves Docker's disk or installs something. Mark a
+  scenario that does so `wholeEngine: true`; such a test belongs on GitHub's machine or in the cloud container.
+- Touch only containers, volumes and files of the test's own name (`S.name`), and leave none behind: the last run goes
+  without `--keep`.
+- A locked screen gives SKIP, not a fault: unlock it and run those again.
+
+## When a test fails
+
+1. Read the note under FAIL and the picture `out/shots/FAIL-*.png`; `out/app.log` has the app's own errors.
+2. Run that one alone with `--only`. When it passes alone, look at what the tests before it left behind.
+3. Decide which is wrong, the app or the test. For the app: first the test (and a unit test) that shows it, then the fix.
+4. Say in the pull request what ran where, and what was not tried. A Linux run does not count as tried on Windows.
