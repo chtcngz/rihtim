@@ -312,3 +312,44 @@ func TestDataPlaygroundExampleLoads(t *testing.T) {
 		}
 	}
 }
+
+// COMPOSE_CONVERT_WINDOWS_PATHS makes docker compose tell mounts as /d/proje/web: Rıhtım, which opens
+// them, said every mounted file is missing.
+func TestReadingEnvKeepsThisComputersPaths(t *testing.T) {
+	got := ReadingEnv([]string{"A=1", "COMPOSE_CONVERT_WINDOWS_PATHS=1", "compose_convert_windows_paths=true", "B=2"})
+	if want := []string{"A=1", "B=2", "COMPOSE_CONVERT_WINDOWS_PATHS=0"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestMountsAreThisComputersPaths(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	t.Setenv("COMPOSE_CONVERT_WINDOWS_PATHS", "1")
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"rihtim.yaml":  "project: mounts\ncompose:\n  files: [compose.yaml]\n",
+		".env":         "COMPOSE_CONVERT_WINDOWS_PATHS=1\n",
+		"compose.yaml": "services:\n  web:\n    image: web\n    volumes: [./web:/web]\n",
+		"web/a.txt":    "a",
+	})
+	ForgetModel()
+	defer ForgetModel()
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := readComposeModel(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts, _ := mapOf(mapOf(m.Resolved["services"])["web"])["volumes"].([]any)
+	if len(mounts) != 1 {
+		t.Fatalf("mounts: %v", mounts)
+	}
+	src, _ := mapOf(mounts[0])["source"].(string)
+	if _, err := os.Stat(filepath.Join(src, "a.txt")); err != nil {
+		t.Errorf("the mounted folder is told as %q: %v", src, err)
+	}
+}

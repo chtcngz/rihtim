@@ -92,3 +92,11 @@ test("a save that did not happen gives the Save button back, in every language",
   await p.context.configAction("save");
   assert.deepEqual([p.button.textContent, p.button.disabled], ["TR Save (Ctrl+S)", false]);
 });
+
+test("a save's own change of the file, told before the save is over, is no error", async () => {
+  const p = page();
+  const api = p.context.api();
+  p.context.api = () => ({ ...api, SaveConfig: async (rihtim) => { p.saves.push(rihtim); p.state.config = null; } });
+  await p.context.configAction("save");
+  assert.deepEqual([p.saves, p.msg.innerHTML], [["mine"], ""]);
+});

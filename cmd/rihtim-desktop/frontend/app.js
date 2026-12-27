@@ -965,12 +965,13 @@ async function startLogs(name) {
   if (l.id) api().StopLogs(l.id);
   l.error = "";
   const stream = l.stream + 1;
-  Object.assign(l, { id: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
+  // Named here: a stopped container's log is over before StartLogs answers.
+  const id = `log-${Date.now().toString(36)}-${stream}`;
+  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
   paintLog(l);
   try {
-    const id = await api().StartLogs(name, 1000);
+    await api().StartLogs(id, name, 1000);
     if (l.stream !== stream) return api().StopLogs(id);
-    l.id = id;
     // The first lines come in batches: until they are there, the view is not short of older ones.
     // By then the log's last lines are there too: a log still empty has nothing in it yet (Traefik,
     // say, writes nothing while all is well), and no longer waits for it.
@@ -983,9 +984,24 @@ async function startLogs(name) {
     }, 500);
   } catch (e) {
     if (l.stream !== stream) return;
+    l.id = null;
     l.error = String(e);
     paintLog(l);
   }
+}
+
+// logsAgain reads the ended log again: now where it is in view, else when it is opened.
+function logsAgain() {
+  const name = state.logs.service;
+  state.logs.service = null;
+  if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+}
+
+// A service that fails as soon as it is started is never seen running: once the task that may have
+// started it is over, its ended log is read again. Not under somebody who reads up in it.
+function logsTaskDone(t) {
+  const l = state.logs;
+  if (l.ended && l.service && (l.follow || !l.lines.length) && (t.service === "*" || t.service === l.service)) logsAgain();
 }
 
 // The heads of the log lines the stack's images write, each as parts that cover the whole line. The
@@ -2030,7 +2046,7 @@ function enterWorkspace(workspace) {
 
 function configDirty() {
   const d = state.configDraft, c = state.config;
-  if (state.configTab === "example") return false;
+  if (!c || state.configTab === "example") return false; // to be read again: nothing typed was in it
   if (state.configTab.startsWith("file:")) return d[state.configTab] !== c[state.configTab];
   return d.rihtim !== c.rihtim || d.env !== c.env;
 }
@@ -2063,8 +2079,9 @@ async function overSaveOk(name, was, now, draft) {
 const keptNote = (name) => `<div class="note error">${__("Not saved: {0} changed outside Rıhtım. Revert shows the file as it is now.", esc(name))}</div>`;
 
 async function configAction(kind) {
-  const d = state.configDraft;
-  if (!state.config || !d || (kind === "save" && (!configDirty() || configSaving))) return;
+  // As they were at the click: a change of the file on disk (this save's too) has them read again.
+  const d = state.configDraft, c = state.config;
+  if (!c || !d || (kind === "save" && (!configDirty() || configSaving))) return;
   const msg = $("#config-msg");
   const tab = state.configTab;
   if (kind === "save") {
@@ -2074,7 +2091,7 @@ async function configAction(kind) {
   try {
     if (kind === "check" && (tab.startsWith("file:") || tab === "example")) {
       const path = tab === "example" ? ".env.example" : tab.slice(5);
-      const content = tab === "example" ? state.config.example : d[tab];
+      const content = tab === "example" ? c.example : d[tab];
       await api().CheckText(path, content, true);
       if (tab === "example" || d[tab] === content) msg.innerHTML = `<div class="note info">${__("{0} is valid.", esc(path))}</div>`;
       return;
@@ -2083,19 +2100,19 @@ async function configAction(kind) {
       if (kind === "save") {
         const content = d[tab];
         const now = ((await api().ReadConfig()).envFiles || []).find((f) => f.path === tab.slice(5));
-        if (now && !(await overSaveOk(tab.slice(5), state.config[tab], now.content, content))) {
-          state.config[tab] = now.content;
+        if (now && !(await overSaveOk(tab.slice(5), c[tab], now.content, content))) {
+          c[tab] = now.content;
           msg.innerHTML = keptNote(tab.slice(5));
           return;
         }
         if (state.configDraft !== d) return;
-        await api().SaveEnvFile(tab.slice(5), content, state.config.root);
+        await api().SaveEnvFile(tab.slice(5), content, c.root);
         if (state.configDraft !== d) return;
-        state.config[tab] = content;
+        c[tab] = content;
         if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab.slice(5).replace(/^\.\//, ""), edited: true });
         toast(__("Saved"), `${tab.slice(5)}${__(": applies on the next start or restart of its services.")}`);
       } else {
-        d[tab] = state.config[tab];
+        d[tab] = c[tab];
       }
       return render();
     }
@@ -2104,18 +2121,18 @@ async function configAction(kind) {
       msg.innerHTML = `<div class="note info">${__("rihtim.yaml and .env are valid.")}</div>`;
     } else if (kind === "save") {
       const { rihtim, env } = d;
-      const now = await api().ReadConfig(), names = { rihtim: state.config.file || "rihtim.yaml", env: ".env" };
+      const now = await api().ReadConfig(), names = { rihtim: c.file || "rihtim.yaml", env: ".env" };
       for (const k of ["rihtim", "env"]) {
-        if (await overSaveOk(names[k], state.config[k], now[k], d[k])) continue;
-        state.config[k] = now[k];
+        if (await overSaveOk(names[k], c[k], now[k], d[k])) continue;
+        c[k] = now[k];
         msg.innerHTML = keptNote(names[k]);
         return;
       }
       if (state.configDraft !== d) return;
-      await api().SaveConfig(rihtim, env, state.config.root);
+      await api().SaveConfig(rihtim, env, c.root);
       if (state.configDraft !== d) return;
-      Object.assign(state.config, { rihtim, env });
-      if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab === "rihtim" ? state.config.file || "rihtim.yaml" : ".env", edited: true });
+      Object.assign(c, { rihtim, env });
+      if (typeof recentTouch === "function") recentTouch({ config: tab, rel: tab === "rihtim" ? c.file || "rihtim.yaml" : ".env", edited: true });
       // Saved: said now, not once the workspace is read again.
       toast(__("Configuration saved"), __("It applies on the next start, update or restart."));
       configSaving = false;
@@ -2123,7 +2140,7 @@ async function configAction(kind) {
       await refreshWorkspace();
       if (state.configDraft === d) render();
     } else if (kind === "revert") {
-      Object.assign(d, { rihtim: state.config.rihtim, env: state.config.env });
+      Object.assign(d, { rihtim: c.rihtim, env: c.env });
       render();
     }
   } catch (e) {
@@ -2288,6 +2305,7 @@ function paintFiles() {
   const s = svc(state.selected);
   if (!body || !s) return;
   if (f.error) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(f.error)}</div></div>`; return; }
+  if (!f.data) return; // being read again: who reads them paints them
   const file = allFiles(f.data).find((x) => x.path === f.path);
   body.innerHTML = `<div class="files"><div class="list" id="file-tree">${treePane(s)}</div><div class="pane" id="file-pane">${filePane(s, file)}</div></div>`;
 }
@@ -3481,6 +3499,7 @@ function onTaskDone(t) {
   });
   if (t.error && t.error !== "cancelled") toast(__("{0} failed", t.label || t.title), liveWhy(t), "error");
   if (!Object.keys(state.env.edits).length && (t.service === state.env.service || t.service === "*")) state.env.service = null;
+  logsTaskDone(t);
   if (typeof snapTaskDone === "function") snapTaskDone(t);
   if (typeof springTaskDone === "function") springTaskDone(t);
   if (typeof pmTaskDone === "function") pmTaskDone(t);
@@ -4090,8 +4109,7 @@ async function boot() {
       if (state.logs.service !== name || stream !== state.logs.stream) return clearInterval(retry);
       if (s && s.container && s.container.state === "running") {
         clearInterval(retry);
-        state.logs.service = null;
-        if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+        logsAgain();
       }
     }, 2000);
   });
