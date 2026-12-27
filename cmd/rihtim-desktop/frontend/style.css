@@ -2617,3 +2617,15 @@ button.pm-row { cursor: pointer; }
 .note .zx-list { max-height: 150px; overflow: auto; }
 .zx-need { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .zx-needs .field textarea { width: 100%; }
+
+/* the problem report (diagreport.js) */
+.modal.dg-modal { width: 600px; max-height: 88vh; overflow: auto; }
+.dg-modal .field { display: block; margin: 12px 0; }
+.dg-modal .field > span { display: block; margin-bottom: 4px; }
+.dg-modal textarea, .dg-modal .field input { width: 100%; box-sizing: border-box; }
+.dg-modal .check { align-items: flex-start; }
+.dg-out { margin-top: 12px; }
+.dg-path { margin: 6px 0; word-break: break-all; }
+.dg-links { gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.dg-actions { gap: 8px; margin-top: 16px; }
+.toast > [data-diag] { margin-top: 6px; }

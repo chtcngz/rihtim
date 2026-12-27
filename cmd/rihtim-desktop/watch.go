@@ -113,12 +113,16 @@ func (w *watcher) tick() {
 		}
 		if w.failed++; w.failed >= 2 && !away {
 			emit(w.app.ctx, "status:error", i18n.Error(err.Error()))
+			if w.failed == 2 {
+				dockerLog.Warn("the services cannot be read", "err", err)
+			}
 		}
 		return
 	}
 	if w.failed >= 2 && !away {
 		// Docker answers again: the banner goes.
 		emit(w.app.ctx, "status:ok")
+		dockerLog.Info("the services can be read again", "failed", w.failed)
 	}
 	w.failed = 0
 	if !away {
@@ -324,6 +328,7 @@ func (w *watcher) configChanged(s *stack.Stack) {
 	if stamp != w.stamp {
 		w.stamp = stamp
 		emit(w.app.ctx, "config:changed", stamp)
+		w.app.learnWorkspace(s)
 	} else if !w.pending {
 		return
 	}

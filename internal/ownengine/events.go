@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/files"
 )
+
+var note = applog.For("engine")
 
 // Event is something that happened to the engine. They are kept on disk: why it went away is still
 // told after the computer was started again.
@@ -30,6 +34,11 @@ type Events struct {
 }
 
 func (e *Events) Add(kind string, p *Problem) {
+	if p == nil {
+		note.Info("the engine: " + kind)
+	} else {
+		note.Warn("the engine: "+kind, "code", p.Code, "err", p.Text, "said", strings.Join(p.Rows, "\n"))
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	line, err := json.Marshal(Event{time.Now(), kind, p})

@@ -18,9 +18,13 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
+	"github.com/chtcngz/rihtim/internal/anon"
+	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/report"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -107,6 +111,10 @@ Configuration
   generate                 write Rıhtım's override and the gateway's config (.rihtim/generated)
   version
 
+When something goes wrong
+  report [<folder>]        write a problem report: Rıhtım's log, and how the computer, Docker and the
+                           workspace are, without passwords, addresses and names (default: Downloads)
+
 Services are named as in the compose files, or by their short names. The workspace is the directory with
 rihtim.yaml: -C (a folder or a listed workspace's name), else RIHTIM_HOME, else the current
 directory or a parent, else the program's own.
@@ -151,15 +159,28 @@ func run(args []string) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	names, _ := report.Start(report.CommandLog, version)
+	defer applog.Close()
+	began := time.Now()
+	applog.For("command").Info("rihtim "+cmd, "cmd", args)
+	err := runCommand(*dir, cmd, args, names)
+	if err != nil {
+		applog.For("command").Error("rihtim "+cmd+" failed", "ms", time.Since(began).Milliseconds(), "err", err)
+	}
+	return err
+}
 
+func runCommand(dir, cmd string, args []string, names *anon.Anon) error {
 	// Commands that need no workspace.
 	switch cmd {
 	case "import":
 		return importCmd(args)
 	case "workspaces":
 		return workspacesCmd(args)
+	case "report":
+		return reportCmd(dir, args, names)
 	case "migrate":
-		root, err := workspace(*dir)
+		root, err := workspace(dir)
 		if err != nil {
 			return err
 		}
@@ -169,13 +190,16 @@ func run(args []string) error {
 		return fmt.Errorf("unknown command %q (rihtim help)", cmd)
 	}
 
-	root, err := workspace(*dir)
+	root, err := workspace(dir)
 	if err != nil {
 		return err
 	}
 	s, err := stack.Open(root)
 	if err != nil {
 		return err
+	}
+	if c, _, err := s.Load(); err == nil {
+		report.Learn(names, c) // not in the log by their names
 	}
 	ctx, stop := untilStopped()
 	defer stop()

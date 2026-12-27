@@ -60,6 +60,7 @@ func NewProxy(dial func() (net.Conn, error), wait func(context.Context) error, o
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
+				note.Warn("the connection to the engine was cut", "request", r.Method+" "+r.URL.Path, "err", err)
 				refuse(w, http.StatusBadGateway, "the connection to Rıhtım's engine was cut: "+err.Error())
 			}
 		},
