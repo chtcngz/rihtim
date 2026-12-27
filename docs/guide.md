@@ -387,6 +387,26 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 
 ---
 
+## When Something Goes Wrong
+
+Rıhtım keeps a log of itself: what was started and how it ended, each error with its cause, calls to Docker that failed or
+took long, errors of its own page, and crashes. The **Problem report** puts that log, the state of the computer, of Docker and
+of the workspace into one text file in your Downloads folder, for whoever looks for the fault. You find it on every error
+notice, in **App Settings → General**, in the tray menu, and as `rihtim report [<folder>]` when the window does not open.
+
+- **What is left out.** Passwords, keys, tokens, domains, IP and MAC addresses, e-mail addresses, and the names of users,
+  computers, folders, projects, services and images are replaced before they are written, in the log on your disk too. The same thing has the same
+  stand-in everywhere (`domain-3f9a1`), so that the report can still be read; what they stand for is in `report-names.txt`,
+  a file for you alone. Of an `.env` file only which values are set is told.
+- **Your own words.** A name in the middle of a sentence cannot be recognised by itself. Add your company's or a customer's
+  name in the report's dialog; it is remembered. Look through the file before you share it.
+- **Logs of containers** are your own programs' words and are in the report only if you tick them: the last 40 lines of
+  those that failed.
+- **Size.** At most 8 MB per program (30 MB in all), the oldest part goes first. An error that comes again within ten
+  minutes is one line with a count.
+- **Where.** `%APPDATA%\rihtim\logs` on Windows, `~/.config/rihtim/logs` on Linux, `~/Library/Application Support/rihtim/logs`
+  on macOS. Nothing is ever sent by Rıhtım.
+
 ## Gateway: Traefik Internals
 
 `gateway.kind` supports `traefik` (default), `caddy` (legacy), or `none`:

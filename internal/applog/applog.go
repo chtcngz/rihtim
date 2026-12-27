@@ -75,6 +75,7 @@ type again struct {
 	level  slog.Level
 	part   string
 	msg    string
+	brief  string // its values, for the line that says how often it came
 }
 
 var current atomic.Pointer[sink]
@@ -252,13 +253,13 @@ func (s *sink) told() {
 	sort.Strings(keys)
 	for _, k := range keys {
 		a := s.seen[k]
-		s.write(head(s.now(), a.level, a.part, a.msg) + " missed=" + strconv.Itoa(a.missed) + "\n")
+		s.write(head(s.now(), a.level, a.part, a.msg) + a.brief + " missed=" + strconv.Itoa(a.missed) + "\n")
 		a.missed = 0
 	}
 }
 
 // repeated tells whether a line is left out as one of many, and how many were before one that is not.
-func (s *sink) repeated(key string, r slog.Record, part, msg string) (skip bool, missed int) {
+func (s *sink) repeated(key string, r slog.Record, part, msg, brief string) (skip bool, missed int) {
 	now := s.now()
 	a := s.seen[key]
 	if a == nil {
@@ -266,7 +267,7 @@ func (s *sink) repeated(key string, r slog.Record, part, msg string) (skip bool,
 			s.told()
 			clear(s.seen)
 		}
-		s.seen[key] = &again{since: now, level: r.Level, part: part, msg: msg}
+		s.seen[key] = &again{since: now, level: r.Level, part: part, msg: msg, brief: brief}
 		return false, 0
 	}
 	if now.Sub(a.since) >= quiet {
@@ -310,6 +311,7 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	}
 	msg := oneLine(s.text("", r.Message))
 	var same, all, blocks strings.Builder
+	first := "" // of the first value of more than one line, its first line
 	add := func(a slog.Attr) bool {
 		v := a.Value.Resolve()
 		if v.Kind() == slog.KindAny && v.Any() == nil {
@@ -326,6 +328,10 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		}
 		var out string
 		if strings.Contains(text, "\n") {
+			if first == "" {
+				line, _, _ := strings.Cut(text, "\n")
+				first = a.Key + "=" + quote(line)
+			}
 			blocks.WriteString("\n    " + a.Key + ":\n    | " + strings.ReplaceAll(text, "\n", "\n    | "))
 		} else {
 			out = " " + a.Key + "=" + quote(text)
@@ -346,7 +352,14 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	missed := 0
 	if r.Level >= slog.LevelWarn {
 		var skip bool
-		if skip, missed = s.repeated(h.part+"\x00"+msg+same.String(), r, h.part, msg); skip {
+		brief := all.String()
+		if first != "" {
+			brief += " " + first
+		}
+		if len(brief) > 600 {
+			brief = strings.ToValidUTF8(brief[:600], "") + "…"
+		}
+		if skip, missed = s.repeated(h.part+"\x00"+msg+same.String(), r, h.part, msg, brief); skip {
 			return nil
 		}
 	}

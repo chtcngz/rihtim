@@ -223,3 +223,21 @@ func TestEnvFileKeepsVersions(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+func TestWindowsOwnPageStays(t *testing.T) {
+	for _, s := range []string{
+		"TypeError: x is null\n    at openLog (http://wails.localhost/app.js:120:5)\n    at http://wails.localhost/vendor/xterm/xterm.js:2:900",
+		"open@wails://wails/app.js:120:5",
+	} {
+		if got := fixed().Text(s); got != s {
+			t.Errorf("%s", got)
+		}
+	}
+}
+
+func TestNetworkCheck(t *testing.T) {
+	got := fixed().JSON([]byte(`{"vpn":["Cisco AnyConnect","Kargotakip Uzak"],"roots":["Zscaler Root CA","Kargotakip Root CA"],"script":"http://pac.kargotakip.com.tr/a.pac","code":"dns"}`))
+	if strings.Contains(strings.ToLower(got), "kargotakip") || !strings.Contains(got, "AnyConnect") || !strings.Contains(got, "Zscaler") || !strings.Contains(got, `"code":"dns"`) {
+		t.Error(got)
+	}
+}

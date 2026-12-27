@@ -150,7 +150,8 @@ func Summary(log string, since time.Time) string {
 		text  string // the last one's
 	}
 	kinds := map[string]*kind{}
-	for _, l := range strings.Split(log, "\n") {
+	lines := strings.Split(log, "\n")
+	for i, l := range lines {
 		m := logLine.FindStringSubmatch(l)
 		if m == nil {
 			continue
@@ -159,10 +160,13 @@ func Summary(log string, since time.Time) string {
 		if err != nil || at.Before(since) {
 			continue
 		}
-		key, _, _ := strings.Cut(m[3], "=") // the message; its values differ
-		if i := strings.LastIndexByte(key, ' '); i > 0 && len(key) < len(m[3]) {
-			key = key[:i]
+		text := m[3]
+		if i+2 < len(lines) { // a value of more lines: its first one says what it is
+			if name, ok := strings.CutSuffix(strings.TrimPrefix(lines[i+1], "    "), ":"); ok && strings.HasPrefix(lines[i+2], "    | ") {
+				text += " " + name + "=" + lines[i+2][6:]
+			}
 		}
+		key := cut(differs.ReplaceAllString(text, ""), 200)
 		k := kinds[key]
 		if k == nil {
 			k = &kind{}
@@ -177,7 +181,7 @@ func Summary(log string, since time.Time) string {
 			}
 		}
 		if !at.Before(k.last) {
-			k.last, k.level, k.text = at, m[2], m[3]
+			k.last, k.level, k.text = at, m[2], again.ReplaceAllString(text, "")
 		}
 	}
 	list := make([]*kind, 0, len(kinds))
@@ -208,6 +212,9 @@ func Summary(log string, since time.Time) string {
 }
 
 var again = regexp.MustCompile(` (again|missed)=(\d+)$`)
+
+// What does not make another fault of a line: how long it took, numbers, how a value is quoted.
+var differs = regexp.MustCompile(` (?:ms|again|missed|task)=\S+|\d+|["']`)
 
 func cut(s string, n int) string {
 	if r := []rune(s); len(r) > n {

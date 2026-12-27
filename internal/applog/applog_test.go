@@ -95,7 +95,7 @@ func TestRepeatedErrorIsCounted(t *testing.T) {
 		fail(1)
 	}
 	Flush()
-	if !strings.Contains(read(), "WARN  docker: no answer missed=5\n") {
+	if !strings.Contains(read(), "WARN  docker: no answer ms=0 err=refused missed=5\n") {
 		t.Errorf("Flush leaves the count out:\n%s", read())
 	}
 }

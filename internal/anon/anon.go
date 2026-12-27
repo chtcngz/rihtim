@@ -288,6 +288,10 @@ func (a *Anon) Value(key, v string) string {
 		return a.name("text", v)
 	case "adapter", "issuer", "subject", "owner", "organization":
 		return a.maker(low, v)
+	case "vpn":
+		return a.maker("adapter", v)
+	case "roots":
+		return a.maker("issuer", v)
 	}
 	if kind, ok := nameKeys[low]; ok {
 		if low == "image" {
@@ -306,7 +310,7 @@ func (a *Anon) Value(key, v string) string {
 var nameKeys = map[string]string{
 	"service": "service", "container": "container", "project": "project", "workspace": "project", "name": "name", "volume": "volume",
 	"network": "network", "topic": "name", "stream": "name", "database": "name", "branch": "name", "repository": "name", "group": "name",
-	"image": "image", "user": "user", "username": "user", "computer": "computer", "host": "host", "hostname": "host", "proxy": "host",
+	"image": "image", "user": "user", "username": "user", "computer": "computer", "host": "host", "hostname": "host", "proxy": "host", "script": "host",
 	"server": "host", "domain": "domain", "suffix": "domain", "target": "name", "context": "name", "distro": "name",
 }
 
@@ -508,6 +512,9 @@ func (a *Anon) lookUp(w string) (string, bool) {
 }
 
 func (a *Anon) host(h string, sure bool) string {
+	if ownPage(h) {
+		return h
+	}
 	if standInOnly.MatchString(h) || !isDomain(h, sure) || public(h) {
 		return h
 	}
@@ -692,9 +699,17 @@ func (a *Anon) segment(s string) string {
 	return a.standIn(kind, name) + ext
 }
 
+// ownPage: the address the window's page has.
+func ownPage(host string) bool {
+	return host == "wails" || host == "wails.localhost" || strings.HasPrefix(host, "wails.localhost:")
+}
+
 func (a *Anon) urlPath(m string) string {
 	g := urlPath.FindStringSubmatch(m)
 	host := strings.ToLower(strings.Trim(g[1], ":/"))
+	if ownPage(host) {
+		return m // the file and line an error is at
+	}
 	if public(host) && !strings.Contains(host, "github") && !strings.Contains(host, "gitlab") && !strings.Contains(host, "bitbucket") {
 		return m
 	}

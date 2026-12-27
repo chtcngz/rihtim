@@ -92,7 +92,7 @@ func TestNoWorkspaceAndOneThatIsBroken(t *testing.T) {
 func TestSummaryCounts(t *testing.T) {
 	log := `2026-12-27 13:00:00.000 +00:00 WARN  docker: no answer request="GET /info" ms=5
 2026-12-27 13:01:00.000 +00:00 WARN  docker: no answer request="GET /info" ms=9
-2026-12-27 13:02:00.000 +00:00 WARN  docker: no answer missed=40
+2026-12-27 13:02:00.000 +00:00 WARN  docker: no answer request="GET /info" ms=5 missed=40
 2026-12-27 13:03:00.000 +00:00 INFO  window: click
 2026-12-27 13:04:00.000 +00:00 ERROR task: failed task=t1
     output:
@@ -101,7 +101,7 @@ func TestSummaryCounts(t *testing.T) {
 `
 	got := Summary(log, time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC))
 	rows := strings.Split(strings.TrimSpace(got), "\n")
-	if len(rows) != 2 || !strings.Contains(rows[0], "1x ERROR") || !strings.Contains(rows[1], "42x WARN") {
+	if len(rows) != 2 || !strings.Contains(rows[0], "output=ERROR in it") || !strings.Contains(rows[0], "1x ERROR") || !strings.Contains(rows[1], "42x WARN") {
 		t.Errorf("%s", got)
 	}
 	if Summary("", time.Time{}) != "none" {
