@@ -113,6 +113,12 @@ Configuration
   version
 
 When something goes wrong
+  why [service...] [--json]
+                           why a service does not work: the cause, the log line that shows it and
+                           what to do (without a name: every service that does not work)
+  mcp                      let an AI tool (Claude Code, or a program with a local model) ask the same:
+                           the tool starts this command itself and speaks MCP with it. It only reads,
+                           and passwords are taken out of every answer
   report [<folder>]        write a problem report: Rıhtım's log, and how the computer, Docker and the
                            workspace are, without passwords, addresses and names (default: Downloads)
 
@@ -126,7 +132,7 @@ directory or a parent, else the program's own.
 var workspaceCommands = []string{
 	"check", "generate", "up", "watch", "down", "reset", "status", "start", "stop", "restart", "recreate", "replace-realm",
 	"update", "build", "ref", "branches", "enable", "disable", "profiles", "profile", "logs", "env", "local", "docker",
-	"export", "files", "yaml", "traefik", "trace",
+	"export", "files", "yaml", "traefik", "trace", "why",
 }
 
 func main() {
@@ -180,6 +186,8 @@ func runCommand(dir, cmd string, args []string, names *anon.Anon) error {
 		return workspacesCmd(args)
 	case "report":
 		return reportCmd(dir, args, names)
+	case "mcp":
+		return mcpCmd(dir)
 	case "migrate":
 		root, err := workspace(dir)
 		if err != nil {
@@ -432,6 +440,8 @@ func runCommand(dir, cmd string, args []string, names *anon.Anon) error {
 			fmt.Printf("# %s › %s%s\n%s", sec.File, sec.Path, missing, sec.Text)
 		}
 		return nil
+	case "why":
+		return whyCmd(ctx, s, args)
 	case "traefik":
 		info, err := s.Traefik(ctx)
 		if err != nil {

@@ -119,7 +119,9 @@ func (r *Redactor) replaceHits(text string, hits []hit) string {
 
 // Learn reads files of a workspace (its settings, compose files, env files) for the secrets in them:
 // their values are taken out from now on wherever they turn up. A file read before is read anew.
-func (r *Redactor) Learn(paths ...string) {
+// Given back are the values that stay, plain words the files have elsewhere too: the caller may know
+// which of them everybody has.
+func (r *Redactor) Learn(paths ...string) (left []string) {
 	found := map[string][]string{}
 	var plain strings.Builder // what is not secret in them
 	for _, p := range paths {
@@ -148,7 +150,16 @@ func (r *Redactor) Learn(paths ...string) {
 		delete(r.known, p)
 	}
 	for p, values := range found {
-		r.known[p] = slices.DeleteFunc(values, func(v string) bool { return !givesAway(v, rest) })
+		r.known[p] = slices.DeleteFunc(values, func(v string) bool {
+			if !secretSized(v) {
+				return true
+			}
+			if plainWord.MatchString(v) && strings.Contains(rest, v) {
+				left = append(left, v)
+				return true
+			}
+			return false
+		})
 	}
 	var pairs []string
 	var all []string
@@ -164,19 +175,21 @@ func (r *Redactor) Learn(paths ...string) {
 	if len(pairs) > 0 {
 		r.in = strings.NewReplacer(pairs...)
 	}
+	return left
 }
 
-// givesAway: a value that gives a secret away wherever it is seen. "postgres", the password of the user
-// postgres in the database postgres, does not; taken out everywhere it would leave no name readable.
-func givesAway(v, plain string) bool {
+// secretSized: a value long enough to give a secret away wherever it is seen.
+func secretSized(v string) bool {
 	if len(v) < 4 || strings.ContainsAny(v, "\n\x00") || strings.HasPrefix(v, "${") {
 		return false
 	}
-	if _, err := strconv.Atoi(v); err == nil && len(v) < 6 {
-		return false
-	}
-	return !strings.Contains(plain, v)
+	_, err := strconv.Atoi(v)
+	return err != nil || len(v) >= 6
 }
+
+// plainWord: "postgres", the password of the user postgres in the database postgres, says nothing, and
+// taken out everywhere it would leave no name readable. Wrong-Word-91 is a password wherever it stands.
+var plainWord = regexp.MustCompile(`^[a-z]+(?:[-_][a-z]+)*$`)
 
 func named(key string) bool { yes, _ := secretName(key); return yes }
 

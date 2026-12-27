@@ -9,13 +9,14 @@ const file = (name) => readFileSync(require.resolve("../frontend/" + name), "utf
 
 function load() {
   const context = vm.createContext({
+    setTimeout: () => 0, localStorage: { setItem() {} }, ago: () => "now",
     window: {}, document: { addEventListener() {} }, LANG: "en",
     __: (s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => String(a[i])),
     esc: (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
     state: { services: [{ name: "db", label: "db" }], workspace: { gatewayUrl: "http://localhost:81/" } },
     svc: (n) => context.state.services.find((s) => s.name === n), IC: { external: "" }, baseName: (p) => String(p).split(/[\\/]/).pop(),
   });
-  vm.runInContext(file("livetask.js") + "\nObject.assign(this, { liveNew, livePlan, liveFeed, livePull, liveView, liveHTML, liveWhere, liveWhy, LIVE });", context);
+  vm.runInContext(file("livetask.js") + "\nObject.assign(this, { liveNew, livePlan, liveFeed, livePull, liveView, liveFollow, liveStatus, liveCard, liveRowHTML, liveHTML, liveWhere, liveWhy, LIVE });", context);
   return context;
 }
 const L = load();
@@ -31,7 +32,7 @@ const plan = {
   ],
 };
 const START = { id: "t1", title: "Start the stack", running: true, error: "" };
-const view = (m, t, o) => L.liveView(m, { ...START, ...t }, { now: 0, usual: {}, opening: new Set(), label: (n) => n, ...o });
+const view = (m, t, o) => L.liveView(m, { ...START, ...t }, { now: 0, usual: {}, label: (n) => n, ...o });
 const phase = (v, id) => v.phases.find((p) => p.id === id);
 const rows = (v, id = "services") => Object.fromEntries(phase(v, id).rows.map((r) => [r.name, [r.tone, r.text]]));
 const steps = (...l) => l.map((x) => ` Container ${x} \n`).join("");
@@ -96,14 +97,117 @@ test("a service that ran already does not teach how long it takes", () => {
   assert.deepEqual(plain(m.ready), {});
 });
 
-test("a finished start: what runs, what finished its job, what still opens", () => {
+// A service's status, as the backend tells it every two seconds.
+const at = (name, health, where = "docker") => ({ name, label: name, where, container: { health } });
+const follow = (m, t, services, now, newer = []) => L.liveFollow(m, { ...START, ...t }, services, new Set(newer), now);
+const OVER = { running: false };
+function upButWeb() {
   const m = started(1000);
   L.liveFeed(m, steps("shop-db-1 Healthy", "shop-mig-1 Starting", "shop-mig-1 Started", "shop-mig-1 Waiting", "shop-mig-1 Exited", "my_api Starting", "my_api Started"), 4000);
-  const v = view(m, { running: false }, { opening: new Set(["web"]), gateway: "http://localhost/" });
-  assert.deepEqual([v.tone, v.big, v.sub], ["ok", "The stack is up", "2 services run. Finished their job: mig. Still getting ready: web."]);
+  follow(m, OVER, [at("db", "healthy"), at("web", "starting"), at("api", "")], 5000);
+  return m;
+}
+
+test("a start is not over before every health check passes, and then says so by itself", () => {
+  const m = upButWeb(), o = { now: 9000, gateway: "http://localhost/" };
+  let v = view(m, OVER, o);
+  assert.deepEqual([v.tone, v.big, v.sub, v.opens], ["", "Waiting for web to be ready", "2 services run. Finished their job: mig.", true]);
+  assert.ok(v.frac < 1);
+  assert.deepEqual([phase(v, "services").k, phase(v, "services").count], ["act", "3 / 4 ready"]);
+  assert.deepEqual(rows(v).web, ["act", "runs, still getting ready"]);
+  assert.equal(phase(v, "services").rows.find((r) => r.name === "web").ms, 8000);
+
+  assert.equal(follow(m, OVER, [at("web", "starting")], 9000), false);
+  assert.equal(follow(m, OVER, [at("web", "healthy")], 21000), true);
+  v = view(m, OVER, { ...o, now: 90000 });
+  assert.deepEqual([v.tone, v.big, v.sub, v.frac], ["ok", "The stack is up", "3 services run. Finished their job: mig.", 1]);
   assert.deepEqual(plain(v.acts), ["open"]);
   assert.equal(phase(v, "services").count, "4 started");
-  assert.equal(m.ready.db, 3000);
+  assert.deepEqual(rows(v).web, ["ok", "ready"]);
+  // How long it took is until it was ready, and is learnt for the next time.
+  assert.equal(phase(v, "services").rows.find((r) => r.name === "web").ms, 20000);
+  assert.deepEqual(plain(m.ready), { db: 3000, mig: 0, web: 20000 });
+  // What happens to it later is no news of this start.
+  assert.equal(follow(m, OVER, [at("web", "unhealthy")], 99000), false);
+  assert.equal(view(m, OVER, o).big, "The stack is up");
+});
+
+test("a health check that fails after the start is told, and so is one that recovers", () => {
+  const m = upButWeb();
+  follow(m, OVER, [at("web", "unhealthy")], 30000);
+  let v = view(m, OVER, { now: 30000 });
+  assert.deepEqual([v.tone, v.big, v.logsOf, plain(v.acts)], ["bad", "web runs, but its health check fails", "web", ["logs"]]);
+  assert.deepEqual([phase(v, "services").k, rows(v).web], ["bad", ["bad", "its health check fails"]]);
+  follow(m, OVER, [at("web", "", "restarting")], 31000);
+  assert.equal(view(m, OVER).big, "web stopped before it was ready");
+  follow(m, OVER, [at("web", "healthy")], 40000);
+  assert.equal(view(m, OVER).big, "The stack is up");
+});
+
+test("one that does not get ready for long is pointed out also after docker compose ended", () => {
+  const v = view(upButWeb(), OVER, { now: 70000 });
+  assert.deepEqual([v.tone, v.big, plain(v.acts)], ["slow", "web is not ready after 1m 09s", ["logs"]]);
+});
+
+test("nothing turns for ever: another workspace, a stop, a later task, the IDE", () => {
+  const text = (m, o) => { const v = view(m, OVER, o); return [v.big, ...rows(v).web]; };
+  const lost = ["The stack is up", "off", "started, not seen to get ready"];
+  assert.deepEqual(text(upButWeb(), { away: true }), lost);
+  for (const where of ["stopped", "host"]) {
+    const m = upButWeb();
+    follow(m, OVER, [at("web", "", where)], 6000);
+    assert.deepEqual(text(m), lost, where);
+  }
+  const m = upButWeb();
+  follow(m, OVER, [at("web", "starting")], 6000, ["web"]);
+  assert.deepEqual(text(m), lost);
+});
+
+test("a service with no health check runs, whatever a later restart of it says", () => {
+  const m = upButWeb();
+  follow(m, OVER, [at("api", "")], 4500); // read before it started, maybe
+  assert.ok(!m.rows.get("api").settled);
+  follow(m, OVER, [at("api", "")], 8000);
+  assert.equal(follow(m, OVER, [at("api", "starting")], 90000), false);
+  assert.deepEqual(rows(view(m, OVER)).api, ["ok", "runs"]);
+});
+
+test("while the start goes on, docker's word on a health check and compose's do not undo each other", () => {
+  const m = started(1000);
+  follow(m, {}, [at("db", "healthy"), at("web", "unhealthy")], 6000);
+  assert.equal(rows(view(m)).web[0], "act"); // it may still pass
+  L.liveFeed(m, steps("shop-db-1 Waiting", "shop-db-1 Healthy"), 7000);
+  assert.equal(phase(view(m), "services").rows[0].ms, 5000);
+});
+
+test("a failed start keeps its reason when the service gets ready later", () => {
+  const m = started(), t = { running: false, error: "Waited 5 min and stopped: shop-db-1 (its healthcheck does not pass yet)" };
+  follow(m, t, [at("db", "healthy")], 400000);
+  assert.equal(view(m, t).big, "db did not start");
+});
+
+test("the status that is read moves the task shown, its card and its time", () => {
+  const m = upButWeb(), t = { ...START, id: "t7", running: false, started: new Date(1000).toISOString(), ended: new Date(5000).toISOString() };
+  Object.assign(L.state, { tasks: [t], services: [at("web", "starting")] });
+  L.LIVE.models.t7 = m;
+  L.liveStatus();
+  assert.match(L.liveCard(t), /spinner[^]*web is not ready after/);
+  L.state.services = [at("web", "healthy")];
+  L.LIVE.queued = false;
+  L.liveStatus();
+  assert.equal(L.LIVE.queued, true);
+  assert.doesNotMatch(L.liveCard(t), /spinner/);
+  m.last = 41000;
+  assert.match(L.liveHTML(t, view(m, OVER), m), /class="el">40s</);
+  delete L.LIVE.models.t7;
+});
+
+test("each row says how long it took, also under a second, and when it started", () => {
+  const row = (ms) => L.liveRowHTML({ tone: "ok", name: "db", text: "runs", ms, at: 1000 });
+  assert.match(row(420), /class="t" title="Started at [^"]+">0\.4s</);
+  assert.match(row(990), />1s</);
+  assert.match(row(61000), />1m 01s</);
+  assert.match(L.liveRowHTML({ tone: "wait", name: "db", text: "in line", ms: null }), /class="t"><\/span>/);
 });
 
 test("a job that fails: which one, and what did not start because of it", () => {
