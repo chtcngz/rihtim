@@ -138,7 +138,7 @@ func TestDeveloperIsSanitized(t *testing.T) {
 }
 
 func TestRepositoryConfigLoads(t *testing.T) {
-	root, _ := filepath.Abs("../../examples/microservices")
+	root, _ := filepath.Abs("testdata/microservices")
 	data, err := os.ReadFile(filepath.Join(root, FileName))
 	if err != nil {
 		t.Fatal(err)

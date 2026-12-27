@@ -37,7 +37,7 @@ func countDocker(t *testing.T) func() int {
 func sampleCopy(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("../../examples/compose-sample")); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/compose-sample")); err != nil {
 		t.Fatal(err)
 	}
 	return dir

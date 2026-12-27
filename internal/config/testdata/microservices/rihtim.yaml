@@ -1,7 +1,7 @@
 # A sample microservices stack: every service in Docker behind one gateway, any of them replaceable
 # by the developer's own process (IDE, debugger) without touching the gateway or the UI. rihtim (the
 # CLI) and rihtim-desktop read this file and generate the compose file and the gateway's config from
-# it (.rihtim/generated, not committed). See README.md.
+# it (.rihtim/generated, not committed).
 #
 # Values are expanded like docker compose does: ${VAR}, ${VAR:-default}, $$ for a literal $. The
 # variables come from the process environment, then .env (yours, not committed; .env.example is

@@ -19,8 +19,8 @@ func svc(name, image string, env ...string) *config.Service {
 
 func TestDiscoverExamples(t *testing.T) {
 	for dir, want := range map[string]Cluster{
-		"../../examples/compose-sample": {Services: []string{"kafka"}, Bootstrap: "kafka:29092", Network: "sample-stack_backend", Protocol: "PLAINTEXT"},
-		"../../examples/microservices":  {Services: []string{"kafka"}, Bootstrap: "kafka:29092", Network: "shop-dev_default", Protocol: "PLAINTEXT"},
+		"../config/testdata/compose-sample": {Services: []string{"kafka"}, Bootstrap: "kafka:29092", Network: "sample-stack_backend", Protocol: "PLAINTEXT"},
+		"../config/testdata/microservices":  {Services: []string{"kafka"}, Bootstrap: "kafka:29092", Network: "shop-dev_default", Protocol: "PLAINTEXT"},
 	} {
 		root, _ := filepath.Abs(dir)
 		c, err := config.Load(root)
@@ -126,8 +126,8 @@ func TestCatalog(t *testing.T) {
 
 func TestDiscoverRedisExamples(t *testing.T) {
 	for dir, want := range map[string]Cluster{
-		"../../examples/compose-sample": {Services: []string{"redis"}, Bootstrap: "redis:6379", Network: "sample-stack_backend"},
-		"../../examples/microservices":  {Services: []string{"redis"}, Bootstrap: "redis:6379", Network: "shop-dev_default"},
+		"../config/testdata/compose-sample": {Services: []string{"redis"}, Bootstrap: "redis:6379", Network: "sample-stack_backend"},
+		"../config/testdata/microservices":  {Services: []string{"redis"}, Bootstrap: "redis:6379", Network: "shop-dev_default"},
 	} {
 		root, _ := filepath.Abs(dir)
 		c, err := config.Load(root)

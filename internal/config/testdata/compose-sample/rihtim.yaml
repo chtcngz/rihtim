@@ -1,4 +1,4 @@
-# Rıhtım workspace of the compose project in examples/compose-sample.
+# Rıhtım workspace of the compose project in internal/config/testdata/compose-sample.
 #
 # The services are the compose files' (compose.files below): docker compose reads them as it does
 # without Rıhtım, and runs them with Rıhtım's override on top (the gateway, the switch, what you
