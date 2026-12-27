@@ -208,7 +208,7 @@ func (a *App) ChooseWorkspacesHome(reset bool) (WorkspacesHome, error) {
 	}
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:                i18n.T("The folder new workspaces are made in"),
-		DefaultDirectory:     workspaces.Home(),
+		DefaultDirectory:     dialogFolder(workspaces.Home()),
 		CanCreateDirectories: true,
 	})
 	if err != nil || dir == "" {

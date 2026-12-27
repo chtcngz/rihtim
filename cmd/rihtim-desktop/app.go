@@ -410,7 +410,7 @@ func (a *App) Workspace() WorkspaceInfo {
 func (a *App) ChooseWorkspace() (WorkspaceInfo, error) {
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:            i18n.T("A workspace: the folder with rihtim.yaml"),
-		DefaultDirectory: a.settings.Workspace,
+		DefaultDirectory: dialogFolder(a.settings.Workspace),
 	})
 	if err != nil || dir == "" {
 		return a.Workspace(), err
@@ -1010,7 +1010,7 @@ func (a *App) ChooseBackupFolder(current string) (string, error) {
 	_ = os.MkdirAll(current, 0o755)
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:                i18n.T("Folder for the backups"),
-		DefaultDirectory:     current,
+		DefaultDirectory:     dialogFolder(current),
 		CanCreateDirectories: true,
 	})
 }
