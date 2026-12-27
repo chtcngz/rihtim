@@ -92,7 +92,7 @@ Clicking any service opens:
 | **YAML** | Edit the service's section in its Compose file and `rihtim.yaml` independently (validated before saving), side-by-side with the final merged Compose output. |
 | **Terminal** | Interactive TTY (`bash` or `sh`) directly inside the container. |
 | **Spring** *(Spring Boot services)* | Health, memory, requests and scheduled jobs; log levels changed while the service runs; its settings and threads. See [Spring services](#spring-services). |
-| **Frontend** *(services with a web page)* | Errors and failed requests of the page while it is open in your browser, each once, with the line of your source. See [Frontend services](#frontend-services). |
+| **Frontend** *(services with a web page)* | Errors, failed requests and what makes the page slow while it is open in your browser, each once, with the line of your source. See [Frontend services](#frontend-services). |
 | **Traefik** *(gateway only)* | Inspect static config, dynamic files, labels, Rıhtım routes (live host vs. container target), all live Traefik routers/entrypoints (via dashboard port), and **Apply** to recreate the gateway after static config changes. |
 
 **A start that hangs:** when a service never gets ready, Docker Compose waits for it with no limit. **Stop** works during a start: it ends the start, then stops the stack. A service's page and the bar at the bottom also have a button that ends only the start. Rıhtım says which container it waits for, and ends the start by itself after 5 minutes in which nothing moves (no output, no new log line from that container; a container that keeps restarting does not count as moving), or after 30 minutes of waiting for the same container. A longer `start_period` in its healthcheck is respected. Pulls and builds have no limit. What runs is left running.
@@ -128,11 +128,18 @@ How it works:
 
 ### Frontend services
 
-A service that serves a web page (Vue, React, Angular, Svelte and others, built or run by Node.js in Docker) gets a **Frontend** tab. Turn **Collect the errors in the browser** on and open the page at its usual address. An error in the browser never reaches the service's log; here you see:
+A service that serves a web page (Vue, React, Angular, Svelte and others, built or run by Node.js in Docker) gets a **Frontend** tab. Turn **Watch the page in the browser** on and open the page at its usual address. An error in the browser never reaches the service's log; here you see:
 
 - **Code errors**, also those that Vue or React catches and only writes to the browser's console,
 - **requests that failed**: a 4xx or 5xx answer, or no answer at all, with a hint when the page calls an address on this computer past the gateway,
 - **files that did not load**, such as a missing image.
+
+**Performance**, beside **Errors** in the tab, lists what makes the page slow, each with what can be done about it:
+
+- **requests that come again**: one for every row of a list (five or more that differ in a value alone), or the very same one twice within seconds,
+- **requests that take half a second or more**, with how much of it the server took, and what the server tells of it in a `Server-Timing` header,
+- **pictures** with at least four times the pixels they are shown with,
+- **freezes**: the page did not react for 200 ms or more, with the function that was at work. Chrome and Edge tell these; Firefox and Safari do not.
 
 An error that comes again is listed once, with how often and when it came last. Errors and requests that differ in a number or an id alone count as the same one. An error that only repeats a failed request is left out. The lines are those of your own source when the build has source maps (`vite build --sourcemap`); a map only needs to lie beside its script. Without one the tab shows the places in the built file.
 

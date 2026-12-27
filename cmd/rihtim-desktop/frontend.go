@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/browser"
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
@@ -159,6 +160,7 @@ func (a *App) FrontendCollect(root, name string, on bool) (FrontendView, error) 
 		return FrontendView{}, errors.New("nothing to collect from: " + strings.TrimSpace(name+" "+f.Why))
 	}
 	if err := a.browser.Start(a.ctx, f.collect); err != nil {
+		applog.For("frontend").Error("the page cannot be watched", "service", name, "err", err)
 		return FrontendView{}, err
 	}
 	if err := a.labStill(root); err != nil {
