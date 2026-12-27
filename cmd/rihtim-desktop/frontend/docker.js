@@ -202,6 +202,7 @@ function renderDocker(main) {
   if (dk.tab === "builds") { paintBuilds(); bdLoad(); }
   paintDocker();
   if (typeof ctxLoad === "function") ctxLoad();
+  if (!dk.notes) dkLoadNotes().then(() => paintDocker());
   if (!dk.dom) dkLoadDomains().then(() => paintDocker());
   if (!dk.info) dkLoadInfo().then(() => { if (typeof paintContextSwitcher === "function") paintContextSwitcher(); paintDocker(); });
   if (dk.tab === "overview") { dkLoadDf(true).then(paintDocker); dkLoadQuickLinks(); }
@@ -546,7 +547,7 @@ function overviewHTML() {
           </span>`}</td></tr>`;
       }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? __("No running container in this stack.") : __("No container is running.")) : __("Measuring…")}</div>`}</div>`;
 
-  return `${down()}${alarmStripHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+  return `${down()}${dockerNotesHTML()}${alarmStripHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
 
 // --- containers --------------------------------------------------------------------------------------

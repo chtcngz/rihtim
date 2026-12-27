@@ -50,6 +50,7 @@ export function driver(o = {}) {
     for (const id of S.docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + S.name).split(/\s+/).filter(Boolean)) S.docker("rm", "-f", id);
     for (const k of ["volume", "network"]) for (const n of S.docker(k, "ls", "--filter", "label=com.docker.compose.project=" + S.name, "--format", "{{.Name}}").split(/\s+/).filter(Boolean)) S.docker(k, "rm", n);
     S.docker("rm", "-f", S.name + "-dk"); S.docker("volume", "rm", S.name + "-dk"); S.docker("rmi", S.name + "-api", S.name + "-spring");
+    fs.rmSync(at("appdata/Docker"), { force: true }); // the link alone: what it leads to is Docker Desktop's own
     if (path.basename(S.root) === "rihtim-ui-test") fs.rmSync(S.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   };
   S.start = async () => {

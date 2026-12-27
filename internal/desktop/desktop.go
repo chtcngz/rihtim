@@ -18,8 +18,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/chtcngz/rihtim/internal/files"
 )
 
 // Paths are the files the settings are in; "" where there is none.
@@ -46,7 +44,8 @@ type control interface {
 }
 
 type Manager struct {
-	// desktop | engine (an engine without Docker Desktop) | none
+	// What runs the engine Rıhtım is connected to: desktop | engine (this Linux system's own) | wsl (one
+	// in a WSL distribution) | other (something Rıhtım cannot stop or start) | none
 	Kind  string
 	Paths Paths
 	// The computer's, to check what WSL is given; 0 when not known.
@@ -54,7 +53,10 @@ type Manager struct {
 	MemoryMB int
 
 	os      string
+	host    string
 	control control
+	// Tells whether Docker Desktop runs, whatever Kind is; nil where it is not installed.
+	desktopRuns func() bool
 	// How Docker Desktop's backend is reached (storage.go); nil: its pipe or socket.
 	dialBackend func(context.Context) (net.Conn, error)
 }
@@ -68,9 +70,14 @@ type Distro struct {
 }
 
 type Settings struct {
-	Kind    string `json:"kind"`
-	Running bool   `json:"running"`
-	Paths   Paths  `json:"paths"`
+	Kind string `json:"kind"`
+	// The engine's address, and for one in WSL its distribution.
+	Host   string `json:"host"`
+	Distro string `json:"distro"`
+	// Why the distribution is not known: then nothing of the engine can be changed.
+	DistroError string `json:"distroError"`
+	Running     bool   `json:"running"`
+	Paths       Paths  `json:"paths"`
 	// Docker's engine is in WSL: its CPU and memory are WSL's.
 	WSLEngine bool     `json:"wslEngine"`
 	Groups    []Group  `json:"groups"`
@@ -95,9 +102,21 @@ type Change struct {
 	StartAgain bool `json:"startAgain"`
 }
 
-func (m *Manager) Read(distros []Distro) (Settings, error) {
-	s := Settings{Kind: m.Kind, Running: m.control.Running(), Paths: m.Paths, Threads: m.Threads, MemoryMB: m.MemoryMB}
-	if m.Paths.Daemon != "" {
+func (m *Manager) Read(ctx context.Context, distros []Distro) (Settings, error) {
+	s := Settings{Kind: m.Kind, Host: m.host, Running: m.control.Running(), Paths: m.Paths, Threads: m.Threads, MemoryMB: m.MemoryMB}
+	if w, ok := m.control.(*wslEngine); ok {
+		distro, err := w.find(ctx)
+		if err != nil {
+			s.DistroError = err.Error()
+			s.Paths.Daemon = ""
+		} else {
+			data, err := m.readFile(ctx, m.Paths.Daemon)
+			if err != nil {
+				return s, err
+			}
+			s.Distro, s.Daemon, s.DaemonWritable = distro, string(data), true
+		}
+	} else if m.Paths.Daemon != "" {
 		data, err := os.ReadFile(m.Paths.Daemon)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return s, err
@@ -106,8 +125,12 @@ func (m *Manager) Read(distros []Distro) (Settings, error) {
 		s.DaemonWritable = writable(m.Paths.Daemon)
 	}
 	if m.Kind != "desktop" {
-		if m.Paths.WSL != "" && m.os == "windows" {
+		if m.Paths.WSL != "" && m.Kind == "wsl" {
 			s.WSLEngine = true
+			for _, d := range distros {
+				d.On = d.Name == s.Distro
+				s.Distros = append(s.Distros, d)
+			}
 			data, _ := os.ReadFile(m.Paths.WSL)
 			w := parseWSL(string(data))
 			s.WSL = &w
@@ -336,15 +359,12 @@ func (m *Manager) Apply(ctx context.Context, c Change, distros []Distro, out io.
 		if err != nil {
 			return err
 		}
-		if backup, err = m.backup(edits); err != nil {
+		if backup, err = m.backup(ctx, edits); err != nil {
 			return fmt.Errorf("the files could not be backed up, nothing was changed: %w", err)
 		}
 		fmt.Fprintf(out, "The files as they were are in %s\n", backup)
 		for _, e := range edits {
-			if err := os.MkdirAll(filepath.Dir(e.path), 0o755); err != nil {
-				return err
-			}
-			if err := files.Overwrite(e.path, e.data, 0o644); err != nil {
+			if err := m.writeFile(ctx, e.path, e.data); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "Wrote %s\n", e.path)
@@ -433,13 +453,13 @@ func (m *Manager) around(ctx context.Context, startAgain bool, out io.Writer, do
 const keepBackups = 10
 
 // backup copies the files about to be changed into a folder of their own.
-func (m *Manager) backup(edits []edit) (string, error) {
+func (m *Manager) backup(ctx context.Context, edits []edit) (string, error) {
 	dir := filepath.Join(m.Paths.Backups, time.Now().Format("20060102-150405.000"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	for _, e := range edits {
-		data, err := os.ReadFile(e.path)
+		data, err := m.readFile(ctx, e.path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

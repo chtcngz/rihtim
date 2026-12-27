@@ -22,7 +22,7 @@ func TestCheckLogRotation(t *testing.T) {
 
 	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
 	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
-	mgr.SetHooks(Hooks{DaemonPath: func() string { return daemonPath }})
+	mgr.SetHooks(Hooks{DaemonPath: func(*docker.Info) string { return daemonPath }})
 
 	// Missing daemon.json and unbounded running container -> warning.
 	ins := []docker.ContainerInspectSummary{

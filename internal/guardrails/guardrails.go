@@ -93,8 +93,9 @@ type CrashEvent struct {
 // Hooks connects guardrails to workspace group lookups, user-action suppression, audit logging, and notifications.
 type Hooks struct {
 	ResolveGroup func(service string) string
-	DaemonPath   func() string
-	OnAudit      func(action, target, status, detail string)
+	// DaemonPath gives the daemon.json of the engine info is of; "" when it cannot be read here.
+	DaemonPath func(info *docker.Info) string
+	OnAudit    func(action, target, status, detail string)
 	// OnNotify tells something to the developer. asked: they started it themselves (RunAutoPrune), and
 	// who called it shows how it ended.
 	OnNotify func(id, title, body string, asked bool)
@@ -343,7 +344,7 @@ func (m *Manager) CheckLogRotation(ctx context.Context, cl *docker.Client, inspe
 	daemonConfigured := false
 	isLocal := cl == nil || cl.Context().Type == docker.ContextLocal || cl.Context().Type == docker.ContextUnix || cl.Context().Type == docker.ContextNpipe
 	if isLocal && daemonFn != nil {
-		if path := daemonFn(); path != "" {
+		if path := daemonFn(info); path != "" {
 			if data, err := os.ReadFile(path); err == nil {
 				var doc map[string]any
 				if json.Unmarshal(data, &doc) == nil && doc != nil {

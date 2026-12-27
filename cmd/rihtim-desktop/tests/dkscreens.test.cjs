@@ -574,3 +574,34 @@ test("a terminal that does not open is said", async () => {
   await click({ mkDebug: "redis:7" });
   assert.ok(String(toasts[0][1]).includes("no space left") && toasts[0][2] === "error");
 });
+
+// The settings' head for each kind of engine, and the notes about two Dockers.
+function engineHead() {
+  const s = screens({ DockerNotes: () => [{ kind: "desktop-too" }, { kind: "new-kind" }] }), settings = read("settings.js");
+  Object.assign(s.ctx, { ds: { task: "", edit: { wsl: {}, daemon: null }, data: null }, dsIsRemote: () => false, dsChanges: () => [] });
+  const line = (name) => settings.split("\n").find((l) => l.startsWith(`const ${name} =`)).replace("const ", "var ");
+  vm.runInContext([line("dsControls"), line("dsEngineLabel"), ...["dkLoadNotes", "dockerNotesHTML", "settingsToolbarHTML"].map((n) => fnOf(settings, n))].join("\n"), s.ctx);
+  return s.ctx;
+}
+
+test("Stop names the engine Rıhtım is connected to, and is not there for one it cannot stop", () => {
+  const ctx = engineHead();
+  ctx.ds.data = { kind: "wsl", distro: "Ubuntu", running: true };
+  assert.match(ctx.settingsToolbarHTML(), /Docker in Ubuntu[\s\S]*data-ds-engine="stop"/);
+  for (const d of [{ kind: "other", host: "tcp://build:2375", running: true }, { kind: "wsl", distroError: "in none", host: "tcp://build:2375", running: true }]) {
+    ctx.ds.data = d;
+    const html = ctx.settingsToolbarHTML();
+    assert.ok(html.includes("tcp://build:2375") && !html.includes("data-ds-engine") && !html.includes("data-ds-apply"), html);
+  }
+});
+
+test("a second Docker is told of with the engine's own name", async () => {
+  const ctx = engineHead();
+  assert.equal(ctx.dockerNotesHTML(), "");
+  await ctx.dkLoadNotes();
+  ctx.dk.info = { os: "Ubuntu <24>" };
+  const html = ctx.dockerNotesHTML();
+  assert.ok(html.includes("Ubuntu &lt;24") && html.match(/data-dk-note/g).length === 1, html);
+  ctx.dsIsRemote = () => true;
+  assert.equal(ctx.dockerNotesHTML(), "");
+});

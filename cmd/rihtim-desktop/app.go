@@ -122,9 +122,7 @@ func (a *App) startup(ctx context.Context) {
 			}
 			return ""
 		},
-		DaemonPath: func() string {
-			return engineManager().Paths.Daemon
-		},
+		DaemonPath: a.daemonPath,
 		OnAudit: func(action, target, status, detail string) {
 			a.recordAudit(action, target, status, 0, detail)
 		},
