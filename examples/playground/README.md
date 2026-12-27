@@ -39,6 +39,7 @@ log-writer ─▶ PostgreSQL logs.* (millions of rows)
 | datacc | `postgres` (`logs.request_log` starts with 2.1 million rows), `redis`, `kafka`, `nats` |
 | Performance | The shop's page **Sorun üret**: slow query, lock, idle connections. Each service has its own database user |
 | Spring | `catalog-service` has Actuator; `order-service` has none, to try adding it |
+| Frontend | `ui`: turn watching on, then make errors and slow spots under **Sorun üret** → **Tarayıcı tarafı** |
 | Logs | JSON (`payment`), key=value (`shipping`), Spring; **Sorun üret** writes stack traces and 100,000 lines |
 | Restart count, resources | **Sorun üret**: crash, processor, memory |
 | Broken services | The profile `faults`: one that keeps crashing, one that is never healthy |

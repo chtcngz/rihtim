@@ -82,3 +82,49 @@ func TestPlaygroundPorts(t *testing.T) {
 		}
 	}
 }
+
+// Data first, then the topics, the services, and last who calls them. The gateway waits for nobody, and
+// a service in the IDE (its container is stopped) does not keep the page from starting.
+func TestPlaygroundStartOrder(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("docker compose is not installed")
+	}
+	root, _ := filepath.Abs("../../examples/playground")
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := func(name string) map[string]any {
+		deps, _ := c.Service(name).Compose["depends_on"].(map[string]any)
+		return deps
+	}
+	const healthy, done = "service_healthy", "service_completed_successfully"
+	for name, want := range map[string]map[string]string{
+		"postgres": {}, "ui": {"catalog-service": healthy, "order-service": healthy},
+		"init":            {"postgres": healthy, "redis": healthy, "kafka": healthy, "nats": healthy},
+		"catalog-service": {"init": done},
+		"order-service":   {"init": done, "catalog-service": healthy},
+		"payment":         {"init": done},
+		"shipping":        {"init": done, "mailpit": healthy},
+		"traffic":         {"init": done, "traefik": healthy, "catalog-service": healthy, "order-service": healthy},
+	} {
+		deps := waits(name)
+		if len(deps) != len(want) {
+			t.Errorf("%s waits for %v, want %v", name, deps, want)
+		}
+		for on, condition := range want {
+			d, _ := deps[on].(map[string]any)
+			if d["condition"] != condition {
+				t.Errorf("%s waits for %s: %v, want %s", name, on, d, condition)
+			}
+			if strings.HasSuffix(on, "-service") && d["required"] != false {
+				t.Errorf("%s does not start while %s is in the IDE", name, on)
+			}
+		}
+	}
+	for _, name := range []string{"traefik", "postgres", "catalog-service", "order-service", "ui"} {
+		if c.Service(name) != nil && c.Service(name).Compose["healthcheck"] == nil {
+			t.Errorf("%s has no healthcheck", name)
+		}
+	}
+}
