@@ -1,9 +1,11 @@
 package generate
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -217,5 +219,70 @@ func TestListenerInTheEnvironment(t *testing.T) {
 	}
 	if got := environment(c, st(map[string]string{"KAFKA_LISTENERS": "theirs"}), "kafka"); len(got) != 1 || got["KAFKA_LISTENERS"] != "theirs" {
 		t.Errorf("%v", got)
+	}
+}
+
+// A service in the IDE is not waited for, as its container stays stopped: who depends on it waits for
+// what it waits for. Services that are off are dropped with a word; nothing else changes.
+func TestServicesDoNotWaitForOneInTheIDE(t *testing.T) {
+	doc := `
+project: p
+services:
+  db: {image: x}
+  init: {image: x}
+  extra: {image: x, enabled: false}
+  catalog: {image: x, port: 1, local_port: 2, switch: true, compose: {depends_on: {init: {condition: service_completed_successfully}, db: {condition: service_started}}}}
+  order: {image: x, port: 1, local_port: 3, switch: true, compose: {depends_on: {catalog: {condition: service_healthy}}}}
+  ui: {image: x, compose: {depends_on: {order: {condition: service_healthy}, db: {condition: service_healthy}}}}
+  short: {image: x, compose: {depends_on: [order, extra]}}
+`
+	c, err := config.Parse([]byte(doc), t.TempDir(), config.Vars(nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := map[string]bool{}
+	for _, s := range c.Services {
+		enabled[s.Name] = Enabled(s, state.State{})
+	}
+	cases := []struct {
+		service string
+		away    []string
+		want    string // name=condition, in order
+		dropped string
+		changed bool
+	}{
+		{"ui", nil, "db=service_healthy order=service_healthy", "", false},
+		{"ui", []string{"catalog"}, "db=service_healthy order=service_healthy", "", false},
+		{"ui", []string{"order"}, "catalog=service_healthy db=service_healthy", "", true},
+		{"ui", []string{"order", "catalog"}, "db=service_healthy init=service_completed_successfully", "", true},
+		{"short", nil, "order=service_started", "extra", true},
+		{"short", []string{"order"}, "catalog=service_healthy", "extra", true},
+		{"db", []string{"order"}, "", "", false},
+	}
+	for _, tc := range cases {
+		deps, dropped, changed := dependencies(c, c.Service(tc.service), enabled, tc.away)
+		var got []string
+		for name, d := range deps {
+			got = append(got, fmt.Sprintf("%s=%v", name, d.(map[string]any)["condition"]))
+		}
+		sort.Strings(got)
+		if strings.Join(got, " ") != tc.want || strings.Join(dropped, " ") != tc.dropped || changed != tc.changed {
+			t.Errorf("%s with %v away: %v, dropped %v, changed %v", tc.service, tc.away, got, dropped, changed)
+		}
+	}
+	text, _, err := Compose(c, state.State{Away: []string{"order", "catalog"}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Services map[string]struct {
+			DependsOn map[string]any `yaml:"depends_on"`
+		}
+	}
+	if err := yaml.Unmarshal([]byte(text), &file); err != nil {
+		t.Fatal(err)
+	}
+	if deps := file.Services["ui"].DependsOn; len(deps) != 2 || deps["init"] == nil || deps["db"] == nil {
+		t.Errorf("ui in the compose file waits for %v", deps)
 	}
 }

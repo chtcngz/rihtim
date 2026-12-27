@@ -162,6 +162,60 @@ func composeEnv(ctx context.Context, c *config.Config) []string {
 	return run.DockerEnvOf(ctx)
 }
 
+// away are the services on the developer's machine, for a start that does not wait for them. Those
+// that names need get their container made, not started: the switch gives their names to the
+// stand-in only once there is one.
+func (s *Stack) away(ctx context.Context, c *config.Config, st state.State, out io.Writer, names []string) ([]string, error) {
+	// All asked at once: on Windows a port nobody listens on takes the whole time limit to say so.
+	local := make([]bool, len(c.Services))
+	var wg sync.WaitGroup
+	for i, svc := range c.Services {
+		if svc.Switch && generate.Enabled(svc, st) {
+			wg.Go(func() { local[i] = IsLocal(svc, st) })
+		}
+	}
+	wg.Wait()
+	var away []string
+	for i, svc := range c.Services {
+		if local[i] {
+			away = append(away, svc.Name)
+		}
+	}
+	if len(away) == 0 {
+		return nil, nil
+	}
+	var missing []string
+	needed := slices.Clone(names)
+	for i := 0; i < len(needed); i++ {
+		svc := c.Service(needed[i])
+		if svc == nil {
+			continue
+		}
+		for name := range generate.DependsOn(svc) {
+			if slices.Contains(needed, name) {
+				continue
+			}
+			needed = append(needed, name)
+			if slices.Contains(away, name) {
+				missing = append(missing, name)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return away, nil
+	}
+	cs, err := containers(ctx, c.Project)
+	if err != nil {
+		return nil, dockerProblem(ctx, err)
+	}
+	missing = slices.DeleteFunc(missing, func(name string) bool { return cs[name] != nil })
+	if len(missing) == 0 {
+		return away, nil
+	}
+	sort.Strings(missing)
+	return away, s.compose(ctx, c, st, out, append([]string{"up", "--no-start", "--no-deps"}, missing...)...)
+}
+
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
 	if changesData(args) {
 		if err := snapshot.Pending(s.Root); err != nil {
@@ -176,6 +230,12 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	if len(args) > 0 && (args[0] == "up" || args[0] == "create") {
 		var err error
 		if st, err = s.checkActuators(ctx, c, st, out); err != nil {
+			return err
+		}
+	}
+	if len(args) > 0 && args[0] == "up" && !slices.Contains(args, "--no-deps") {
+		var err error
+		if st.Away, err = s.away(ctx, c, st, out, args[1:]); err != nil {
 			return err
 		}
 	}
