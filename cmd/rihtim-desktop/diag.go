@@ -339,17 +339,16 @@ func (a *App) tasksNow(_ context.Context, n *anon.Anon) string {
 
 func engineSection() report.Section {
 	return report.Folder("Rıhtım's own Docker engine", func(ctx context.Context, dir string) error {
-		if !ownSystem.windows || !ownSystem.installed() {
+		if !ownSystem.windows {
 			return nil
 		}
-		st, err := json.Marshal(ownSystem.status(ctx))
-		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, "status.json"), st, 0o600)
-		}
-		for _, f := range []string{"events.jsonl", "setup.json"} {
-			if data, e := os.ReadFile(filepath.Join(ownengine.Dir(), f)); e == nil {
-				err = errors.Join(err, os.WriteFile(filepath.Join(dir, f), data, 0o600))
+		err := ownengine.Report(ctx, dir) // a setup that failed is told too
+		if ownSystem.installed() {
+			st, e := json.Marshal(ownSystem.status(ctx))
+			if e == nil {
+				e = os.WriteFile(filepath.Join(dir, "status.json"), st, 0o600)
 			}
+			err = errors.Join(err, e)
 		}
 		return err
 	})
