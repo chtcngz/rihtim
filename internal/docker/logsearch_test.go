@@ -66,8 +66,11 @@ func TestSearchLog(t *testing.T) {
 			t.Errorf("%s: got %v (%+v), %v; want %v", c.name, at, got, err, c.want)
 		}
 	}
-	if _, err := searchLog(scanLines(log...), LogQuery{Text: "(?=x)", Regex: true}, 100, func(int) {}); err == nil {
-		t.Error("an expression Go does not know: no error")
+	if _, err := searchLog(scanLines(log...), LogQuery{Text: "(?=secret)", Regex: true}, 100, func(int) {}); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("an expression Go does not know: %v, want an error without its text", err)
+	}
+	if got, err := searchLog(func(int, func([]byte) bool) error { return context.Canceled }, LogQuery{Text: "x"}, 1, nil); err != nil || len(got.Lines) > 0 {
+		t.Errorf("a search that was stopped: %+v, %v", got, err)
 	}
 	failure := errors.New("no docker")
 	if _, err := searchLog(func(int, func([]byte) bool) error { return failure }, LogQuery{Text: "x"}, 1, nil); err != failure {
@@ -200,7 +203,7 @@ func TestE2ESearchLog(t *testing.T) {
 		t.Fatalf("%+v, %v", part, err)
 	}
 	cancel()
-	if _, err := SearchLog(ctx, name, LogQuery{Text: "x"}, func(int) {}); !errors.Is(err, context.Canceled) {
+	if _, err := SearchLog(ctx, name, LogQuery{Text: "x"}, func(int) {}); err != nil {
 		t.Errorf("stopped: %v", err)
 	}
 }

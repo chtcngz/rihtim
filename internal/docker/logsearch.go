@@ -3,9 +3,11 @@ package docker
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"regexp/syntax"
 	"time"
 )
 
@@ -57,7 +59,7 @@ const (
 type logScan func(tail int, line func([]byte) bool) error
 
 // SearchLog looks through the log of container id. progress is told now and then how many lines were
-// read.
+// read. One that ctx stops finds nothing: the text changed, which is no fault to tell or to log.
 func SearchLog(ctx context.Context, id string, q LogQuery, progress func(read int)) (LogMatches, error) {
 	return searchLog(scanOf(ctx, id), q, maxLogMatches, progress)
 }
@@ -170,6 +172,9 @@ func searchLog(scan logScan, q LogQuery, most int, progress func(int)) (LogMatch
 		}
 		return true
 	})
+	if errors.Is(err, context.Canceled) {
+		return LogMatches{}, nil
+	}
 	if err != nil {
 		return LogMatches{}, err
 	}
@@ -203,6 +208,11 @@ func logMatcher(q LogQuery) (func([]byte) bool, error) {
 	if q.Regex {
 		re, err := regexp.Compile("(?i)" + q.Text)
 		if err != nil {
+			// Without the text looked for: errors are written to the app's own log.
+			var bad *syntax.Error
+			if errors.As(err, &bad) {
+				err = errors.New(bad.Code.String())
+			}
 			return nil, fmt.Errorf("not a regular expression for the older lines: %w", err)
 		}
 		return func(line []byte) bool { return re.Match(plain(line)) }, nil
