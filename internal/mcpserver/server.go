@@ -13,11 +13,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/chtcngz/rihtim/internal/anon"
 	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
@@ -93,14 +96,14 @@ func add[In which](m *mcp.Server, s *server, name, what string, do func(context.
 			clean := s.cleaner(st)
 			text, err := do(ctx, st, in)
 			if err != nil {
-				return nil, nil, errors.New(clean.Redact(err.Error()))
+				return nil, nil, errors.New(clean.text(err.Error()))
 			}
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: clean.Redact(text)}}}, nil, nil
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: clean.text(text)}}}, nil, nil
 		})
 }
 
 // cleaner knows the workspace's secrets as its files are now.
-func (s *server) cleaner(st *stack.Stack) *bundle.Redactor {
+func (s *server) cleaner(st *stack.Stack) *cleaner {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.secrets[st.Root]
@@ -108,8 +111,35 @@ func (s *server) cleaner(st *stack.Stack) *bundle.Redactor {
 		r = &bundle.Redactor{}
 		s.secrets[st.Root] = r
 	}
-	r.Learn(st.SettingFiles()...)
-	return r
+	return &cleaner{Redactor: r, words: wordsOf(r.Learn(st.SettingFiles()...), st.ServiceNames())}
+}
+
+// cleaner also takes out the passwords that are plain words, which the Redactor leaves to its caller.
+type cleaner struct {
+	*bundle.Redactor
+	words *regexp.Regexp
+}
+
+// wordsOf: not the words everybody has (postgres), nor the services' names, which the answer is about.
+func wordsOf(left, services []string) *regexp.Regexp {
+	var quoted []string
+	for _, w := range left {
+		if !anon.Everyday(w) && !slices.Contains(services, w) {
+			quoted = append(quoted, regexp.QuoteMeta(w))
+		}
+	}
+	if len(quoted) == 0 {
+		return nil
+	}
+	return regexp.MustCompile(`\b(?:` + strings.Join(quoted, "|") + `)\b`)
+}
+
+func (c *cleaner) text(t string) string {
+	t = c.Redact(t)
+	if c.words != nil {
+		t = c.words.ReplaceAllString(t, bundle.Hidden)
+	}
+	return t
 }
 
 func (s *server) why(ctx context.Context, st *stack.Stack, in whyInput) (string, error) {

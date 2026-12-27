@@ -69,8 +69,8 @@ func workspaceIn(t *testing.T) *stack.Stack {
 		"docker-compose.yml": `services:
   api:
     image: alpine
-    environment: {DB_PASSWORD: Wrong-Word-91, KEY: "${API_KEY}"}
-    command: ["sh","-c","echo password authentication failed for x with Wrong-Word-91 and $$KEY; exit 1"]
+    environment: {DB_PASSWORD: Wrong-Word-91, KEY: "${API_KEY}", MAIL_PASSWORD: cokgizli}
+    command: ["sh","-c","echo password authentication failed for x with Wrong-Word-91 and $$KEY cokgizli; exit 1"]
 `,
 		".env":        "API_KEY=Right-Word-77\n",
 		"rihtim.yaml": "project: rihtim-mcp-test\ncompose: {files: [docker-compose.yml]}\ngateway: {kind: none}\n",
@@ -90,7 +90,7 @@ func TestSettingsHaveNoPasswords(t *testing.T) {
 	s := workspaceIn(t)
 	cs := connect(t, func(string) (*stack.Stack, error) { return s, nil })
 	text, bad := call(t, cs, "service_settings", map[string]any{"service": "api"})
-	if bad || !strings.Contains(text, "image: alpine") || strings.Contains(text, "Wrong-Word") {
+	if bad || !strings.Contains(text, "image: alpine") || strings.Contains(text, "Wrong-Word") || strings.Contains(text, "cokgizli") {
 		t.Error(text)
 	}
 	if text, bad = call(t, cs, "service_settings", map[string]any{"service": "nope"}); !bad {
@@ -130,7 +130,7 @@ func TestE2EAnswersFromARealContainer(t *testing.T) {
 	if !strings.Contains(why, "refused its user name or password") || !strings.Contains(log, "[secret]") || !strings.Contains(status, "api: down") {
 		t.Errorf("why:\n%s\nlog:\n%s\nstatus:\n%s", why, log, status)
 	}
-	for _, secret := range []string{"Wrong-Word-91", "Right-Word-77"} {
+	for _, secret := range []string{"Wrong-Word-91", "Right-Word-77", "cokgizli"} {
 		if strings.Contains(why+log+status, secret) {
 			t.Errorf("%s went out:\n%s\n%s", secret, why, log)
 		}

@@ -391,6 +391,15 @@ func LogLines(text string) []string {
 	return out
 }
 
+// ServiceNames are the workspace's services.
+func (s *Stack) ServiceNames() []string {
+	c, _, err := s.Load()
+	if err != nil {
+		return nil
+	}
+	return serviceNames(c)
+}
+
 // SettingFiles are the files whose secrets are not to be told with a service's log or settings.
 func (s *Stack) SettingFiles() []string {
 	c, _, err := s.Load()
