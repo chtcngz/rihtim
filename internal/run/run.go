@@ -4,13 +4,22 @@ package run
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/applog"
 )
+
+var log = applog.For("run")
+
+// A command that answers later than this is worth a line in the log.
+const slow = 5 * time.Second
 
 var (
 	extraEnvMu sync.RWMutex
@@ -120,7 +129,12 @@ func Output(ctx context.Context, dir, name string, args ...string) (string, erro
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	began := time.Now()
+	err := cmd.Run()
+	if took := time.Since(began); took > slow {
+		log.Info("slow command", "cmd", line(name, args), "ms", took.Milliseconds())
+	}
+	if err != nil {
 		return stdout.String(), Error(name, args, err, stderr.String())
 	}
 	return stdout.String(), nil
@@ -133,13 +147,22 @@ func Stream(ctx context.Context, dir string, out io.Writer, name string, args ..
 	cmd.Stdout = out
 	cmd.Stderr = out
 	EndTree(cmd)
+	began := time.Now()
+	log.Info("command", "cmd", line(name, args), "dir", dir)
 	if err := cmd.Run(); err != nil {
 		return Error(name, args, err, "")
 	}
+	log.Info("command ended", "cmd", line(name, args), "ms", time.Since(began).Milliseconds())
 	return nil
 }
 
+func line(name string, args []string) []string { return append([]string{name}, args...) }
+
+// Error is why a command failed, in words. It is written to the log too, with the whole command.
 func Error(name string, args []string, err error, stderr string) error {
+	if !errors.Is(err, context.Canceled) {
+		log.Warn("command failed", "cmd", append(strings.Fields(name), args...), "err", err, "said", strings.TrimSpace(stderr))
+	}
 	line := name + " " + strings.Join(args, " ")
 	if len(line) > 120 {
 		line = line[:117] + "..."
