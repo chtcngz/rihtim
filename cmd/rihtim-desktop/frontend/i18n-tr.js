@@ -1749,6 +1749,7 @@ const I18N_TR = {
   "WSL 2 Engine": "WSL 2 Engine",
   "Docker in {0}": "{0} içindeki Docker",
   "another engine": "başka bir motor",
+  "Docker Desktop does not answer yet. If its own window shows an error, press <b>Quit</b> there, cancel this task on Activity and start it again. <b>Reset to factory defaults</b> there deletes every image, container and volume.": "Docker Desktop henüz yanıt vermiyor. Kendi penceresinde bir hata görünüyorsa orada <b>Quit</b> düğmesine bas, Etkinlik ekranından bu görevi iptal et ve yeniden başlat. Oradaki <b>Reset to factory defaults</b> bütün imajları, konteynerleri ve birimleri siler.",
   "Docker Desktop runs as well, but Rıhtım is connected to another engine: <b>{0}</b>. The containers here, and Stop, are that one's.": "Docker Desktop da çalışıyor, ama Rıhtım başka bir motora bağlı: <b>{0}</b>. Buradaki konteynerler de Durdur düğmesi de o motora ait.",
   "The <span class=\"mono\">docker</span> command speaks to another engine than Rıhtım: what you start in a terminal is not listed here. <span class=\"mono\">docker context ls</span> shows which one it uses.": "<span class=\"mono\">docker</span> komutu Rıhtım'dan başka bir motora bağlı: terminalde başlattıkların burada görünmez. Hangisini kullandığını <span class=\"mono\">docker context ls</span> gösterir.",
   "Docker at {0}": "{0} adresindeki Docker",

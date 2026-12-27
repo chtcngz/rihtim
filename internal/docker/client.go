@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -40,7 +41,7 @@ type Client struct {
 	sshClient *ssh.Client
 	sshLogin  chan struct{} // held by the caller that is connecting
 
-	helperSweep sync.Once // log-size helpers left behind are removed once, see sweepHelpers
+	helperSwept atomic.Bool // log-size helpers left behind are removed, see sweepHelpers
 }
 
 // NewClient constructs a Docker Engine API Client for the given context configuration.

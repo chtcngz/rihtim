@@ -605,3 +605,25 @@ test("a second Docker is told of with the engine's own name", async () => {
   ctx.dsIsRemote = () => true;
   assert.equal(ctx.dockerNotesHTML(), "");
 });
+
+test("Docker that the person stopped or that starts is not an error at the top; one that takes long is told", async () => {
+  const s = screens({ DockerEngine: () => "t" }), app = read("app.js"), settings = read("settings.js");
+  const banner = { dataset: {}, classList: { toggle() {} }, innerHTML: "" }, timers = [];
+  Object.assign(s.elements, { "#banner": banner });
+  Object.assign(s.ctx, { paintSettings() {}, setTimeout: (f) => timers.push(f), clearTimeout() {}, dsReset() {}, dsLoad() {}, dkLoadNotes: async () => {}, paintDocker() {}, CTX: {} });
+  vm.runInContext(fnOf(app, "setBanner") + settings + "\nthis.ds = ds; paintSettings = () => {}; dsLoad = () => {}; dkLoadNotes = async () => {};", s.ctx);
+  s.listeners.DOMContentLoaded.forEach((f) => f());
+  const done = (title, error = "") => s.listeners["event:task:done"].forEach((f) => f({ title, error })), shown = (text) => { s.ctx.setBanner(text, "docker"); return !!banner.dataset.kind; };
+  assert.ok(shown("Docker does not answer"));
+  await s.ctx.dsRun("Stop Docker", async () => {});
+  assert.ok(!banner.dataset.kind && !shown("Docker does not answer"), "while it stops");
+  done("Stop Docker");
+  assert.ok(!shown("Docker does not answer"), "after it stopped");
+  s.ctx.setBanner("docker compose is too old", "compose");
+  assert.equal(banner.dataset.kind, "compose");
+  await s.ctx.dsRun("Start Docker", async () => {});
+  timers.pop()();
+  assert.ok(s.ctx.ds.slow);
+  done("Start Docker", "failed");
+  assert.ok(!s.ctx.ds.slow && shown("Docker does not answer"), "it did not start");
+});

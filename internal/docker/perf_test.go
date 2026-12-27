@@ -168,6 +168,35 @@ func TestSweepHelpersRemovesOnlyStoppedLogSizeHelpers(t *testing.T) {
 	}
 }
 
+// Docker stopped while the helper was at work: it could not be removed, so the next read does it.
+func TestHelperLeftByAStopIsSweptAtTheNextRead(t *testing.T) {
+	down := true
+	f := &recorder{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		switch {
+		case r.URL.Path == "/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"h1"}`))
+		case r.Method == http.MethodDelete && down, strings.HasSuffix(r.URL.Path, "/start"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.URL.Path == "/containers/json":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"Id": "h1", "Labels": map[string]string{HelperLabel: "log-size"}}})
+		}
+	}}
+	useEngine(t, f)
+	c := DefaultManager().ActiveClient()
+	for range 2 {
+		_, _ = c.LogSizesViaHelper(context.Background(), []string{"/x"})
+		down = false
+	}
+	if n := f.count("GET /containers/json"); n != 2 {
+		t.Fatalf("swept %d times: %v", n, f.reqs)
+	}
+	_, _ = c.LogSizesViaHelper(context.Background(), []string{"/x"})
+	if n := f.count("GET /containers/json"); n != 2 {
+		t.Fatalf("swept with nothing left behind: %v", f.reqs)
+	}
+}
+
 func TestEventsDropInspectAndBringPassForward(t *testing.T) {
 	f := &recorder{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if r.URL.Path == "/events" {

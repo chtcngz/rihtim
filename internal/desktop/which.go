@@ -118,7 +118,8 @@ const (
 	startScript = `if [ -d /run/systemd/system ]; then systemctl reset-failed docker.service docker.socket 2>/dev/null; systemctl start docker.service || { journalctl -u docker.service -n 8 -o cat --no-pager >&2; exit 1; }; else service docker start; fi`
 	// WSL ends a distribution nobody is in after 15 seconds, and a Docker that runs there as a service is
 	// nobody to it. This one stays in for as long as dockerd runs (10 seconds: a restart of its service).
-	holdScript = `while pidof dockerd >/dev/null || { sleep 10; pidof dockerd >/dev/null; }; do sleep 5; done`
+	// One is enough: the lock lets no second one in. Its own pid file, as a rootless dockerd can run beside it.
+	holdScript = `up() { kill -0 $(cat /var/run/docker.pid); }; while up || { sleep 10; up; }; do sleep 5; done 2>/dev/null`
 	readScript = `if [ -e ` + wslDaemon + ` ]; then cat ` + wslDaemon + `; fi`
 	// The ID of the Docker that runs in the distribution. Asking its socket is not enough: Docker Desktop's
 	// WSL integration puts its own in that place.
@@ -265,7 +266,7 @@ func (w *wslEngine) Start() error {
 	if _, err := w.in(ctx, "", startScript); err != nil {
 		return err
 	}
-	return w.leave("-d", w.distro, "-u", "root", "-e", "sh", "-c", holdScript)
+	return w.leave("-d", w.distro, "-u", "root", "-e", "flock", "-n", "/run/rihtim-hold", "sh", "-c", holdScript)
 }
 
 func (w *wslEngine) StopWSL(ctx context.Context) error {
@@ -287,6 +288,18 @@ func (m *Manager) readFile(ctx context.Context, path string) ([]byte, error) {
 		return []byte(text), err
 	}
 	return os.ReadFile(path)
+}
+
+// Daemon is the engine's daemon.json; nil when it has none.
+func (m *Manager) Daemon(ctx context.Context) ([]byte, error) {
+	if m.Paths.Daemon == "" {
+		return nil, os.ErrInvalid // it is not known where
+	}
+	data, err := m.readFile(ctx, m.Paths.Daemon)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
 }
 
 func (m *Manager) writeFile(ctx context.Context, path string, data []byte) error {

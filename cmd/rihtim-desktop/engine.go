@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/mem"
@@ -58,19 +59,68 @@ func connectedTo(cl *docker.Client) desktop.Connected {
 	}
 }
 
-// daemonPath is asked with every reading of the engine, so nothing is run or asked for it. The file of
-// an engine in WSL is not one of this computer's.
-func (a *App) daemonPath(info *docker.Info) string {
+// wslDaemon is the daemon.json of the engine in WSL, as last read: reading it runs wsl.exe.
+type wslDaemon struct {
+	mu   sync.Mutex
+	id   string // the engine's
+	data []byte
+	at   time.Time // when it was asked for
+	read bool
+}
+
+// How long until a daemon.json in WSL is read again; Rıhtım's own change of it is known at once.
+const wslDaemonFresh = 5 * time.Minute
+
+// get gives what is known, and has it read where that is old: the caller does not wait for it.
+func (w *wslDaemon) get(id string, read func() ([]byte, error)) ([]byte, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.id != id {
+		w.id, w.data, w.at, w.read = id, nil, time.Time{}, false
+	}
+	if time.Since(w.at) > wslDaemonFresh {
+		w.at = time.Now()
+		go func() {
+			if data, err := read(); err == nil {
+				w.set(id, data)
+			}
+		}()
+	}
+	return w.data, w.read
+}
+
+func (w *wslDaemon) set(id string, data []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.id == id {
+		w.data, w.at, w.read = data, time.Now(), true
+	}
+}
+
+// forget has it read again the next time it is asked for.
+func (w *wslDaemon) forget() {
+	w.mu.Lock()
+	w.at = time.Time{}
+	w.mu.Unlock()
+}
+
+// daemon is the daemon.json of the engine info is of. It is asked with every reading of the engine.
+func (a *App) daemon(info *docker.Info) ([]byte, bool) {
 	if info == nil || info.OS == "" {
-		return ""
+		return nil, false
 	}
 	c := connectedTo(docker.DefaultManager().Client(docker.ContextLocal))
 	c.ID, c.OS = info.ID, info.OS
 	m := openEngine(c)
 	if m.Kind == "wsl" {
-		return ""
+		return a.wslDaemon.get(c.ID, func() ([]byte, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return m.Daemon(ctx)
+		})
 	}
-	return m.Paths.Daemon
+	data, err := m.Daemon(context.Background())
+	return data, err == nil
 }
 
 // DockerNotes tells where two Dockers of this computer can be taken for each other.
@@ -136,6 +186,7 @@ func (a *App) engine(title string, op func(ctx context.Context, m *desktop.Manag
 	env := docker.DefaultManager().Client(docker.ContextLocal).CLIEnv()
 	return a.startTask(title, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		defer a.watcher.poke()
+		defer a.wslDaemon.forget()
 		return op(run.WithDocker(ctx, env), m, out)
 	})
 }

@@ -64,6 +64,12 @@ func TestE2EEngineInWSL(t *testing.T) {
 			t.Fatalf("%v\n%s", err, &out)
 		}
 	}
+	time.Sleep(3 * time.Second)
+	// One process stays in it, however often it was started.
+	in, err := runWSL(ctx, "", "-d", distro, "-u", "root", "-e", "pgrep", "-c", "-f", "^sh -c up")
+	if strings.TrimSpace(in) != "1" {
+		t.Errorf("%q stay in it, %v", in, err)
+	}
 	// WSL ends a distribution nobody is in after 15 seconds: Docker is still there after that.
 	time.Sleep(75 * time.Second)
 	if !m.control.Running() {
