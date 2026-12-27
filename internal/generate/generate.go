@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -292,8 +293,14 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 			svc["environment"], svc["entrypoint"], svc["command"] = env, add.Command[:1], add.Command[1:]
 		}
 		svc["extra_hosts"] = withHostGateway(svc["extra_hosts"])
-		if dropped := dropDisabledDependencies(svc, enabled); len(dropped) > 0 {
-			warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+		if deps, dropped, changed := dependencies(c, s, enabled, st.Away); changed {
+			svc["depends_on"] = deps
+			if len(deps) == 0 {
+				delete(svc, "depends_on")
+			}
+			if len(dropped) > 0 {
+				warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
+			}
 		}
 		services[s.Name] = svc
 		if s.Switch {
@@ -457,35 +464,57 @@ func withHostGateway(existing any) []any {
 	return out
 }
 
-func dropDisabledDependencies(svc map[string]any, enabled map[string]bool) []string {
-	var dropped []string
-	switch deps := svc["depends_on"].(type) {
-	case map[string]any:
-		for name := range deps {
-			if !enabled[name] {
-				delete(deps, name)
-				dropped = append(dropped, name)
+// dependencies are what s waits for, without the services that are off (dropped) and those away on
+// the developer's machine: docker compose would start such a one's container, which the switch stops
+// at once, and with "condition: service_healthy" s would then not start. In its stead s waits for what
+// that service waits for. changed: they are not the ones in its compose entry.
+func dependencies(c *config.Config, s *config.Service, enabled map[string]bool, away []string) (deps map[string]any, dropped []string, changed bool) {
+	deps = map[string]any{}
+	seen := map[string]bool{s.Name: true}
+	var gone []string
+	add := func(from *config.Service) {
+		for name, d := range DependsOn(from) {
+			on, known := enabled[name]
+			switch {
+			case seen[name]:
+			case known && !on:
+				if from == s {
+					dropped = append(dropped, name)
+				}
+			case slices.Contains(away, name):
+				gone = append(gone, name)
+			default:
+				deps[name] = d
 			}
+			seen[name] = true
 		}
-		if len(deps) == 0 {
-			delete(svc, "depends_on")
-		}
-	case []any:
-		kept := []any{}
-		for _, d := range deps {
-			if name, ok := d.(string); ok && !enabled[name] {
-				dropped = append(dropped, name)
-				continue
-			}
-			kept = append(kept, d)
-		}
-		svc["depends_on"] = kept
-		if len(kept) == 0 {
-			delete(svc, "depends_on")
+	}
+	add(s)
+	changed = len(dropped)+len(gone) > 0
+	for i := 0; i < len(gone); i++ {
+		if svc := c.Service(gone[i]); svc != nil {
+			add(svc)
 		}
 	}
 	sort.Strings(dropped)
-	return dropped
+	return deps, dropped, changed
+}
+
+// DependsOn is a service's depends_on in its long form.
+func DependsOn(s *config.Service) map[string]any {
+	switch deps := s.Compose["depends_on"].(type) {
+	case map[string]any:
+		return deps
+	case []any:
+		long := map[string]any{}
+		for _, d := range deps {
+			if name, ok := d.(string); ok {
+				long[name] = map[string]any{"condition": "service_started"}
+			}
+		}
+		return long
+	}
+	return nil
 }
 
 // deepCopy keeps the config's own maps out of the edits made to a service here.

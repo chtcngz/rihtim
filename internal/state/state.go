@@ -51,6 +51,9 @@ type State struct {
 	Actuators map[string]*Actuator `json:"actuators,omitempty"`
 	// The gateway's port was held on this computer when the stack started: it is on another one.
 	GatewayMoved *PortMove `json:"gatewayMoved,omitempty"`
+	// The services that run on the developer's machine while a start is made; never saved. The others
+	// do not wait for their containers, which stay stopped.
+	Away []string `json:"-"`
 }
 
 // Actuator is one added to a service's container: its libraries are in ActuatorDir on this computer.

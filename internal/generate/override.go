@@ -89,19 +89,9 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			o["volumes"] = escapeDollars([]any{actuatorMount(c, s)})
 			o["entrypoint"], o["command"] = escapeDollars(add.Command[:1]), escapeDollars(add.Command[1:])
 		}
-		if deps, ok := s.Compose["depends_on"].(map[string]any); ok {
-			kept := map[string]any{}
-			var dropped []string
-			for name, d := range deps {
-				if _, known := enabled[name]; known && !enabled[name] {
-					dropped = append(dropped, name)
-					continue
-				}
-				kept[name] = d
-			}
+		if deps, dropped, changed := dependencies(c, s, enabled, st.Away); changed {
+			o["depends_on"] = override(deps)
 			if len(dropped) > 0 {
-				sort.Strings(dropped)
-				o["depends_on"] = override(kept)
 				warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
 			}
 		}
