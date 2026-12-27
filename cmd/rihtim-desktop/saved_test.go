@@ -2,9 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -41,13 +45,14 @@ func TestPrefsKeptInSettingsFile(t *testing.T) {
 	keys := map[string][]string{"nav.services": {"Ctrl+Shift+K"}, "view.terminal": {}}
 	a.SetTextSize(15, -2)
 	a.SetKeymap(keys)
+	a.SetPalette("yosun")
 	a.mu.Lock()
 	a.settings.Theme, a.settings.Language = "light", "tr"
 	a.mu.Unlock()
 	a.saveSettings()
 
 	next := &App{settings: loadSettings()}
-	want := savedPrefs{Theme: "light", TextSize: 15, EditorZoom: -2, Language: "tr", Keymap: keys}
+	want := savedPrefs{Theme: "light", Palette: "yosun", TextSize: 15, EditorZoom: -2, Language: "tr", Keymap: keys}
 	if got := servedPrefs(t, next); !reflect.DeepEqual(got, want) {
 		t.Errorf("the next start gets %+v, want %+v", got, want)
 	}
@@ -83,5 +88,32 @@ func TestSettingsSavedAtOnce(t *testing.T) {
 		if got := loadSettings(); !reflect.DeepEqual(got, a.settings) {
 			t.Fatalf("round %d: the file has %+v, want %+v", i, got, a.settings)
 		}
+	}
+}
+
+// The window's color behind each dark theme is that theme's own: another one would flash at the start.
+func TestPalettes(t *testing.T) {
+	settingsHome(t)
+	css, err := os.ReadFile(filepath.Join("frontend", "palettes.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`data-palette="([\w-]+)"\] \{\n  --bg: (#[0-9a-f]{6});`).FindAllStringSubmatch(string(css), -1)
+	if len(found) != len(palettes)-1 {
+		t.Errorf("%d themes in palettes.css, %d in palettes", len(found), len(palettes)-1)
+	}
+	for _, m := range found {
+		if c := darkWindow(m[1]); fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) != m[2] {
+			t.Errorf("%s: the window has %v, the page %s", m[1], *c, m[2])
+		}
+	}
+	a := &App{settings: loadSettings()}
+	a.SetPalette("yosun")
+	a.SetPalette("no such theme")
+	if got := a.settings.Palette; got != "" {
+		t.Errorf("an unknown theme was kept: %q", got)
+	}
+	if *darkWindow("no such theme") != palettes[""] {
+		t.Error("an unknown theme has another window color than the first")
 	}
 }

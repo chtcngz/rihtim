@@ -52,3 +52,13 @@ test("a fast zoom: one save at a time, the last one with the last value", async 
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
   assert.deepEqual(calls, [[13, 1], [13, 6]]);
 });
+
+test("the dark theme's colors: kept, chosen, and an unknown name is the first", () => {
+  assert.equal(page({ palette: "yosun" }).root.dataset.palette, "yosun");
+  assert.equal(page({ palette: "nope" }).root.dataset.palette, "");
+  const kept = [];
+  const p = page({ theme: "light" }, { SetAppearance: async (t) => kept.push(t), SetPalette: async (n) => kept.push(n) });
+  p.get('lookSet({ palette: "derin-su", theme: "dark" })');
+  assert.deepEqual([p.root.dataset.theme, p.root.dataset.palette, ...kept], ["dark", "derin-su", "dark", "derin-su"]);
+  assert.equal(p.get('lookTerm({ red: "r", background: "b" }).background'), "#1d2930");
+});

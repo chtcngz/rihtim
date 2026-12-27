@@ -17,7 +17,7 @@ const TERM_THEME_LIGHT = {
   black: "#2b313b", red: "#c4314b", green: "#1d7a3e", yellow: "#8a6100", blue: "#2160c4", magenta: "#8a3fb5", cyan: "#13707c", white: "#8a919c",
   brightBlack: "#6e7581", brightRed: "#d6455e", brightGreen: "#26914c", brightYellow: "#a07400", brightBlue: "#3274db", brightMagenta: "#9c52c7", brightCyan: "#1a8592", brightWhite: "#a3a9b3",
 };
-const termClassicTheme = () => (document.documentElement.dataset.theme === "light" ? TERM_THEME_LIGHT : TERM_THEME);
+const termClassicTheme = () => (document.documentElement.dataset.theme === "light" ? TERM_THEME_LIGHT : lookTerm(TERM_THEME));
 const termTheme = () => (typeof htThemeColors === "function" ? htThemeColors() : termClassicTheme());
 
 // The theme changed (appearance.js or hostterm.js): the open terminals take its colors, cursor and spacing.

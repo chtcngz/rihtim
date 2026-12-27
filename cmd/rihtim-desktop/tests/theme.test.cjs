@@ -5,7 +5,7 @@ const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const app = readFileSync(require.resolve("../frontend/style.css"), "utf8");
-const main = readFileSync(require.resolve("../main.go"), "utf8");
+const main = ["main.go", "saved.go"].map((f) => readFileSync(require.resolve(`../${f}`), "utf8")).join("");
 
 // The color tokens in the block a selector opens.
 function tokens(css, selector) {
@@ -25,7 +25,7 @@ function contrast(a, b) {
 }
 
 const themes = {
-  dark: { app: tokens(app, ":root {\n  color-scheme: dark"), window: /windows\.Dark, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
+  dark: { app: tokens(app, ":root {\n  color-scheme: dark"), window: /^\s+"": +\{R: (\d+), G: (\d+), B: (\d+)/m },
   light: { app: tokens(app, ':root[data-theme="light"] {\n  color-scheme: light'), window: /windows\.Light, &options\.RGBA\{R: (\d+), G: (\d+), B: (\d+)/ },
 };
 
@@ -42,7 +42,7 @@ for (const [name, theme] of Object.entries(themes)) {
   });
 
   test(`the window starts in the ${name} theme's own colors`, () => {
-    // Before the page is drawn, the window shows main.go's color: another one would flash.
+    // Before the page is drawn, the window shows main.go's color (saved.go's for the dark themes): another one would flash.
     assert.deepEqual(main.match(theme.window).slice(1).map(Number), rgb(theme.app.bg));
   });
 }
@@ -113,5 +113,36 @@ test("the open tab, the log, the editor and the terminal are one surface", () =>
   for (const file of ["terminal.js", "hostterm.js"]) {
     const js = readFileSync(require.resolve(`../frontend/${file}`), "utf8");
     assert.ok(js.includes(`background: "${t["term-bg"]}", foreground: "#c8ccd4"`), `${file} has another background`);
+  }
+});
+
+const palettes = readFileSync(require.resolve("../frontend/palettes.css"), "utf8");
+const names = [...palettes.matchAll(/\[data-palette="([\w-]+)"\]/g)].map((m) => m[1]);
+for (const name of names) {
+  test(`the colors of ${name} are readable and complete`, () => {
+    const t = tokens(palettes, `[data-palette="${name}"] {`);
+    assert.deepEqual(Object.keys(t), Object.keys(tokens(palettes, `[data-palette="${names[0]}"] {`)));
+    for (const token of Object.keys(t)) assert.ok(token in themes.dark.app || token.startsWith("jv-"), `style.css has no --${token}`);
+    for (const back of ["bg", "panel", "panel-2", "raised", "code-bg"]) {
+      assert.ok(contrast(t.text, t[back]) >= 7, `text on ${back}`);
+      assert.ok(contrast(t.muted, t[back]) >= 4.5, `muted on ${back}`);
+      assert.ok(contrast(themes.dark.app.delete, t[back]) >= 4.5, `delete on ${back}`);
+    }
+    for (const back of ["bg", "panel", "panel-2"]) assert.ok(contrast(t.faint, t[back]) >= 4.5, `faint on ${back}`);
+    for (const token of ["pre-text", "code-text"]) assert.ok(contrast(t[token], t["code-bg"]) >= 7, token);
+    for (const token of ["t-key", "t-comment", "t-str", "t-num"]) assert.ok(contrast(t[token], t["code-bg"]) >= 4.5, token);
+    for (const token of ["log-pid", "log-logger", "log-warn", "log-err"]) assert.ok(contrast(themes.dark.app[token], t["code-bg"]) >= 4.5, token);
+    for (const button of ["accent", "accent-hi"]) assert.ok(contrast(t["on-accent"], t[button]) >= 4.5, button);
+    assert.equal(t["tab-face"], t["code-bg"]);
+  });
+}
+
+test("the buttons of the dark colors show each theme's own", () => {
+  const js = readFileSync(require.resolve("../frontend/appearance.js"), "utf8");
+  const list = [...js.matchAll(/^  \["([\w-]*)", "[^"]+", "(#\w+)", "(#\w+)", "(#\w+)"\]/gm)].map((m) => m.slice(1));
+  assert.deepEqual(list.map(([id]) => id), ["", ...names]);
+  for (const [id, back, accent, text] of list) {
+    const t = id ? tokens(palettes, `[data-palette="${id}"] {`) : themes.dark.app;
+    assert.deepEqual([back, accent, text], [t["code-bg"], t.accent, t["pre-text"]], id);
   }
 });

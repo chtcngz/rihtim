@@ -669,6 +669,8 @@ const I18N_TR = {
   "Dangling": "Sahipsiz",
   "Dangling images": "Sahipsiz imajlar",
   "Dark": "Koyu",
+  "Dark theme colors": "Koyu temanın renkleri",
+  "datacc takes them too. The light theme has colors of its own.": "datacc de aynı renkleri alır. Açık temanın kendi renkleri vardır.",
   "Dashboard ↗": "Panel ↗",
   "Database": "Veritabanı",
   "Databases added in RedisInsight's own window are kept too; the ones Rıhtım sets up are rewritten when the workspace changes.": "RedisInsight'ın kendi penceresinde eklenen veritabanları da korunur; Rıhtım'ın kurdukları çalışma alanı değişince yeniden yazılır.",

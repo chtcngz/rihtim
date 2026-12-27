@@ -224,7 +224,8 @@ function htIsLight() {
 
 function htThemeColors(id) {
   const spec = htThemeSpec(id);
-  return htIsLight() ? spec.light : spec.dark;
+  if (htIsLight()) return spec.light;
+  return spec.id === "rihtim" ? lookTerm(spec.dark) : spec.dark; // Rıhtım's own follows its colors
 }
 
 function htThemeSwatchHTML(id) {

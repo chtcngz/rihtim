@@ -14,9 +14,20 @@ const LOOK_DEFAULT = 13;
 // editor font, within ED_ZOOM_MIN..ED_ZOOM_MAX px of font.
 const ED_ZOOM_MIN = 8, ED_ZOOM_MAX = 32;
 
+// The dark theme's colors (palettes.css; "" is style.css's own): name, and its editor's, accent and text
+// colors for the picture on its button. The Go side has the same names (saved.go).
+const LOOK_PALETTES = [
+  ["", "Rıhtım", "#1c242f", "#a3d65c", "#cfd8e2"],
+  ["iskele", "İskele", "#26211d", "#5ec4ba", "#d6cfc7"],
+  ["yosun", "Yosun", "#202823", "#8ea8f5", "#ccd6cf"],
+  ["aksam-sisi", "Akşam Sisi", "#24202e", "#5ccfe6", "#d3cede"],
+  ["derin-su", "Derin Su", "#1d2930", "#eb8ea4", "#cbd8dd"],
+  ["dalgakiran", "Dalgakıran", "#252527", "#6fa8ff", "#d4d4d2"],
+];
+
 const look = (() => {
   const kept = typeof RIHTIM_SAVED === "object" ? RIHTIM_SAVED : {}; // the settings file's (saved.go)
-  return { theme: kept.theme || "dark", size: kept.textSize || LOOK_DEFAULT, edZoom: kept.editorZoom || 0 };
+  return { theme: kept.theme || "dark", palette: kept.palette || "", size: kept.textSize || LOOK_DEFAULT, edZoom: kept.editorZoom || 0 };
 })();
 const lookSystem = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
@@ -69,16 +80,25 @@ function lookEdZoom(step) {
   return true;
 }
 
+// lookTerm: Rıhtım's own dark terminal colors on the chosen palette's surface.
+function lookTerm(colors) {
+  const p = LOOK_PALETTES.find(([id]) => id && id === look.palette);
+  if (!p) return colors;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(p[3].slice(i, i + 2), 16));
+  return { ...colors, background: p[2], cursorAccent: p[2], foreground: p[4], cursor: p[3], selectionBackground: `rgba(${r}, ${g}, ${b}, .24)`, selectionInactiveBackground: `rgba(${r}, ${g}, ${b}, .13)` };
+}
+
 function lookApply() {
   if (!LOOK_SIZES[look.size]) look.size = LOOK_DEFAULT;
   const root = document.documentElement;
   root.dataset.theme = lookIsDark() ? "dark" : "light";
+  root.dataset.palette = LOOK_PALETTES.some(([id]) => id === look.palette) ? look.palette : "";
   root.style.setProperty("--fs", String(look.size / LOOK_DEFAULT));
   lookEdZoomApply();
   // The window behind the page: seen while it loads and as it is resized.
   if (window.runtime && window.runtime.WindowSetBackgroundColour) {
-    const c = lookIsDark() ? [15, 17, 21] : [245, 246, 248];
-    window.runtime.WindowSetBackgroundColour(c[0], c[1], c[2], 255);
+    const c = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(getComputedStyle(root).getPropertyValue("--bg").trim());
+    if (c) window.runtime.WindowSetBackgroundColour(...c.slice(1).map((x) => parseInt(x, 16)), 255);
   }
   if (typeof termRetheme === "function") termRetheme();
   document.dispatchEvent(new CustomEvent("look:change"));
@@ -113,6 +133,7 @@ function lookKeepSize() {
 function lookTellWindow() {
   if (window.go && window.go.main && window.go.main.App && window.go.main.App.SetAppearance) {
     window.go.main.App.SetAppearance(look.theme).catch(() => {});
+    if (window.go.main.App.SetPalette) window.go.main.App.SetPalette(look.palette).catch(() => {});
   }
 }
 
@@ -126,6 +147,12 @@ function lookMenuHTML() {
       <button data-look-size="0" class="${look.size === LOOK_DEFAULT ? "on" : ""}" title="${__("The default (Ctrl 0)")}">${look.size}px</button>
       <button data-look-size="1" ${look.size >= 16 ? "disabled" : ""} title="${__("Larger (Ctrl +)")}">A+</button></div></div>
     <div class="look-hint">${__("Ctrl + / − / 0 change the text size anywhere; a terminal's has its own.")}</div>`;
+}
+
+// lookPalettesHTML: a button for each of the dark theme's colors. A click on one also leaves the light theme.
+function lookPalettesHTML() {
+  return `<div class="pal-list">${LOOK_PALETTES.map(([id, name, back, accent, text]) => `<button class="pal${look.palette === id && lookIsDark() ? " on" : ""}" data-look-palette="${id}" aria-pressed="${look.palette === id && lookIsDark()}">
+    <svg viewBox="0 0 64 36" aria-hidden="true"><rect width="64" height="36" rx="5" fill="${back}"/><path d="M8 10h14" stroke="${accent}" stroke-width="3" stroke-linecap="round"/><path d="M8 18h40M8 26h28" stroke="${text}" stroke-width="2" stroke-linecap="round" opacity=".75"/></svg><span>${name}</span></button>`).join("")}</div>`;
 }
 
 function paintLookMenu() {
@@ -150,8 +177,9 @@ window.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("click", (ev) => {
   const m = document.getElementById("look-menu");
   if (ev.target.closest("#look-btn")) return toggleLookMenu(m && m.classList.contains("hidden"));
-  const t = ev.target.closest("[data-look-theme],[data-look-size]");
+  const t = ev.target.closest("[data-look-theme],[data-look-size],[data-look-palette]");
   if (t && !t.disabled) {
+    if (t.dataset.lookPalette !== undefined) return lookSet({ palette: t.dataset.lookPalette, ...(lookIsDark() ? {} : { theme: "dark" }) });
     if (t.dataset.lookTheme) return lookSet({ theme: t.dataset.lookTheme });
     const step = Number(t.dataset.lookSize);
     return lookSet({ size: step === 0 ? LOOK_DEFAULT : look.size + step });

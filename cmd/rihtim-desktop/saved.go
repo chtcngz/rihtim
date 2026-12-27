@@ -3,12 +3,35 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/wailsapp/wails/v2/pkg/options"
 )
+
+// palettes are the dark themes that can be chosen (frontend/palettes.css), "" being style.css's own, with
+// the color of the window behind the page: seen before the page is painted.
+var palettes = map[string]options.RGBA{
+	"":           {R: 17, G: 22, B: 29, A: 255},
+	"iskele":     {R: 23, G: 20, B: 18, A: 255},
+	"yosun":      {R: 19, G: 24, B: 21, A: 255},
+	"aksam-sisi": {R: 22, G: 19, B: 28, A: 255},
+	"derin-su":   {R: 17, G: 24, B: 28, A: 255},
+	"dalgakiran": {R: 22, G: 22, B: 23, A: 255},
+}
+
+// darkWindow is the window's color in the dark theme; an unknown name has the first one's.
+func darkWindow(palette string) *options.RGBA {
+	c, known := palettes[palette]
+	if !known {
+		c = palettes[""]
+	}
+	return &c
+}
 
 // savedPrefs are the choices the page is drawn with from its first line: the theme, the text size, the
 // language and the changed keys.
 type savedPrefs struct {
 	Theme      string              `json:"theme"`
+	Palette    string              `json:"palette"`
 	TextSize   int                 `json:"textSize"`
 	EditorZoom int                 `json:"editorZoom"`
 	Language   string              `json:"language"`
@@ -28,7 +51,7 @@ func (a *App) savedHandler(next http.Handler) http.Handler {
 		a.mu.Lock()
 		s := a.settings
 		a.mu.Unlock()
-		data, err := json.Marshal(savedPrefs{s.Theme, s.TextSize, s.EditorZoom, s.Language, s.Keymap})
+		data, err := json.Marshal(savedPrefs{s.Theme, s.Palette, s.TextSize, s.EditorZoom, s.Language, s.Keymap})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
