@@ -13,7 +13,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-const sample = "../../examples/compose-sample"
+const sample = "../config/testdata/compose-sample"
 
 // needCompose skips a test where docker compose is not installed: the project is read by it.
 func needCompose(t *testing.T) {
@@ -198,8 +198,8 @@ func TestImportInPlace(t *testing.T) {
 	}
 	// The example's own rihtim.yaml is what an import in place writes.
 	own, _ := os.ReadFile(filepath.Join(sample, "rihtim.yaml"))
-	if strings.TrimSpace(string(own)) != strings.TrimSpace(strings.ReplaceAll(p.YAML, filepath.ToSlash(p.ProjectDir), "examples/compose-sample")) {
-		t.Errorf("examples/compose-sample/rihtim.yaml is not what the import writes:\n%s", p.YAML)
+	if strings.TrimSpace(string(own)) != strings.TrimSpace(strings.ReplaceAll(p.YAML, filepath.ToSlash(p.ProjectDir), "internal/config/testdata/compose-sample")) {
+		t.Errorf("the sample's rihtim.yaml is not what the import writes:\n%s", p.YAML)
 	}
 }
 

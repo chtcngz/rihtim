@@ -17,7 +17,7 @@ func sample(t *testing.T) *Stack {
 		t.Skip("docker compose is not installed: a compose workspace is read by it")
 	}
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../examples/compose-sample")); err != nil {
+	if err := os.CopyFS(root, os.DirFS("../config/testdata/compose-sample")); err != nil {
 		t.Fatal(err)
 	}
 	os.RemoveAll(filepath.Join(root, ".rihtim"))

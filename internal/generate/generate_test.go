@@ -15,7 +15,7 @@ import (
 
 func repositoryConfig(t *testing.T) *config.Config {
 	t.Helper()
-	root, _ := filepath.Abs("../../examples/microservices")
+	root, _ := filepath.Abs("../config/testdata/microservices")
 	data, err := os.ReadFile(filepath.Join(root, config.FileName))
 	if err != nil {
 		t.Fatal(err)

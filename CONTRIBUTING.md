@@ -40,7 +40,7 @@ The app icon (the title bar's anchor) is drawn by [`cmd/rihtim-desktop/icons/mak
 
 The Windows installer is [`installer/windows/rihtim.iss`](installer/windows/rihtim.iss) ([Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+). With both executables in `bin/`, `iscc installer\windows\rihtim.iss` writes it there. CI builds it on every pull request, then installs, updates and uninstalls with it (`installer/windows/test.ps1`, which changes the account it runs in).
 
-Always build into `bin/`, which Git ignores. [`examples/`](examples) has workspaces to try your change on.
+Always build into `bin/`, which Git ignores. [`examples/`](examples) has a workspace to try your change on.
 
 ## Where things go
 

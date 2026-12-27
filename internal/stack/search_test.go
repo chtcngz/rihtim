@@ -145,6 +145,27 @@ func TestReplaceAt(t *testing.T) {
 	}
 }
 
+// Five services that mount one scripts folder, and a sixth that mounts nothing.
+const sharedScripts = `name: shared
+x-worker: &worker
+  image: busybox:1.37.0
+  volumes:
+    - ./scripts:/scripts:ro
+services:
+  kafka-init:
+    <<: *worker
+  order-consumer:
+    <<: *worker
+  audit-consumer:
+    <<: *worker
+  log-generator:
+    <<: *worker
+  redis-ticker:
+    <<: *worker
+  web:
+    image: nginx:1.27-alpine
+`
+
 // A file several services read opens at the one it is named for, a compose file's line at the service
 // whose entry holds it, and a search scoped to any of them finds it.
 func TestSharedWorkspaceFiles(t *testing.T) {
@@ -152,8 +173,17 @@ func TestSharedWorkspaceFiles(t *testing.T) {
 		t.Skip("docker compose is not installed")
 	}
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../examples/event-platform")); err != nil {
-		t.Fatal(err)
+	for name, text := range map[string]string{
+		"docker-compose.yml": sharedScripts, "rihtim.yaml": "project: shared\ncompose:\n  files: [docker-compose.yml]\n",
+		"scripts/kafka-consumer.sh": "echo read\n", "scripts/log-generator.sh": "echo log\n",
+	} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s, err := Open(root)
 	if err != nil {
@@ -175,7 +205,7 @@ func TestSharedWorkspaceFiles(t *testing.T) {
 		t.Errorf("a script no service is named for opens at the first that reads it: %+v", f)
 	}
 	compose := byRel["docker-compose.yml"]
-	if len(compose.Blocks) < 15 || compose.Blocks[0].Service != "traefik" {
+	if len(compose.Blocks) != 6 || compose.Blocks[0].Service != "kafka-init" {
 		t.Fatalf("the compose file's services: %+v", compose.Blocks)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "docker-compose.yml"))

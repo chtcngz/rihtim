@@ -1,6 +1,6 @@
 # Your settings and keys, and what rihtim keeps and generates (state, exports, compose file).
 .env
-!examples/compose-sample/.env
+!internal/config/testdata/compose-sample/.env
 .rihtim/
 .dev/
 /internal/explorer/relayimage/relay.tar.gz
