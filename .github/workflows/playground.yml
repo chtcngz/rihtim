@@ -1,0 +1,63 @@
+# The sample workspace, examples/playground: its own tests, then all of it built and started from its
+# Dockerfiles, until every store has grown.
+name: playground
+
+on:
+  pull_request:
+    paths: ["examples/playground/**", ".github/workflows/playground.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playground:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: examples/playground
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/playground/workers/go.mod
+          cache-dependency-path: examples/playground/workers/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Workers' tests
+        working-directory: examples/playground/workers
+        env:
+          GOWORK: "off"
+        run: go vet . && go test -count=1 .
+      - name: Page's tests
+        run: node --test ui/src/*.test.js
+      - name: Spring services' tests
+        run: |
+          mvn -B -ntp -q -f catalog-service/pom.xml test
+          mvn -B -ntp -q -f order-service/pom.xml test
+
+      - name: Build
+        run: docker compose build -q
+      - name: Start
+        run: docker compose up -d
+      - name: Every store grows and every page answers
+        run: docker compose run --rm lab check
+      - name: Every scenario starts
+        run: |
+          for name in slow-query lock connections errors log-burst cpu memory crash; do
+            curl -fsS -X POST "http://localhost:8180/api/lab/scenarios/$name"
+          done
+      - name: Logs of what failed
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 40

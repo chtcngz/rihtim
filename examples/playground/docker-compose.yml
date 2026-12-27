@@ -1,0 +1,300 @@
+# playground: a small shop that never stands still, to try every part of Rıhtım on. Customers place
+# orders, payments and shipments follow, and PostgreSQL, Redis, Kafka and NATS keep filling. See README.md.
+#
+#   http://localhost:8180         the shop (Vue); "Sorun üret" there makes slow queries, locks, errors...
+#   http://localhost:8180/mail/   the e-mails it sends (Mailpit)
+#   http://localhost:8190         Traefik's dashboard
+#   PostgreSQL localhost:15432 (shop / shop)      Redis localhost:16379 (password shop)
+#   Kafka      localhost:19092                    NATS  localhost:14222 (shop / shop)
+#
+# The ports are not the usual ones, so it runs beside another project. Every value has a default;
+# .env.example lists them, copy it to .env to change one. Start over: docker compose down -v
+
+name: playground
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 20m, max-file: "2"}
+
+x-service: &service
+  restart: unless-stopped
+  logging: *logging
+
+# One image, a role a container.
+x-worker: &worker
+  <<: *service
+  build: ./workers
+  image: playground-workers
+  environment: &worker-env
+    DATABASE_URL: postgres://workers:workers@postgres:5432/shop
+    REDIS_ADDR: redis:6379
+    REDIS_PASSWORD: ${REDIS_PASSWORD:-shop}
+    KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    NATS_URL: nats://shop:shop@nats:4222
+    SMTP_ADDR: mailpit:1025
+    GATEWAY_URL: http://traefik
+  depends_on:
+    init: {condition: service_completed_successfully}
+
+services:
+
+  traefik:
+    <<: *service
+    image: traefik:v3.6
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --api.insecure=true
+      - --api.dashboard=true
+      - --ping=true
+      - --accesslog=true
+    ports:
+      - "${GATEWAY_PORT:-8180}:80"
+      - "${TRAEFIK_DASHBOARD_PORT:-8190}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # --- data: also published on localhost, for a service run from the IDE ---------------------------
+
+  # The files in postgres/ run once, on an empty volume.
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "max_connections=120", "-c", "max_wal_size=1GB", "-c", "shared_buffers=256MB"]
+    shm_size: 256m
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop}
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    # Over TCP: while the files run, the server listens on its socket only.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    <<: *service
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-shop}", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru", "--slowlog-log-slower-than", "2000"]
+    ports:
+      - "${REDIS_PORT:-16379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a '${REDIS_PASSWORD:-shop}' --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Containers reach the broker as kafka:29092, processes on your machine as localhost:19092.
+  kafka:
+    <<: *service
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Few and small files: 50 partitions with full-size indexes look like 1.5 GB in Docker's disk list.
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_LOG_INDEX_SIZE_MAX_BYTES: 1048576
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "${KAFKA_PORT:-19092}:9092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  nats:
+    <<: *service
+    image: nats:2.11-alpine
+    command: ["-c", "/etc/nats/nats.conf"]
+    ports:
+      - "${NATS_PORT:-14222}:4222"
+      - "${NATS_MONITOR_PORT:-18222}:8222"
+    volumes:
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      - natsdata:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_WEBROOT: mail
+      MP_MAX_MESSAGES: 500
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    ports:
+      - "${SMTP_PORT:-11025}:1025"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.mail.rule=PathPrefix(`/mail`)
+      - traefik.http.services.mail.loadbalancer.server.port=8025
+
+  # Makes the Kafka topics and NATS streams, then exits.
+  init:
+    <<: *worker
+    restart: "no"
+    command: ["init"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      nats: {condition: service_healthy}
+
+  # --- the shop: run any of these three from your IDE ----------------------------------------------
+
+  ui:
+    <<: *service
+    build: ./ui
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.ui.rule=PathPrefix(`/`)
+      - traefik.http.services.ui.loadbalancer.server.port=80
+
+  catalog-service:
+    <<: *service
+    build: ./catalog-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/shop
+      DB_USER: catalog
+      DB_PASSWORD: catalog
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-shop}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      init: {condition: service_completed_successfully}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.catalog.rule=PathPrefix(`/api/catalog`)
+      - traefik.http.services.catalog.loadbalancer.server.port=8081
+
+  order-service:
+    <<: *service
+    build: ./order-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/shop
+      DB_USER: orders
+      DB_PASSWORD: orders
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CATALOG_URL: http://catalog-service:8081
+    depends_on:
+      init: {condition: service_completed_successfully}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.orders.rule=PathPrefix(`/api/orders`)
+      - traefik.http.services.orders.loadbalancer.server.port=8082
+
+  # --- workers: they keep the data coming ----------------------------------------------------------
+
+  traffic:
+    <<: *worker
+    command: ["traffic"]
+    environment:
+      <<: *worker-env
+      ORDERS_PER_MINUTE: ${ORDERS_PER_MINUTE:-30}
+
+  payment:
+    <<: *worker
+    command: ["payment"]
+    environment:
+      <<: *worker-env
+      PAYMENT_FAIL_PERCENT: ${PAYMENT_FAIL_PERCENT:-7}
+
+  shipping:
+    <<: *worker
+    command: ["shipping"]
+
+  analytics:
+    <<: *worker
+    command: ["analytics"]
+
+  audit:
+    <<: *worker
+    command: ["audit"]
+
+  log-writer:
+    <<: *worker
+    command: ["log-writer"]
+    environment:
+      <<: *worker-env
+      LOG_ROWS_START: ${LOG_ROWS_START:-3000000}
+      LOG_ROWS_PER_SECOND: ${LOG_ROWS_PER_SECOND:-100}
+      LOG_ROWS_MAX: ${LOG_ROWS_MAX:-10000000}
+
+  # Makes trouble on demand (the shop's page "Sorun üret") and drops old rows.
+  lab:
+    <<: *worker
+    command: ["lab"]
+    environment:
+      <<: *worker-env
+      KEEP_ORDERS: ${KEEP_ORDERS:-200000}
+      KEEP_EVENTS: ${KEEP_EVENTS:-1000000}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/health"]
+      interval: 10s
+      timeout: 3s
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.lab.rule=PathPrefix(`/api/lab`)
+      - traefik.http.routers.lab.middlewares=lab-strip
+      - traefik.http.middlewares.lab-strip.stripprefix.prefixes=/api/lab
+      - traefik.http.services.lab.loadbalancer.server.port=8083
+
+  # --- profile "faults": services that are broken all the time -------------------------------------
+
+  crash-loop:
+    image: busybox:1.37.0
+    profiles: [faults]
+    restart: always
+    logging: *logging
+    command: ["sh", "-c", "echo starting; sleep 5; echo 'FATAL: configuration is missing' >&2; exit 3"]
+
+  unhealthy:
+    image: busybox:1.37.0
+    profiles: [faults]
+    init: true
+    logging: *logging
+    command: ["sh", "-c", "while true; do echo still alive; sleep 10; done"]
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'the database does not answer'; exit 1"]
+      interval: 5s
+      retries: 2
+
+volumes:
+  pgdata:
+  redisdata:
+  kafkadata:
+  natsdata:

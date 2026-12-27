@@ -83,7 +83,7 @@ services:
     switch: true       # stop its container meanwhile
 ```
 
-**No project at hand?** Clone this repository and try [`examples/event-platform`](examples/event-platform), the one in the pictures: `rihtim -C examples/event-platform up`. There are [more examples](examples).
+**No project at hand?** Clone this repository and try [`examples/playground`](examples/playground): a small shop whose databases, Kafka and NATS keep filling, made to try every part of Rıhtım on. `rihtim -C examples/playground up` starts it.
 
 ## Learn more
 

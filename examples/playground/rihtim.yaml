@@ -1,0 +1,81 @@
+# Rıhtım workspace of the compose project next to it (docker-compose.yml). Routes and container ports
+# come from its Traefik labels; here is what compose has no word for.
+project: playground
+compose:
+  files:
+    - docker-compose.yml
+
+switch:
+  # Seconds your process's port stays closed before its container starts again.
+  grace: 20
+
+services:
+  traefik:
+    group: gateway
+    description: The gateway on localhost:8180; dashboard on localhost:8190
+
+  postgres:
+    group: data
+    description: The shop, and log tables with millions of rows; shop / shop
+  redis:
+    group: data
+    description: Sessions, counters, rankings and a stream; password shop
+  kafka:
+    group: data
+    description: Orders, payments, page views; the group audit always lags
+  nats:
+    group: data
+    description: Two JetStream streams and a key-value bucket; shop / shop
+  mailpit:
+    group: data
+    description: The shop's e-mails, on localhost:8180/mail/
+
+  ui:
+    group: shop
+    description: The shop's page (Vue)
+    local_port: 5173
+    switch: true
+  catalog-service:
+    short: catalog
+    group: shop
+    description: Products and customers (Spring Boot, with Actuator)
+    local_port: 8081
+    switch: true
+  order-service:
+    short: order
+    group: shop
+    description: Orders (Spring Boot, without Actuator)
+    local_port: 8082
+    switch: true
+
+  init:
+    group: workers
+    description: Makes the topics and streams, then exits
+  traffic:
+    group: workers
+    description: The customers; orders through the gateway
+  payment:
+    group: workers
+    description: Kafka orders into payments
+  shipping:
+    group: workers
+    description: NATS payments into shipments and e-mails
+  analytics:
+    group: workers
+    description: Kafka page views into Redis and PostgreSQL
+  audit:
+    group: workers
+    description: Reads payments too slowly, its lag grows
+  log-writer:
+    group: workers
+    description: Fills the log tables
+  lab:
+    group: workers
+    description: Makes trouble on demand, drops old rows
+
+  crash-loop:
+    group: faults
+    description: Ends with an error every few seconds
+  unhealthy:
+    group: faults
+    description: Its health check always fails
