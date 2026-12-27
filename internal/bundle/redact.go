@@ -175,11 +175,8 @@ func givesAway(v, plain string) bool {
 	if _, err := strconv.Atoi(v); err == nil && len(v) < 6 {
 		return false
 	}
-	return !strings.Contains(plain, v) || noWord.MatchString(v) && len(v) >= 8
+	return !strings.Contains(plain, v)
 }
-
-// Letters and digits together: hidden also where it stands somewhere plain too, such as in a command.
-var noWord = regexp.MustCompile(`\pL.*\d|\d.*\pL`)
 
 func named(key string) bool { yes, _ := secretName(key); return yes }
 
