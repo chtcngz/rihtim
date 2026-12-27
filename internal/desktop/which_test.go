@@ -35,9 +35,58 @@ func TestKindOf(t *testing.T) {
 		{"macOS, Colima", "darwin", true, false, Connected{Host: "unix:///Users/a/.colima/docker.sock", FromEnv: true, Local: true, ID: "e", OS: "Ubuntu"}, "other"},
 		{"macOS, stopped", "darwin", true, false, Connected{Host: "unix:///var/run/docker.sock", Local: true}, "desktop"},
 	} {
-		if got := kindOf(c.os, c.app, c.dockerd, c.c); got != c.want {
+		if got := kindOf(c.os, c.app, c.dockerd, false, c.c); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// Rıhtım's own engine is set up. Docker Desktop, or an engine of the person's own, is never taken for it.
+func TestKindOfOwn(t *testing.T) {
+	usual, own := "npipe:////./pipe/docker_engine", "npipe:////./pipe/rihtim_engine"
+	for _, c := range []struct {
+		name string
+		app  bool
+		c    Connected
+		want string
+	}{
+		{"it answers", false, Connected{Host: usual, Local: true, ID: "a", OS: "Alpine Linux v3.25"}, "own"},
+		{"it does not", false, Connected{Host: usual, Local: true}, "own"},
+		{"Docker Desktop came later", true, Connected{Host: usual, Local: true, ID: "b", OS: osDesktop}, "desktop"},
+		{"the same, stopped", true, Connected{Host: usual, Local: true}, "desktop"},
+		{"by its own address, beside Docker Desktop", true, Connected{Host: own, FromEnv: true, Local: true}, "own"},
+		{"another at the usual address", false, Connected{Host: usual, Local: true, ID: "c", OS: "Ubuntu 24.04"}, "wsl"},
+		{"DOCKER_HOST in WSL", false, Connected{Host: "tcp://localhost:2375", FromEnv: true, Local: true}, "wsl"},
+	} {
+		if got := kindOf("windows", c.app, false, true, c.c); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestOwnEngine(t *testing.T) {
+	var did []string
+	up := true
+	o := newOwnEngine(&wslEngine{wsl: func(_ context.Context, in string, args ...string) (string, error) {
+		did = append(did, args[1])
+		return "{}", nil
+	}}, "v9")
+	o.stop = func(context.Context) error { up = false; did = append(did, "stop"); return nil }
+	o.start = func(_ context.Context, app string) error { up = true; did = append(did, "start "+app); return nil }
+	o.running = func(context.Context) bool { return up }
+	m := &Manager{Kind: "own", os: "windows", control: o, Paths: Paths{Daemon: wslDaemon, Backups: t.TempDir()}}
+	text := `{"debug":true}`
+	var out bytes.Buffer
+	if err := m.Apply(t.Context(), Change{Daemon: &text}, nil, &out); err != nil {
+		t.Fatal(err, out.String())
+	}
+	// Its daemon.json is kept and written while it is stopped, in its own distribution.
+	if got := strings.Join(did, ","); got != "stop,rihtim-engine,rihtim-engine,start v9" {
+		t.Error(got)
+	}
+	s, err := m.Read(t.Context(), nil)
+	if err != nil || s.Distro != "rihtim-engine" || !s.Running || s.Daemon != "{}" || !s.DaemonWritable {
+		t.Errorf("%+v %v", s, err)
 	}
 }
 

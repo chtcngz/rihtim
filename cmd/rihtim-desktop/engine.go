@@ -51,7 +51,7 @@ func localEngine() desktop.Connected {
 
 func connectedTo(cl *docker.Client) desktop.Connected {
 	return desktop.Connected{
-		Host: cl.EffectiveHost(), Local: cl.IsLocal(), FromEnv: strings.TrimSpace(os.Getenv("DOCKER_HOST")) != "",
+		Host: cl.EffectiveHost(), Local: cl.IsLocal(), FromEnv: strings.TrimSpace(os.Getenv("DOCKER_HOST")) != "", App: version,
 		Ask: func(ctx context.Context) (string, error) {
 			info, err := cl.InfoAPI(ctx)
 			return info.ID, err
@@ -119,7 +119,7 @@ func (a *App) daemon(info *docker.Info) ([]byte, bool) {
 	c := connectedTo(docker.DefaultManager().Client(docker.ContextLocal))
 	c.ID, c.OS = info.ID, info.OS
 	m := openEngine(c)
-	if m.Kind == "wsl" {
+	if m.Kind == "wsl" || m.Kind == "own" {
 		return a.wslDaemon.get(c.ID, func() ([]byte, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -164,7 +164,7 @@ func (a *App) CheckDockerSettings(c desktop.Change) error {
 // ApplyDockerSettings changes the settings as a task: Docker stops for it and starts again.
 func (a *App) ApplyDockerSettings(c desktop.Change) (string, error) {
 	return a.engine("Change Docker's settings", func(ctx context.Context, m *desktop.Manager, out *eventWriter) error {
-		if m.Kind == "wsl" && c.Daemon != nil {
+		if (m.Kind == "wsl" || m.Kind == "own") && c.Daemon != nil {
 			a.wslDaemon.put([]byte(*c.Daemon))
 		}
 		err := m.Apply(ctx, c, desktop.Distros(ctx), out)

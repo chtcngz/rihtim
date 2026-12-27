@@ -155,3 +155,22 @@ func TestWatcherForgetsLeftWorkspace(t *testing.T) {
 		t.Error("the open workspace is taken for one that was left")
 	}
 }
+
+// Without a docker command a compose project cannot be read: the window is told of both, so that it
+// offers to bring Docker and looks again by itself.
+func TestWorkspaceWithoutDocker(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
+	a, root := snapshotApp(t, "nodocker")
+	for name, text := range map[string]string{
+		"docker-compose.yml": "services:\n  web:\n    image: nginx\n",
+		"rihtim.yaml":        "project: nodocker\ncompose:\n  dir: " + filepath.ToSlash(root) + "\n  files: [docker-compose.yml]\nservices:\n  web: {route: /, port: 80}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info := a.Workspace(); info.Error == "" || info.DockerError == "" {
+		t.Errorf("error %q, of Docker %q", info.Error, info.DockerError)
+	}
+}

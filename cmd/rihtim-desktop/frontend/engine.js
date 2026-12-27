@@ -67,7 +67,7 @@ function enMark(c) {
 const enMatches = (c, q) => !q || [c.service, c.name, c.project, c.image, ...(c.networks || [])].some((x) => String(x || "").toLowerCase().includes(q));
 
 function enSidebarHTML(query) {
-  if (dk.error && !(dk.containers || []).length) return `<div class="note">${__("Docker does not answer: {0}", esc(dk.error))}</div>`;
+  if (dk.error && !(dk.containers || []).length) return `<div class="note">${typeof oeTells === "function" && oeTells() ? __("Docker does not answer") : __("Docker does not answer: {0}", esc(dk.error))}</div>`;
   if (!dk.containers) return servicesSkeleton();
   if (!dk.containers.length) return `<div class="note">${__("Containers show here as soon as there are any.")}</div>`;
   const groups = projectGroups(dk.containers.filter((c) => enMatches(c, query)));

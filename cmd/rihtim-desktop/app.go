@@ -48,6 +48,7 @@ type App struct {
 	perf    perfWork
 	// See daemon.
 	wslDaemon wslDaemon
+	own       ownSetup
 	ctx       context.Context
 
 	mu    sync.Mutex
@@ -99,6 +100,7 @@ func (a *App) startup(ctx context.Context) {
 	i18n.SetLang(startLanguage(a.settings.Language))
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
+	go a.keepOwnEngine(ctx)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
 	}
@@ -381,6 +383,12 @@ func (a *App) Workspace() WorkspaceInfo {
 	c, _, err := s.Load()
 	if err != nil {
 		info.Error = i18n.Error(err.Error())
+		// Without a docker command the project cannot be read: Docker is what is to be seen to.
+		if errors.Is(err, config.ErrNoDocker) {
+			if err := <-dockerErr; err != nil {
+				info.DockerError = i18n.Error(err.Error())
+			}
+		}
 		return info
 	}
 	info.Project = c.Project

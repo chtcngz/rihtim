@@ -1,0 +1,36 @@
+// Rıhtım's own Docker engine on a Windows without Docker: offered, set up, stopped, broken, brought back and removed, all from
+// the window. It installs and changes WSL, so it runs only with --own-engine, on GitHub's machine: never on a computer somebody
+// works on. The first test begins with no Docker; "own engine, at the end" takes it away again.
+import { spawnSync } from "node:child_process"; import { existsSync } from "node:fs"; import path from "node:path";
+const wsl = (...a) => { const r = spawnSync("wsl", a, { encoding: "utf8", windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } }); return ((r.stdout || "") + (r.stderr || "")).trim(); };
+const up = (S) => /^\d+\./.test(S.docker("version", "--format", "{{.Server.Version}}"));
+const dir = () => path.join(process.env.LOCALAPPDATA || "", "Rihtim", "engine");
+/** The shell this test runs in does not know of a docker command set up meanwhile. */
+const usePath = () => { const b = path.join(dir(), "bin"); if (existsSync(b) && !process.env.PATH.includes(b)) process.env.PATH += ";" + b; };
+const card = (S, what) => S.p.locator(`[data-oe="${what}"]:visible`).first();
+const settings = async (S) => { await S.nav("docker"); await S.rowTab('data-dk-tab="settings"'); await S.until("the engine's settings", () => S.p.evaluate(() => !!ds.data && document.querySelector("#ds-daemon") !== null), 40); await S.sleep(400); };
+const over = (S, what) => S.until(what, () => S.p.evaluate(() => !ds.task && !state.tasks.some((t) => t.running && t.service === "docker engine")), 300);
+const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: () => process.platform !== "win32" && "only on Windows", ...more });
+
+export default [
+  t("a computer without Docker is offered one, and it is set up", async (S) => {
+    S.must(!up(S), "there is a Docker already"); await S.nav("docker"); await S.rowTab('data-dk-tab="containers"'); await S.until("the offer", () => card(S, "offer").isVisible(), 30);
+    S.must(!existsSync(path.join(dir(), "setup.json")), "something was set up without being asked for"); await S.layout("own-offer"); await S.shot("own-offer");
+    await S.p.locator("[data-oe-setup]:visible").click(); await S.until("the steps", () => S.p.locator("[data-oe-step]:visible").count(), 10); await S.until("a download", () => S.p.locator('[data-oe-step="download"].doing .meter').isVisible(), 90); await S.layout("own-setup"); await S.shot("own-setup");
+    const a = Date.now(); await S.until("it is set up", async () => { const why = await S.p.locator("[data-oe-why]:visible").count(); if (why) throw Error(await S.txt("[data-oe=setup]")); return S.p.evaluate(() => OE.data?.installed && !OE.data.busy); }, 500);
+    usePath(); S.must(up(S), "the docker command does not find it: " + S.docker("version")); await S.until("the screen shows its containers", async () => !await S.p.locator("[data-oe]:visible").count(), 40); S.same(await S.p.evaluate(() => $("#banner").dataset.kind || ""), "", "the banner:"); await S.shot("own-runs"); return `set up in ${Math.round((Date.now() - a) / 1000)} s after the first bytes`; }, { limit: 620 }),
+  t("Stop and Start are the engine's own, and its state is told in one sentence", async (S) => {
+    await settings(S); S.same(await S.p.evaluate(() => ds.data.kind), "own", "it is taken for"); S.must(await card(S, "settings").isVisible(), "its card in the settings"); await S.layout("own-settings");
+    await S.p.locator('[data-ds-engine="stop"]:visible').click(); await S.p.locator("[data-cf=yes]:visible").click(); await over(S, "it stops"); S.must(!up(S), "it still answers"); S.must(!wsl("--list", "--running", "--quiet").includes("rihtim-engine"), "its Linux still runs");
+    await S.rowTab('data-dk-tab="overview"'); await S.until("it is told", () => card(S, "stopped").isVisible(), 20); await S.layout("own-stopped"); await S.shot("own-stopped"); await card(S, "stopped").locator("[data-oe-start]").click(); await over(S, "it starts"); S.must(up(S), "it does not answer"); await S.until("the overview is back", async () => !await S.p.locator("[data-oe]:visible").count(), 40); }),
+  t("a daemon.json Docker does not accept is named as the reason, and correcting it brings it back", async (S) => {
+    await settings(S); const text = () => S.p.locator("#ds-daemon"), was = await text().inputValue(), good = JSON.stringify({ ...JSON.parse(was || "{}"), "registry-mirrors": ["https://mirror.gcr.io"] }, null, 2);
+    const save = async (v) => { await text().fill(v); await S.p.locator("[data-ds-apply]:visible").first().click(); await S.sleep(800); const go = S.p.locator('[data-ds-ask="go"]'); if (await go.count()) await go.click(); await over(S, "the change is made"); };
+    await save(JSON.stringify({ "no-such-setting": true })); await S.rowTab('data-dk-tab="overview"'); await S.until("why", () => S.p.locator('[data-oe-why="config"]:visible').count(), 60); await S.p.locator(".oe-said summary").click(); S.must(/no-such-setting/.test(await S.txt("[data-oe=failed]")), "what it said: " + await S.txt("[data-oe=failed]")); await S.layout("own-why"); await S.shot("own-why");
+    await settings(S); await save(good); if (!up(S)) { await S.p.locator('[data-ds-engine="start"]:visible').click(); await over(S, "it starts"); } S.must(up(S), "it does not come back"); S.must(/mirror\.gcr\.io/.test(S.docker("info")), "the corrected one is not the one it reads"); }),
+  t("WSL is shut down by something else: it comes back by itself, and what happened is kept", async (S) => {
+    wsl("--shutdown"); await S.sleep(1500); await S.until("it is back", () => up(S), 90); await settings(S); await S.until("what happened", async () => /WSL was shut down by another program/.test(await S.txt("[data-oe=settings]")), 20); await S.shot("own-events"); }),
+  t("at the end: it is removed only after the question, and the offer is back", async (S) => {
+    await settings(S); await S.p.locator("[data-oe-remove]:visible").click(); S.must(/Every image, container and volume in it is deleted/.test(await S.txt(".modal-back:visible")), "what goes is not told"); await S.shot("own-remove"); await S.p.locator("[data-cf=no]:visible").click(); await S.sleep(800); S.must(up(S), "it went after Cancel");
+    await S.p.locator("[data-oe-remove]:visible").click(); await S.p.locator("[data-cf=yes]:visible").click(); await S.until("it is gone", () => !existsSync(dir()) && !wsl("--list", "--quiet").includes("rihtim-engine"), 90); await S.rowTab('data-dk-tab="overview"'); await S.until("the offer", () => card(S, "offer").isVisible(), 40); }),
+];

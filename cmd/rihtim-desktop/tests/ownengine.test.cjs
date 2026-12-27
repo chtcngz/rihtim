@@ -1,0 +1,145 @@
+// Run with node --test cmd/rihtim-desktop/tests/ownengine.test.cjs
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const vm = require("node:vm");
+
+const code = readFileSync(require.resolve("../frontend/ownengine.js"), "utf8");
+const settle = () => new Promise((r) => setImmediate(r));
+
+/** The file alone, with what it uses of the others. */
+function page(data) {
+  const asked = [], listeners = {}, painted = [];
+  const c = vm.createContext({
+    __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
+    bytes: (n) => n + " B", meter: (a, b) => `<i class="meter">${a}/${b}</i>`, loadingNote: (t) => t, IC: { play: "" }, $: () => null,
+    state: { view: "docker" }, dk: { tab: "overview" }, ds: { task: "" }, dsIsRemote: () => !!c.remote, dsRun: async (title, start) => { asked.push(title); await start(); },
+    paintDocker: () => painted.push(1), paintSettings() {}, setBanner() {}, toast: (...a) => asked.push(["toast", ...a]), dkLoadInfo: async () => {}, askConfirm: async () => c.yes,
+    setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
+    document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
+    window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
+    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngine: async () => { asked.push("setup"); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+  });
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, OE_WHY, OE_STEPS });", c);
+  Object.assign(c, { data, asked, listeners, painted });
+  return c;
+}
+const base = { installed: false, offer: false, begun: false, busy: false, status: {}, events: [], version: "29.10.2" };
+const click = (c, key) => c.listeners.click({ target: { closest: () => ({ dataset: { [key]: "" } }) } });
+
+test("a computer with Docker Desktop, or an environment elsewhere, sees nothing of it", async () => {
+  const c = page(base);
+  await c.oeLoad();
+  assert.equal(c.oeHTML("no answer"), "");
+  assert.equal(c.oeTells(), false);
+  const far = page({ ...base, offer: true });
+  far.remote = true;
+  await far.oeLoad();
+  assert.equal(far.oeHTML("no answer"), "");
+});
+
+test("without Docker it is offered; nothing is set up until it is asked for", async () => {
+  const c = page({ ...base, offer: true });
+  await c.oeLoad();
+  assert.equal(c.oeHTML(""), "", "Docker answers");
+  assert.match(c.oeHTML("no answer"), /data-oe="offer".*There is no Docker on this computer/s);
+  assert.equal(c.oeTells(), true);
+  assert.deepEqual(c.asked, []);
+  await click(c, "oeSetup");
+  assert.deepEqual(c.asked, ["setup"]);
+  c.data = { ...c.data, begun: true };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /Go on with the setup/);
+});
+
+test("the setup shows each step, how much came, and why it stopped", async () => {
+  const c = page({ ...base, offer: true });
+  await c.oeLoad();
+  const steps = Object.keys(c.OE_STEPS).map((id, i) => ({ id, state: i < 2 ? "done" : i === 2 ? "doing" : "todo", done: 5, total: 9 }));
+  c.listeners["engine:setup"]({ steps });
+  const html = c.oeHTML("no answer");
+  assert.match(html, /data-oe="setup"/);
+  assert.equal((html.match(/oe-step done/g) || []).length, 2);
+  assert.match(html, /5\/9.*5 B \/ 9 B/s);
+  assert.match(html, /You can go on working/);
+  steps[2].state = "failed";
+  c.listeners["engine:setup"]({ steps, problem: { code: "restart", text: "<b>words</b>" } });
+  const stopped = c.oeHTML("no answer");
+  assert.match(stopped, /data-oe-why="restart".*Restart the computer and open Rıhtım again/s);
+  assert.match(stopped, /Try again/);
+  assert.match(stopped, /&lt;b>words/);
+});
+
+test("one that is set up says why it does not run, with a way out", async () => {
+  const at = "2026-12-27T10:00:00Z";
+  const c = page({ ...base, installed: true, status: { state: "failed", problem: { code: "disk", text: "no space left on device", rows: ["a", "b"] } }, events: [{ at, kind: "crashed", code: "disk", text: "x" }, { at, kind: "started" }] });
+  await c.oeLoad();
+  let html = c.oeHTML("no answer");
+  assert.match(html, /The disk is full\..*data-oe-start.*no space left on device\na\nb.*What happened.*Docker ended and was started again · .*The disk is full/s);
+  c.data = { ...c.data, status: { state: "failed", problem: { code: "config", text: "x" } } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("e"), /data-dk-tab="settings"/);
+  c.data = { ...c.data, status: { state: "failed", problem: { code: "something-new", text: "x" } } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("e"), /Docker stopped unexpectedly/);
+  c.data = { ...c.data, status: { state: "stopped" } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("e"), /data-oe="stopped"/);
+  await click(c, "oeStart");
+  assert.deepEqual(c.asked, ["Start Docker", "start"]);
+  c.data = { ...c.data, status: { state: "starting", problem: { code: "wsl-stopped", text: "x" } } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("e"), /being brought back.*WSL was shut down/s);
+});
+
+test("while Docker is away it is asked again, not all the time", async () => {
+  const c = page({ ...base, offer: true });
+  await c.oeLoad();
+  c.oeHTML("e");
+  const first = c.timer;
+  assert.ok(first.ms > 1000, String(first.ms));
+  c.oeHTML("e");
+  assert.equal(c.timer, first, "one at a time");
+});
+
+test("every reason of the engine has its sentence", () => {
+  const c = page(base), go = ["diagnose.go", "install.go"].map((f) => readFileSync(require.resolve(`../../../internal/ownengine/${f}`), "utf8")).join("\n");
+  const codes = [...go.matchAll(/^\t[A-Z]\w+ +(?:= )?= "([a-z-]+)"/gm)].map((m) => m[1]).filter((x) => !(x in c.OE_STEPS) || x === "wsl");
+  assert.ok(codes.length > 12, codes.join());
+  for (const code of codes) assert.ok(c.OE_WHY[code], code);
+});
+
+test("it is removed only after the question", async () => {
+  const c = page({ ...base, installed: true, status: { state: "running" } });
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-remove/);
+  c.yes = false;
+  await click(c, "oeRemove");
+  await settle();
+  assert.deepEqual(c.asked, []);
+  c.yes = true;
+  await click(c, "oeRemove");
+  await settle();
+  assert.deepEqual(c.asked, ["remove"]);
+});
+
+test("the card in the settings is read again when it is old, and drawn again only for something new", async () => {
+  const c = page({ ...base, installed: true, events: [] });
+  let drawn = 0;
+  c.dk.tab = "settings"; c.paintSettings = () => { drawn++; };
+  c.$ = (s) => (s === "#dk-inner" ? { contains: () => false } : null);
+  await c.oeLoad();
+  assert.equal(drawn, 1);
+  c.timer = null;
+  c.oeSettingsHTML();
+  assert.equal(c.timer, null, "it has just been read");
+  c.OE.at = 0;
+  c.oeSettingsHTML();
+  assert.ok(c.timer, "it is old");
+  c.data = { ...c.data };
+  await c.oeLoad();
+  assert.equal(drawn, 1, "nothing new: what is being typed there stays");
+  c.data = { ...c.data, events: [{ at: "2026-12-27T10:00:00Z", kind: "lost", code: "wsl-stopped" }] };
+  await c.oeLoad();
+  assert.equal(drawn, 2);
+});

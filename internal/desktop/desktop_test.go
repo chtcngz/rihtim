@@ -297,7 +297,7 @@ func TestEditWSL(t *testing.T) {
 }
 
 func TestParseDistros(t *testing.T) {
-	list := "  NAME              STATE           VERSION\r\n* docker-desktop    Running         2\r\n  Ubuntu-24.04      Running         2\r\n  Old               Stopped         1\r\n  Arch              Stopped         2\r\n"
+	list := "  NAME              STATE           VERSION\r\n* docker-desktop    Running         2\r\n  Ubuntu-24.04      Running         2\r\n  Old               Stopped         1\r\n  Arch              Stopped         2\r\n  rihtim-engine     Running         2\r\n"
 	got := parseDistros(list, "docker-desktop\r\nUbuntu-24.04\r\n")
 	want := []Distro{{Name: "Ubuntu-24.04", Running: true}, {Name: "Arch"}}
 	if !reflect.DeepEqual(got, want) {

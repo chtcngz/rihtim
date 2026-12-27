@@ -408,6 +408,8 @@ function computerHTML() {
 
 function down() {
   const e = dk.error || dk.infoError;
+  const own = typeof oeHTML === "function" ? oeHTML(e) : "";
+  if (own) return own;
   return e ? `<div class="note error">${__("Docker does not answer: {0}", esc(e))}</div>` : "";
 }
 
@@ -416,6 +418,8 @@ function down() {
 // The alarm strip (alarmStripHTML) and Quick Links (quickLinksHTML) are in dkoverview.js.
 
 function overviewHTML() {
+  const off = down();
+  if (off.includes("data-oe=")) return off; // no Docker: no empty tiles below it
   const info = dk.info;
   const stats = Object.values(dk.stats);
   const cpus = info ? info.cpus : 0;
@@ -556,7 +560,7 @@ function overviewHTML() {
           </span>`}</td></tr>`;
       }).join("")}</tbody></table>` : `<div class="note">${dk.containers ? (dk.busiestStack ? __("No running container in this stack.") : __("No container is running.")) : __("Measuring…")}</div>`}</div>`;
 
-  return `${down()}${dockerNotesHTML()}${alarmStripHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
+  return `${off}${dockerNotesHTML()}${alarmStripHTML()}${tiles}${quickLinksHTML()}<div class="dk-grid">${disk}${engine}</div>${busiest}`;
 }
 
 // --- containers --------------------------------------------------------------------------------------

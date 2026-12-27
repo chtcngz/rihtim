@@ -45,7 +45,7 @@ type control interface {
 
 type Manager struct {
 	// What runs the engine Rıhtım is connected to: desktop | engine (this Linux system's own) | wsl (one
-	// in a WSL distribution) | other (something Rıhtım cannot stop or start) | none
+	// in a WSL distribution) | own (Rıhtım's own, internal/ownengine) | other (something Rıhtım cannot stop or start) | none
 	Kind  string
 	Paths Paths
 	// The computer's, to check what WSL is given; 0 when not known.
@@ -104,7 +104,7 @@ type Change struct {
 
 func (m *Manager) Read(ctx context.Context, distros []Distro) (Settings, error) {
 	s := Settings{Kind: m.Kind, Host: m.host, Running: m.control.Running(), Paths: m.Paths, Threads: m.Threads, MemoryMB: m.MemoryMB}
-	if w, ok := m.control.(*wslEngine); ok {
+	if w := m.inWSL(); w != nil {
 		distro, err := w.find(ctx)
 		if err != nil {
 			s.DistroError = err.Error()
@@ -125,7 +125,7 @@ func (m *Manager) Read(ctx context.Context, distros []Distro) (Settings, error) 
 		s.DaemonWritable = writable(m.Paths.Daemon)
 	}
 	if m.Kind != "desktop" {
-		if m.Paths.WSL != "" && m.Kind == "wsl" {
+		if m.Paths.WSL != "" && (m.Kind == "wsl" || m.Kind == "own") {
 			s.WSLEngine = true
 			for _, d := range distros {
 				d.On = d.Name == s.Distro

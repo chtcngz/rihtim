@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Vet
-        run: go vet ./cmd/relay ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
+        run: go vet ./cmd/relay ./cmd/engine-agent ./internal/... ./cmd/rihtim ./cmd/rihtim-desktop ./tools/...
 
       # The live Traefik Studio tests skip themselves when an image is missing, and a gate that skips
       # them looks as green as one that ran them: without the images this step fails.

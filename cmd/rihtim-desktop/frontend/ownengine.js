@@ -1,0 +1,201 @@
+// Rıhtım's own Docker engine (ownengine.go): where Docker does not answer, a computer without any is
+// offered to have one set up, with every step shown; and one that is set up tells why it does not run,
+// in one sentence with a way out. A computer with Docker Desktop sees none of this.
+// Uses app.js's, docker.js's and settings.js's helpers.
+"use strict";
+
+const OE = {
+  data: null,   // OwnEngine()
+  setup: null,  // the setup's steps, as they come
+  at: 0,        // when it was asked for last
+  timer: 0,
+  open: false,  // "what it said" is unfolded
+};
+const OE_EVERY = 3000;
+
+const OE_STEPS = {
+  computer: [__("Look at this computer"), __("Windows' version, the processor and free disk space")],
+  wsl: [__("Windows' Linux part (WSL)"), __("Windows asks for administrator permission only if it is missing or old")],
+  download: [__("Download Docker"), __("Docker's own files, each checked to be the right one")],
+  distro: [__("Make its place"), __("A small Linux of its own, apart from your other ones")],
+  command: [__("The docker command"), __("With Compose and Buildx, for your terminals and IDEs")],
+  engine: [__("Start it"), __("From now on it starts with Windows")],
+  try: [__("Try it"), __("A container, a folder of Windows and a port")],
+};
+
+// Why it does not run, and the way out: [what happened, what to do, the button].
+const OE_WHY = {
+  virtualization: [__("Virtualization is turned off on this computer."), __("It is turned on in the computer's BIOS/UEFI settings, where it is called Intel VT-x, AMD-V or SVM. On a company computer, ask your IT department."), "again"],
+  wsl: [__("Windows' Linux part (WSL) is missing or damaged."), __("Setting up again repairs it. Your images and containers stay."), "setup"],
+  restart: [__("Windows has to be restarted to finish installing WSL."), __("Restart the computer and open Rıhtım again: it goes on from here."), "again"],
+  "wsl-stopped": [__("WSL was shut down by another program or by Windows."), __("Nothing was lost. The containers that start by themselves come back with it."), "start"],
+  distro: [__("The Linux Docker ran in is no longer on this computer."), __("It was removed outside Rıhtım, with the images, containers and volumes in it. Set it up again to go on with an empty one."), "setup"],
+  disk: [__("The disk is full."), __("Make room on the disk, then start it again."), "start"],
+  config: [__("Docker does not accept its daemon.json."), __("Correct it in Settings; the file as it was before the last change is in the backups."), "settings"],
+  memory: [__("There was not enough memory."), __("Close some programs, or give WSL more memory in Settings."), "start"],
+  network: [__("The internet could not be reached."), __("Check the connection. Behind a company's proxy or VPN, the addresses below have to be allowed."), "again"],
+  windows: [__("This Windows is too old."), __("Docker needs Windows 10 21H2 or Windows 11. Update Windows and try again."), "again"],
+  arch: [__("This computer has an ARM processor."), __("Rıhtım's own engine does not run on it yet. Docker Desktop does, and Rıhtım works with it."), ""],
+  declined: [__("Windows was not given permission."), __("WSL can only be installed with administrator permission. Try again and answer Yes, or ask whoever manages the computer."), "again"],
+  port: [__("Docker runs, but a container's port does not open on Windows."), __("A firewall or security program may be holding it back."), "again"],
+  folder: [__("Docker runs, but a container does not see this computer's folders."), __("A security program may be holding it back."), "again"],
+  crash: [__("Docker stopped unexpectedly."), __("What it said last is below."), "start"],
+};
+const OE_EVENTS = {
+  started: __("Started"), stopped: __("Stopped by you"), crashed: __("Docker ended and was started again"),
+  lost: __("The connection to it was lost"), failed: __("It did not start"),
+};
+
+const oeWhy = (p) => OE_WHY[p && p.code] || OE_WHY.crash;
+const oeBusy = () => !!(OE.data && OE.data.busy) || !!OE.asked;
+
+/** Whether the Docker screen tells of Docker's absence itself. */
+const oeTells = () => !!OE.data && (OE.data.offer || OE.data.installed || oeBusy()) && !dsIsRemote();
+
+/** What the banner says of a Docker that does not answer: a sentence and the way to that screen, which says the rest. */
+function oeBannerHTML() {
+  if (!OE.data) { oeWant(); return null; }
+  if (!oeTells()) return null;
+  if (state.view === "docker") return "";
+  const text = oeBusy() ? __("Docker is being set up") : OE.data.installed ? __("Docker does not run") : __("There is no Docker on this computer");
+  return `${text} <button class="link" data-view="docker">${__("Docker screen")}</button>`;
+}
+
+async function oeLoad() {
+  OE.at = Date.now();
+  const before = JSON.stringify(OE.data);
+  try {
+    OE.data = await api().OwnEngine();
+    if (OE.data.setup) OE.setup = OE.data.setup;
+    else if (!OE.data.busy) OE.setup = null;
+  } catch (e) { return; }
+  const banner = $("#banner");
+  if (oeTells() && banner?.dataset.kind === "docker") setBanner(banner.innerText, "docker");
+  oePaint(JSON.stringify(OE.data) !== before);
+}
+
+// changed false: nothing is new, and what is being filled in on the settings is left alone.
+function oePaint(changed = true) {
+  paintDocker();
+  const inner = $("#dk-inner");
+  if (changed && state.view === "docker" && dk.tab === "settings" && inner && !inner.contains(document.activeElement)) paintSettings();
+}
+
+// Asked again for as long as something shows it.
+function oeWant() {
+  if (OE.timer) return;
+  OE.timer = setTimeout(() => { OE.timer = 0; oeLoad(); }, Math.max(0, OE.at + OE_EVERY - Date.now()));
+}
+
+/** What takes the place of "Docker does not answer: …"; "" where Rıhtım's own engine has no part in it. */
+function oeHTML(error) {
+  if (dsIsRemote()) return "";
+  if (!error && !oeBusy()) return "";
+  oeWant();
+  const d = OE.data;
+  if (!d) return "";
+  if (oeBusy() || (OE.setup && OE.setup.problem)) return oeSetupHTML(d);
+  if (d.installed) return oeDownHTML(d);
+  return d.offer ? oeOfferHTML(d) : "";
+}
+
+function oeOfferHTML(d) {
+  return `<div class="card oe" data-oe="offer"><h2>${d.begun ? __("Docker's setup was not finished") : __("There is no Docker on this computer")}</h2>
+    <p>${d.begun ? __("Rıhtım goes on from where it was.") : __("Rıhtım can set it up for you: Docker's own engine, in a small Linux that Rıhtım starts, watches and keeps running. Docker Desktop is not needed.")}</p>
+    <ul class="oe-facts"><li>${__("About 250 MB is downloaded; it takes a few minutes.")}</li>
+      <li>${__("Windows may ask for administrator permission once, and may need a restart.")}</li>
+      <li>${__("If WSL has to be updated, your other Linux distributions close for a moment.")}</li></ul>
+    <div class="row"><button class="btn primary" data-oe-setup>${d.begun ? __("Go on with the setup") : __("Set up Docker")}</button></div>
+    <p class="small dim">${__("If you use Docker Desktop, or a Docker Engine of your own in WSL, start that instead: Rıhtım finds it by itself.")}</p></div>`;
+}
+
+function oeStepHTML(s) {
+  const [name, what] = OE_STEPS[s.id] || [s.id, ""];
+  const mark = { done: "✓", failed: "✕", doing: `<span class="spinner"></span>`, todo: "" }[s.state] || "";
+  const size = s.id === "download" && s.state === "doing" && s.total
+    ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : "";
+  return `<li class="oe-step ${esc(s.state)}" data-oe-step="${esc(s.id)}"><span class="oe-mark" aria-hidden="true">${mark}</span>
+    <div><b>${name}</b><div class="small dim">${what}</div>${size}</div></li>`;
+}
+
+function oeSetupHTML(d) {
+  const setup = OE.setup || { steps: Object.keys(OE_STEPS).map((id) => ({ id, state: "todo" })) };
+  const p = !oeBusy() && setup.problem;
+  return `<div class="card oe" data-oe="setup"><h2>${p ? __("Docker's setup stopped") : __("Docker is being set up")}</h2>
+    <ol class="oe-steps">${(setup.steps || []).map(oeStepHTML).join("")}</ol>
+    ${p ? oeProblemHTML(p, true) : `<p class="small dim">${__("You can go on working in Rıhtım meanwhile. Closing it cuts the setup short; it goes on from there next time.")} <button class="link small" data-view="activity">${__("Activity")}</button></p>`}</div>`;
+}
+
+// A problem's sentence, its way out and, folded, what was said word for word.
+function oeProblemHTML(p, setup) {
+  const [what, how, act] = oeWhy(p);
+  const button = !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
+    : setup || act === "setup" ? `<button class="btn primary" data-oe-setup>${setup ? __("Try again") : __("Set up again")}</button>`
+      : `<button class="btn primary" data-oe-start>${__("Start it again")}</button>`;
+  const said = [p.text, ...(p.rows || [])].filter(Boolean).join("\n");
+  return `<div class="oe-why" data-oe-why="${esc(p.code)}"><b>${what}</b> ${how}</div>
+    ${button ? `<div class="row">${button}</div>` : ""}
+    ${said ? `<details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc(said)}</pre></details>` : ""}`;
+}
+
+function oeDownHTML(d) {
+  const s = d.status || {};
+  if (ds.task) return `<div class="card oe" data-oe="busy"><h2>${esc(__(ds.task))}…</h2><p>${loadingNote(__("Rıhtım's Docker engine is being asked."))}</p></div>`;
+  if (s.state === "running" || s.state === "starting") {
+    return `<div class="card oe" data-oe="starting"><h2>${__("Docker is starting")}</h2>${s.problem ? `<p>${__("It went away and is being brought back.")} ${oeWhy(s.problem)[0]}</p>` : `<p>${__("This takes a few seconds.")}</p>`}</div>`;
+  }
+  if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>`;
+  return `<div class="card oe" data-oe="stopped"><h2>${__("Docker is stopped")}</h2>
+    <p>${__("Your containers, images and volumes are kept.")}</p>
+    <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Start")}</button></div>${oeEventsHTML(d)}</div>`;
+}
+
+function oeEventsHTML(d) {
+  const list = (d.events || []).slice(0, 8);
+  if (!list.length) return "";
+  return `<div class="oe-events"><h3>${__("What happened")}</h3><table class="grid">${list.map((e) => `<tr><td class="dim nowrap">${esc(new Date(e.at).toLocaleString())}</td>
+    <td>${OE_EVENTS[e.kind] || esc(e.kind)}${e.code ? ` · <span title="${esc(e.text || "")}">${oeWhy(e)[0]}</span>` : ""}</td></tr>`).join("")}</table></div>`;
+}
+
+// Its card in the settings, where it is the engine Rıhtım uses.
+function oeSettingsHTML() {
+  if (!OE.data) { oeWant(); return ""; }
+  if (Date.now() - OE.at > 2 * OE_EVERY) oeWant(); // what happened since it was read
+  return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
+    <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
+    ${oeEventsHTML(OE.data)}
+    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>`;
+}
+
+async function oeSetUp() {
+  if (oeBusy()) return;
+  OE.asked = true;
+  OE.setup = null;
+  oePaint();
+  try { await api().SetUpOwnEngine(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
+  OE.asked = false;
+  return oeLoad();
+}
+
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove]");
+  if (!el || el.disabled) return;
+  if (el.dataset.oeSetup !== undefined) return oeSetUp();
+  if (el.dataset.oeStart !== undefined) return dsRun("Start Docker", () => api().DockerEngine("start", false)).then(oePaint);
+  if (!(await askConfirm(__("Remove Rıhtım's Docker engine?"), __("Every image, container and volume in it is deleted, with the data in them. This cannot be undone.\n\nWSL and your other Linux distributions stay."), { ok: __("Remove"), danger: true }))) return;
+  try { await api().RemoveOwnEngine(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
+});
+
+document.addEventListener("toggle", (ev) => { if (ev.target.classList?.contains("oe-said")) OE.open = ev.target.open; }, true);
+
+if (window.runtime) {
+  window.runtime.EventsOn("engine:setup", (s) => {
+    OE.setup = s;
+    if (OE.data) OE.data.busy = !s.problem;
+    oePaint();
+  });
+  window.runtime.EventsOn("task:done", (t) => {
+    if (!["Set up Docker", "Remove Rıhtım's Docker engine", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
+    oeLoad().then(() => { if (typeof dsLoad === "function" && dk.tab === "settings") dsLoad(); dkLoadInfo().then(oePaint); });
+  });
+}

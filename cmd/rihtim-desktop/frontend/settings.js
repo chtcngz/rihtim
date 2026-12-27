@@ -27,7 +27,7 @@ const DS_WSL = [
 
 const dsRunning = () => (dk.containers || []).filter((c) => c.state === "running").length;
 const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.type && CTX.active.type !== "local";
-const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
+const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "own" ? __("Rıhtım's Docker engine") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
 
 // Rıhtım stops and starts Docker Desktop and the engines of this computer, not one something else runs.
 const dsControls = (d) => !!d && d.kind !== "none" && d.kind !== "other" && !d.distroError;
@@ -226,8 +226,9 @@ function settingsHTML() {
   const rot = dk.logRotation;
   const rotTag = rot ? (rot.configured ? `<span class="tag on">${__("log rotation ok")}</span>` : `<span class="tag warnt">${__("log rotation missing")}</span>`) : "";
 
-  return `${dockerNotesHTML()}${ds.slow && d.kind === "desktop" ? `<div class="note warn small" data-ds-slow style="margin-bottom:10px">${__("Docker Desktop does not answer yet. If its own window shows an error, press <b>Quit</b> there, cancel this task on Activity and start it again. <b>Reset to factory defaults</b> there deletes every image, container and volume.")}</div>` : ""}${ds.error ? `<div class="note error">${esc(ds.error)}</div>` : ""}
-    ${d.distroError ? `<div class="note error">${esc(d.distroError)}</div>` : ""}
+  const own = typeof oeHTML === "function" ? oeHTML(dk.error || dk.infoError) : "";
+  return `${own}${dockerNotesHTML()}${ds.slow && d.kind === "desktop" ? `<div class="note warn small" data-ds-slow style="margin-bottom:10px">${__("Docker Desktop does not answer yet. If its own window shows an error, press <b>Quit</b> there, cancel this task on Activity and start it again. <b>Reset to factory defaults</b> there deletes every image, container and volume.")}</div>` : ""}${ds.error ? `<div class="note error">${esc(ds.error)}</div>` : ""}
+    ${d.distroError && !own ? `<div class="note error">${esc(d.distroError)}</div>` : ""}
     ${ds.failed ? `<div class="note error">${esc(ds.failed)}</div>` : ""}
     ${d.paths && d.paths.daemon ? `<div class="card"><h2>${__("Docker Engine <span class=\"hint\">daemon.json · log rotation, registry mirrors, DNS, address pools</span> {0}", rotTag)}</h2>
       ${rot && !rot.configured ? `<div class="note warn small" style="margin-bottom:10px;display:flex;align-items:center;gap:10px">
@@ -239,6 +240,7 @@ function settingsHTML() {
       <div class="small dim ds-help"><span class="mono">${d.distro ? `${esc(d.distro)}: ` : ""}${esc(d.paths.daemon)}</span>${d.daemonWritable ? __(" · validated JSON; previous file is backed up before applying") : __(" · administrator permission required; edit with sudo and restart Docker")}${d.paths.backups ? ` · <button class="link small" data-reveal="${esc(d.paths.backups)}">${__("backups")}</button>` : ""}</div></div>` : ""}
     ${d.wsl ? dsWSLHTML(d) : ""}
     ${dsStorageHTML(d)}
+    ${d.kind === "own" && typeof oeSettingsHTML === "function" ? oeSettingsHTML() : ""}
     ${domainsHTML()}
     ${rg}
     ${gr}`;

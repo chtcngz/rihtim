@@ -349,6 +349,8 @@ var tr = map[string]string{
 	"Update the built services":                              "Derlenen servisleri güncelle",
 	"Apply the gateway's configuration":                      "Ağ geçidinin yapılandırmasını uygula",
 	"Change Docker's settings":                               "Docker ayarlarını değiştir",
+	"Set up Docker":                                          "Docker'ı kur",
+	"Remove Rıhtım's Docker engine":                          "Rıhtım'ın Docker motorunu kaldır",
 	"Start Docker":                                           "Docker'ı başlat",
 	"Stop Docker":                                            "Docker'ı durdur",
 	"Restart Docker":                                         "Docker'ı yeniden başlat",

@@ -1,0 +1,178 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"github.com/chtcngz/rihtim/internal/desktop"
+	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/ownengine"
+	"github.com/chtcngz/rihtim/internal/run"
+)
+
+// Rıhtım's own Docker engine, for computers without Docker: its setup, and why it does not run. A
+// computer that has Docker Desktop is never offered it.
+
+const (
+	setUpTask  = "Set up Docker"
+	removeTask = "Remove Rıhtım's Docker engine"
+)
+
+// OwnEngine is what the window knows of it.
+type OwnEngine struct {
+	// It is set up on this computer.
+	Installed bool `json:"installed"`
+	// This computer has no Docker that Rıhtım knows of: setting one up is offered.
+	Offer bool `json:"offer"`
+	// A setup was begun before, and not finished.
+	Begun bool `json:"begun"`
+	// The setup that runs, or the last one of this window.
+	Setup *ownengine.Setup `json:"setup,omitempty"`
+	Busy  bool             `json:"busy"`
+
+	Status  ownengine.Status  `json:"status"`
+	Events  []ownengine.Event `json:"events"`
+	Version string            `json:"version"` // Docker's
+}
+
+type ownSetup struct {
+	mu   sync.Mutex
+	last *ownengine.Setup
+	busy bool
+}
+
+// What is asked of the computer; replaced in tests.
+var ownSystem = struct {
+	windows                   bool
+	installed, begun, desktop func() bool
+	status                    func(context.Context) ownengine.Status
+	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
+	remove                    func(context.Context) error
+}{
+	goruntime.GOOS == "windows", ownengine.Installed, ownengine.Begun, desktop.Installed, ownengine.Now, installOwnEngine, ownengine.Remove,
+}
+
+// OwnEngine tells of it. It asks no engine and starts nothing: the window asks while Docker is away.
+func (a *App) OwnEngine() OwnEngine {
+	ctx, cancel := a.withTimeout(5 * time.Second)
+	defer cancel()
+	a.own.mu.Lock()
+	o := OwnEngine{Setup: a.own.last, Busy: a.own.busy, Version: ownengine.DockerVersion, Events: []ownengine.Event{}}
+	a.own.mu.Unlock()
+	if !ownSystem.windows {
+		return o
+	}
+	if o.Installed = ownSystem.installed(); o.Installed {
+		o.Status, o.Events = ownSystem.status(ctx), ownengine.History(20)
+		o.Status.Problem = inWords(o.Status.Problem)
+		for i := range o.Events {
+			o.Events[i].Problem = inWords(o.Events[i].Problem)
+		}
+		return o
+	}
+	o.Begun = ownSystem.begun()
+	local := docker.DefaultManager().Client(docker.ContextLocal)
+	// An address the person gave is of an engine of their own.
+	o.Offer = strings.TrimSpace(os.Getenv("DOCKER_HOST")) == "" && !ownSystem.desktop() && !answers(ctx, local)
+	return o
+}
+
+// inWords gives p in the window's language, as far as the words are Rıhtım's.
+func inWords(p *ownengine.Problem) *ownengine.Problem {
+	if p == nil {
+		return nil
+	}
+	return &ownengine.Problem{Code: p.Code, Text: i18n.Error(p.Text), Rows: p.Rows}
+}
+
+func answers(ctx context.Context, cl *docker.Client) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := cl.InfoAPI(ctx)
+	return err == nil
+}
+
+// SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task.
+func (a *App) SetUpOwnEngine() (string, error) {
+	if !ownSystem.windows {
+		return "", errors.New("Rıhtım's own engine is for Windows")
+	}
+	if ownSystem.desktop() {
+		return "", errors.New("Docker Desktop is on this computer: Rıhtım works with it")
+	}
+	return a.startTask(setUpTask, engineTask, true, func(ctx context.Context, out *eventWriter) error {
+		show := func(s ownengine.Setup) {
+			s.Problem = inWords(s.Problem)
+			a.own.mu.Lock()
+			a.own.last = &s
+			a.own.mu.Unlock()
+			emit(a.ctx, "engine:setup", s)
+		}
+		busy := func(on bool) { a.own.mu.Lock(); a.own.busy = on; a.own.mu.Unlock() }
+		busy(true)
+		err := ownSystem.install(ctx, show, out)
+		busy(false)
+		if err == nil {
+			a.own.mu.Lock()
+			a.own.last = nil
+			a.own.mu.Unlock()
+			a.watcher.poke()
+		}
+		return err
+	})
+}
+
+func installOwnEngine(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	i := &ownengine.Installer{
+		Dir: ownengine.Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: ownengine.NewComputer(version), Show: show, Log: log,
+		Docker: func(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
+			cmd := run.Command(run.WithDocker(ctx, []string{"DOCKER_HOST=" + ownengine.Host}), "docker", args...)
+			cmd.Stdin = stdin
+			var out, said strings.Builder
+			cmd.Stdout, cmd.Stderr = &out, &said
+			if err := cmd.Run(); err != nil {
+				return out.String(), run.Error("docker", args, err, said.String())
+			}
+			// What a container wrote is on either.
+			return out.String(), nil
+		},
+	}
+	return i.Run(ctx)
+}
+
+// RemoveOwnEngine takes it off the computer with everything in it, as a task.
+func (a *App) RemoveOwnEngine() (string, error) {
+	if !ownSystem.windows || !ownSystem.installed() {
+		return "", errors.New("Rıhtım's own engine is not on this computer")
+	}
+	return a.startTask(removeTask, engineTask, true, func(ctx context.Context, out *eventWriter) error {
+		fmt.Fprintln(out, "wsl --unregister "+ownengine.Distro)
+		defer a.watcher.poke()
+		return ownSystem.remove(ctx)
+	})
+}
+
+// keepOwnEngine has the engine's helper run where the engine is set up, and be of this version.
+func (a *App) keepOwnEngine(ctx context.Context) {
+	if goruntime.GOOS != "windows" || !ownengine.Installed() {
+		return
+	}
+	if err := ownengine.Launch(ctx, version); err != nil {
+		runtime.LogWarningf(ctx, "Rıhtım's Docker engine: %v", err)
+	}
+}
