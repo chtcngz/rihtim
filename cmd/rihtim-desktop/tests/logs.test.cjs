@@ -78,7 +78,7 @@ const slice = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); asser
 function logPage(startLogs) {
   const on = {}, painted = [], rendered = [];
   const c = vm.createContext({
-    __: (s) => s, setTimeout() {}, setInterval: () => 1, clearInterval() {}, svc: () => null, paintLog() {}, fillLog() {},
+    __: (s) => s, setTimeout() {}, setInterval: () => 1, clearInterval() {}, svc: () => null, paintLog() {}, fillLog() {}, onSearchProgress() {},
     renderTab: () => rendered.push(c.state.selected), receiveLog: (text) => painted.push(text), on: (name, f) => { on[name] = f; },
     state: { view: "service", tab: "logs", selected: "mig", logs: { id: null, stream: 0, service: null, lines: [], follow: true } },
     api: () => ({ StopLogs() {}, StartLogs: (id, name) => startLogs(on, id, name) }),

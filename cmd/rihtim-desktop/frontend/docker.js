@@ -1001,7 +1001,7 @@ function paintDetailModal(host) {
       <button class="btn" data-dk-close>${__("Close")}</button></div>
     <div class="tabs dt-tabs">${DT_TABS.map(([k, t]) => `<button class="tab ${d.tab === k ? "active" : ""}" data-dk-dtab="${k}">${t}${counts[k] ? `<span class="tab-count"> ${counts[k]}</span>` : ""}</button>`).join("")}</div>`;
   const body = d.tab === "logs"
-    ? `<div class="dk-logbox">${logToolbar(dk.log)}<div class="log ${dk.log.wrap ? "wrap" : ""}" id="dk-log"></div></div>`
+    ? `<div class="dk-logbox">${logToolbar(dk.log)}${logBoxHTML(dk.log)}</div>`
     : detailTabHTML(d, c);
   host.innerHTML = `<div class="modal dk-modal dk-detail">${head}${body}</div>`;
   if (typeof watchTabs === "function") watchTabs(host);
@@ -1161,7 +1161,7 @@ const topLog = () => (dk.modal ? dk.log : (typeof EN === "object" && EN.log) || 
 function stopDkLog() {
   const l = dk.log;
   if (l && l.id) api().StopLogs(l.id);
-  if (l) l.id = null;
+  if (l) { stopSearch(l); l.id = null; }
 }
 
 function closeModalDk() {
@@ -1192,7 +1192,7 @@ function onDkLogBatch({ id, lines, sources }) {
     const b = batch[i];
     if (b.note) {
       const note = { note: b.note, src: b.src, error: b.error || "", skipped: b.skipped || 0, text: "", level: "" };
-      l.lines.push(note);
+      liveLines(l).push(note);
       added.push(note);
       i++;
       continue;
@@ -1221,7 +1221,7 @@ function onDkLogEnd({ id, error }) {
     return paintLog(l);
   }
   const note = { note: "error", src: "", error, text: "", level: "" };
-  l.lines.push(note);
+  liveLines(l).push(note);
   showAdded(l, [note]);
 }
 
