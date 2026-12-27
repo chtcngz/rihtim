@@ -278,6 +278,12 @@ var tr = map[string]string{
 	"The Docker engine":                   "Docker motoru",
 	"Keep running when the window closes": "Pencere kapanınca çalışmaya devam et",
 	"Closing the window hides it; the stack stays watched, auto-prune and backups go on": "Pencereyi kapatmak onu gizler; yığın izlenmeye devam eder, otomatik temizlik ve yedeklemeler sürer",
+	"Make a problem report": "Sorun raporu hazırla",
+	"The log and the state of Docker in one file, without passwords and names, for whoever looks for the fault": "Günlük ve Docker'ın durumu tek dosyada, şifresiz ve adsız; hatayı arayan için",
+	"Problem report saved":       "Sorun raporu kaydedildi",
+	"No problem report was made": "Sorun raporu hazırlanamadı",
+	"What the stand-ins in %s stand for. This list is for you: do not share it.": "%s içindeki takma adların karşılıkları. Bu liste sizin için, paylaşmayın.",
+	"Passwords, keys, domains, addresses and names were replaced by stand-ins such as domain-3f9a1; the same thing has the same one everywhere. Look through it before you share it: a name in the middle of a sentence may have been missed.": "Şifre, anahtar, domain, adres ve adların yerine domain-3f9a1 gibi takma adlar yazıldı, aynı şeyin takma adı her yerde aynıdır. Paylaşmadan önce göz atın: cümle ortasındaki bir ad gözden kaçmış olabilir.",
 	"Quit Rıhtım":                        "Rıhtım'dan çık",
 	"Close the window and stop watching": "Pencereyi kapat ve izlemeyi bırak",
 

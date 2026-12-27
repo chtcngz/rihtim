@@ -54,6 +54,8 @@ type Stack struct {
 	KeepVolumesOnStart bool
 	Root               string
 	Store              *state.Store
+	// Loaded, if set, is told of the workspace each time it was read.
+	Loaded func(*config.Config)
 }
 
 // The engine's socket is asked once: it is the same for every workspace.
@@ -112,6 +114,9 @@ func (s *Stack) Load() (*config.Config, state.State, error) {
 	c, err := config.Load(s.Root)
 	if err != nil {
 		return nil, state.State{}, err
+	}
+	if s.Loaded != nil {
+		s.Loaded(c)
 	}
 	st, err := s.Store.Load()
 	applyGatewayMove(c, &st)

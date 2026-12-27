@@ -2,7 +2,7 @@
 // (window.runtime). No framework, no build step: the folder is embedded as it is.
 "use strict";
 
-const api = () => window.go.main.App;
+const api = () => (typeof diagCalls === "function" ? diagCalls(window.go.main.App) : window.go.main.App);
 const on = (name, fn) => window.runtime.EventsOn(name, fn);
 
 // Lines kept of a followed log, and of one the developer reads back or searches in.
@@ -223,6 +223,7 @@ function toast(title, body = "", kind = "") {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
   el.innerHTML = `<div class="tt">${esc(title)}</div>${body ? `<div class="tb">${esc(body)}</div>` : ""}`;
+  if (kind === "error" && typeof diagOnToast === "function") diagOnToast(el, title, body);
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), kind ? 9000 : 5000);
 }
