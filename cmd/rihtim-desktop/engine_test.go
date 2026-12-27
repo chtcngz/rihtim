@@ -52,8 +52,12 @@ func TestWSLDaemonIsReadBesideAndSeldom(t *testing.T) {
 	if len(reads) != 1 {
 		t.Errorf("read %d times", len(reads))
 	}
+	w.put([]byte("mine")) // Rıhtım changes it: the first reading after it already has it
+	if d, known := get("a"); !known || d != "mine" || len(reads) != 1 {
+		t.Errorf("%q, %v, read %d times", d, known, len(reads))
+	}
 	text = "two"
-	w.forget() // Rıhtım changed it
+	w.forget()
 	until("a", "two")
 	if d, known := get("b"); known {
 		t.Errorf("another engine's: %q", d)

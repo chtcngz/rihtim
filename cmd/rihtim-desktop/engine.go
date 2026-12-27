@@ -97,6 +97,13 @@ func (w *wslDaemon) set(id string, data []byte) {
 	}
 }
 
+// put is Rıhtım's own change of it: the engine is read as soon as it starts with it.
+func (w *wslDaemon) put(data []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.data, w.at, w.read = data, time.Now(), w.id != ""
+}
+
 // forget has it read again the next time it is asked for.
 func (w *wslDaemon) forget() {
 	w.mu.Lock()
@@ -157,7 +164,14 @@ func (a *App) CheckDockerSettings(c desktop.Change) error {
 // ApplyDockerSettings changes the settings as a task: Docker stops for it and starts again.
 func (a *App) ApplyDockerSettings(c desktop.Change) (string, error) {
 	return a.engine("Change Docker's settings", func(ctx context.Context, m *desktop.Manager, out *eventWriter) error {
-		return m.Apply(ctx, c, desktop.Distros(ctx), out)
+		if m.Kind == "wsl" && c.Daemon != nil {
+			a.wslDaemon.put([]byte(*c.Daemon))
+		}
+		err := m.Apply(ctx, c, desktop.Distros(ctx), out)
+		if err != nil { // the file from before may be back
+			a.wslDaemon.forget()
+		}
+		return err
 	})
 }
 
@@ -186,7 +200,6 @@ func (a *App) engine(title string, op func(ctx context.Context, m *desktop.Manag
 	env := docker.DefaultManager().Client(docker.ContextLocal).CLIEnv()
 	return a.startTask(title, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		defer a.watcher.poke()
-		defer a.wslDaemon.forget()
 		return op(run.WithDocker(ctx, env), m, out)
 	})
 }
