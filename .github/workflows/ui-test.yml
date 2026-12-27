@@ -11,7 +11,7 @@ permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
 env:
   REF: ${{ inputs.ref || github.ref_name }}
-  CATEGORIES: ${{ inputs.categories }}
+  CATEGORIES: ${{ inputs.categories || 'docker,workspace,spring,standalone,layout' }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
   windows:
