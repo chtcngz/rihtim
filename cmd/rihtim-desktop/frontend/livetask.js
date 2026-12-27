@@ -96,6 +96,9 @@ function liveContainer(m, name, container, k, text, now) {
   if (k === "Starting" || k === "Restarting" || k === "Stopping") { r.from = now; r.to = null; }
   if (k === "Starting") r.fresh = true;
   if (k === "Waiting" && !r.from) r.from = now;
+  // Docker's own word on its health (liveFollow) came first; compose asks again for each that waits.
+  if ((k === "Waiting" || k === "Healthy") && r.k === "Healthy") return;
+  if (["Starting", "Restarting", "Creating", "Recreate"].includes(k)) { r.health = ""; r.settled = false; }
   if (["Started", "Restarted", "Healthy", "Exited", "Stopped", "Removed", "Error"].includes(k)) r.to = now;
   // docker says it for a service left out as well, whose own state is the news.
   if (k === "not started") k = "";
@@ -177,6 +180,38 @@ function livePull(m, st, now) {
   return true;
 }
 
+// What docker compose does not wait for, and so never tells: whether the services with a health check
+// got ready. It is read from the services' status, also after the task ended, until each is.
+// newer: the services that a later task is at work on. Returns whether something changed.
+function liveFollow(m, t, services, newer, now) {
+  const over = !t.running, failed = over && t.error && t.error !== "cancelled";
+  let changed = false;
+  for (const s of services) {
+    const r = m.rows.get(s.name);
+    // The one a failed start waited for stays the reason of the failure.
+    if (!r || r.settled || !["Started", "Restarted", "Running", "Waiting"].includes(r.k) || failed && r.k === "Waiting") continue;
+    const c = s.container, was = r.health || "";
+    if (newer.has(s.name)) {
+      if (was) r.health = "lost";
+      r.settled = true;
+    } else if (s.where === "docker" && c && c.health === "healthy") {
+      if (r.k !== "Running") {
+        r.k = "Healthy";
+        r.to = now;
+        if (r.fresh && r.from && now) m.ready[s.name] = now - r.from;
+        if (over && now) m.last = now;
+      }
+      r.health = "";
+      r.settled = true;
+    } else if (s.where === "docker" && c && c.health) r.health = c.health === "unhealthy" && over ? "unhealthy" : "starting";
+    else if (over && was) r.health = ["down", "restarting"].includes(s.where) ? "down" : "lost"; // it crashed; stopped or in the IDE
+    // No health check. A status read just before the start says nothing about it.
+    else if (over && s.where === "docker" && !(now - r.to < 3000)) r.settled = true;
+    if ((r.health || "") !== was || r.k === "Healthy") changed = true;
+  }
+  return changed;
+}
+
 // --- what it means --------------------------------------------------------------------------------------
 
 const LIVE_OK = ["Healthy", "Exited", "Running", "Restarted"];
@@ -193,13 +228,17 @@ function liveRow(m, r, o) {
   switch (r.k) {
     case "Healthy": return { tone: "ok", text: __("ready"), ms: took };
     case "Exited": return { tone: "ok", text: __("finished its job"), ms: took };
-    case "Running": return { tone: "ok", text: __("was running already") };
     case "Stopped": case "Killed": return o.removes ? { tone: "act", text: __("being removed") } : { tone: "ok", text: __("stopped"), ms: took };
     case "Removed": return { tone: "ok", text: __("stopped and removed"), ms: took };
-    case "Started": case "Restarted": case "Waiting":
-      if (r.k !== "Waiting" && !until || !o.running) return o.opening.has(r.name) ? { tone: "act", text: __("runs, still getting ready") } : { tone: "ok", text: __("runs"), ms: took };
+    case "Started": case "Restarted": case "Waiting": case "Running": {
+      const health = o.away && r.health ? "lost" : r.health, waited = o.running && r.k !== "Running" && (r.k === "Waiting" || until);
+      if (health === "unhealthy") return { tone: "bad", text: __("its health check fails"), ms: so };
+      if (health === "down") return { tone: "bad", text: __("stopped before it was ready") };
+      if (health === "lost") return { tone: "off", text: __("started, not seen to get ready") };
+      if (health !== "starting" && !waited) return r.k === "Running" ? { tone: "ok", text: __("was running already") } : { tone: "ok", text: __("runs"), ms: took };
       if (so !== null && so > liveSlowAfter(o.usual[r.name])) return { tone: "slow", text: o.usual[r.name] ? __("still not ready, usually takes {0}", liveTime(o.usual[r.name])) : __("still not ready"), ms: so };
-      return { tone: "act", text: until === "done" ? __("started, its job has to finish") : __("started, getting ready"), ms: so };
+      return { tone: "act", text: !waited ? __("runs, still getting ready") : until === "done" ? __("started, its job has to finish") : __("started, getting ready"), ms: so };
+    }
   }
   if (!o.running) return { tone: "off", text: LIVE_REMOVAL.includes(r.k) ? __("not stopped") : __("not started") };
   switch (r.k) {
@@ -242,12 +281,14 @@ function liveTime(ms) {
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`;
 }
+// A row's: many containers start within a second, and that is worth a number too.
+const liveShortTime = (ms) => (ms >= 950 ? liveTime(ms) : `${(Math.max(ms, 0) / 1000).toFixed(1).replace(".", LANG === "tr" ? "," : ".")}s`);
 // An image's name for the sentence: a long one without its registry and folders (its row has it all).
 const liveShort = (image) => (image.length > 40 ? image.split("@")[0].split("/").pop() : image);
 const liveMB = (n) => Math.round(n / 1048576);
 
 // All that is shown of a task. t: the task; o: {now, usual: service -> ms, label(service),
-// opening: the services that run and are not healthy yet, gateway}.
+// away: another workspace is open, so its services are not followed, gateway}.
 function liveView(m, t, o) {
   const running = !!t.running, error = running ? "" : t.error || "", cancelled = error === "cancelled";
   const rows = [...m.rows.values()], label = o.label;
@@ -257,7 +298,7 @@ function liveView(m, t, o) {
     for (const r of rows) if (r.k === "Error" || r.container && r.k === "Waiting" && error.includes(r.container)) bad.add(r.name);
   }
   const removes = t.title === "Stop the stack" || rows.some((r) => r.k === "Removing" || r.k === "Removed");
-  const ctx = { now: o.now, usual: o.usual || {}, opening: o.opening || new Set(), label, running, bad, removes };
+  const ctx = { now: o.now, usual: o.usual || {}, away: o.away, label, running, bad, removes };
   const phases = [];
 
   const images = [...m.images.values()];
@@ -304,17 +345,17 @@ function liveView(m, t, o) {
 
   let list = [];
   if (rows.length) {
-    list = rows.map((r) => Object.assign({ service: r.name, name: label(r.name) }, liveRow(m, r, ctx)));
+    list = rows.map((r) => Object.assign({ service: r.name, name: label(r.name), at: r.from }, liveRow(m, r, ctx)));
     const stops = liveStopping(m), counted = list.filter((r) => r.tone !== "off" || !running);
     const done = list.filter((r) => r.tone === "ok").length, begun = rows.some((r) => r.k);
     const starts = rows.map((r) => r.from).filter(Boolean), ends = rows.map((r) => r.to).filter(Boolean);
-    const up = list.filter((r) => r.tone === "ok" || r.tone === "act").length;
+    const opens = !running && !error && list.some((r) => r.tone === "act" || r.tone === "slow");
     phases.push({
-      id: "services", name: __("Services"), k: !running ? (bad.size || list.some((r) => r.tone === "bad") ? "bad" : error ? "off" : "ok") : !begun ? "wait" : "act",
+      id: "services", name: __("Services"), k: !running ? (bad.size || list.some((r) => r.tone === "bad") ? "bad" : error ? "off" : opens ? "act" : "ok") : !begun ? "wait" : "act",
       count: running && !begun ? __("{0} services, next", counted.length) : stops ? __("{0} / {1} stopped", done, counted.length)
-        : !running && up === list.length ? __("{0} started", up) : __("{0} / {1} ready", done, counted.length),
+        : !running && done === list.length ? __("{0} started", done) : __("{0} / {1} ready", done, counted.length),
       done, of: counted.length, frac: counted.length ? done / counted.length : 0,
-      ms: starts.length ? (running ? o.now : Math.max(...ends, ...starts)) - Math.min(...starts) : null, rows: list, stops,
+      ms: starts.length ? (running || opens ? o.now : Math.max(...ends, ...starts)) - Math.min(...starts) : null, rows: list, stops,
     });
   }
 
@@ -393,16 +434,35 @@ function liveView(m, t, o) {
     else v.big = __("It did not finish");
     if (t.title === "Start the stack") v.acts.push("retry");
     if (v.logsOf) v.acts.push("logs");
-    if (t.title === "Start the stack" && list.some((r) => r.tone === "ok")) v.acts.push("stop");
+    if (t.title === "Start the stack" && list.some((r) => ["ok", "act", "slow"].includes(r.tone))) v.acts.push("stop");
     return v;
   }
   v.tone = "ok";
   if (phases.length) v.frac = 1; // also where images were here already
   v.big = t.title === "Start the stack" ? __("The stack is up") : __("Done");
   if (list.length && !liveStopping(m)) {
-    const jobs = rows.filter((r) => r.k === "Exited").map((r) => r.name), slow = list.filter((r) => r.tone === "act").map((r) => r.service);
+    const jobs = rows.filter((r) => r.k === "Exited").map((r) => r.name), opens = list.filter((r) => r.tone === "act" || r.tone === "slow");
+    const sick = list.filter((r) => r.tone === "bad" && m.rows.get(r.service).health), slow = opens.find((r) => r.tone === "slow");
     const up = list.filter((r) => r.tone === "ok").length - jobs.length;
-    v.sub = [up ? __("{0} services run.", up) : "", jobs.length ? __("Finished their job: {0}.", names(jobs)) : "", slow.length ? __("Still getting ready: {0}.", names(slow)) : ""].filter(Boolean).join(" ");
+    v.sub = [up ? __("{0} services run.", up) : "", jobs.length ? __("Finished their job: {0}.", names(jobs)) : "", sick.length && opens.length ? __("Still getting ready: {0}.", names(opens.map((r) => r.service))) : ""].filter(Boolean).join(" ");
+    // docker compose is done, the services are not: it is not up before they are.
+    v.opens = opens.length > 0;
+    if (sick.length || v.opens) v.frac = Math.min(0.99, phases[phases.length - 1].frac);
+    if (sick.length) {
+      const on = sick.map((r) => r.service);
+      v.tone = "bad";
+      v.big = m.rows.get(on[0]).health === "down" ? __("{0} stopped before it was ready", names(on)) : __("{0} runs, but its health check fails", names(on));
+      v.logsOf = on[0];
+      v.acts.push("logs");
+    } else if (slow) {
+      v.tone = "slow";
+      v.big = __("{0} is not ready after {1}", slow.name, liveTime(slow.ms));
+      v.logsOf = slow.service;
+      v.acts.push("logs");
+    } else if (v.opens) {
+      v.tone = "";
+      v.big = __("Waiting for {0} to be ready", names(opens.map((r) => r.service)));
+    }
     if (t.title === "Start the stack" && o.gateway) v.acts.push("open");
   }
   return v;
@@ -422,7 +482,7 @@ function liveRowHTML(r, logs) {
   const more = r.excerpt || (r.failed && logs ? logs : "");
   const why = r.why ? `<pre class="lt-err">${esc(r.why)}</pre>` : "";
   return `<div class="lt-row ${r.tone}">${liveIcon(r.tone)}${name}<span class="s" title="${esc(r.text)}">${esc(r.text)}</span>
-    <span>${r.bar != null ? liveBar(r.bar) : ""}</span><span class="t">${r.ms != null && r.ms >= 1000 ? liveTime(r.ms) : ""}</span></div>${why}${more ? `<pre class="lt-err"><b>${__("The end of its log")}</b>\n${esc(more)}</pre>` : ""}`;
+    <span>${r.bar != null ? liveBar(r.bar) : ""}</span><span class="t"${r.at ? ` title="${esc(__("Started at {0}", new Date(r.at).toLocaleTimeString(LANG)))}"` : ""}>${r.ms != null ? liveShortTime(r.ms) : ""}</span></div>${why}${more ? `<pre class="lt-err"><b>${__("The end of its log")}</b>\n${esc(more)}</pre>` : ""}`;
 }
 
 const liveOpen = (id, p, alone) => LIVE.open[id + ":" + p.id] ?? (p.id === "services" ? p.k !== "wait" : p.k === "act" || p.k === "bad" || alone);
@@ -442,10 +502,13 @@ function liveActHTML(a, v, gateway) {
   return `<button class="btn primary" data-open="${esc(gateway)}">${IC.external}${__("Open {0}", esc(gateway.replace(/^https?:\/\/|\/$/g, "")))}</button>`;
 }
 
+// How long it took: until the last service was ready, where that came after docker compose's end.
+const liveTook = (t, v, m) => (t.running || v && v.opens ? Date.now() : Math.max(Date.parse(t.ended), t.error ? 0 : m && m.last || 0)) - Date.parse(t.started);
+
 function liveHTML(t, v, m) {
   const known = v.phases.length > 0;
   const raw = LIVE.raw ?? !known;
-  const ms = (t.running ? Date.now() : Date.parse(t.ended)) - Date.parse(t.started);
+  const ms = liveTook(t, v, m);
   const acts = v.acts.length ? v.acts : v.logsOf ? ["logs"] : [];
   // The head and the card keep their height whatever they say: each part has its place also when it is
   // empty, a long text is cut (all of it is in its title), the buttons are in the head, and an error
@@ -489,8 +552,7 @@ function liveViewOf(t) {
   const m = liveModel(t), saved = liveUsual(), usual = {};
   for (const name of m.rows.keys()) { const ms = saved[liveUsualKey(t, name)]; if (ms) usual[name] = ms; }
   const here = !t.root || t.root === (state.workspace || {}).root;
-  const opening = new Set(here ? state.services.filter((s) => s.container && s.container.health === "starting").map((s) => s.name) : []);
-  return liveView(m, t, { now: Date.now(), usual, opening, label: here ? liveLabel : (n) => n, gateway: here && (state.workspace || {}).gatewayUrl });
+  return liveView(m, t, { now: Date.now(), usual, away: !here, label: here ? liveLabel : (n) => n, gateway: here && (state.workspace || {}).gatewayUrl });
 }
 
 // The job bar's part: "Services 13 / 18: Waiting for kafka to be ready" ("": nothing to say) and how
@@ -507,15 +569,35 @@ function liveOutput(id, text) {
   livePaintSoon();
 }
 
+function liveLearn(t, m) {
+  if (!Object.keys(m.ready).length) return;
+  const saved = liveUsual();
+  for (const [name, ms] of Object.entries(m.ready)) saved[liveUsualKey(t, name)] = ms;
+  // The latest 500 services are plenty.
+  try { localStorage.setItem(LIVE_USUAL, JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-500)))); } catch (e) { /* no storage */ }
+}
+
+// The services' status was read: the tasks shown follow it. The latest task comes first in the list.
+function liveStatus() {
+  const root = (state.workspace || {}).root, newer = new Set();
+  let changed = false;
+  for (const t of state.tasks) {
+    if (t.root && t.root !== root) continue;
+    const m = LIVE.models[t.id];
+    if (m && m.rows.size && liveFollow(m, t, state.services, newer, Date.now())) {
+      changed = true;
+      if (!t.running) liveLearn(t, m);
+    }
+    for (const name of m ? m.rows.keys() : ((t.plan && t.plan.services) || []).map((s) => s.name)) newer.add(name);
+  }
+  if (changed) livePaintSoon();
+}
+
 function liveDone(t) {
   const m = liveModel(t);
   livePlan(m, t.plan);
-  if (Object.keys(m.ready).length) {
-    const saved = liveUsual();
-    for (const [name, ms] of Object.entries(m.ready)) saved[liveUsualKey(t, name)] = ms;
-    // The latest 500 services are plenty.
-    try { localStorage.setItem(LIVE_USUAL, JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-500)))); } catch (e) { /* no storage */ }
-  }
+  liveStatus();
+  liveLearn(t, m);
   const of = liveViewOf(t).logsOf;
   if (of && api().LogTail) {
     api().LogTail(of, 6).then((lines) => { LIVE.logs[t.id] = (lines || []).join("\n"); livePaintSoon(); }).catch(() => { /* its button opens the log */ });
@@ -544,6 +626,7 @@ async function liveLoad(t) {
     delete LIVE.models[t.id];
     state.taskOutput[t.id] = text.slice(-LIVE_OUTPUT - 1);
     liveFeed(liveModel(t), text, null, state.services.map((s) => s.name));
+    liveStatus();
     livePaintSoon();
   } catch (e) { /* it shows what comes from now on */ }
 }
@@ -558,12 +641,13 @@ function livePaintSoon() {
 function livePaint() {
   const box = document.getElementById("live-task");
   const t = box && !state.hidden && state.tasks.find((x) => x.id === state.selectedTask);
-  const run = t && t.running;
+  const v = t && liveViewOf(t);
+  const run = t && (t.running || v.opens); // the times of what still gets ready go on
   if (run && !LIVE.tick) LIVE.tick = setInterval(livePaint, 1000);
   if (!run && LIVE.tick) { clearInterval(LIVE.tick); LIVE.tick = 0; }
   if (!t) return;
   const m = liveModel(t);
-  morphHTML(box.querySelector(".lt-body"), liveHTML(t, liveViewOf(t), m));
+  morphHTML(box.querySelector(".lt-body"), liveHTML(t, v, m));
   const raw = box.querySelector("#task-output");
   raw.classList.toggle("hidden", box.querySelector("[data-live-raw]").dataset.liveRaw !== "1");
   box.classList.toggle("no-phases", !box.querySelector(".lt-ph"));
@@ -579,14 +663,15 @@ function liveWhere(t) {
 
 // The cards on the left: how far the running ones are, how the others ended.
 function liveCard(t) {
-  const v = t.running ? liveViewOf(t) : null;
-  const ms = Date.parse(t.ended) - Date.parse(t.started);
+  const m = LIVE.models[t.id];
+  const v = t.running || m && !t.error && [...m.rows.values()].some((r) => r.health) ? liveViewOf(t) : null;
+  const ms = liveTook(t, v, m), unready = !t.running && v && (v.opens || v.tone === "bad");
   const act = t.running && (v.phases.find((p) => p.k === "act") || v.phases.find((p) => p.k === "wait"));
   const cancelled = t.error === "cancelled";
   const when = t.running ? [act ? `${act.name} ${act.done} / ${act.of}` : "", liveTime(Date.now() - Date.parse(t.started))]
-    : [ago(t.started), cancelled ? __("cancelled") : t.error ? liveWhy(t) : isFinite(ms) ? __("took {0}", liveTime(ms)) : ""];
+    : [ago(t.started), cancelled ? __("cancelled") : unready ? v.big : t.error ? liveWhy(t) : isFinite(ms) ? __("took {0}", liveTime(ms)) : ""];
   return `<button class="task ${t.id === state.selectedTask ? "selected" : ""}" data-task="${esc(t.id)}">
-    <div class="t">${liveIcon(t.running ? "act" : cancelled ? "off" : t.error ? "bad" : "ok")}<span>${esc(t.label || t.title)}</span></div>
+    <div class="t">${liveIcon(t.running || unready && v.opens && v.tone !== "bad" ? "act" : unready ? "bad" : cancelled ? "off" : t.error ? "bad" : "ok")}<span>${esc(t.label || t.title)}</span></div>
     <div class="when">${esc(when.filter(Boolean).join(" · "))}</div>${liveWhere(t)}${v && v.pct != null ? liveBar(v.pct / 100, v.tone) : ""}</button>`;
 }
 

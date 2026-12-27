@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/config"
@@ -39,6 +40,43 @@ func TestStartsOf(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// The services are listed in the order they can start, whatever order the workspace has them in.
+func TestStartsInTheOrderOfNeeds(t *testing.T) {
+	cases := []struct {
+		name     string
+		services []string // "name: what it needs"
+		want     []string
+	}{
+		{"a chain written backwards", []string{"web: api", "api: mig db", "mig: db", "db:"}, []string{"db", "mig", "api", "web"}},
+		{"those that start together keep their order", []string{"web: db", "redis:", "api: db", "db:", "mail:"}, []string{"redis", "db", "mail", "web", "api"}},
+		{"the longest way counts", []string{"a: db c", "db:", "b: db", "c: b"}, []string{"db", "b", "c", "a"}},
+		{"one that is not started holds nothing back", []string{"web: off", "db:"}, []string{"web", "db"}},
+		{"nothing is lost in a circle", []string{"a: b", "b: a", "c:"}, []string{"c", "b", "a"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &config.Config{Project: "shop"}
+			c.Gateway.Kind = config.NoGateway
+			var targets []*config.Service
+			for _, line := range tc.services {
+				name, needs, _ := strings.Cut(line, ":")
+				on := []any{}
+				for _, n := range strings.Fields(needs) {
+					on = append(on, n)
+				}
+				targets = append(targets, &config.Service{Name: name, Compose: map[string]any{"depends_on": on}})
+			}
+			var got []string
+			for _, s := range startsOf(c, targets, nil) {
+				got = append(got, s.Name)
+			}
+			if want := append(tc.want, c.SwitchName()); !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
 	}
 }
 

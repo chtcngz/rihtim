@@ -97,7 +97,8 @@ func announceImages(ctx context.Context, c *config.Config, out io.Writer, always
 	announce(out, Plan{Project: c.Project, Images: pulled})
 }
 
-// startsOf are the services to start with what each waits for; skip: why some are not (PlanService).
+// startsOf are the services to start with what each waits for, in the order they can start (inOrder);
+// the generated ones come last. skip: why some are not started (PlanService).
 func startsOf(c *config.Config, targets []*config.Service, skip map[string]string) []PlanService {
 	out := make([]PlanService, 0, len(targets))
 	on := map[string]bool{}
@@ -117,12 +118,41 @@ func startsOf(c *config.Config, targets []*config.Service, skip map[string]strin
 		}
 		out = append(out, p)
 	}
+	out = inOrder(out)
 	for _, name := range generated(c) {
 		if !on[name] {
 			out = append(out, PlanService{Name: name, Needs: []Need{}})
 		}
 	}
 	return out
+}
+
+// inOrder puts the services that wait for nothing first, then those that wait only for these, and so
+// on: the list fills from the top as they start. Those that can start together keep their order.
+func inOrder(services []PlanService) []PlanService {
+	needs := make(map[string][]Need, len(services))
+	for _, s := range services {
+		needs[s.Name] = s.Needs
+	}
+	step := make(map[string]int, len(services))
+	var stepOf func(name string) int
+	stepOf = func(name string) int {
+		if n, ok := step[name]; ok {
+			return n
+		}
+		step[name] = 0 // ends a circle, which docker compose refuses by itself
+		n := 0
+		for _, need := range needs[name] {
+			n = max(n, stepOf(need.Name)+1)
+		}
+		step[name] = n
+		return n
+	}
+	for _, s := range services {
+		stepOf(s.Name)
+	}
+	slices.SortStableFunc(services, func(a, b PlanService) int { return step[a.Name] - step[b.Name] })
+	return services
 }
 
 func needsOf(svc *config.Service) []Need {
