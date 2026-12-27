@@ -574,3 +574,20 @@ test("a terminal that does not open is said", async () => {
   await click({ mkDebug: "redis:7" });
   assert.ok(String(toasts[0][1]).includes("no space left") && toasts[0][2] === "error");
 });
+
+test("a row's menu stays when something beside it scrolls, and closes when its own list does", () => {
+  const on = {}, body = { parentNode: null }, list = { parentNode: body }, button = { parentNode: list, contains: () => false, getBoundingClientRect: () => ({ left: 0, right: 90, top: 10, bottom: 30 }) };
+  let menu = null;
+  const ctx = vm.createContext({
+    window: { innerWidth: 1000, innerHeight: 700 }, $: () => menu,
+    document: { body: { appendChild: (e) => { menu = e; } }, addEventListener: (n, f) => { on[n] = f; }, removeEventListener: (n) => { delete on[n]; },
+      createElement: () => ({ style: {}, setAttribute() {}, contains: () => false, remove() { menu = null; }, getBoundingClientRect: () => ({ width: 100, height: 200 }) }) },
+  });
+  vm.runInContext(fnOf(read("dkmake.js"), "dkMenu"), ctx);
+  ctx.dkMenu(button, "x");
+  on.scroll({ target: { id: "dk-filter" } }); // the long text of a filter that lost the caret
+  assert.ok(menu, "the filter's own scroll closed it");
+  button.parentNode = null; // the list was painted anew under the open menu
+  on.scroll({ target: list });
+  assert.equal(menu, null);
+});

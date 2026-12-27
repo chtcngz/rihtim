@@ -33,7 +33,7 @@ export default [
     async after(S) { S.docker("logout", HOST); S.docker("rm", "-fv", REG(S)); S.docker("rmi", IMAGE); await S.p.evaluate((h) => { srRemember(srAdded().filter((a) => srHost(a) !== h)); return srLoad(); }, HOST); } },
   { name: "image: a terminal in it, its own program is not started", limit: 80, async run(S) {
     const was = debugs(S); await go(S, "images", "busybox"); await row(S, "busybox").locator("[data-mk-image-menu]").click(); await S.sleep(300); await S.p.locator("[data-mk-debug]:visible").last().click();
-    S.debug = await S.until("its container", () => debugs(S).find((n) => !was.includes(n)), 20); await S.until("a prompt", async () => /[#$]\s*$/.test((await screen(S)).trim()), 20); S.must(/was not started/.test(await screen(S)), "nothing says that its program was not started");
+    S.debug = await S.until("its container", () => debugs(S).find((n) => !was.includes(n)), 20); await S.until("a prompt", async () => /[#$]\s*$/.test((await screen(S)).trim()), 20); S.must(/wasnotstarted/.test((await screen(S)).replace(/\s+/g, "")), "nothing says that its program was not started");
     await S.p.locator(".xterm:visible").last().click(); await S.p.keyboard.type("echo $((6*7))-imaj\r"); await S.until("the answer", async () => /42-imaj/.test(await screen(S)), 10); await S.shot("docker-image-terminal"); },
     async after(S) { if (S.debug) S.docker("rm", "-f", S.debug); S.debug = null; } },
   { name: "container: one that keeps restarting shows how often, started by hand it counts from 0", limit: 80, async run(S) {

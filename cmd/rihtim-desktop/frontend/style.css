@@ -1062,6 +1062,9 @@ table.dk-table td.ct-image .clip { display: block; max-width: 100%; }
   .grp .ct-acts { flex-wrap: wrap; }
   .ct-acts .icon-btn { width: 24px; }
 }
+@media (min-width: 1121px) and (max-width: 1280px) {
+  table.dk-table tr.ct-row :is(.cname, .cname + .sub, .dom-link) { max-width: 125px; }
+}
 table.dk-table td.ct-image .img-link { text-align: left; color: inherit; font-family: var(--mono); }
 table.dk-table td.ct-image .img-link:hover { color: var(--accent); }
 table.dk-table .img-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: normal; max-width: none; }
