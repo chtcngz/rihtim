@@ -187,3 +187,23 @@ test("every way and every fault the helper names has its sentence", () => {
   assert.equal(of("NetworkOffline ").length, 5);
   assert.equal(of("forProxy ").length, 3);
 });
+
+// The button just pressed has the focus, and a card somebody is in is not drawn again.
+test("a check of the network shows at once that it runs, in place of the one before", async () => {
+  const old = { code: "", host: "registry-1.docker.io", at: "2026-12-27T12:00:00Z" };
+  const c = page({ ...base, installed: true, network: { way: "auto", check: old } });
+  await c.oeLoad();
+  c.dk.tab = "settings";
+  c.$ = (s) => (s === "#dk-inner" ? { contains: (e) => !!e } : null);
+  c.document.activeElement = { blur: () => { c.document.activeElement = null; } };
+  const shown = [];
+  c.paintSettings = () => shown.push(c.oeSettingsHTML());
+  let found;
+  c.found = new Promise((r) => { found = r; });
+  const done = click(c, "oeCheck");
+  assert.match(shown.at(-1) || "", /Checking…/);
+  assert.doesNotMatch(shown.at(-1), /data-oe-check-code/);
+  found({ ...old, code: "offline", host: "x.example" });
+  await done;
+  assert.match(shown.at(-1), /data-oe-check-code="offline"/);
+});

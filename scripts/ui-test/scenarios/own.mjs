@@ -10,7 +10,7 @@ const usePath = () => { const b = path.join(dir(), "bin"); if (existsSync(b) && 
 const card = (S, what) => S.p.locator(`[data-oe="${what}"]:visible`).first();
 const settings = async (S) => { await S.nav("docker"); await S.rowTab('data-dk-tab="settings"'); await S.until("the engine's settings", () => S.p.evaluate(() => !!ds.data && document.querySelector("#ds-daemon") !== null), 40); await S.sleep(400); };
 const over = (S, what) => S.until(what, () => S.p.evaluate(() => !ds.task && !state.tasks.some((t) => t.running && t.service === "docker engine")), 300);
-const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: () => process.platform !== "win32" && "only on Windows", ...more });
+const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: (S) => process.platform !== "win32" ? "only on Windows" : up(S) && !wsl("--list", "--quiet").includes("rihtim-engine") && "this computer has a Docker of its own", ...more });
 
 export default [
   t("a computer without Docker is offered one, and it is set up", async (S) => {

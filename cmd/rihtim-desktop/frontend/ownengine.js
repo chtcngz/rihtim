@@ -206,6 +206,7 @@ function oeCheckHTML(k) {
 async function oeCheck() {
   if (OE.checking) return;
   OE.checking = true;
+  document.activeElement?.blur?.(); // the card is not drawn again while somebody is in it
   oePaint();
   try {
     const k = await api().CheckOwnEngineNetwork(OE.host);
