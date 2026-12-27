@@ -166,26 +166,57 @@
     tell({ kind: "freeze", ms: Math.round(e.duration), stack });
   });
 
+  // A request that is not answered yet is told of at once: who answers it can be asked what it does
+  // meanwhile. At most three times for one, and not for many at once.
+  let asked = -1000;
+  const pending = (method, url) => {
+    const start = now();
+    let timer, times = 0;
+    const ask = () => {
+      try {
+        if (new URL(url, document.baseURI).origin === location.origin && now() - asked >= 300) {
+          asked = now();
+          beacon(to, JSON.stringify({ origin: location.origin, page: location.pathname, reports: [{ kind: "wait", method: String(method || "GET").toUpperCase(), url: address(url), ms: Math.round(now() - start) }] }));
+        }
+        if (++times < 3) timer = setTimeout(ask, times * 900);
+      } catch { /* the page goes on */ }
+    };
+    timer = setTimeout(ask, 350);
+    return () => clearTimeout(timer);
+  };
+
+  // What opening the page took, once it is quiet: to put beside the build before.
+  let shown = 0, frozen = 0;
+  watch("largest-contentful-paint", (e) => { shown = e.startTime; });
+  watch("longtask", (e) => { frozen += e.duration - 50; });
+  addEventListener("load", () => setTimeout(() => {
+    if (document.hidden || !shown) return; // not looked at: its times say nothing
+    const page = performance.getEntriesByType("navigation")[0], list = performance.getEntriesByType("resource").filter((e) => !e.name.includes("/__rihtim/"));
+    tell({ kind: "visit", visit: { shown: Math.round(shown), load: Math.round(page ? page.loadEventEnd : 0), requests: list.length, size: list.reduce((n, e) => n + e.encodedBodySize, page ? page.encodedBodySize : 0), frozen: Math.round(frozen) } });
+  }, 2500));
+
   const get = window.fetch;
   if (get) window.fetch = function (input, init) {
     const start = now(), stack = new Error().stack;
     const url = input instanceof Request ? input.url : input, method = (init && init.method) || (input instanceof Request ? input.method : "GET");
     again(method, url, stack);
-    const answer = get.apply(this, arguments);
+    const done = pending(method, url), answer = get.apply(this, arguments);
     // On the side: the page has the very promise it would have had.
-    answer.then((r) => { answered(method, url, start, stack); if (r.status >= 400) failed(method, url, r.status, start, stack); }, (e) => { if (!e || e.name !== "AbortError") failed(method, url, 0, start, stack); });
+    answer.then((r) => { done(); answered(method, url, start, stack); if (r.status >= 400) failed(method, url, r.status, start, stack); }, (e) => { done(); if (!e || e.name !== "AbortError") failed(method, url, 0, start, stack); });
     return answer;
   };
-  const X = XMLHttpRequest.prototype, open = X.open, send = X.send, asked = new WeakMap();
+  const X = XMLHttpRequest.prototype, open = X.open, send = X.send, sent = new WeakMap();
   X.open = function (method, url) {
-    asked.set(this, { method, url });
+    sent.set(this, { method, url });
     return open.apply(this, arguments);
   };
   X.send = function () {
-    const r = asked.get(this);
+    const r = sent.get(this);
     if (r) {
       const start = now(), stack = new Error().stack;
       again(r.method, r.url, stack);
+      const done = pending(r.method, r.url);
+      this.addEventListener("loadend", done, { once: true });
       this.addEventListener("load", () => { answered(r.method, r.url, start, stack); if (this.status >= 400) failed(r.method, r.url, this.status, start, stack); }, { once: true });
       for (const what of ["error", "timeout"]) this.addEventListener(what, () => failed(r.method, r.url, 0, start, stack), { once: true });
     }

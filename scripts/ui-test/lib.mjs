@@ -42,7 +42,7 @@ export function driver(o = {}) {
       const c = at("project", "docker-compose.yml"); fs.writeFileSync(c, fs.readFileSync(c, "utf8").replaceAll("__NAME__", S.name));
     }
     const y = at("ws", S.name, "rihtim.yaml");
-    if (!fs.existsSync(y)) fs.writeFileSync(y, `project: ${S.name}\ncompose:\n  dir: ${S.project.replaceAll("\\", "/")}\n  files:\n    - docker-compose.yml\ngateway:\n  port: 18080\n  dashboard_port: 18090\nservices:\n  web: {route: /, port: 80}\n  api: {route: /api, port: 8080, strip_prefix: true, local_port: 18099, switch: true}\n  magaza: {route: /magaza, port: 80, strip_prefix: true}\n  yonetim: {route: /yonetim, port: 80, strip_prefix: false}\n  eski: {route: /eski, port: 80, strip_prefix: false}\n`);
+    if (!fs.existsSync(y)) fs.writeFileSync(y, `project: ${S.name}\ncompose:\n  dir: ${S.project.replaceAll("\\", "/")}\n  files:\n    - docker-compose.yml\ngateway:\n  port: 18080\n  dashboard_port: 18090\nservices:\n  web: {route: /, port: 80}\n  api: {route: /api, port: 8080, strip_prefix: true, local_port: 18099, switch: true}\n  magaza: {route: /magaza, port: 80, strip_prefix: true}\n  yonetim: {route: /yonetim, port: 80, strip_prefix: false}\n  eski: {route: /eski, port: 80, strip_prefix: false}\n  rapor: {route: /rapor, port: 8080}\n`);
     const real = path.join(process.env.APPDATA || "", "rihtim", "contexts.json"), cx = at("appdata/rihtim/contexts.json"); // the user's engines, read only
     if (!fs.existsSync(cx) && fs.existsSync(real)) fs.copyFileSync(real, cx);
     // Docker Desktop's settings are found next to the app's: with an engine of its own the trial has the real ones.

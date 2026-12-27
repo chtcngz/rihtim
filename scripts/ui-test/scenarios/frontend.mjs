@@ -9,7 +9,7 @@ const show = async (S, who = "magaza") => {
   S.pages();
   if (!S.docker("ps", "-q", "--filter", "name=^" + S.ctn("eski") + "$")) {
     if (await S.where("eski") === "off") { await S.p.locator('[data-profile="arayuz"]').first().click(); await S.sleep(800); if (await S.modal()) await S.p.locator(".modal button.primary:visible, .cf-back button:visible").last().click(); await S.idle(60); }
-    for (const n of ["magaza", "yonetim", "eski"]) if (!S.docker("ps", "-q", "--filter", "name=^" + S.ctn(n) + "$")) { await list(S, n); await S.p.locator("#main button:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click(); await S.idle(60); }
+    for (const n of ["rapor", "magaza", "yonetim", "eski"]) if (!S.docker("ps", "-q", "--filter", "name=^" + S.ctn(n) + "$")) { await list(S, n); await S.p.locator("#main button:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click(); await S.idle(60); }
   }
   await S.until(who + " answers", () => fetch(url(S, who)).then(async (r) => r.ok && /module/.test(await r.text())), 30);
   await list(S, who); await S.until("the Frontend tab", () => S.p.locator('#main [data-tab="frontend"]').count(), 25); await S.tab("frontend");
@@ -86,6 +86,32 @@ export default [
   t("React: a slow answer, with what the server says of it", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#gunluk").click(); alone(S, await told(S, "GET /api/cgi-bin/gunluk", /The server took 1\d{3} ms/, "db 950 ms", "src/main.jsx:23")); }),
   t("React: a calculation that freezes the page, with its line", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#benzer").click(); alone(S, await told(S, "The page froze", /did not react for \d{3,} ms/, "src/hesap.js:2")); await pane(S, "errors"); S.must(/No error so far/.test(await S.txt(".fe")), await S.txt(".fe")); }),
   t("React: thousands of things drawn at once", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#hepsi").click(); await told(S, "The page froze", /did not react for \d{3,} ms/); }),
+  t("React: a slow answer leads to the service behind it and to its query, without the query's values", async (S) => {
+    const p = await timed(S, "yonetim"); await p.locator("#satis").click(); alone(S, await told(S, "GET /rapor/satis?…", "rapor", "ran this query on db", "pg_sleep", "notlar"));
+    const all = await S.txt(".fe"); S.must(!/gizli-not/.test(all), all); await S.shot("frontend-chain");
+    await S.p.locator('.fe [data-pm-service="rapor"]').click(); await S.until("its service", async () => /^rapor/.test(await S.txt("#main")), 10);
+  }),
+  t("the text for an AI is shown first, with nobody's names in it", async (S) => {
+    const p = await watch(S, "magaza"), word = "sevkiyat" + Array.from({ length: 6 }, () => "abcdefgh"[Math.floor(Math.random() * 8)]).join(""); /* the words are kept for the next time: a new one */ await p.locator("#ode").click(); await p.locator('[data-ekle="3"]').click(); await told(S, "toFixed"); await told(S, "localhost:9");
+    await p.evaluate((w) => console.error("ali@bereket-gida.com.tr 10.20.30.40 https://odeme.bereket-gida.com.tr/x " + w), word); await told(S, "bereket"); await S.p.locator('.fe [data-fe="ai"]').click();
+    const text = () => S.p.locator("#fe-ai-text").inputValue(); await S.until("the text", async () => /src\/sepet\.js:6/.test(await text()), 10); await S.shot("frontend-ai"); await S.layout("frontend-ai");
+    S.must(!/bereket|ali@|10\.20\.30\.40/.test(await text()), await text()); S.must((await text()).includes(word) && /urun\.ad/.test(await text()), await text());
+    await S.p.locator("#fe-ai-words").fill(word); await S.p.locator("#fe-ai-words").press("Tab"); await S.until("the word is gone", async () => { const t = await text(); return t && !t.includes(word); }, 5);
+    await S.p.locator('.fe-ai [data-ai="copy"]').click(); await S.until("it is closed", async () => !await S.p.locator(".fe-ai").count(), 5);
+  }),
+  t("another build: its numbers stand beside the one before, and what is over is marked", async (S) => {
+    const p = await watch(S, "magaza"), c = S.ctn("magaza"), image = S.docker("inspect", "-f", "{{.Config.Image}}", c), was = S.docker("inspect", "-f", "{{.Image}}", c);
+    await p.locator('[data-ekle="3"]').click(); await told(S, "toFixed"); await pane(S, "speed"); await S.until("this build's numbers", async () => /Build the service again/.test(await S.txt(".fe-compare")), 10);
+    S.docker("exec", c, "sh", "-c", `sed -i 's#</head>#${[1, 2, 3, 4, 5, 6].map((i) => `<link rel="preload" as="fetch" crossorigin href="/magaza/stok/${i}.json">`).join("")}</head>#' /usr/share/nginx/html/index.html`);
+    S.docker("commit", c, image);
+    try {
+      await S.p.locator("#main button:visible").filter({ hasText: /^\s*Stop\s*$/ }).first().click(); await S.idle(30); await S.p.locator("#main button:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click(); await S.idle(60);
+      S.must(S.docker("inspect", "-f", "{{.Image}}", c) !== was, "the container still runs the old image");
+      await S.until("it answers", () => p.goto(url(S, "magaza")).then((r) => r.ok()), 30); await S.tab("frontend"); await pane(S, "speed");
+      await S.until("both builds", async () => { const x = await S.txt(".fe-compare"); return /Beside the build before/.test(x) && /was \d+/.test(x); }, 15); await S.shot("frontend-builds");
+      await pane(S, "errors"); await told(S, "toFixed", "Not since the new build");
+    } finally { S.docker("tag", was, image); S.docker("rm", "-f", c); await S.p.locator("#main button:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click({ timeout: 15000 }); await S.idle(60); }
+  }, { limit: 150 }),
   t("without a source map it says how to have one, and shows the built file's places", async (S) => {
     const p = await watch(S, "eski"); await p.locator('[data-siparis="2"]').click(); await told(S, "reading 'ad'"); S.must(/no source map/.test(await S.txt(".fe")) && /--sourcemap/.test(await S.txt(".fe")), await S.txt(".fe"));
     await S.p.locator(".fe [data-fe-more]").click(); await S.until("its places", async () => /\/eski\/assets\/index-\S+\.js:\d+:\d+/.test(await S.txt(".fe")), 5);

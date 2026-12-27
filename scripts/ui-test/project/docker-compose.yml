@@ -55,4 +55,12 @@ services:
   magaza: {build: ./magaza, environment: {VITE_API: "https://api.magaza.example/v1"}, profiles: [arayuz]}
   yonetim: {build: ./yonetim, profiles: [arayuz]}
   eski: {build: ./yonetim, profiles: [arayuz]}
+  # Answers with a query that takes a second, over PostgreSQL's own client
+  rapor:
+    image: postgres:16.6-alpine
+    profiles: [arayuz]
+    init: true
+    environment: {PGHOST: db, PGUSER: demo, PGPASSWORD: demo, PGDATABASE: shop}
+    entrypoint: ["nc", "-lk", "-p", "8080", "-e", "sh", "/rapor.sh"]
+    volumes: ["./rapor.sh:/rapor.sh:ro"]
 volumes: {pgdata: {}, redisdata: {}, natsdata: {}}

@@ -36,6 +36,11 @@ type Problem struct {
 	Natural  string `json:"natural"`
 	Shown    string `json:"shown"`
 
+	// Service is whom the gateway leads the request to, "" when it is not known.
+	Service string  `json:"service"`
+	Behind  *Behind `json:"behind"` // slow: what it did meanwhile
+	Old     bool    `json:"old"`    // it did not come since the service has a new build
+
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
 	Page  string    `json:"page"` // where it came last
@@ -45,6 +50,15 @@ type Problem struct {
 	Stack  string  `json:"stack"`
 
 	key string
+}
+
+// Behind is the query a service ran on a database while a request to it was waited for.
+type Behind struct {
+	DB    string `json:"db"` // the database's service
+	Query string `json:"query"`
+	MS    int64  `json:"ms"`   // how long it ran by then
+	Lock  bool   `json:"lock"` // it waited for another one's lock,
+	By    string `json:"by"`   // this service's
 }
 
 // Problems are kept in memory only, the latest maxProblems.
@@ -57,6 +71,21 @@ type Problems struct {
 	maps   map[string]*sourceMap // by script; nil: it has none
 	get    func(ctx context.Context, path string) ([]byte, error)
 	now    func() time.Time
+
+	leads  func(path string) string // to which service the gateway leads a path; nil: not known
+	behind func(ctx context.Context, service string, since time.Time) *Behind
+	looks  sync.Mutex         // one look at the databases at a time
+	found  map[string]*Behind // by request, for when it is told as slow
+
+	built  func(ctx context.Context) string // the service's build now
+	builds [2]build                         // the one before, and this one
+	since  time.Time                        // this one was first seen; zero: it is the first
+}
+
+// build is what opening its pages took, by page.
+type build struct {
+	id     string
+	visits map[string][]pageprobe.Visit
 }
 
 const (
@@ -77,15 +106,26 @@ type Seen struct {
 	Pages    int       `json:"pages"`
 	NoMap    bool      `json:"noMap"` // a script's source map was looked for and not found, and none was found
 	Problems []Problem `json:"problems"`
+	Visits   []Visits  `json:"visits"`
+}
+
+// Visits is what opening a page took, half of the times less and half more.
+type Visits struct {
+	Page   string           `json:"page"`
+	Count  int              `json:"count"`
+	Now    pageprobe.Visit  `json:"now"`
+	Before *pageprobe.Visit `json:"before"` // with the build before
 }
 
 // Seen lists the problems, the latest first.
 func (p *Problems) Seen() Seen {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := Seen{Pages: p.pages, NoMap: len(p.maps) > 0 && !p.mapped, Problems: make([]Problem, 0, len(p.list))}
+	out := Seen{Pages: p.pages, NoMap: len(p.maps) > 0 && !p.mapped, Problems: make([]Problem, 0, len(p.list)), Visits: p.compare()}
 	for _, x := range p.list {
-		out.Problems = append(out.Problems, *x)
+		y := *x
+		y.Old = x.Last.Before(p.since)
+		out.Problems = append(out.Problems, y)
 	}
 	slices.SortStableFunc(out.Problems, func(a, b Problem) int { return b.Last.Compare(a.Last) })
 	return out
@@ -119,6 +159,10 @@ func (p *Problems) Add(ctx context.Context, b pageprobe.Batch) {
 			p.mu.Lock()
 			p.pages++
 			p.mu.Unlock()
+			p.rebuilt(ctx)
+			continue
+		case "visit":
+			p.visit(b.Page, r.Visit)
 			continue
 		case "error", "promise", "console":
 			x.Kind = "code"
@@ -126,6 +170,7 @@ func (p *Problems) Add(ctx context.Context, b pageprobe.Batch) {
 			x.Kind, x.Method, x.Status, x.MS = "http", r.Method, r.Status, r.MS
 		case "load":
 			x.Kind = "load"
+		case "wait":
 		case "repeat", "slow", "image", "freeze":
 			x.Kind, x.Method, x.MS, x.Times, x.Distinct, x.Wait, x.Size, x.Natural, x.Shown = r.Kind, r.Method, r.MS, r.Times, r.Distinct, r.Wait, r.Size, r.Natural, r.Shown
 		default:
@@ -134,6 +179,16 @@ func (p *Problems) Add(ctx context.Context, b pageprobe.Batch) {
 		x.URL = r.URL
 		if rest, ok := strings.CutPrefix(r.URL, b.Origin); ok && b.Origin != "" && strings.HasPrefix(rest, "/") {
 			x.URL = rest
+			if p.leads != nil && r.Method != "" {
+				path, _, _ := strings.Cut(rest, "?")
+				x.Service = p.leads(path)
+			}
+		}
+		if r.Kind == "wait" {
+			if x.Method, x.MS = r.Method, r.MS; x.Service != "" {
+				go p.ask(ctx, x)
+			}
+			continue
 		}
 		var first string
 		x.Places, first = p.places(ctx, frames(r.Stack), origin)
@@ -151,6 +206,10 @@ func (p *Problems) add(x Problem, count int) {
 	now := p.now()
 	if x.Kind == "code" && p.echoes(x.Text, now) {
 		return
+	}
+	if x.Kind == "slow" {
+		x.Behind = p.found[request(x)]
+		delete(p.found, request(x))
 	}
 	i := slices.IndexFunc(p.list, func(o *Problem) bool { return o.key == x.key })
 	if i < 0 {
@@ -174,7 +233,10 @@ func (p *Problems) add(x Problem, count int) {
 	if x.MS > o.MS || x.Times > o.Times {
 		o.MS, o.Text, o.Wait, o.Size, o.Times, o.Distinct = x.MS, x.Text, x.Wait, x.Size, x.Times, x.Distinct
 	}
-	o.Last, o.Page = now, x.Page
+	if x.Behind != nil && (o.Behind == nil || x.Behind.MS >= o.Behind.MS) {
+		o.Behind = x.Behind
+	}
+	o.Last, o.Page, o.Service = now, x.Page, x.Service
 }
 
 var (

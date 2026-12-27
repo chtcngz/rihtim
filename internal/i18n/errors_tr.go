@@ -661,6 +661,7 @@ var trErrors = map[string]string{
 	"an inline map that is not base64":                                           "base64 olmayan gömülü harita",
 	"the map is elsewhere: %s":                                                   "harita başka yerde: %s",
 	"%s is too large":                                                            "%s çok büyük",
+	"the text cannot be made anonymous now":                                      "metin şu an anonimleştirilemiyor",
 	"the page answers %d":                                                        "sayfa %d yanıtını veriyor",
 	"nothing to collect from: %s":                                                "toplanacak bir şey yok: %s",
 	"the service has no container":                                               "servisin konteyneri yok",

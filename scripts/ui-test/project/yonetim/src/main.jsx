@@ -34,6 +34,7 @@ function Yonetim() {
       <button id="rapor" onClick={rapor}>Rapor</button>
       <button id="ayarlar" onClick={async () => ayarlar()}>Ayarlar</button>
       <button id="gunluk" onClick={gunluk}>Günlük</button>
+      <button id="satis" onClick={() => fetch("/rapor/satis?ay=12") /* fault: a query that takes 1.5 s */}>Satışlar</button>
       <button id="benzer" onClick={() => say(benzerler(tutarlar))}>Benzer siparişler {adet}</button>
       <button id="hepsi" onClick={() => goster(true)}>Hepsi</button>
       {hepsi && [1, 2, 3, 4, 5, 6].map((n) => tutarlar.map((t, i) => <span key={n + "-" + i}>{t} </span>)) /* fault: 180,000 at once */}
