@@ -1,13 +1,13 @@
 // The Frontend tab: what goes wrong and what is slow in a service's web page while it is open in the
 // browser, each thing once, with the line of the source it comes from (internal/browser, internal/pageprobe).
 
-// apps: by service, what is known of it: { key, app, view, error, starting }.
+// apps: by service, what is known of it: { key, app, view, error, starting, checks, checking, checkError }.
 const FE = { root: "", apps: {}, timer: 0, open: {}, pane: "errors" };
 
 function feOf(name) {
   const root = (state.workspace && state.workspace.root) || "";
   if (FE.root !== root) Object.assign(FE, { root, apps: {}, open: {} });
-  return FE.apps[name] || (FE.apps[name] = { key: null, app: null, view: null, error: "", starting: false });
+  return FE.apps[name] || (FE.apps[name] = { key: null, app: null, view: null, error: "", starting: false, checks: null, checking: false, checkError: "" });
 }
 
 const feKey = (s) => [s.where, s.container && s.container.id, s.container && s.container.state].join(" ");
@@ -19,6 +19,7 @@ function frontendTab(s) {
   if (a.key !== key) {
     const other = a.key !== null;
     a.key = key;
+    a.checks = null; // another container may have another build
     feAsk(s.name, a, other);
   }
   return !!(a.app && a.app.page);
@@ -70,7 +71,9 @@ function renderFrontend(body, s) {
 function fePaint(name) {
   if (!feShown(name)) return;
   const box = $("#tab-body .fe");
-  if (box) morphHTML(box, feHTML(feOf(name)));
+  const a = feOf(name);
+  if (box) morphHTML(box, feHTML(a));
+  if (box && a.app && a.view && fePane(a) === "checks" && !a.checks && !a.checking && !a.checkError) feCheck(name);
   feLater(name);
 }
 
@@ -111,12 +114,14 @@ const feMild = (p) => feSpeed(p) || p.kind === "http" && p.status >= 400 && p.st
 // feText is a problem to paste elsewhere.
 const feText = (p) => [`${feKind(p)}: ${feTitle(p)}`, __("{0} times, last at {1}, on {2}", p.count, feTime(p.last), p.page), feSpeed(p) ? feAdvice(p) : "", ...p.places.map((x) => `    ${x.file}:${x.line}${x.code ? `  ${x.code}` : ""}`), p.stack].filter(Boolean).join("\n");
 
+const fePlace = (x) => `<div class="fe-place ${x.own ? "" : "dim"}"><span class="mono selectable">${esc(x.file)}:${x.line}</span>${x.code ? `<code class="selectable" title="${esc(x.code)}">${esc(x.code)}</code>` : ""}</div>`;
+
 function feProblem(p) {
   const open = !!FE.open[p.id], places = open ? p.places : p.places.slice(0, 2), hint = feSpeed(p) ? feAdvice(p) : feHint(p);
   const more = p.places.length > 2 || p.stack;
   return `<div class="fe-problem" data-id="${p.id}">
     <div class="fe-top"><span class="fe-kind ${feMild(p) ? "mild" : ""}">${esc(feKind(p))}</span><b class="mono selectable" title="${esc(feTitle(p))}">${esc(feTitle(p))}</b><span class="fe-count" title="${esc(__("First at {0}", feTime(p.first)))}">${p.count > 1 ? `<b>${__("{0} times", p.count)}</b> · ` : ""}${esc(feTime(p.last))}</span></div>
-    ${places.map((x) => `<div class="fe-place ${x.own ? "" : "dim"}"><span class="mono selectable">${esc(x.file)}:${x.line}</span>${x.code ? `<code class="selectable" title="${esc(x.code)}">${esc(x.code)}</code>` : ""}</div>`).join("")}
+    ${places.map(fePlace).join("")}
     ${open && p.stack ? `<pre class="fe-stack selectable">${esc(p.stack)}</pre>` : ""}
     ${hint ? `<p>${esc(hint)}</p>` : ""}
     <div class="fe-foot"><span class="dim">${esc(__("On {0}", p.page || "/"))}${p.ms && !feSpeed(p) ? ` · ${p.ms} ms` : ""}</span><span class="spacer"></span>${more ? `<button class="link" data-fe-more="${p.id}">${open ? __("Less") : __("More")}</button>` : ""}<button class="link" data-fe-copy="${p.id}">${__("Copy")}</button></div>
@@ -130,27 +135,74 @@ const feWhy = (why) => ({
   route: __("The errors are collected at the gateway, and none of its routes leads to this service."),
 })[why] || why;
 
+// What can be looked at: checks need no more than a page that answers.
+const fePanes = (a) => !a.app.why ? ["errors", "speed", "checks"] : a.app.why === "gateway" || a.app.why === "route" ? ["checks"] : [];
+const fePane = (a) => { const l = fePanes(a); return l.includes(FE.pane) ? FE.pane : l[0]; };
+
+function feNav(a) {
+  const v = a.view, slow = v.problems ? v.problems.filter(feSpeed).length : 0, all = v.problems ? v.problems.length : 0, pane = fePane(a);
+  const names = { errors: [__("Errors"), all - slow], speed: [__("Performance"), slow], checks: [__("Checks"), a.checks ? a.checks.list.filter((x) => !x.ok).length : 0] };
+  const button = pane === "checks" ? `<button class="btn small ghost" data-fe="check" ${a.checking ? "disabled" : ""}>${__("Check again")}</button>` : all ? `<button class="btn small ghost" data-fe="clear">${__("Clear")}</button>` : "";
+  return `<div class="sp-nav">${fePanes(a).map((id) => `<button data-fe-pane="${id}" ${pane === id ? 'class="on" aria-current="page"' : ""}>${names[id][0]}${names[id][1] ? ` <span class="fe-n">${names[id][1]}</span>` : ""}</button>`).join("")}<span class="spacer"></span>${button}</div>`;
+}
+
+const FE_CHECKS = {
+  env: { good: () => __("The page was built with the container's variables"), bad: () => __("The page does not know these variables"),
+    text: (x) => __("{0} is set on the container, but its value is in none of the page's scripts. Such a variable is read while the page is built: give it as a build argument (ARG in the Dockerfile, build.args in the compose file) and build again.", x.names.join(", ")) },
+  address: { good: () => __("No address of this computer in the scripts"), bad: () => __("An address of this computer is in the scripts"),
+    text: (x) => __("{0}: it works only on the computer the service runs on. Use a path such as /api, which the gateway leads on, or a variable given at build time.", x.names.join(", ")) },
+  deep: { good: () => __("An address inside the page opens by itself"), bad: () => __("Reloading an address inside the page gives “not found”"),
+    text: (x) => __("The page changes its address without asking the server, and the server does not know {0}. It should answer with index.html there.", x.names[0]), nginx: (root) => `location ${root} { try_files $uri ${root}index.html; }` },
+  compress: { good: () => __("The scripts are sent compressed"), bad: () => __("The scripts are sent uncompressed"),
+    text: (x) => __("They are {0}, and would be about {1} with gzip.", bytes(x.size), bytes(x.small)), nginx: () => "gzip on;\ngzip_types text/css application/javascript text/javascript application/json image/svg+xml;" },
+  cache: { good: () => __("Files that never change are kept by the browser"), bad: () => __("Files that never change are asked for again"),
+    text: (x) => __("The name of {0} changes with every build, so the browser could keep it for a year. The server does not say so (Cache-Control).", x.names[0]), nginx: () => 'location ~ "[-.][\\w-]{8,20}\\.(js|css)$" { add_header Cache-Control "public, max-age=31536000, immutable"; }' },
+  stale: { good: () => __("A new version is seen at once"), bad: () => __("A new version may not be seen"),
+    text: () => __("The server tells the browser to keep the page itself, so it goes on with the old scripts after an update. The page should have Cache-Control: no-cache."), nginx: () => 'add_header Cache-Control "no-cache";' },
+};
+
+function feChecks(a) {
+  const c = a.checks;
+  if (a.checkError) return `<div class="note error">${esc(a.checkError)}</div>`;
+  if (!c) return loadingNote();
+  if (c.dev) return `<div class="fe-none"><b>${__("A development server")}</b><p>${__("It serves the sources as they are. The checks are about a page that was built.")}</p></div>`;
+  const known = c.list.filter((x) => FE_CHECKS[x.kind]), bad = known.filter((x) => !x.ok), good = known.filter((x) => x.ok);
+  return `<div class="sp-find first"><h3>${bad.length ? __("{0} findings", bad.length) : __("Nothing to change")} <small>${__("{0} scripts read", c.scripts)}</small></h3></div>${bad.map((x) => {
+    const k = FE_CHECKS[x.kind], fix = x.nginx && k.nginx ? k.nginx(c.root) : "";
+    return `<div class="fe-problem" data-check="${x.kind}"><div class="fe-top"><b>${k.bad()}</b></div>${x.places.map(fePlace).join("")}<p class="selectable">${esc(k.text(x))}</p>${fix ? `<p>${__("In nginx's server block:")}</p><pre class="fe-stack selectable">${esc(fix)}</pre>` : ""}</div>`;
+  }).join("")}${good.length ? `<ul class="fe-good">${good.map((x) => `<li>${FE_CHECKS[x.kind].good()}</li>`).join("")}</ul>` : ""}`;
+}
+
+async function feCheck(name) {
+  const a = feOf(name), root = FE.root, key = a.key;
+  Object.assign(a, { checking: true, checkError: "" });
+  fePaint(name);
+  let checks = null, error = "";
+  try { checks = await api().FrontendCheck(root, name); } catch (e) { error = String(e); }
+  a.checking = false;
+  if (FE.root !== root) return;
+  if (a.key === key) Object.assign(a, { checks, checkError: error });
+  fePaint(name);
+}
+
 function feHTML(a) {
   const v = a.view;
   if (!a.app || (!v && !a.error)) return loadingNote();
   const error = a.error ? `<div class="note error">${esc(a.error)}</div>` : "";
   const on = !!(v && v.on), why = a.app.why;
-  if (!on && why) return `${error}<div class="note">${esc(feWhy(why))}</div>`;
+  if (!on && why) return `${error}<div class="note">${esc(feWhy(why))}</div>${a.view && fePanes(a).length ? feNav(a) + feChecks(a) : ""}`;
   const page = a.app.url ? `<button class="link mono" data-open="${esc(a.app.url)}">${esc(a.app.url)}</button>` : "";
   const bar = `<div class="fe-bar"><button class="sp-topic" role="switch" aria-checked="${on}" data-fe="${on ? "stop" : "start"}" ${a.starting ? "disabled" : ""}><span class="sp-sw ${on ? "on" : ""}"></span><span><b>${__("Watch the page in the browser")}</b><small>${a.starting ? (on ? __("Ending…") : __("Starting…")) : on ? __("Open the page at its usual address") : __("Neither the project nor its image changes")}</small></span></button>${on ? page : ""}<span class="spacer"></span><span class="sp-meta">${esc(a.app.framework)}</span></div>`;
+  const nav = a.view ? feNav(a) : "";
+  if (nav && fePane(a) === "checks") return `${error}${bar}${nav}${feChecks(a)}`;
   if (!on) {
-    return `${error}${bar}<div class="sp-empty"><h2>${__("See what goes wrong in the page")}</h2><p>${__("An error in the browser never reaches the service's log. While this is on, Rıhtım lists here what goes wrong in the page and what makes it slow:")}</p>
+    return `${error}${bar}${nav}<div class="sp-empty"><h2>${__("See what goes wrong in the page")}</h2><p>${__("An error in the browser never reaches the service's log. While this is on, Rıhtım lists here what goes wrong in the page and what makes it slow:")}</p>
       <ul><li>${__("Errors and failed requests, each once, with how often it came and the line of your own source.")}</li>
       <li>${__("Requests that come again or take long, pictures far too large, and what the page froze on.")}</li>
       <li>${__("The gateway leads the page through a small helper meanwhile, which adds a script to it.")}</li>
       <li>${__("Nothing is stored, and it ends with Rıhtım.")}</li></ul></div>`;
   }
-  let nav = "";
-  if (v.problems.length || v.pages) {
-    const slow = v.problems.filter(feSpeed).length, n = (x) => (x ? ` <span class="fe-n">${x}</span>` : "");
-    nav = `<div class="sp-nav">${[["errors", __("Errors"), v.problems.length - slow], ["speed", __("Performance"), slow]].map(([id, name, x]) => `<button data-fe-pane="${id}" ${FE.pane === id ? 'class="on" aria-current="page"' : ""}>${name}${n(x)}</button>`).join("")}<span class="spacer"></span>${v.problems.length ? `<button class="btn small ghost" data-fe="clear">${__("Clear")}</button>` : ""}</div>`;
-  }
-  const speed = FE.pane === "speed", list = v.problems.filter((p) => feSpeed(p) === speed), times = list.reduce((n, p) => n + p.count, 0);
+  const speed = fePane(a) === "speed", list = v.problems.filter((p) => feSpeed(p) === speed), times = list.reduce((n, p) => n + p.count, 0);
   const map = v.noMap ? `<div class="note">${__("The page's scripts have no source map, so the lines are those of the built file. Build with one to see your own: <span class=\"mono\">vite build --sourcemap</span>, or <span class=\"mono\">sourcemap: true</span> in its build settings.")}</div>` : "";
   if (!list.length) return `${error}${bar}${nav}${map}<div class="fe-none">${v.pages ? `<b>${speed ? __("Nothing slow so far") : __("No error so far")}</b><p>${__("The page is open and watched. Use it as you always do.")}</p>` : `<b>${__("Waiting for the page")}</b><p>${__("Open it, or reload it where it is open already. A page that also works offline may need a second reload.")}</p>`}</div>`;
   return `${error}${bar}${nav}${map}<div class="sp-find first"><h3>${speed ? __("{0} findings", list.length) : __("{0} problems", list.length)} <small>${times > list.length ? __("came {0} times", times) : ""}</small></h3></div>${list.map(feProblem).join("")}`;
@@ -169,7 +221,8 @@ document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".fe button");
   if (!btn) return;
   const d = { ...btn.dataset }, name = state.selected, a = feOf(name);
-  if (d.fe === "start" || d.fe === "stop") await feCollect(name, d.fe === "start");
+  if (d.fe === "check") await feCheck(name);
+  else if (d.fe === "start" || d.fe === "stop") await feCollect(name, d.fe === "start");
   else if (d.fe === "clear") await feLook(name, "FrontendClear");
   else if (d.fePane) {
     FE.pane = d.fePane;

@@ -7,6 +7,8 @@ import { ekle, ode, sepet } from "./sepet.js";
 
 const kok = import.meta.env.BASE_URL;
 const urunler = ref([]), acik = ref(false), stok = ref(false), kampanya = ref(false);
+// An address of the page's own; fault: the server does not know it when it is reloaded
+const hakkinda = () => history.pushState({}, "", import.meta.env.BASE_URL + "hakkinda");
 onMounted(async () => { urunler.value = await (await fetch(kok + "urunler.json")).json(); });
 </script>
 
@@ -24,6 +26,7 @@ onMounted(async () => { urunler.value = await (await fetch(kok + "urunler.json")
   <button id="ode" @click="ode">Öde</button>
   <button id="siparisler" @click="acik = !acik">Siparişlerim</button>
   <button id="stok" @click="stok = !stok">Stoklar</button>
+  <button id="hakkinda" @click="hakkinda">Hakkında</button>
   <button id="kampanya" @click="kampanya = !kampanya">Kampanya</button>
   <Siparisler v-if="acik" />
   <Kampanya v-if="kampanya" />
