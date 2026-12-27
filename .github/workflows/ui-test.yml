@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # Docker Desktop: only what no other engine has, its disk image. It takes longer to install.
+      # Docker Desktop: only what it alone has (its disk image), and stopping and starting it. It takes longer to install.
       matrix: {engine: [wsl, desktop]}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +43,20 @@ jobs:
           # Docker Hub counts what this address pulled; the mirror does not.
           foreach ($i in (Get-Content scripts/ui-test/project/docker-compose.yml, scripts/ui-test/project/api/Dockerfile | Select-String '(?:image: "?|FROM )([a-z0-9/.-]+:[a-z0-9.-]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)) {
             $m = 'mirror.gcr.io/' + $(if ($i -match '/') { $i } else { "library/$i" }); docker pull -q $m; docker tag $m $i }
+      # Two Dockers on one computer: Stop is to go to the one Rıhtım is connected to.
+      - name: A second engine beside Docker Desktop
+        if: matrix.engine == 'desktop'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = '1'
+          foreach ($i in 1..5) { wsl --install -d Ubuntu-24.04 --no-launch; if (!$LASTEXITCODE) { break }; Start-Sleep 30 }
+          wsl -d Ubuntu-24.04 -u root -e sh -c 'printf "[boot]\nsystemd=true\n" >/etc/wsl.conf'; wsl --terminate Ubuntu-24.04
+          Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','sleep','infinity' -WindowStyle Hidden
+          wsl -d Ubuntu-24.04 -u root -e sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/tmp/docker.log 2>&1; mkdir -p /etc/systemd/system/docker.service.d && printf "[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H fd:// -H tcp://127.0.0.1:2375\n" >/etc/systemd/system/docker.service.d/tcp.conf && systemctl daemon-reload && systemctl restart docker'
+          foreach ($i in 1..20) { $v = docker -H tcp://127.0.0.1:2375 info --format '{{.OperatingSystem}} {{.ID}}' 2>&1; if (!$LASTEXITCODE) { break }; Start-Sleep 3 }
+          "$v"; wsl --list --verbose; docker context ls
+          "RIHTIM_SECOND_ENGINE=tcp://127.0.0.1:2375" >> $env:GITHUB_ENV
       - name: Docker Engine in WSL2
         if: matrix.engine == 'wsl'
         timeout-minutes: 15

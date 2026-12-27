@@ -44,6 +44,8 @@ func jsonLines[T any](text string) ([]T, error) {
 // --- the engine ----------------------------------------------------------------------------------
 
 type Info struct {
+	// The engine's own, kept as long as its data folder is: tells two engines apart.
+	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	Version       string   `json:"version"`
 	OS            string   `json:"os"`
@@ -87,6 +89,7 @@ func GetInfo(ctx context.Context) (Info, error) {
 		OSType            string
 		KernelVersion     string
 		Architecture      string
+		ID                string
 		DockerRootDir     string
 		Driver            string
 		NCPU              int
@@ -104,7 +107,7 @@ func GetInfo(ctx context.Context) (Info, error) {
 	}
 	act := DefaultManager().Active()
 	return Info{
-		Name: raw.Name, Version: raw.ServerVersion, OS: raw.OperatingSystem, OSType: raw.OSType,
+		ID: raw.ID, Name: raw.Name, Version: raw.ServerVersion, OS: raw.OperatingSystem, OSType: raw.OSType,
 		Kernel: raw.KernelVersion, Arch: raw.Architecture, RootDir: raw.DockerRootDir, Driver: raw.Driver,
 		CPUs: raw.NCPU, Memory: raw.MemTotal, Containers: raw.Containers, Running: raw.ContainersRunning,
 		Paused: raw.ContainersPaused, Stopped: raw.ContainersStopped, Images: raw.Images, Warnings: raw.Warnings,

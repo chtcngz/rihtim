@@ -46,7 +46,9 @@ type App struct {
 	chaos   lab.Chaos
 	spring  spring.Manager
 	perf    perfWork
-	ctx     context.Context
+	// See daemon.
+	wslDaemon wslDaemon
+	ctx       context.Context
 
 	mu    sync.Mutex
 	stack *stack.Stack
@@ -122,9 +124,7 @@ func (a *App) startup(ctx context.Context) {
 			}
 			return ""
 		},
-		DaemonPath: func() string {
-			return engineManager().Paths.Daemon
-		},
+		Daemon: a.daemon,
 		OnAudit: func(action, target, status, detail string) {
 			a.recordAudit(action, target, status, 0, detail)
 		},

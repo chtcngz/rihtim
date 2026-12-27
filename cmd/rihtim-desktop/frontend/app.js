@@ -4123,6 +4123,7 @@ async function refreshWorkspace() {
   if (epoch !== workspaceEpoch) return;
   state.workspace = workspace;
   const err = state.workspace.dockerError || "";
+  if (!err && typeof ds !== "undefined") ds.stopped = false; // it answers: the next time it is news
   // An old docker compose is not over when Docker answers; Docker not answering is.
   setBanner(err, /^docker compose/i.test(err) ? "compose" : "docker");
   loadWatchable();
@@ -4134,6 +4135,7 @@ document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .ban
 // The banner at the top: why Docker cannot be used. kind "docker" (it does not answer) goes by itself
 // once a status read succeeds; × closes any.
 function setBanner(text, kind) {
+  if (kind === "docker" && typeof dsExpected === "function" && dsExpected()) text = "";
   const banner = $("#banner");
   banner.dataset.kind = text ? kind : "";
   banner.innerHTML = text ? `<span class="banner-text">${esc(text)}</span><button class="banner-close" title="${__("Close")}" aria-label="${__("Close")}">×</button>` : "";

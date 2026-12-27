@@ -93,8 +93,10 @@ type CrashEvent struct {
 // Hooks connects guardrails to workspace group lookups, user-action suppression, audit logging, and notifications.
 type Hooks struct {
 	ResolveGroup func(service string) string
-	DaemonPath   func() string
-	OnAudit      func(action, target, status, detail string)
+	// Daemon gives the daemon.json of the engine info is of (nil: it has none); known is false when it
+	// is not known here what is in it.
+	Daemon  func(info *docker.Info) (data []byte, known bool)
+	OnAudit func(action, target, status, detail string)
 	// OnNotify tells something to the developer. asked: they started it themselves (RunAutoPrune), and
 	// who called it shows how it ended.
 	OnNotify func(id, title, body string, asked bool)
@@ -333,18 +335,19 @@ func (m *Manager) CheckLogRotation(ctx context.Context, cl *docker.Client, inspe
 	}
 
 	m.mu.RLock()
-	daemonFn := m.hooks.DaemonPath
+	daemonFn := m.hooks.Daemon
 	enabled := m.cfg.LogRotationCheck
 	m.mu.RUnlock()
 	if !enabled {
 		return st
 	}
 
-	daemonConfigured := false
+	daemonConfigured, known := false, true
 	isLocal := cl == nil || cl.Context().Type == docker.ContextLocal || cl.Context().Type == docker.ContextUnix || cl.Context().Type == docker.ContextNpipe
 	if isLocal && daemonFn != nil {
-		if path := daemonFn(); path != "" {
-			if data, err := os.ReadFile(path); err == nil {
+		var data []byte
+		if data, known = daemonFn(info); known {
+			if len(data) > 0 {
 				var doc map[string]any
 				if json.Unmarshal(data, &doc) == nil && doc != nil {
 					if drv, ok := doc["log-driver"].(string); ok && drv != "" {
@@ -396,6 +399,8 @@ func (m *Manager) CheckLogRotation(ctx context.Context, cl *docker.Client, inspe
 	case daemonConfigured && unbounded == 0:
 		st.Configured = true
 	case runningInspects > 0 && unbounded == 0:
+		st.Configured = true
+	case !known && unbounded == 0: // nothing to warn of that is known
 		st.Configured = true
 	case daemonConfigured && unbounded > 0:
 		st.Configured = false

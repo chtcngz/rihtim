@@ -1,5 +1,5 @@
 // Docker screens, on a container, volume, network and tag of the trial's own. Nothing that reaches the
-// whole engine (Stop them all, clean-ups, build cache) is run: it would take the user's things.
+// whole engine (Stop them all, clean-ups, build cache) is run: it would take the user's things, and what stops the engine (engine-control.mjs) only with --own-engine.
 const N = (S) => S.name + "-dk";
 const own = (S) => { const n = N(S); if (!S.docker("ps", "-q", "--filter", "name=^" + n + "$")) { S.docker("rm", "-f", n); S.docker("run", "-d", "--init", "--name", n, "-v", n + ":/veri", "busybox:1.37.0", "sh", "-c", "echo merhaba; echo İĞÜŞ > /veri/a.txt; while true; do echo tik; sleep 5; done"); } return n; };
 const status = (S) => S.docker("inspect", N(S), "--format", "{{.State.Status}}");
@@ -8,7 +8,7 @@ const row = (S, t = N(S)) => S.p.locator("#main tr").filter({ hasText: t }).last
 const menu = async (S, item, t) => { await row(S, t).locator("[data-dk-more],[data-mk-image-menu],[data-mk-volume-menu],[data-mk-network-menu]").last().click(); await S.sleep(350); await S.p.locator("[class*=menu] button:visible, [role=menuitem]:visible").filter({ hasText: item }).last().click(); await S.sleep(900); };
 const yes = async (S) => { await S.sleep(300); if (await S.modal()) await S.p.locator(".modal-back button:visible").filter({ hasText: /^(Remove|Delete|OK|Yes|Kill|Stop|Create|Connect|Run|Save|Add|Give|Tag|Pause)/ }).last().click(); await S.sleep(900); };
 const each = (name, run, more = {}) => ({ name, run: async (S) => { own(S); await go(S, "containers"); return run(S); }, after: async (S) => { for (let i = 0; i < 3 && await S.modal(); i++) { await S.p.keyboard.press("Escape"); await S.sleep(200); } }, ...more });
-import engine from "./docker-engine.mjs"; import more from "./docker-more.mjs";
+import engine from "./docker-engine.mjs"; import more from "./docker-more.mjs"; import control from "./engine-control.mjs";
 export default [...engine, ...more,
   each("container: stop, start and restart", async (S) => { await row(S).locator('[data-dk-act="stop"]').click(); await yes(S); await S.until("it stops", () => status(S) === "exited", 15); await S.sleep(800); await row(S).locator('[data-dk-act="start"]').click(); await S.until("it runs", () => status(S) === "running", 10); const a = S.docker("inspect", N(S), "--format", "{{.State.StartedAt}}"); await S.sleep(1000); await menu(S, "Restart"); await yes(S); await S.until("it starts again", () => S.docker("inspect", N(S), "--format", "{{.State.StartedAt}}") !== a, 15); }),
   each("container: its menu opens in a small window too, with a long filter typed", async (S) => { await S.size(1000, 680); try { await S.p.locator("#dk-filter").fill(""); await S.p.locator("#dk-filter").pressSequentially(N(S)); await S.sleep(500); await row(S).locator("[data-dk-more]").click(); await S.sleep(500); S.must(await S.p.locator("#mk-menu:visible").count(), "no menu"); } finally { await S.p.keyboard.press("Escape"); await S.size(); } }),
@@ -33,4 +33,5 @@ export default [...engine, ...more,
   { name: "every Docker tab fits the window", limit: 110, async run(S) { own(S); const bad = []; for (const t of ["computer", "containers", "images", "volumes", "networks", "search", "builds", "settings"]) { await go(S, t, ""); await S.layout("dk-" + t).catch((e) => bad.push(t + " " + e.message)); } S.must(!bad.length, bad.join(" // ")); } },
   { name: "a list with nothing in it says so", async run(S) { for (const t of ["containers", "images", "volumes", "networks"]) { await go(S, t, "boyle-bir-sey-yok"); S.must(/no |nothing|none/i.test((await S.txt()).slice(-250)), t + ": " + (await S.txt()).slice(-150)); } } },
   { name: "container: removed after a question", async run(S) { own(S); await go(S, "containers"); await menu(S, "Remove…"); await S.sleep(300); S.must(await S.modal(), "it did not ask"); await yes(S); await S.until("it is gone", () => !S.docker("ps", "-aq", "--filter", "name=^" + N(S) + "$"), 10); }, after: (S) => { S.docker("rm", "-f", N(S)); S.docker("volume", "rm", N(S)); } },
+  ...control, // last: they stop the engine
 ];

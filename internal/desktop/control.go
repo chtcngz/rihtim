@@ -20,54 +20,54 @@ const (
 	readyTimeout = 6 * time.Minute // the first start after a change can be slow
 )
 
-// Open finds what runs Docker on this computer. Backups go under dir.
-func Open(dir string, threads, memoryMB int) *Manager {
+// Open finds what runs the engine c on this computer. Backups go under dir.
+func Open(dir string, threads, memoryMB int, c Connected) *Manager {
 	home, _ := os.UserHomeDir()
-	m := &Manager{Kind: "none", Threads: threads, MemoryMB: memoryMB, os: runtime.GOOS}
+	m := &Manager{Threads: threads, MemoryMB: memoryMB, os: runtime.GOOS, host: c.Host}
 	m.Paths.Backups = filepath.Join(dir, "docker-backups")
+	app := &desktopApp{}
+	installed := false
 	switch runtime.GOOS {
 	case "windows":
-		exe := windowsApp()
+		app.exe = windowsApp()
 		m.Paths.Store = storeIn(filepath.Join(os.Getenv("APPDATA"), "Docker"))
 		m.Paths.WSL = filepath.Join(home, ".wslconfig")
-		m.Paths.Daemon = filepath.Join(home, ".docker", "daemon.json")
-		if exe != "" && m.Paths.Store != "" {
-			m.Kind = "desktop"
-			m.control = &desktopApp{exe: exe}
-		} else {
-			m.Kind = "wsl"
-			m.control = &wslEngine{}
-		}
+		installed = app.exe != "" && m.Paths.Store != ""
 	case "darwin":
 		m.Paths.Store = storeIn(filepath.Join(home, "Library", "Group Containers", "group.com.docker"))
-		m.control = &desktopApp{}
-		if m.Paths.Store != "" {
-			m.Kind = "desktop"
-		}
+		installed = m.Paths.Store != ""
 	default:
 		m.Paths.Store = storeIn(filepath.Join(home, ".docker", "desktop"))
-		m.control = &desktopApp{}
-		if m.Paths.Store != "" {
-			m.Kind = "desktop"
-			break
-		}
-		if _, err := exec.LookPath("dockerd"); err == nil {
-			m.Kind = "engine"
-			config, err := os.UserConfigDir()
-			rootless := false
-			if err == nil {
-				_, err = os.Stat(filepath.Join(config, "systemd", "user", "docker.service"))
-				rootless = err == nil
-			}
-			m.control = &systemEngine{user: rootless}
-			m.Paths.Daemon = "/etc/docker/daemon.json"
-			if rootless {
-				m.Paths.Daemon = filepath.Join(config, "docker", "daemon.json")
-			}
-		}
+		installed = m.Paths.Store != ""
 	}
-	if m.Kind == "desktop" {
+	if installed {
+		m.desktopRuns = app.Running
+	}
+	m.Kind = kindOf(runtime.GOOS, installed, runtime.GOOS == "linux" && hasDockerd(), c)
+	if m.Kind != "desktop" {
+		m.Paths.Store = ""
+	}
+	switch m.Kind {
+	case "desktop":
+		m.control = app
 		m.Paths.Daemon = filepath.Join(home, ".docker", "daemon.json")
+	case "wsl":
+		m.control = &wslEngine{engine: c, memory: filepath.Join(dir, "wsl-engine.json"), wsl: runWSL, leave: leaveWSL}
+		m.Paths.Daemon = wslDaemon
+	case "engine":
+		config, err := os.UserConfigDir()
+		rootless := false
+		if err == nil {
+			_, err = os.Stat(filepath.Join(config, "systemd", "user", "docker.service"))
+			rootless = err == nil
+		}
+		m.control = &systemEngine{user: rootless}
+		m.Paths.Daemon = "/etc/docker/daemon.json"
+		if rootless {
+			m.Paths.Daemon = filepath.Join(config, "docker", "daemon.json")
+		}
+	default: // other, none
+		m.control = &otherEngine{host: c.Host, up: c.answers()}
 	}
 	return m
 }
@@ -355,33 +355,6 @@ func (s *systemEngine) Stop(context.Context) error {
 
 func (s *systemEngine) Start() error                  { return s.do("start", "docker.service") }
 func (s *systemEngine) StopWSL(context.Context) error { return nil }
-
-// wslEngine manages WSL2 + daemon.json on Windows without requiring Docker Desktop.
-type wslEngine struct {
-	cli
-}
-
-func (w *wslEngine) Running() bool {
-	c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	v, err := run.Output(c, "", "docker", "version", "--format", "{{.Server.Version}}")
-	return err == nil && strings.TrimSpace(v) != ""
-}
-
-func (w *wslEngine) Stop(ctx context.Context) error {
-	return w.StopWSL(ctx)
-}
-
-func (w *wslEngine) Start() error {
-	return run.Command(context.Background(), "wsl.exe", "-e", "true").Run()
-}
-
-func (w *wslEngine) StopWSL(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	_, err := wsl(ctx, "--shutdown")
-	return err
-}
 
 func exists(path string) bool {
 	_, err := os.Stat(path)

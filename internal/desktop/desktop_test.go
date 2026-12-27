@@ -218,7 +218,7 @@ func TestDockerComesBack(t *testing.T) {
 func TestRead(t *testing.T) {
 	m, _ := testManager(t)
 	os.WriteFile(m.Paths.WSL, []byte("[wsl2]\r\nMemory = 8GB\r\n"), 0o644)
-	s, err := m.Read(distros)
+	s, err := m.Read(context.Background(), distros)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,11 +18,14 @@ import (
 
 func TestCheckLogRotation(t *testing.T) {
 	dir := t.TempDir()
-	daemonPath := filepath.Join(dir, "daemon.json")
+	daemonPath, daemonKnown := filepath.Join(dir, "daemon.json"), true
 
 	ctxMgr := docker.NewContextManager(filepath.Join(dir, "contexts.json"))
 	mgr := NewManager(filepath.Join(dir, "guardrails.json"), ctxMgr, nil)
-	mgr.SetHooks(Hooks{DaemonPath: func() string { return daemonPath }})
+	mgr.SetHooks(Hooks{Daemon: func(*docker.Info) ([]byte, bool) {
+		data, _ := os.ReadFile(daemonPath)
+		return data, daemonKnown
+	}})
 
 	// Missing daemon.json and unbounded running container -> warning.
 	ins := []docker.ContainerInspectSummary{
@@ -41,6 +44,12 @@ func TestCheckLogRotation(t *testing.T) {
 	st2 := mgr.CheckLogRotation(context.Background(), nil, ins, &docker.Info{LoggingDriver: "json-file"})
 	if !st2.Configured || st2.MaxSize != "10m" || st2.MaxFile != "3" {
 		t.Fatalf("expected configured log rotation, got %+v", st2)
+	}
+
+	// What is in it is not known (an engine in WSL, not read yet): nothing is claimed of it.
+	daemonKnown = false
+	if st := mgr.CheckLogRotation(context.Background(), nil, nil, &docker.Info{LoggingDriver: "json-file"}); !st.Configured || st.Warning != "" {
+		t.Fatalf("a file that was not read is said to lack it: %+v", st)
 	}
 }
 

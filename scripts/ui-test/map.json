@@ -47,9 +47,9 @@
       ["internal/{docker,guardrails,host}/**", ["docker", "ready", "cleanup", "services"]], ["cmd/rihtim-desktop/{docker*,engine,cfiles,domains,search,host}.go", ["docker", "ready", "cleanup"]],
       ["cmd/rihtim-desktop/frontend/engine.{js,css}", ["ready", "docker", "layout"]], ["cmd/rihtim-desktop/frontend/{dk*,docker,guardrails}.{js,css}", ["docker", "cleanup", "ready", "layout"]],
       ["cmd/rihtim-desktop/frontend/{docker,engine,contexts,cfiles,registries,guardrails,health,pulls}.{js,css}", ["docker", "layout"]],
-      ["internal/{i18n,tray,desktop}/**", ["settings"]], ["cmd/rihtim-desktop/{tray*,window,startup}.go", ["settings"]],
+      ["internal/desktop/**", ["settings", "docker"]], ["internal/{i18n,tray}/**", ["settings"]], ["cmd/rihtim-desktop/{tray*,window,startup}.go", ["settings"]],
       ["cmd/rihtim-desktop/frontend/goto.js", ["editor", "settings", "layout"]],
-      ["cmd/rihtim-desktop/frontend/{settings,prefs,appearance,keymap,goto,titlebar,i18n*}.js", ["settings", "layout"]],
+      ["cmd/rihtim-desktop/frontend/settings.js", ["settings", "docker", "layout"]], ["cmd/rihtim-desktop/frontend/{prefs,appearance,keymap,goto,titlebar,i18n*}.js", ["settings", "layout"]],
       ["internal/audit/**", ["services"]]
     ],
     "datacc": [

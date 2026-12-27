@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -40,7 +41,7 @@ type Client struct {
 	sshClient *ssh.Client
 	sshLogin  chan struct{} // held by the caller that is connecting
 
-	helperSweep sync.Once // log-size helpers left behind are removed once, see sweepHelpers
+	helperSwept atomic.Bool // log-size helpers left behind are removed, see sweepHelpers
 }
 
 // NewClient constructs a Docker Engine API Client for the given context configuration.
@@ -670,6 +671,7 @@ func (c *Client) Ping(ctx context.Context) ContextTestResult {
 // InfoAPI fetches engine metadata via GET /info.
 func (c *Client) InfoAPI(ctx context.Context) (Info, error) {
 	var raw struct {
+		ID                string   `json:"ID"`
 		Name              string   `json:"Name"`
 		ServerVersion     string   `json:"ServerVersion"`
 		OperatingSystem   string   `json:"OperatingSystem"`
@@ -693,6 +695,7 @@ func (c *Client) InfoAPI(ctx context.Context) (Info, error) {
 		return Info{}, err
 	}
 	return Info{
+		ID:            raw.ID,
 		Name:          raw.Name,
 		Version:       raw.ServerVersion,
 		OS:            raw.OperatingSystem,

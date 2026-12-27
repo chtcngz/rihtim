@@ -55,7 +55,9 @@ func (c *Client) LogSizesViaHelper(ctx context.Context, paths []string) (map[str
 	if len(paths) == 0 {
 		return map[string]int64{}, nil
 	}
-	c.helperSweep.Do(func() { c.sweepHelpers(ctx) })
+	if !c.helperSwept.Swap(true) {
+		c.sweepHelpers(ctx)
+	}
 	if err := c.ensureImage(ctx, logHelperImage, logHelperTag); err != nil {
 		return nil, err
 	}
@@ -77,12 +79,15 @@ func (c *Client) LogSizesViaHelper(ctx context.Context, paths []string) (map[str
 		ID string `json:"Id"`
 	}
 	if err := c.DoJSON(ctx, "POST", "/containers/create", body, &created); err != nil {
+		c.helperSwept.Store(false) // its answer can be lost as the engine stops
 		return nil, fmt.Errorf("log size helper: %w", err)
 	}
 	defer func() {
 		rctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = c.DoJSON(rctx, "DELETE", "/containers/"+created.ID+"?force=1&v=1", nil, nil)
+		if c.DoJSON(rctx, "DELETE", "/containers/"+created.ID+"?force=1&v=1", nil, nil) != nil {
+			c.helperSwept.Store(false) // the engine stopped meanwhile: the next read removes it
+		}
 	}()
 	if err := c.DoJSON(ctx, "POST", "/containers/"+created.ID+"/start", nil, nil); err != nil {
 		return nil, fmt.Errorf("log size helper: %w", err)

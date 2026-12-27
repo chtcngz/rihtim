@@ -591,3 +591,75 @@ test("a row's menu stays when something beside it scrolls, and closes when its o
   on.scroll({ target: list });
   assert.equal(menu, null);
 });
+
+// The settings' head for each kind of engine, and the notes about two Dockers.
+function engineHead() {
+  const s = screens({ DockerNotes: () => [{ kind: "desktop-too" }, { kind: "new-kind" }] }), settings = read("settings.js");
+  Object.assign(s.ctx, { ds: { task: "", edit: { wsl: {}, daemon: null }, data: null }, dsIsRemote: () => false, dsChanges: () => [] });
+  const line = (name) => settings.split("\n").find((l) => l.startsWith(`const ${name} =`)).replace("const ", "var ");
+  vm.runInContext([line("dsControls"), line("dsEngineLabel"), ...["dkLoadNotes", "dockerNotesHTML", "settingsToolbarHTML"].map((n) => fnOf(settings, n))].join("\n"), s.ctx);
+  return s.ctx;
+}
+
+test("Stop names the engine Rıhtım is connected to, and is not there for one it cannot stop", () => {
+  const ctx = engineHead();
+  ctx.ds.data = { kind: "wsl", distro: "Ubuntu", running: true };
+  assert.match(ctx.settingsToolbarHTML(), /Docker in Ubuntu[\s\S]*data-ds-engine="stop"/);
+  for (const d of [{ kind: "other", host: "tcp://build:2375", running: true }, { kind: "wsl", distroError: "in none", host: "tcp://build:2375", running: true }]) {
+    ctx.ds.data = d;
+    const html = ctx.settingsToolbarHTML();
+    assert.ok(html.includes("tcp://build:2375") && !html.includes("data-ds-engine") && !html.includes("data-ds-apply"), html);
+  }
+});
+
+test("a second Docker is told of with the engine's own name", async () => {
+  const ctx = engineHead();
+  assert.equal(ctx.dockerNotesHTML(), "");
+  await ctx.dkLoadNotes();
+  ctx.dk.info = { os: "Ubuntu <24>" };
+  const html = ctx.dockerNotesHTML();
+  assert.ok(html.includes("Ubuntu &lt;24") && html.match(/data-dk-note/g).length === 1, html);
+  ctx.dsIsRemote = () => true;
+  assert.equal(ctx.dockerNotesHTML(), "");
+});
+
+test("Docker that the person stopped or that starts is not an error at the top; one that takes long is told", async () => {
+  const s = screens({ DockerEngine: () => "t" }), app = read("app.js"), settings = read("settings.js");
+  const banner = { dataset: {}, classList: { toggle() {} }, innerHTML: "" }, timers = [];
+  Object.assign(s.elements, { "#banner": banner });
+  Object.assign(s.ctx, { paintSettings() {}, setTimeout: (f) => timers.push(f), clearTimeout() {}, dsReset() {}, dsLoad() {}, dkLoadNotes: async () => {}, paintDocker() {}, CTX: {} });
+  vm.runInContext(fnOf(app, "setBanner") + settings + "\nthis.ds = ds; paintSettings = () => {}; dsLoad = () => {}; dkLoadNotes = async () => {};", s.ctx);
+  s.listeners.DOMContentLoaded.forEach((f) => f());
+  const done = (title, error = "") => s.listeners["event:task:done"].forEach((f) => f({ title, error })), shown = (text) => { s.ctx.setBanner(text, "docker"); return !!banner.dataset.kind; };
+  assert.ok(shown("Docker does not answer"));
+  await s.ctx.dsRun("Stop Docker", async () => {});
+  assert.ok(!banner.dataset.kind && !shown("Docker does not answer"), "while it stops");
+  done("Stop Docker");
+  assert.ok(!shown("Docker does not answer"), "after it stopped");
+  s.ctx.setBanner("docker compose is too old", "compose");
+  assert.equal(banner.dataset.kind, "compose");
+  await s.ctx.dsRun("Start Docker", async () => {});
+  timers.pop()();
+  assert.ok(s.ctx.ds.slow);
+  done("Start Docker", "failed");
+  assert.ok(!s.ctx.ds.slow && shown("Docker does not answer"), "it did not start");
+});
+
+test("the settings follow the log rotation, but not under somebody's hands", () => {
+  const s = screens();
+  let typing = false, painted = 0;
+  s.elements["#dk-inner"] = { contains: () => typing };
+  Object.assign(s.ctx, { paintSettings: () => painted++ });
+  vm.runInContext(fnOf(read("docker.js"), "dkSetLogRotation"), s.ctx);
+  s.ctx.dk.tab = "settings";
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  assert.equal(painted, 1);
+  typing = true;
+  s.ctx.dkSetLogRotation({ configured: true });
+  assert.ok(painted === 1 && s.ctx.dk.logRotation.configured);
+  typing = false;
+  s.ctx.dk.tab = "images";
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  assert.equal(painted, 1);
+});
