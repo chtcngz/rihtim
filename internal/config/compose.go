@@ -481,6 +481,9 @@ func hashEnv() string {
 	return hex.EncodeToString(h[:])
 }
 
+// ErrNoDocker is why a compose project cannot be read on a computer without the docker command.
+var ErrNoDocker = errors.New("docker is not installed (or not on PATH): Rıhtım reads the compose project with docker compose")
+
 // composeOutput runs docker compose on the project and gives its output; its error is compose's.
 func composeOutput(ctx context.Context, c *Config, args ...string) (string, error) {
 	full := append(c.ComposeArgs(), args...)
@@ -494,7 +497,7 @@ func composeOutput(ctx context.Context, c *Config, args ...string) (string, erro
 		msg := strings.TrimSpace(stderr.String())
 		switch {
 		case errors.Is(err, exec.ErrNotFound):
-			return "", errors.New("docker is not installed (or not on PATH): Rıhtım reads the compose project with docker compose")
+			return "", ErrNoDocker
 		case errors.As(err, &exitErr) && msg != "":
 			return "", fmt.Errorf("docker compose could not read the project:\n  %s", strings.ReplaceAll(msg, "\n", "\n  "))
 		}

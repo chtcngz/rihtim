@@ -4136,9 +4136,11 @@ document.addEventListener("click", (ev) => { if (ev.target.closest("#banner .ban
 // once a status read succeeds; × closes any.
 function setBanner(text, kind) {
   if (kind === "docker" && typeof dsExpected === "function" && dsExpected()) text = "";
+  const own = kind === "docker" && text && typeof oeBannerHTML === "function" ? oeBannerHTML() : null; // ownengine.js
+  if (own === "") text = "";
   const banner = $("#banner");
   banner.dataset.kind = text ? kind : "";
-  banner.innerHTML = text ? `<span class="banner-text">${esc(text)}</span><button class="banner-close" title="${__("Close")}" aria-label="${__("Close")}">×</button>` : "";
+  banner.innerHTML = text ? `<span class="banner-text">${own || esc(text)}</span><button class="banner-close" title="${__("Close")}" aria-label="${__("Close")}">×</button>` : "";
   banner.classList.toggle("hidden", !text);
 }
 

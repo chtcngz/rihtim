@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/ownengine"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -43,7 +44,7 @@ func Open(dir string, threads, memoryMB int, c Connected) *Manager {
 	if installed {
 		m.desktopRuns = app.Running
 	}
-	m.Kind = kindOf(runtime.GOOS, installed, runtime.GOOS == "linux" && hasDockerd(), c)
+	m.Kind = kindOf(runtime.GOOS, installed, runtime.GOOS == "linux" && hasDockerd(), ownengine.Installed(), c)
 	if m.Kind != "desktop" {
 		m.Paths.Store = ""
 	}
@@ -51,6 +52,9 @@ func Open(dir string, threads, memoryMB int, c Connected) *Manager {
 	case "desktop":
 		m.control = app
 		m.Paths.Daemon = filepath.Join(home, ".docker", "daemon.json")
+	case "own":
+		m.control = newOwnEngine(&wslEngine{engine: c, wsl: runWSL, leave: leaveWSL}, c.App)
+		m.Paths.Daemon = wslDaemon
 	case "wsl":
 		m.control = &wslEngine{engine: c, memory: filepath.Join(dir, "wsl-engine.json"), wsl: runWSL, leave: leaveWSL}
 		m.Paths.Daemon = wslDaemon
@@ -101,7 +105,7 @@ func windowsApp() string {
 	return ""
 }
 
-// Distros are the WSL distributions other than Docker's own.
+// Distros are the WSL distributions other than Docker's own and Rıhtım's.
 func Distros(ctx context.Context) []Distro {
 	if runtime.GOOS != "windows" {
 		return nil
@@ -139,7 +143,7 @@ func parseDistros(list, running string) []Distro {
 			f = f[1:]
 		}
 		// name, state, version: Docker works with WSL 2 only.
-		if len(f) < 3 || f[len(f)-1] != "2" || strings.HasPrefix(f[0], "docker-desktop") {
+		if len(f) < 3 || f[len(f)-1] != "2" || strings.HasPrefix(f[0], "docker-desktop") || f[0] == ownengine.Distro {
 			continue
 		}
 		d.Name = f[0]

@@ -74,6 +74,7 @@ Entegrasyon testlerinin bir kısmı Docker ve Docker Compose ≥ 2.27 ister (ür
 | `internal/<paket>/*e2e*_test.go` | Gerçek Docker ile uçtan uca entegrasyon | Docker yoksa `t.Skip("no Docker engine")`; konteynerler `t.Cleanup` ile silinir. |
 | `cmd/rihtim/` | CLI | `cmd/rihtim/*_test.go` |
 | `cmd/relay/` | Kaos testi sürerken servisin önünde duran küçük aktarıcı (`internal/lab`). Değişince `go run ./tools/relayimage` çalıştırılır, imaj masaüstü uygulamasının içine girer. Kafka ve NATS ekranları datacc reposundadır | `cmd/relay/main_test.go`, `internal/explorer/relay_test.go` |
+| `internal/ownengine/` | Docker'ı olmayan Windows'ta Rıhtım'ın kendi motoru: kurulum, motoru ayakta tutan yardımcı (masaüstü programının `--engine-helper` hali), WSL'deki temsilci (`agent/`, `cmd/engine-agent`). Temsilci değişince `go run ./tools/engineagent` çalıştırılır | Aynı klasörde `_test.go`; uçtan uca `e2e_windows_test.go` yalnız GitHub'ın Windows'unda (`RIHTIM_TEST_OWN_ENGINE=1`) |
 | `internal/explorer/dataccimage/` | datacc'nin masaüstü uygulamasının içine giren imajı. `go run ./tools/dataccimage` en yeni sürümü indirir (commit edilmez) | `tools/dataccimage/main_test.go`, `internal/explorer/datacc_versions_test.go` |
 | `cmd/rihtim-desktop/*.go` | Masaüstü uygulamasının Go tarafı (Wails) | `cmd/rihtim-desktop/*_test.go` |
 | `cmd/rihtim-desktop/frontend/*.js` | Masaüstü arayüzü (düz JS, paket yöneticisi yok) | `cmd/rihtim-desktop/tests/<ad>.test.cjs`, `node:test` ile |

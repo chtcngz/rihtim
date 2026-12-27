@@ -4,7 +4,9 @@
 import { spawnSync } from "node:child_process";
 const wholeEngine = "stops the engine";
 const id = (S, ...where) => { const r = S.docker(...where, "info", "--format", "{{.ID}}"); return /^[\w:-]{20,}$/.test(r) ? r : ""; };
-const running = (S) => S.docker("ps", "-q", "--no-trunc").split(/\s+/).filter((x) => /^[0-9a-f]{64}$/.test(x));
+/** But for Rıhtım's own helpers (datacc's), which the app does not count and which go when they stop. */
+const running = (S) => { const ids = (...a) => S.docker("ps", "-q", "--no-trunc", ...a).split(/\s+/).filter((x) => /^[0-9a-f]{64}$/.test(x)), helpers = ids("--filter", "label=rihtim.helper"); return ids().filter((x) => !helpers.includes(x)); };
+const list = (S) => S.docker("ps", "-a", "--format", "{{.Names}} {{.ID}} {{.Status}}").replaceAll("\n", ", ");
 /** The WSL distributions that run, but for Docker Desktop's own. */
 const distros = () => process.platform !== "win32" ? [] : (spawnSync("wsl", ["--list", "--running", "--quiet"], { encoding: "utf8", windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } }).stdout || "").split(/\s*\n/).map((x) => x.trim()).filter((x) => x && !/^docker-desktop/.test(x)).sort();
 const settings = async (S) => { await S.nav("docker"); await S.rowTab('data-dk-tab="settings"'); await S.until("the engine's settings", () => S.p.evaluate(() => !!ds.data && document.querySelector("#ds-daemon") !== null), 30); await S.sleep(400); };
@@ -37,17 +39,18 @@ export default [
   t("engine, Docker Desktop's or another: Cancel leaves it; Stop stops it and nothing else, Start brings it back", async (S) => {
     await own(S); S.ran = running(S); const was = id(S), others = distros(); await settings(S);
     const kind = await S.p.evaluate(() => ds.data.kind), desktop = /Docker Desktop/.test(S.docker("info", "--format", "{{.OperatingSystem}}"));
-    S.same(kind, desktop ? "desktop" : process.platform === "win32" ? "wsl" : "engine", "the engine is taken for"); S.must(/ runs/.test(await bar(S)), await bar(S)); await S.layout("engine-runs");
+    S.same(kind, desktop ? "desktop" : process.platform !== "win32" ? "engine" : /^Alpine/.test(S.docker("info", "--format", "{{.OperatingSystem}}")) ? "own" : "wsl", "the engine is taken for"); S.must(/ runs/.test(await bar(S)), await bar(S)); await S.layout("engine-runs");
     await button(S, "stop").click(); const box = () => S.txt(".modal-back:visible"); await S.until("the question", () => S.modal(), 5); S.must(/Nothing is deleted/.test(await box()), await box());
-    if (kind === "wsl") S.must(/Only this engine stops: WSL/.test(await box()), await box()); if (S.ran.length) S.must((await box()).includes(S.ran.length + " running container"), "the containers that stop are not told: " + await box());
+    if (kind === "wsl") S.must(/Only this engine stops: WSL/.test(await box()), await box()); if (S.ran.length) S.must((await box()).includes(S.ran.length + " running container"), `the containers that stop are not told: ${await box()} · ${S.ran.length}: ${list(S)}`);
     await S.shot("engine-stop-question"); await S.p.locator("[data-cf=no]:visible").click(); await S.sleep(1500); S.same(id(S), was, "after Cancel:");
     await button(S, "stop").click(); await S.p.locator("[data-cf=yes]:visible").click(); await over(S, "it stops"); S.same(id(S), "", "it still answers:");
-    S.same(distros().join(), others.join(), "the other WSL distributions:"); await S.until("the screen says so", async () => / is stopped/.test(await bar(S)) && await button(S, "start").isVisible(), 20); await S.shot("engine-stopped"); S.same(await S.p.evaluate(() => document.querySelector("#banner").dataset.kind || ""), "", "an error over the page for what the person asked for:");
+    // The settings read daemon.json in the stopped engine's own Linux, which WSL ends again by itself.
+    const rest = others.filter((x) => x !== "rihtim-engine").join(); await S.until("the other WSL distributions run, and no more: " + rest, () => distros().join() === rest, 60); await S.until("the screen says so", async () => / is stopped/.test(await bar(S)) && await button(S, "start").isVisible(), 20); await S.shot("engine-stopped"); S.same(await S.p.evaluate(() => document.querySelector("#banner").dataset.kind || ""), "", "an error over the page for what the person asked for:");
     const a = Date.now(); await button(S, "start").click(); await over(S, "it starts"); S.same(id(S), was, "another engine answers:"); await S.until("the screen says so", async () => / runs/.test(await bar(S)), 20); S.same(distros().join(), others.join(), "the other WSL distributions:"); return `${kind}, started in ${Math.round((Date.now() - a) / 1000)} s`; }),
   t("engine, Docker Desktop's or another: Restart starts the containers that ran again", async (S) => {
-    await own(S); const c = S.name + "-dk"; S.docker("rm", "-f", c); S.docker("run", "-d", "--name", c, "busybox:1.37.0", "sleep", "100000"); S.ran = running(S); const at = () => S.docker("inspect", "-f", "{{.State.Status}} {{.State.StartedAt}}", c), was = at(), e = id(S); S.must(/^running/.test(was), was);
+    await own(S); const c = S.name + "-dk"; S.docker("rm", "-f", c); S.docker("run", "-d", "--name", c, "busybox:1.37.0", "sleep", "100000"); S.ran = running(S); const at = () => S.docker("inspect", "-f", "{{.State.Status}} {{.State.StartedAt}}", c), was = at(), e = id(S), before = list(S); S.must(/^running/.test(was), was);
     await settings(S); await S.until("the list has it", () => S.p.evaluate((n) => dk.containers.some((x) => x.name === n), c), 20); await button(S, "restart").click(); S.must(await S.p.locator("#ds-again").isChecked(), "they would stay stopped"); await S.shot("engine-restart-question"); await S.p.locator('[data-ds-ask="go"]').click(); await over(S, "it restarts");
-    S.same(id(S), e, "another engine answers:"); S.must(/^running/.test(at()) && at() !== was, `${was} → ${at()}`); const up = running(S); S.same(S.ran.filter((x) => !up.includes(x)).length, 0, "containers that stayed stopped:"); S.docker("rm", "-f", c); }),
+    S.same(id(S), e, "another engine answers:"); S.must(/^running/.test(at()) && at() !== was, `${was} → ${at()}`); const up = running(S); S.same(S.ran.filter((x) => !up.includes(x)).length, 0, `containers that stayed stopped (${before} → ${list(S)}):`); S.docker("rm", "-f", c); }),
   t("engine, Docker Desktop's or another: daemon.json as saved is the one the engine reads", async (S) => {
     await own(S); S.ran = running(S); await settings(S); const labels = () => S.docker("info", "--format", "{{json .Labels}}"), text = () => S.p.locator("#ds-daemon").inputValue(), was = await text();
     const save = async (v) => { await S.p.locator("#ds-daemon").fill(v); await S.p.locator("[data-ds-apply]:visible").first().click(); await S.p.locator('[data-ds-ask="go"]').click(); await over(S, "it restarts with the change"); };

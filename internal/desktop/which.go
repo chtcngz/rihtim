@@ -8,12 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/files"
+	"github.com/chtcngz/rihtim/internal/ownengine"
 	"github.com/chtcngz/rihtim/internal/run"
 )
 
@@ -29,6 +31,8 @@ type Connected struct {
 	FromEnv bool
 	// It is on this computer (its WSL included).
 	Local bool
+	// The version of this app, whose helper Rıhtım's own engine is run by.
+	App string
 	// What the engine says of itself; "" when it does not answer.
 	ID string
 	OS string
@@ -39,9 +43,11 @@ type Connected struct {
 func (c Connected) answers() bool { return c.ID != "" || c.OS != "" }
 
 // kindOf tells what runs the engine c. app: Docker Desktop is installed. dockerd: an engine of this
-// (Linux) system is.
-func kindOf(goos string, app, dockerd bool, c Connected) string {
+// (Linux) system is. own: Rıhtım's own engine is set up here (internal/ownengine).
+func kindOf(goos string, app, dockerd, own bool, c Connected) string {
 	switch {
+	case own && c.own(app):
+		return "own"
 	case c.OS == osDesktop && app:
 		return "desktop"
 	case c.answers() && goos == "windows" && c.Local && c.OS != osDesktop:
@@ -68,6 +74,75 @@ func kindOf(goos string, app, dockerd bool, c Connected) string {
 		return "engine"
 	}
 	return "none"
+}
+
+// own tells whether c is Rıhtım's own engine, on a computer that has it. Docker's usual address is its
+// own only without Docker Desktop, and as long as no other engine answers there.
+func (c Connected) own(app bool) bool {
+	h := strings.ToLower(filepath.ToSlash(c.Host))
+	if strings.HasSuffix(h, "/pipe/rihtim_engine") {
+		return true
+	}
+	return !app && strings.HasSuffix(h, "/pipe/docker_engine") && (!c.answers() || strings.HasPrefix(c.OS, "Alpine Linux"))
+}
+
+// ownEngine is Rıhtım's own. Its helper stops and starts it; what is in its distribution is read as in
+// any other.
+type ownEngine struct {
+	*wslEngine
+	app string
+	// The helper; replaced in tests.
+	stop    func(context.Context) error
+	start   func(ctx context.Context, app string) error
+	running func(context.Context) bool
+}
+
+func newOwnEngine(w *wslEngine, app string) *ownEngine {
+	w.once.Do(func() { w.distro = ownengine.Distro }) // it is not looked for
+	return &ownEngine{wslEngine: w, app: app, stop: ownengine.Stop, start: ownengine.Start,
+		running: func(ctx context.Context) bool {
+			s := ownengine.Now(ctx).State
+			return s == "running" || s == "starting"
+		}}
+}
+
+func (o *ownEngine) Running() bool { return o.running(context.Background()) }
+
+func (o *ownEngine) Stop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	return o.stop(ctx)
+}
+
+// Start does not wait; why it does not run is told by Ready.
+func (o *ownEngine) Start() error { return nil }
+
+func (o *ownEngine) Ready(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	return o.start(ctx, o.app)
+}
+
+// inWSL is the engine whose files are in a distribution; nil for the others.
+func (m *Manager) inWSL() *wslEngine {
+	switch c := m.control.(type) {
+	case *wslEngine:
+		return c
+	case *ownEngine:
+		return c.wslEngine
+	}
+	return nil
+}
+
+// Installed tells whether Docker Desktop is on this computer.
+func Installed() bool {
+	switch runtime.GOOS {
+	case "windows":
+		return windowsApp() != ""
+	case "darwin":
+		return exists("/Applications/Docker.app")
+	}
+	return false
 }
 
 // desktopHost tells of the addresses Docker Desktop answers on.
@@ -283,7 +358,7 @@ func (w *wslEngine) StopWSL(ctx context.Context) error {
 // --- the engine's daemon.json, which for one in WSL is a file of its distribution ---
 
 func (m *Manager) readFile(ctx context.Context, path string) ([]byte, error) {
-	if w, ok := m.control.(*wslEngine); ok && path == wslDaemon {
+	if w := m.inWSL(); w != nil && path == wslDaemon {
 		text, err := w.in(ctx, "", readScript)
 		return []byte(text), err
 	}
@@ -303,7 +378,7 @@ func (m *Manager) Daemon(ctx context.Context) ([]byte, error) {
 }
 
 func (m *Manager) writeFile(ctx context.Context, path string, data []byte) error {
-	if w, ok := m.control.(*wslEngine); ok && path == wslDaemon {
+	if w := m.inWSL(); w != nil && path == wslDaemon {
 		_, err := w.in(ctx, string(data), writeScript)
 		return err
 	}

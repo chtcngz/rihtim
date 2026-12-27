@@ -187,6 +187,16 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 
 When a service of the workspace has `develop.watch` in its compose file, the header shows **Watch** (CLI: `rihtim watch [service...]`): Docker Compose carries the changes of the source files into the containers, or rebuilds, as the file says. Activity shows what it does; **Stop watching** ends it.
 
+### Windows without Docker
+
+Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.
+
+- A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed. `docker`, Compose and Buildx work in every terminal opened afterwards.
+- When the engine does not run, the Docker screen says why in one sentence (disk full, port taken, WSL closed, a mistake in `daemon.json`…), with the engine's own words and the last events below.
+- Published ports are open on this computer only, not on the network. A container whose port a Windows program holds is refused, with that program's name.
+- `host.docker.internal` also reaches programs that listen on `127.0.0.1` alone.
+- Docker Settings removes it again. Its images, containers and volumes go with it.
+
 ### Linux Notes
 
 Docker Desktop is not required on Linux — standard Docker Engine (including rootless setups) works out of the box via `docker context`. Services running in your IDE should listen on `0.0.0.0` so the gateway can reach them.

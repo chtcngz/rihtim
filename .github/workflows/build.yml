@@ -127,6 +127,7 @@ jobs:
         run: |
           mkdir -p dist
           go run ./tools/relayimage
+          go run ./tools/engineagent
           go run ./tools/dataccimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/rihtim${{ matrix.ext }}" ./cmd/rihtim
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w -X main.version=$VERSION ${{ matrix.ldflags }}" -o "dist/rihtim-desktop${{ matrix.ext }}" ./cmd/rihtim-desktop
@@ -190,6 +191,7 @@ jobs:
         run: |
           mkdir -p dist
           go run ./tools/relayimage
+          go run ./tools/engineagent
           go run ./tools/dataccimage
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim ./cmd/rihtim
           go build -trimpath -tags desktop,production -ldflags "-s -w -X main.version=$VERSION" -o dist/rihtim-desktop ./cmd/rihtim-desktop

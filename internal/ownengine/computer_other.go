@@ -1,0 +1,22 @@
+//go:build !windows
+
+package ownengine
+
+import (
+	"context"
+	"errors"
+	"net"
+)
+
+var errWindows = errors.New("Rıhtım's own engine is for Windows")
+
+func dialPipe(context.Context, string) (net.Conn, error) { return nil, errWindows }
+
+// HelperFlag is what the app is run with to be the helper.
+const HelperFlag = "--engine-helper"
+
+func RunHelper(string, func() bool) error  { return errWindows }
+func Launch(context.Context, string) error { return errWindows }
+func Remove(context.Context) error         { return errWindows }
+func NewComputer(string) Computer          { return nil }
+func UsePath()                             {}

@@ -66,7 +66,7 @@ export function driver(o = {}) {
     S.p.on("pageerror", (e) => S.errs.push("page error: " + e.message));
     await linux?.attach(S);
     // A run that was cut while no workspace was open leaves the app that way.
-    await S.until("the workspace", async () => { if (await S.p.evaluate(() => state.workspace && !state.workspace.root)) await S.workspace(S.ws); return S.p.evaluate(() => state.services?.length > 0); }, 40);
+    await S.until("the workspace", async () => { if (await S.p.evaluate(() => state.workspace && !state.workspace.root)) await S.workspace(S.ws); return S.p.evaluate(() => state.services?.length > 0 || !!state.workspace?.dockerError); }, 40); // without Docker its services are not known
   };
   S.alive = () => { try { process.kill(S.pid, 0); return true; } catch { return false; } };
   S.quit = async () => { await S.browser?.close().catch(() => 0); S.page?.kill(); if (S.pid && S.alive()) { process.kill(S.pid); await S.until("quit", () => !S.alive(), 10).catch(() => 0); await S.until("the port is free", () => fetch(`http://127.0.0.1:${S.port}/json/version`).then(() => false, () => true), 15).catch(() => 0); } S.browser = S.p = S.f = S.pid = null; };

@@ -1,0 +1,428 @@
+package ownengine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/ownengine/agent"
+	"github.com/chtcngz/rihtim/internal/ownengine/channel"
+)
+
+// Status is the engine as the helper sees it.
+type Status struct {
+	State string    `json:"state"` // starting | running | stopped | failed
+	Since time.Time `json:"since"`
+	// Why it does not run; while it starts, why it went away.
+	Problem *Problem `json:"problem,omitempty"`
+	// The helper's own: the app it came with, and its process.
+	App string `json:"app"`
+	PID int    `json:"pid"`
+	// The engine also answers at Docker's usual address, which every tool on Windows knows.
+	Usual bool `json:"usual"`
+}
+
+// Channel is one wsl.exe that speaks to the agent.
+type Channel struct {
+	io.ReadWriteCloser
+	// Said gives what it wrote as errors, once it has ended.
+	Said func() string
+}
+
+// Helper keeps the engine running and is its address on Windows. It runs apart from the window: the
+// containers go on when that is closed.
+type Helper struct {
+	App    string
+	Events *Events
+	// Connect starts the agent in the distribution, and the distribution with it.
+	Connect func(ctx context.Context) (Channel, error)
+	// End ends the distribution, and nothing else of WSL.
+	End func(ctx context.Context) error
+	// Owner tells which program holds a port of Windows; "" for none, WSL and the helper.
+	Owner func(port int) string
+	// Busy tells whether anything listens on it.
+	Busy func(port int) bool
+	// Pauses between attempts; after the last one it is left until somebody starts it.
+	Pauses []time.Duration
+	// Tick is how often the agent is asked while the engine starts, and a tenth of how often when it runs.
+	Tick time.Duration
+
+	proxy *Proxy
+	ports *ports
+
+	mu      sync.Mutex
+	status  Status
+	sess    channel.Session
+	wanted  bool
+	since   time.Time     // of the agent's status taken last
+	changed chan struct{} // closed, and made anew, at every change of status
+	wake    chan struct{}
+}
+
+func (h *Helper) setUp() {
+	h.wanted, h.changed, h.wake = true, make(chan struct{}), make(chan struct{}, 1)
+	h.status = Status{State: agent.Starting, Since: time.Now(), App: h.App, PID: os.Getpid()}
+	dial := func() (net.Conn, error) { return h.session().Dial(channel.Docker, 0) }
+	h.proxy = NewProxy(dial, h.up, h.Owner)
+	h.ports = &ports{proxy: h.proxy, busy: h.Busy, grace: 2 * time.Second,
+		dial: func(n int) (net.Conn, error) { return h.session().Dial(channel.Port, n) }}
+}
+
+func (h *Helper) session() channel.Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sess
+}
+
+func (h *Helper) Status() Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.status
+}
+
+func (h *Helper) update(do func(*Status)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	before := h.status.State
+	do(&h.status)
+	if h.status.State != before {
+		h.status.Since = time.Now()
+	}
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
+func (h *Helper) set(state string, p *Problem) {
+	h.update(func(s *Status) { s.State, s.Problem = state, p })
+}
+
+// up waits for an engine that is starting: a docker command given right after the computer was turned
+// on does not fail for it.
+func (h *Helper) up(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	for {
+		h.mu.Lock()
+		s, changed := h.status, h.changed
+		h.mu.Unlock()
+		switch s.State {
+		case agent.Running:
+			return nil
+		case agent.Stopped:
+			return errors.New("Rıhtım's Docker engine is stopped")
+		case agent.Failed:
+			return fmt.Errorf("Rıhtım's Docker engine does not run: %w", s.Problem)
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return errors.New("Rıhtım's Docker engine is still starting")
+		}
+	}
+}
+
+func (h *Helper) want(on bool) {
+	h.mu.Lock()
+	h.wanted = on
+	h.mu.Unlock()
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (h *Helper) isWanted() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.wanted
+}
+
+// Run keeps the engine running until ctx ends; it goes on running then.
+func (h *Helper) Run(ctx context.Context) {
+	failed := 0
+	for ctx.Err() == nil {
+		if !h.isWanted() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.wake:
+			}
+			failed = 0
+			continue
+		}
+		began := time.Now()
+		p := h.hold(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if !h.isWanted() {
+			continue
+		}
+		if time.Since(began) > time.Minute {
+			failed = 0
+		}
+		if lasting(p.Code) || failed >= len(h.Pauses) {
+			h.Events.Add("failed", p)
+			h.mu.Lock()
+			h.wanted = false
+			h.mu.Unlock()
+			h.set(agent.Failed, p)
+			continue
+		}
+		h.Events.Add("lost", p)
+		h.set(agent.Starting, p)
+		select {
+		case <-ctx.Done():
+		case <-h.wake:
+		case <-time.After(h.Pauses[failed]):
+		}
+		failed++
+	}
+}
+
+// hold keeps one connection to the agent for as long as it lasts, and tells how it ended.
+func (h *Helper) hold(ctx context.Context) *Problem {
+	c, err := h.Connect(ctx)
+	if err != nil {
+		return diagnose(err.Error(), nil)
+	}
+	defer c.Close()
+	sess, err := channel.Client(c)
+	if err != nil {
+		return diagnose(err.Error(), nil)
+	}
+	defer sess.Close()
+	h.mu.Lock()
+	h.sess = sess
+	h.mu.Unlock()
+	go sess.Serve(h.fromContainer)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer h.proxy.client.CloseIdleConnections()
+	stop := context.AfterFunc(ctx, func() { sess.Close() })
+	defer stop()
+	reached := false
+	watching := false
+	var crashes time.Time // the last one told
+	for {
+		var st agent.Status
+		if err := h.ask(ctx, http.MethodGet, "/status", &st); err != nil {
+			if !sess.IsClosed() && ctx.Err() == nil {
+				// It is still there and did not answer in time: a computer that woke up, or a busy one.
+				if !h.pause(ctx, sess, h.Tick) {
+					continue
+				}
+			}
+			break
+		}
+		if !reached {
+			reached = true
+			if n := len(st.Crashes); n > 0 { // of the time before this helper
+				crashes = st.Crashes[n-1].At
+			}
+			if st.State == agent.Stopped || st.State == agent.Failed { // whoever connects wants it to run
+				_ = h.ask(ctx, http.MethodPost, "/start", nil)
+				continue
+			}
+		}
+		for _, x := range st.Crashes {
+			if x.At.After(crashes) {
+				crashes = x.At
+				h.Events.Add("crashed", diagnose(x.Reason, x.Lines))
+			}
+		}
+		h.take(st)
+		if st.State == agent.Running && !watching {
+			watching = true
+			go h.ports.watch(ctx)
+		}
+		every := h.Tick
+		if st.State == agent.Running {
+			every *= 10
+		}
+		if h.pause(ctx, sess, every) {
+			break
+		}
+	}
+	sess.Close()
+	c.Close()
+	said := ""
+	if c.Said != nil {
+		said = c.Said()
+	}
+	if reached {
+		if said != "" {
+			said = ": " + said
+		}
+		return &Problem{Code: WSLStopped, Text: "WSL ended the engine's distribution" + said}
+	}
+	if said == "" {
+		said = "the engine's distribution did not answer"
+	}
+	return diagnose(said, nil)
+}
+
+// pause waits, and tells whether the connection ended meanwhile.
+func (h *Helper) pause(ctx context.Context, sess channel.Session, d time.Duration) (ended bool) {
+	select {
+	case <-ctx.Done():
+		return true
+	case <-sess.CloseChan():
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// take makes the agent's status the helper's.
+func (h *Helper) take(st agent.Status) {
+	if !h.isWanted() {
+		return
+	}
+	var p *Problem
+	if st.Reason != "" {
+		var rows []string
+		if n := len(st.Crashes); n > 0 {
+			rows = st.Crashes[n-1].Lines
+		}
+		p = diagnose(st.Reason, rows)
+	}
+	now := h.Status()
+	h.mu.Lock()
+	again := !h.since.Equal(st.Since)
+	h.since = st.Since
+	h.mu.Unlock()
+	// It may have ended and come back between two looks.
+	if !again && now.State == st.State && (p == nil) == (now.Problem == nil) {
+		return
+	}
+	if st.State == agent.Starting && p == nil {
+		p = now.Problem // it went away and comes back: why is still worth telling
+	}
+	h.update(func(s *Status) {
+		s.State, s.Problem = st.State, p
+		if again {
+			s.Since = time.Now()
+		}
+	})
+	switch st.State {
+	case agent.Running:
+		if again || now.State != agent.Running {
+			h.Events.Add("started", nil)
+		}
+	case agent.Failed:
+		h.Events.Add("failed", p)
+	}
+}
+
+func (h *Helper) ask(ctx context.Context, method, path string, into any) error {
+	limit := 10 * time.Second
+	if path == "/stop" {
+		limit = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return h.session().Dial(channel.Agent, 0)
+	}}}
+	return request(ctx, &c, method, path, into)
+}
+
+func request(ctx context.Context, c *http.Client, method, path string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://rihtim"+path, nil)
+	if err != nil {
+		return err
+	}
+	r, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+		return fmt.Errorf("%s: %s", r.Status, b)
+	}
+	if into == nil {
+		return nil
+	}
+	return json.NewDecoder(r.Body).Decode(into)
+}
+
+// fromContainer is a connection a container opened to host.docker.internal.
+func (h *Helper) fromContainer(k channel.Kind, port int, c net.Conn) {
+	if k != channel.Host {
+		c.Close()
+		return
+	}
+	var to net.Conn
+	var err error
+	// A program may listen on IPv6's localhost alone.
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		if to, err = net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), 5*time.Second); err == nil {
+			if channel.Opened(c) != nil {
+				break
+			}
+			channel.Join(to.(*net.TCPConn), c)
+			return
+		}
+	}
+	if to != nil {
+		to.Close()
+	}
+	c.Close()
+}
+
+// Start has the engine run; it returns at once.
+func (h *Helper) Start() {
+	switch h.Status().State {
+	case agent.Running, agent.Starting:
+		if h.isWanted() {
+			return
+		}
+	}
+	h.set(agent.Starting, nil)
+	h.want(true)
+	// Given up while the distribution goes on: the agent is still there.
+	go func() { _ = h.ask(context.Background(), http.MethodPost, "/start", nil) }()
+}
+
+// Stop ends the engine and its distribution, and returns once they have.
+func (h *Helper) Stop(ctx context.Context) error {
+	h.want(false)
+	var err error
+	if s := h.session(); s.Session != nil && !s.IsClosed() {
+		err = h.ask(ctx, http.MethodPost, "/stop", nil)
+		s.Close()
+	}
+	err = errors.Join(err, h.End(ctx))
+	h.set(agent.Stopped, nil)
+	h.Events.Add("stopped", nil)
+	return err
+}
+
+// Control is what the window asks the helper.
+func (h *Helper) Control(quit func()) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(h.Status())
+	})
+	mux.HandleFunc("POST /start", func(http.ResponseWriter, *http.Request) { h.Start() })
+	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Stop(context.WithoutCancel(r.Context())); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	// The helper leaves; the engine goes on, for a newer helper that comes at once.
+	mux.HandleFunc("POST /quit", func(http.ResponseWriter, *http.Request) { go quit() })
+	return mux
+}

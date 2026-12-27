@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
@@ -16,8 +17,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
+	"github.com/chtcngz/rihtim/internal/desktop"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/ownengine"
 )
 
 //go:embed all:frontend
@@ -38,6 +41,14 @@ var trayPNG []byte
 var version = "dev"
 
 func main() {
+	// The helper of Rıhtım's own Docker engine is this program too, without a window (ownengine.go).
+	if len(os.Args) == 2 && os.Args[1] == ownengine.HelperFlag {
+		if err := ownengine.RunHelper(version, desktop.Installed); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	ownengine.UsePath()
 	frontend, err := fs.Sub(assets, "frontend")
 	if err != nil {
 		log.Fatal(err)
