@@ -3564,6 +3564,7 @@ async function onStatus(services, root) {
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
   state.statusLoaded = true;
+  liveStatus();
   // Profiles are asked each time: turning one on or off may change no service's status (a service in
   // two profiles stays), and the chips must follow all the same.
   await loadProfiles();

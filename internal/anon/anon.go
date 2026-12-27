@@ -185,7 +185,7 @@ func (a *Anon) has(w string) bool {
 // LearnFiles reads a workspace's files for their secrets, and for whose they are: the domains and
 // registries in them name the company.
 func (a *Anon) LearnFiles(paths ...string) {
-	a.secrets.Learn(paths...)
+	a.Learn("secret", a.secrets.Learn(paths...)...) // but for words everybody has: postgres
 	for _, p := range paths {
 		if fi, err := os.Stat(p); err != nil || fi.Size() > 2<<20 {
 			continue

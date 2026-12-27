@@ -426,6 +426,22 @@ notice, in **App Settings → General**, in the tray menu, and as `rihtim report
 - **Where.** `%APPDATA%\rihtim\logs` on Windows, `~/.config/rihtim/logs` on Linux, `~/Library/Application Support/rihtim/logs`
   on macOS. Nothing is ever sent by Rıhtım.
 
+### Why a service does not work
+
+`rihtim why order-service` finds the cause itself: it looks at the container, follows the services it waits for, and reads the last 300 lines of the log. It prints the cause, the line that shows it and what to do. Without a name it looks at every service that does not work. When it does not recognise the cause it says so and gives the last lines about an error.
+
+### Asking from an AI tool
+
+`rihtim mcp` lets an AI tool ask Rıhtım the same question ("why does order-service not start?"). The tool starts the command itself and speaks [MCP](https://modelcontextprotocol.io) with it.
+
+- **Claude Code**, in the workspace's folder: `claude mcp add rihtim -- rihtim mcp`
+- **LM Studio** and others that read an `mcp.json`: `{"mcpServers": {"rihtim": {"command": "rihtim", "args": ["-C", "<workspace name or folder>", "mcp"]}}}`
+- **Ollama** alone does not speak MCP: use a program that does in front of it. For Open WebUI, `mcpo` turns the command into an address it can use.
+
+A local model should be able to call tools: with qwen2.5 7B it worked in our trial, with 4B and smaller models it did not reliably.
+
+It only reads: the cause, the services' state, logs, a service's settings and where an address leads. Nothing can be started, stopped or deleted through it. Rıhtım sends nothing out by itself, but **what the tool is told goes to the model it uses**, which with a cloud model is outside your company. Passwords, keys and tokens found in the workspace's files or known by their form are replaced by `[secret]`; one with neither can slip through. Names of services and addresses are not hidden.
+
 ## Gateway: Traefik Internals
 
 `gateway.kind` supports `traefik` (default), `caddy` (legacy), or `none`:

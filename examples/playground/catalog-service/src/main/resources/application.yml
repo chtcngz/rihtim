@@ -1,0 +1,29 @@
+# The defaults are the ports docker-compose.yml publishes, so it also runs from an IDE as it is.
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  application.name: catalog-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/shop}
+    username: ${DB_USER:catalog}
+    password: ${DB_PASSWORD:catalog}
+    hikari.maximum-pool-size: 8
+  jpa:
+    hibernate.ddl-auto: none
+    open-in-view: false
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:16379}
+    password: ${REDIS_PASSWORD:shop}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    consumer:
+      group-id: catalog-service
+      auto-offset-reset: earliest
+# This service brings its own Actuator; order-service has none, to try adding it from Rıhtım's Spring tab.
+management:
+  endpoints.web.exposure.include: "*"
+  endpoint.health.show-details: always
+shop:
+  restock-below: ${RESTOCK_BELOW:20}
+  restock-by: ${RESTOCK_BY:250}

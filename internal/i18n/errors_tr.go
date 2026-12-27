@@ -558,6 +558,7 @@ var trErrors = map[string]string{
 	"unknown docker context %q":                                                                                 "bilinmeyen docker bağlamı: %q",
 	"unknown kind %q":                                                                                           "bilinmeyen tür: %q",
 	"unknown prune %q":                                                                                          "bilinmeyen temizlik: %q",
+	"no service is named %q; there are: %s":                                                                     "%q adında bir servis yok; olanlar: %s",
 	"unknown service %q":                                                                                        "bilinmeyen servis: %q",
 	"unknown service %q (%s)":                                                                                   "bilinmeyen servis: %q (%s)",
 	"unknown service %s":                                                                                        "bilinmeyen servis: %s",
