@@ -58,6 +58,9 @@ func TestFrontendApp(t *testing.T) {
 	if _, err := a.FrontendCollect(root, "shop", true); err == nil || !strings.Contains(err.Error(), "stopped") {
 		t.Error(err)
 	}
+	if _, err := a.FrontendCheck(root, "shop"); err == nil {
+		t.Error("a page that does not run is checked")
+	}
 	if v, err := a.FrontendSeen(root, "shop"); err != nil || v.On || v.Problems == nil {
 		t.Errorf("%+v %v", v, err)
 	}
@@ -163,6 +166,10 @@ func TestE2EFrontendErrors(t *testing.T) {
 
 	if app, err := a.FrontendApp(root, "shop"); err != nil || !app.Page || app.Why != "" || app.URL != at+"/shop/" {
 		t.Fatalf("%+v %v", app, err)
+	}
+	checks, err := a.FrontendCheck(root, "shop")
+	if err != nil || checks.Scripts != 1 || checks.Dev || checks.Root != "/shop/" && checks.Root != "/" || len(checks.List) == 0 {
+		t.Errorf("%+v %v", checks, err)
 	}
 	if v, err := a.FrontendCollect(root, "shop", true); err != nil || !v.On {
 		t.Fatal(v, err)

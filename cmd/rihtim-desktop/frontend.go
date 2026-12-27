@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,6 +49,7 @@ type frontendService struct {
 	service   *config.Service
 	container docker.ContainerDetails
 	collect   browser.Service
+	stripped  string // what the gateway takes off the page's paths
 }
 
 func (a *App) frontendService(ctx context.Context, root, name string) (frontendService, error) {
@@ -81,51 +84,113 @@ func (a *App) frontendService(ctx context.Context, root, name string) (frontendS
 		f.Why = "route"
 	}
 	// The script's own address has the route also where the service sees it: elsewhere is another's.
-	route, stripped := strings.TrimSuffix(svc.Route, "/"), ""
+	route := strings.TrimSuffix(svc.Route, "/")
 	if svc.Strips() {
-		stripped = route
+		f.stripped = route
 	}
 	f.collect = browser.Service{Key: springKey(root, svc.Name), Name: svc.Name, Port: svc.Port, Route: route, Project: c.Project,
 		Networks: slices.Sorted(maps.Keys(d.Networks)), SwitchDir: filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir),
-		Image: a.relayImage, Get: a.frontendFile(root, svc.Name, svc.Port, stripped)}
+		Image: a.relayImage, Get: a.frontendFile(root, svc.Name, svc.Port, f.stripped)}
 	return f, nil
 }
 
 // maxFrontendFile holds a source map of a large project.
 const maxFrontendFile = 128 << 20
 
-// frontendFile reads what the service serves at a path, from inside its container's network: the
-// gateway may want a login, or a certificate this computer does not know.
+type frontendAsk func(ctx context.Context, path string, header http.Header) (browser.Answer, error)
+
+// frontendWay asks the service itself, from inside its container's network: the gateway may want a
+// login, or a certificate this computer does not know. A connection there is a helper container, which
+// takes a second to start: the requests share it until the way is closed.
+func (a *App) frontendWay(ctx context.Context, root, name string, port int, prefix string) (frontendAsk, func(), error) {
+	s, err := a.springService(ctx, root, name)
+	if err != nil || !s.container.Running {
+		return nil, nil, browser.ErrUnreachable
+	}
+	way := &spring.Container{ID: s.container.ID, Image: a.relayImage}
+	client := http.Client{Transport: &http.Transport{DisableCompression: true, MaxConnsPerHost: 1, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return way.Dial(ctx, port) }}}
+	ask := func(ctx context.Context, path string, header http.Header) (browser.Answer, error) {
+		return frontendGet(ctx, &client, "http://localhost"+browser.PathIn(prefix, path), header)
+	}
+	return ask, func() { client.CloseIdleConnections(); way.Close() }, nil
+}
+
+func frontendGet(ctx context.Context, client *http.Client, address string, header http.Header) (browser.Answer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return browser.Answer{}, err
+	}
+	maps.Copy(req.Header, header)
+	resp, err := client.Do(req)
+	if err != nil {
+		return browser.Answer{}, browser.ErrUnreachable
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFrontendFile+1))
+	if err != nil {
+		return browser.Answer{}, browser.ErrUnreachable
+	}
+	if len(data) > maxFrontendFile {
+		return browser.Answer{}, errors.New(req.URL.Path + " is too large")
+	}
+	return browser.Answer{Status: resp.StatusCode, Header: resp.Header, Body: data}, nil
+}
+
+// frontendFile reads what the service serves at a path.
 func (a *App) frontendFile(root, name string, port int, prefix string) func(context.Context, string) ([]byte, error) {
 	return func(ctx context.Context, path string) ([]byte, error) {
-		s, err := a.springService(ctx, root, name)
-		if err != nil || !s.container.Running {
-			return nil, browser.ErrUnreachable
-		}
-		way := &spring.Container{ID: s.container.ID, Image: a.relayImage}
-		defer way.Close()
-		client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return way.Dial(ctx, port) }}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost"+browser.PathIn(prefix, path), nil)
+		ask, done, err := a.frontendWay(ctx, root, name, port, prefix)
 		if err != nil {
 			return nil, err
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, browser.ErrUnreachable
+		defer done()
+		got, err := ask(ctx, path, nil)
+		if err == nil && got.Status != http.StatusOK {
+			err = fmt.Errorf("%s: %d %s", path, got.Status, http.StatusText(got.Status))
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("%s: %s", path, resp.Status)
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFrontendFile+1))
-		if err != nil {
-			return nil, browser.ErrUnreachable
-		}
-		if len(data) > maxFrontendFile {
-			return nil, errors.New(path + " is too large")
-		}
-		return data, nil
+		return got.Body, err
 	}
+}
+
+// FrontendChecks is how a service's page was built and is served.
+type FrontendChecks struct {
+	browser.Checks
+	Root string `json:"root"` // the page's path as the service itself has it
+}
+
+// FrontendCheck looks at the page's files as the service serves them. It only reads.
+func (a *App) FrontendCheck(root, name string) (FrontendChecks, error) {
+	if err := a.labStill(root); err != nil {
+		return FrontendChecks{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	defer cancel()
+	f, err := a.frontendService(ctx, root, name)
+	if err != nil {
+		return FrontendChecks{}, err
+	}
+	if !f.Page || !f.container.Running || f.Why == "ide" {
+		return FrontendChecks{}, errors.New("nothing to collect from: " + strings.TrimSpace(name+" "+f.Why))
+	}
+	ask, done, err := a.frontendWay(ctx, root, name, f.service.Port, f.stripped)
+	if err != nil {
+		return FrontendChecks{}, err
+	}
+	defer done()
+	c := browser.Checked{Page: f.collect.Route + "/", Framework: f.Framework, Env: f.container.Env, Get: ask}
+	if at, err := url.Parse(f.URL); err == nil && at.Host != "" {
+		c.Own = at.Host
+		// Only what the gateway answers with is read, and nothing secret is sent: its certificate may be the developer's own.
+		client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DisableCompression: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec
+		c.Outside = func(ctx context.Context, path string, header http.Header) (browser.Answer, error) {
+			return frontendGet(ctx, &client, at.Scheme+"://"+at.Host+(&url.URL{Path: path}).EscapedPath(), header)
+		}
+	}
+	got, err := browser.Look(ctx, c)
+	if err != nil {
+		applog.For("frontend").Warn("the page cannot be checked", "service", name, "err", err)
+	}
+	return FrontendChecks{Checks: got, Root: browser.PathIn(f.stripped, c.Page)}, err
 }
 
 // FrontendApp tells whether a service serves a page, and whether its errors can be collected.

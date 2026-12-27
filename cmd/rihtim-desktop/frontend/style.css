@@ -2645,6 +2645,9 @@ button.pm-row { cursor: pointer; }
 .fe-place code { min-width: 0; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-problem p { margin: 7px 0 0; color: var(--muted); }
 .fe-stack { margin: 8px 0 0; color: var(--muted); font: calc(11.5px * var(--fs))/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fe-good { margin: 14px 0 0; padding: 0; list-style: none; color: var(--muted); }
+.fe-good li { padding: 4px 0 4px 22px; position: relative; }
+.fe-good li::before { content: "✓"; position: absolute; left: 2px; color: var(--accent); }
 .fe-foot { display: flex; align-items: center; gap: 12px; margin-top: 7px; font-size: calc(12px * var(--fs)); }
 .fe-none { padding: 34px 0; text-align: center; }
 .fe-none p { margin: 6px 0 0; color: var(--muted); }

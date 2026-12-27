@@ -92,7 +92,7 @@ Clicking any service opens:
 | **YAML** | Edit the service's section in its Compose file and `rihtim.yaml` independently (validated before saving), side-by-side with the final merged Compose output. |
 | **Terminal** | Interactive TTY (`bash` or `sh`) directly inside the container. |
 | **Spring** *(Spring Boot services)* | Health, memory, requests and scheduled jobs; log levels changed while the service runs; its settings and threads. See [Spring services](#spring-services). |
-| **Frontend** *(services with a web page)* | Errors, failed requests and what makes the page slow while it is open in your browser, each once, with the line of your source. See [Frontend services](#frontend-services). |
+| **Frontend** *(services with a web page)* | Errors, failed requests and what makes the page slow while it is open in your browser, each once, with the line of your source; and checks of how it was built and is served. See [Frontend services](#frontend-services). |
 | **Traefik** *(gateway only)* | Inspect static config, dynamic files, labels, Rıhtım routes (live host vs. container target), all live Traefik routers/entrypoints (via dashboard port), and **Apply** to recreate the gateway after static config changes. |
 
 **A start that hangs:** when a service never gets ready, Docker Compose waits for it with no limit. **Stop** works during a start: it ends the start, then stops the stack. A service's page and the bar at the bottom also have a button that ends only the start. Rıhtım says which container it waits for, and ends the start by itself after 5 minutes in which nothing moves (no output, no new log line from that container; a container that keeps restarting does not count as moving), or after 30 minutes of waiting for the same container. A longer `start_period` in its healthcheck is respected. Pulls and builds have no limit. What runs is left running.
@@ -140,6 +140,15 @@ A service that serves a web page (Vue, React, Angular, Svelte and others, built 
 - **requests that take half a second or more**, with how much of it the server took, and what the server tells of it in a `Server-Timing` header,
 - **pictures** with at least four times the pixels they are shown with,
 - **freezes**: the page did not react for 200 ms or more, with the function that was at work. Chrome and Edge tell these; Firefox and Safari do not.
+
+**Checks** looks at how the page was built and is served, without turning anything on. It reads the page and its scripts from the service and tells:
+
+- a `VITE_…`, `REACT_APP_…` or `NEXT_PUBLIC_…` variable that is set on the container but was not there when the page was built,
+- an address of the developer's own computer (`http://localhost:3000`) left in the scripts, with its line,
+- an address inside the page that is not found when it is reloaded,
+- scripts sent uncompressed, files the browser could keep but asks for again, and a page it keeps although it should not.
+
+For nginx it shows the lines to add. Values of variables are never shown. A development server is not checked.
 
 An error that comes again is listed once, with how often and when it came last. Errors and requests that differ in a number or an id alone count as the same one. An error that only repeats a failed request is left out. The lines are those of your own source when the build has source maps (`vite build --sourcemap`); a map only needs to lie beside its script. Without one the tab shows the places in the built file.
 

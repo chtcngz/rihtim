@@ -19,7 +19,7 @@ function page(app = {}) {
     refreshService: () => calls.push("refresh"),
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feAdvice, feHint, feText, feLook });", context);
+  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feAdvice, FE_CHECKS, feHint, feText, feLook });", context);
   return { ...context, calls, timers, box, press: (dataset) => click({ target: { closest: () => ({ dataset }) } }) };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -160,4 +160,44 @@ test("what can be done about something slow", () => {
   assert.match(of("freeze", { ms: 300, places: [place("react-dom.js", 1, false)] }), /inside a library/);
   assert.equal(of("freeze", { ms: 300 }), "The page did not react for 300 ms.");
   assert.match(feText(speed("slow", { method: "GET", url: "/api/x", ms: 1200, wait: 1000 })), /^1200 ms: GET \/api\/x\n.*\nThe server took 1000 ms/);
+});
+
+const check = (kind, ok, more) => ({ kind, ok, names: [], places: [], size: 0, small: 0, nginx: false, ...more });
+
+test("checks are made when their pane is opened, and again on demand", async () => {
+  let n = 0;
+  const p = page({ FrontendCheck: async () => ({ dev: false, scripts: 2, root: "/", list: [check("cache", ++n > 1, { names: ["/shop/a.js"] }), check("stale", true), check("later", false)] }) });
+  Object.assign(p.feOf("shop"), { app, view: { on: false, pages: 0, problems: [] } });
+  await p.press({ fePane: "checks" });
+  await settle();
+  assert.match(p.box.innerHTML, /1 findings.*2 scripts read.*data-check="cache".*\/shop\/a\.js.*fe-good.*A new version is seen/s);
+  assert.doesNotMatch(p.box.innerHTML, /later|See what goes wrong/);
+  await p.press({ fe: "check" });
+  await settle();
+  assert.match(p.box.innerHTML, /Nothing to change/);
+  assert.equal(n, 2);
+});
+
+test("a check that fails says so and does not go round in circles", async () => {
+  let n = 0;
+  const p = page({ FrontendCheck: async () => { n++; throw "the page answers <500>"; } });
+  Object.assign(p.feOf("shop"), { app, view: { on: false, problems: [] } });
+  await p.press({ fePane: "checks" });
+  await settle();
+  assert.match(p.box.innerHTML, /note error">the page answers &lt;500&gt;/);
+  assert.equal(n, 1);
+});
+
+test("checks: a dev server has none, another gateway still has them, the settings only for nginx", () => {
+  const { feHTML, FE, FE_CHECKS } = page(), view = { on: false, problems: [] };
+  FE.pane = "checks";
+  const of = (c, a = app) => feHTML({ app: a, view, error: "", checks: { dev: false, scripts: 1, root: "/shop/", list: [], ...c } });
+  assert.match(of({ dev: true }), /A development server/);
+  FE.pane = "errors";
+  assert.match(of({}, { ...app, why: "gateway" }), /not Traefik.*Nothing to change/s);
+  assert.doesNotMatch(of({}, { ...app, why: "ide" }), /Nothing to change/);
+  FE.pane = "checks";
+  assert.match(of({ list: [check("deep", false, { names: ["/shop/x"], nginx: true })] }), /location \/shop\/ \{ try_files \$uri \/shop\/index\.html; \}/);
+  assert.doesNotMatch(of({ list: [check("deep", false, { names: ["/shop/x"] })] }), /try_files/);
+  for (const [kind, k] of Object.entries(FE_CHECKS)) for (const s of [k.good(), k.bad(), k.text(check(kind, false, { names: ["a"] }))]) assert.doesNotMatch(s, /undefined|\{\d\}/);
 });

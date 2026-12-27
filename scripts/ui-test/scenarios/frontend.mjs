@@ -30,6 +30,9 @@ const watch = async (S, who) => {
 const pane = (S, id) => S.p.locator(`.fe [data-fe-pane="${id}"]`).click();
 /** As watch, with what is slow shown. */
 const timed = async (S, who) => { const p = await watch(S, who); await pane(S, "speed"); return p; };
+/** The checks of a service's page, just made. */
+const checked = async (S, who) => { await show(S, who); await pane(S, "checks"); await S.p.locator('.fe [data-fe="check"]').click(); await S.until("the checks", async () => await S.p.locator('.fe [data-fe="check"]:not([disabled])').count() && await S.p.locator(".fe-good li").count(), 30); };
+const checks = (S) => S.p.locator(".fe [data-check]").evaluateAll((l) => Object.fromEntries(l.map((e) => [e.dataset.check, e.innerText])));
 const problems = (S) => S.p.locator(".fe-problem").evaluateAll((l) => l.map((e) => e.innerText.replace(/\s*\n+\s*/g, " | ")));
 /** One problem has these words; it and the whole list are given. */
 const told = (S, ...words) => S.until("told: " + words.join(" + "), async () => { const l = await problems(S), x = l.filter((t) => words.every((w) => w instanceof RegExp ? w.test(t) : t.includes(w))); if (x.length !== 1) throw Error(x.length + " of " + JSON.stringify(l)); return { it: x[0], all: l }; }, 12);
@@ -41,9 +44,23 @@ export default [
     await show(S, "yonetim"); S.must(/React/.test(await S.txt(".fe")), await S.txt(".fe")); await show(S, "magaza"); S.must(/Vue/.test(await S.txt(".fe")), await S.txt(".fe"));
     for (const n of ["api", "db"]) { await S.open(n); await S.sleep(1500); S.must(!await S.p.locator('#main [data-tab="frontend"]').count(), n + " has the tab"); }
   }, { limit: 240 }),
-  t("before anything is turned on, nothing is changed", async (S) => { await show(S); await S.layout("frontend-off"); S.must(!relays(S), "a helper runs"); S.must(!/__rihtim/.test(await (await fetch(url(S, "magaza"), { headers: { accept: "text/html" } })).text()), "the page has the script"); }),
+  t("before anything is turned on, nothing is changed", async (S) => { await show(S); await pane(S, "errors"); await S.layout("frontend-off"); S.must(!relays(S), "a helper runs"); S.must(!/__rihtim/.test(await (await fetch(url(S, "magaza"), { headers: { accept: "text/html" } })).text()), "the page has the script"); }),
+  t("checks: what is wrong with the build and the server, found without turning anything on", async (S) => {
+    await checked(S, "magaza"); const l = await checks(S); await S.shot("frontend-checks"); await S.layout("frontend-checks");
+    for (const [kind, ...words] of [["env", "VITE_API"], ["address", "http://localhost:9/odeme", "src/sepet.js:11"], ["deep", "/magaza/rihtim-check/1", "try_files"], ["compress", "KB", "gzip on;"], ["cache", "/magaza/assets/index-", "immutable"]])
+      S.must(l[kind] && words.every((w) => l[kind].includes(w)), kind + ": " + JSON.stringify(l));
+    S.same(Object.keys(l).length, 5, JSON.stringify(l)); S.must(!/api\.magaza\.example/.test(await S.txt(".fe")), "a variable's value is shown"); S.must(!relays(S), "a helper runs");
+  }),
+  t("checks: with nginx set as they say, they are fine", async (S) => {
+    await checked(S, "magaza"); const c = S.ctn("magaza"), conf = "/etc/nginx/conf.d/default.conf", was = S.docker("exec", c, "cat", conf);
+    const said = await S.p.locator(".fe [data-check] pre").allInnerTexts(); S.same(said.length, 3, JSON.stringify(said));
+    const put = (text) => { S.docker("exec", c, "sh", "-c", `echo ${Buffer.from(text).toString("base64")} | base64 -d > ${conf} && nginx -t && nginx -s reload`); };
+    put(`server { listen 80; root /usr/share/nginx/html; index index.html;\n${said.join("\n")}\n}`);
+    try { await S.sleep(1000); await S.p.locator('.fe [data-fe="check"]').click(); await S.until("two are left", async () => Object.keys(await checks(S)).join() === "env,address", 20); S.same(await S.p.locator(".fe-good li").count(), 4, await S.txt(".fe")); }
+    finally { put(was); }
+  }),
   t("turned on, it waits for the page, and a file that is missing is told", async (S) => {
-    await show(S); await S.p.locator('.fe [role="switch"]').click(); await S.until("it collects", () => isOn(S), 40);
+    await show(S); await pane(S, "errors"); await S.p.locator('.fe [role="switch"]').click(); await S.until("it collects", () => isOn(S), 40);
     S.must(/Waiting for the page/.test(await S.txt(".fe")), await S.txt(".fe")); await S.shot("frontend-waiting");
     S.page2 = await S.visit(url(S, "magaza")); S.same(await S.page2.locator("h1").innerText(), "Mağaza"); await told(S, "Did not load", "/magaza/urunler/semaver.svg");
   }),
