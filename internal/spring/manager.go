@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,9 @@ type Change struct {
 	Was   string `json:"was"`
 	From  string `json:"from"`  // the level it wrote at before, its own or its parent's
 	Topic string `json:"topic"` // the switch that made it
+	Under string `json:"under"` // the package whose change took this one along
+
+	before *Change // what was given to it from here before that
 }
 
 // Manager remembers, while Rıhtım runs, where each service's Actuator is, its login and the levels
@@ -212,19 +216,80 @@ func (s *service) give(ctx context.Context, now []Logger, name, level, topic str
 		s.changes = slices.Delete(s.changes, at, at+1)
 	}
 	if level != was {
-		s.changes = append(s.changes, Change{name, level, was, from, topic})
+		s.changes = append(s.changes, Change{Name: name, Level: level, Was: was, From: from, Topic: topic})
 	}
 	return nil
 }
 
-// SetLevel gives a logger a level; "" gives it back what it had before it was changed from here.
+// SetLevel gives a logger a level, and with it those under it that have one of their own: they would
+// not follow. The whole app (ROOT) takes none along, or every library would talk. "" gives it, and
+// those that came along, back what they had before.
 func (m *Manager) SetLevel(ctx context.Context, key, name, level string) (View, error) {
 	return m.change(ctx, key, func(ctx context.Context, s *service, now []Logger) error {
 		if level == "" {
-			return s.undo(ctx, now, func(c Change) bool { return c.Name == name })
+			if err := s.undo(ctx, now, func(c Change) bool { return c.Name == name }); err != nil {
+				return err
+			}
+			return s.release(ctx, now, name)
 		}
-		return s.give(ctx, now, name, level, "")
+		if err := s.give(ctx, now, name, level, ""); err != nil {
+			return err
+		}
+		for _, l := range now {
+			if l.Configured != "" && strings.HasPrefix(l.Name, name+".") {
+				if err := s.take(ctx, now, l, level, name); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
+}
+
+// take gives a logger the level of the package it is under.
+func (s *service) take(ctx context.Context, now []Logger, l Logger, level, under string) error {
+	if l.Configured == level {
+		return nil
+	}
+	at := slices.IndexFunc(s.changes, func(c Change) bool { return c.Name == l.Name })
+	c := Change{Name: l.Name, Was: l.Configured, From: l.Level}
+	if at >= 0 {
+		c = s.changes[at]
+		if c.Under != under {
+			before := c
+			c.before = &before
+		}
+	}
+	c.Level, c.Topic, c.Under = level, "", under
+	if err := s.client.set(ctx, s.at, l.Name, level); err != nil {
+		return err
+	}
+	if at >= 0 {
+		s.changes[at] = c
+	} else {
+		s.changes = append(s.changes, c)
+	}
+	return nil
+}
+
+// release gives those that came along with a package back what they had before it.
+func (s *service) release(ctx context.Context, now []Logger, under string) error {
+	for _, c := range slices.Clone(s.changes) {
+		if c.Under != under {
+			continue
+		}
+		if c.before == nil {
+			if err := s.give(ctx, now, c.Name, c.Was, ""); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.client.set(ctx, s.at, c.Name, c.before.Level); err != nil {
+			return err
+		}
+		s.changes[slices.IndexFunc(s.changes, func(x Change) bool { return x.Name == c.Name })] = *c.before
+	}
+	return nil
 }
 
 func (s *service) undo(ctx context.Context, now []Logger, which func(Change) bool) error {

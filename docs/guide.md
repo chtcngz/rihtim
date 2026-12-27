@@ -107,7 +107,7 @@ A service that runs Spring Boot gets a **Spring** tab, whether it runs in Docker
 
 **Overview** shows its health and which check fails, its heap, database connections and threads, the requests it answered since it started (how many, how long, how many failed with a 4xx or 5xx), and its scheduled jobs with their last and next run. It is read again every few seconds while you look at it. What the service does not measure is left out: a longest time, for one, is only of the last few minutes, and scheduled jobs tell their last run from Spring Boot 3.4 on.
 
-In **Log levels** you give a package or a class another log level, and turn the logs of SQL queries, web requests and Kafka on or off. It takes effect at once and lasts until the service starts again; **Undo** gives back what it was. A click on a class name in **Logs** opens the same choice for that class or its package.
+In **Log levels** you give a package or a class another log level, and turn the logs of SQL queries, web requests and Kafka on or off. It takes effect at once and lasts until the service starts again; A package takes along everything under it, also what has a level of its own in your settings; only the whole app (`ROOT`) leaves those as they are. **Undo** gives each back what it was. A click on a class name in **Logs** opens the same choice for that class or its package.
 
 **Settings** lists what the service runs with: each setting once, with the value that counts and the file or variable it comes from. Click a value to change it, or write the name of a setting that is not there yet.
 

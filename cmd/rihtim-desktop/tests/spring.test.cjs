@@ -269,3 +269,17 @@ test("the threads: deadlocks and the developer's code first, pools together", ()
   assert.equal(spFrame("com.example.Live$Jobs.run(Live.java:3)"), "Live$Jobs.run(Live.java:3)");
   assert.match(spDump(list), /"t-1" #4 blocked \(L <- "report<"\)\n    at com\.example\.Shop\.a/);
 });
+
+test("a package's level is shown on what is under it, as one change", () => {
+  const { SP, spHTML } = page();
+  SP.pane = "levels";
+  const change = (name, more) => ({ name, level: "DEBUG", from: "INFO", was: "", topic: "", under: "", ...more });
+  const html = spHTML(service(), app(ready({
+    loggers: [logger("ROOT"), logger("com.example", "DEBUG", "DEBUG"), logger("com.example.Shop", "DEBUG"), logger("com.example.pay", "DEBUG", "DEBUG"), logger("com.example.own", "WARN", "WARN")],
+    changes: [change("com.example"), change("com.example.pay", { under: "com.example", from: "ERROR" })] })));
+  assert.equal(html.match(/class="sp-changed"/g).length, 1);
+  assert.match(html, /title="com\.example\.pay: ERROR">with 1 under it/);
+  assert.ok(html.includes("{&quot;logging.level.com.example&quot;:&quot;DEBUG&quot;,&quot;logging.level.com.example.pay&quot;:&quot;DEBUG&quot;}"), "kept together");
+  for (const n of ["com.example", "com.example.Shop", "com.example.pay"]) assert.ok(html.includes(`data-sp-level="DEBUG" data-sp-name="${n}" aria-pressed="true" class="on set"`), n);
+  assert.ok(html.includes('data-sp-level="WARN" data-sp-name="com.example.own" aria-pressed="true" class="on"'));
+});

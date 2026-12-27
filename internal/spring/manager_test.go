@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -175,7 +176,7 @@ func TestLevels(t *testing.T) {
 	set("com.example", "DEBUG")
 	set("com.example.Shop", "TRACE")
 	v = set("com.example", "TRACE") // twice: what it had first is what comes back
-	if want := []Change{{"com.example.Shop", "TRACE", "", "DEBUG", ""}, {"com.example", "TRACE", "WARN", "WARN", ""}}; !slices.Equal(v.Changes, want) {
+	if want := []Change{{Name: "com.example.Shop", Level: "TRACE", From: "DEBUG"}, {Name: "com.example", Level: "TRACE", Was: "WARN", From: "WARN"}}; !slices.Equal(v.Changes, want) {
 		t.Fatalf("%+v", v.Changes)
 	}
 	set("com.example.Shop", "")
@@ -212,6 +213,56 @@ func TestLevels(t *testing.T) {
 	if _, err := m.SetLevel(t.Context(), "shop", "com.example", "DEBUG"); err == nil || !strings.Contains(err.Error(), "Spring Security") {
 		t.Fatal(err)
 	}
+}
+
+func TestLevelOfPackage(t *testing.T) {
+	app := newBoot("com.example", "com.example.order", "com.example.order.Shop", "com.examples")
+	start := map[string]string{"ROOT": "INFO", "com.example.order": "INFO", "com.example.pay": "ERROR", "com.example.log": "DEBUG", "com.examples": "WARN"}
+	app.configured = maps.Clone(start)
+	var m Manager
+	if _, err := m.Look(t.Context(), Target{Key: "k"}, func() Way { return &fakeWay{ports: map[int]*httptest.Server{8080: serve(t, app)}} }); err != nil {
+		t.Fatal(err)
+	}
+	set := func(name, level string, want map[string]string) View {
+		t.Helper()
+		v, err := m.SetLevel(t.Context(), "k", name, level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, l := range want {
+			i := slices.IndexFunc(v.Loggers, func(x Logger) bool { return x.Name == n })
+			if v.Loggers[i].Level != l {
+				t.Errorf("%s %s: %s is %s, want %s", name, level, n, v.Loggers[i].Level, l)
+			}
+		}
+		return v
+	}
+	debug := map[string]string{"com.example": "DEBUG", "com.example.order": "DEBUG", "com.example.order.Shop": "DEBUG", "com.example.pay": "DEBUG", "com.example.log": "DEBUG", "com.examples": "WARN"}
+	v := set("com.example", "DEBUG", debug)
+	if len(v.Changes) != 3 || v.Changes[1].Under != "com.example" || v.Changes[1].Was != "INFO" {
+		t.Errorf("%+v", v.Changes)
+	}
+	set("com.example", "TRACE", map[string]string{"com.example.pay": "TRACE", "com.example.log": "TRACE"})
+	set("com.example", "", map[string]string{"com.example": "INFO", "com.example.order": "INFO", "com.example.pay": "ERROR", "com.example.log": "DEBUG"})
+
+	// Given one by one before: that is what comes back, and one changed after stays.
+	set("com.example.pay", "WARN", nil)
+	set("com.example.order.Shop", "TRACE", nil)
+	set("com.example.order", "DEBUG", map[string]string{"com.example.order.Shop": "DEBUG"})
+	set("com.example", "ERROR", map[string]string{"com.example.pay": "ERROR", "com.example.order": "ERROR", "com.example.order.Shop": "ERROR"})
+	set("com.example.log", "WARN", map[string]string{"com.example": "ERROR"})
+	set("com.example", "", map[string]string{"com.example": "INFO", "com.example.pay": "WARN", "com.example.order": "DEBUG", "com.example.order.Shop": "DEBUG", "com.example.log": "WARN"})
+	set("com.example.order", "", map[string]string{"com.example.order": "INFO", "com.example.order.Shop": "TRACE"})
+	set("com.example.order.Shop", "", nil)
+	set("com.example.pay", "", nil)
+	v = set("com.example.log", "", nil)
+	maps.DeleteFunc(app.configured, func(_, l string) bool { return l == "" })
+	if len(v.Changes) != 0 || !maps.Equal(app.configured, start) {
+		t.Errorf("%+v %v", v.Changes, app.configured)
+	}
+
+	// The whole app leaves each its own.
+	set("ROOT", "DEBUG", map[string]string{"com.example": "DEBUG", "com.example.pay": "ERROR"})
 }
 
 func TestTopicSwitch(t *testing.T) {

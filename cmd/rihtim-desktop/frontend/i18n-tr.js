@@ -3139,6 +3139,7 @@ const I18N_TR = {
   "State": "Durum",
   "Where it is": "Şu an nerede",
   "What stays at the same place in several readings is slow or stuck there. A click shows its calls, the newest first.": "Birkaç okumada aynı yerde kalan, orada yavaşlamış ya da takılmıştır. Tıklayınca çağrıları görünür, en yenisi üstte.",
+  "with {0} under it that had a level of their own": "kendi seviyesi olan {0} alt paket ya da sınıfla birlikte",
   "Its log levels stay closed": "Log seviyeleri kapalı kalıyor",
   "Rıhtım opened them, but the service's own settings turn them off. Look for <span class=\"mono\">management.endpoint.loggers</span> in its application.yml.": "Rıhtım bunları açtı ama servisin kendi ayarı kapatıyor. application.yml dosyasında <span class=\"mono\">management.endpoint.loggers</span> ayarına bak.",
   "Undo what Rıhtım opened": "Rıhtım'ın açtığını geri al",
