@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,8 +39,7 @@ const (
 	valueLimit = 8 << 10  // of one value as it is written: its end, where the reason is
 	lookLimit  = 64 << 10 // of one value as it is looked through for secrets
 
-	// A warning or an error that comes again is written this many times, then counted until quiet is over.
-	repeats = 3
+	// A warning or an error that comes again is only counted until quiet is over: one line stands for all.
 	quiet   = 10 * time.Minute
 	maxSeen = 500
 )
@@ -70,12 +70,11 @@ type sink struct {
 }
 
 type again struct {
-	written int
-	missed  int
-	since   time.Time
-	level   slog.Level
-	part    string
-	msg     string
+	missed int
+	since  time.Time
+	level  slog.Level
+	part   string
+	msg    string
 }
 
 var current atomic.Pointer[sink]
@@ -267,21 +266,21 @@ func (s *sink) repeated(key string, r slog.Record, part, msg string) (skip bool,
 			s.told()
 			clear(s.seen)
 		}
-		s.seen[key] = &again{written: 1, since: now, level: r.Level, part: part, msg: msg}
+		s.seen[key] = &again{since: now, level: r.Level, part: part, msg: msg}
 		return false, 0
 	}
 	if now.Sub(a.since) >= quiet {
 		missed = a.missed
-		a.written, a.missed, a.since = 1, 0, now
+		a.missed, a.since = 0, now
 		return false, missed
-	}
-	if a.written < repeats {
-		a.written++
-		return false, 0
 	}
 	a.missed++
 	return true, 0
 }
+
+// What is another in the same error each time: the port a connection went out from, a time, a duration,
+// a place in memory. Other numbers stay: port 5432 and port 6379 are two faults.
+var eachTime = regexp.MustCompile(`:\d+->|\b\d+(?:\.\d+)?(?:ns|µs|ms|s)\b|\b\d\d:\d\d:\d\d(?:[.,]\d+)?|0x[0-9a-f]+`)
 
 // For gives the log of a part of the app: docker, engine, window…
 func For(part string) *slog.Logger { return slog.New(&handler{part: part}) }
@@ -332,8 +331,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			out = " " + a.Key + "=" + quote(text)
 			all.WriteString(out)
 		}
-		if a.Key != "ms" { // how long it took differs each time
-			same.WriteString("\x00" + a.Key + "=" + text)
+		if a.Key != "ms" && a.Key != "task" { // how long it took and which run it was differ each time
+			same.WriteString("\x00" + a.Key + "=" + eachTime.ReplaceAllString(text, "#"))
 		}
 		return true
 	}

@@ -569,7 +569,7 @@ var openHosts = strings.Fields(`docker.io docker.com docker.internal localhost l
 	npmjs.org npmjs.com nodejs.org yarnpkg.com maven.org apache.org spring.io gradle.org pypi.org pythonhosted.org debian.org ubuntu.com alpinelinux.org
 	k8s.io elastic.co confluent.io redpanda.com traefik.io letsencrypt.org digicert.com cloudflare.com cloudflarestorage.com cloudfront.net amazonaws.com
 	postgresql.org redis.io nats.io kafka.apache.org jaegertracing.io w3.org json-schema.org example.com example.org opencontainers.org mozilla.org
-	compose.project compose.service hub.docker.com`)
+	compose.project compose.service cluster.local crates.io jsr.io hashicorp.com packagist.org rubygems.org nuget.org jitpack.io`)
 
 func public(h string) bool {
 	h = strings.ToLower(strings.Trim(h, "."))

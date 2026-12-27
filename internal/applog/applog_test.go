@@ -83,20 +83,33 @@ func TestRepeatedErrorIsCounted(t *testing.T) {
 		fail(i)
 	}
 	For("docker").Warn("no answer", "err", "another")
-	if got := strings.Count(read(), "err=refused"); got != repeats {
-		t.Errorf("%d lines, want %d", got, repeats)
+	if got := strings.Count(read(), "err=refused"); got != 1 {
+		t.Errorf("%d lines, want 1", got)
 	}
 	now = now.Add(quiet + time.Second)
 	fail(1)
-	if !strings.Contains(read(), "err=refused again=197") {
+	if !strings.Contains(read(), "err=refused again=199") {
 		t.Errorf("how often it came is not told:\n%s", read())
 	}
 	for range 5 {
 		fail(1)
 	}
 	Flush()
-	if !strings.Contains(read(), "WARN  docker: no answer missed=3\n") {
+	if !strings.Contains(read(), "WARN  docker: no answer missed=5\n") {
 		t.Errorf("Flush leaves the count out:\n%s", read())
+	}
+}
+
+// The same error with another port, time or duration in it is the same one; another service's is not.
+func TestSameErrorWithOtherNumbers(t *testing.T) {
+	_, read := open(t)
+	l := For("docker")
+	l.Warn("lost", "task", "t1", "err", "read tcp 127.0.0.1:50311->127.0.0.1:2375: timeout after 1.52s at 13:44:01.123")
+	l.Warn("lost", "task", "t2", "err", "read tcp 127.0.0.1:50399->127.0.0.1:2375: timeout after 30s at 13:45:09.001")
+	l.Warn("lost", "err", "port 5432 is taken")
+	l.Warn("lost", "err", "port 6379 is taken")
+	if got := strings.Count(read(), "WARN"); got != 3 {
+		t.Errorf("%d lines, want 3:\n%s", got, read())
 	}
 }
 

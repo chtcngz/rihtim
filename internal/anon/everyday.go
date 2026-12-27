@@ -44,6 +44,10 @@ net core common shared model models util utils service controller handler except
 primary replica secondary read write sentinel cluster node1 node2 node3 one two three first second third new old
 tr com org gov edu lookup entrypoint initdb pgdata mysqld conf proc cgroup dev null share cacerts ssl letsencrypt certbot nodes v pipe rihtim_engine docker_engine docker_engine_control sock
 ethernet wi-fi wifi wireless adapter vethernet loopback bluetooth lan vpn tunnel tap tun virtual interface local area connection bağlantı ağ yerel
+report seconds get post put printf csv save appendonly maxmemory policy allkeys lru lfu noeviction cli isready ready live liveness readiness probe shell completed successfully scripts script internal dashboard console grep sed awk
+echo wget curl curlimages busybox bitnami bitnamilegacy provectuslabs runc snapshotter libexec cdi crio podman community bridge ipvlan macvlan null none overlay overlayfs vfs request requests
+response page pages each every any then else what jdbc pathprefix xforwarded headers header links groups group actuator realm sub pub publisher subscriber object level levels plaintext sasl
+interval count number max min avg sum total buffer pool thread threads heap memory opts options args params timezone tz utc locale charset utf8 encoding
 certificate authority ca trust services inc ltd corporation co llc gmbh public global g1 g2 g3 g4 r1 r2 r3 r4 x1 x2 e1 e2 rsa ecc sha256 sha384 ev ov dv cn ou o
 `)
 

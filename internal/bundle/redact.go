@@ -178,6 +178,11 @@ func givesAway(v, plain string) bool {
 	return !strings.Contains(plain, v)
 }
 
+func named(key string) bool { yes, _ := secretName(key); return yes }
+
+// A version (16.6-alpine), or how much is logged.
+var plainValue = regexp.MustCompile(`^(?:v?\d{1,4}(?:\.\d{1,3}){1,2}(?:-[a-z]{2,8}[\d.]{0,4})?|(?i:trace|debug|info|warn|warning|error|json|text|latest))$`)
+
 func kindFor(p string) string {
 	p = strings.ReplaceAll(p, `\`, "/")
 	if k := kindOf(p); k != kindYAML {
@@ -202,6 +207,7 @@ func (r *Redactor) Readable(path, text string) string {
 			switch {
 			case v == "":
 				v = "(empty)"
+			case !named(m[1]) && plainValue.MatchString(v): // may be the very fault
 			case !noValue(v) && !numberOnly.MatchString(v) || pathValue.MatchString(v):
 				v = "(set, " + strconv.Itoa(len([]rune(v))) + " characters)"
 			}

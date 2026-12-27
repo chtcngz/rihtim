@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -198,9 +199,8 @@ func runCommand(dir, cmd string, args []string, names *anon.Anon) error {
 	if err != nil {
 		return err
 	}
-	if c, _, err := s.Load(); err == nil {
-		report.Learn(names, c) // not in the log by their names
-	}
+	var once sync.Once // its names are not to be in the log
+	s.Loaded = func(c *config.Config) { once.Do(func() { report.Learn(names, c) }) }
 	ctx, stop := untilStopped()
 	defer stop()
 	out := os.Stdout

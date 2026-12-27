@@ -53,7 +53,7 @@ func TestWorkspaceCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, body, _ := strings.Cut(string(src), "\n	root, err := workspace(*dir)\n")
+	_, body, _ := strings.Cut(string(src), "\n	root, err := workspace(dir)\n")
 	body, _, _ = strings.Cut(body, "\nfunc workspace(")
 	known := map[string]bool{}
 	for _, c := range workspaceCommands {

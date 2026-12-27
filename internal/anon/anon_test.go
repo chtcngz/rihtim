@@ -214,3 +214,12 @@ func TestStackStays(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// Which version runs and how much is logged is not a secret; a password that looks like one is.
+func TestEnvFileKeepsVersions(t *testing.T) {
+	got := fixed().Settings("/x/.env", "PG_VERSION=16.6-alpine\nLOG_LEVEL=debug\nDB_PASSWORD=1.2.3\nPEER=10.20.30.40\nTENANT=kargotakip\n")
+	want := "PG_VERSION=16.6-alpine\nLOG_LEVEL=debug\nDB_PASSWORD=(set, 5 characters)\nPEER=(set, 11 characters)\nTENANT=(set, 10 characters)"
+	if strings.TrimSpace(got) != want {
+		t.Errorf("%s", got)
+	}
+}
