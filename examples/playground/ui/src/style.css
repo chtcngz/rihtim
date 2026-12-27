@@ -48,5 +48,6 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .tag.delivered, .tag.paid { color: light-dark(#15803d, #4ade80); }
 .tag.shipped, .tag.packed { color: light-dark(#1d4ed8, #93c5fd); }
 .tag.cancelled, .tag.returned { color: light-dark(#b91c1c, #fca5a5); }
+.many { max-height: 8rem; overflow: auto; }
 .error { padding: 0.5rem 0.8rem; border-radius: 6px; color: light-dark(#b91c1c, #fca5a5); border: 1px solid currentColor; }
 @media (max-width: 40rem) { .wide { grid-column: auto; } main { overflow-x: auto; } }
