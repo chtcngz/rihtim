@@ -141,6 +141,12 @@ A service that serves a web page (Vue, React, Angular, Svelte and others, built 
 - **pictures** with at least four times the pixels they are shown with,
 - **freezes**: the page did not react for 200 ms or more, with the function that was at work. Chrome and Edge tell these; Firefox and Safari do not.
 
+A request to another service of the workspace names the service that answers it; a click leads to its log or its performance. While a slow one is waited for, Rıhtım looks at the workspace's PostgreSQL servers, and shows the query that service ran meanwhile, without its values. A query that takes a moment, or one behind a pooler, may be missed.
+
+The table at the top has what opening the page takes: until it is seen, until it is loaded, its requests, their size and how long it was frozen. Build the service again and open the page, and the numbers of both builds stand side by side; findings that did not come again are marked. The numbers are kept while the page is watched.
+
+**Text for an AI…** makes one text of the open list. Domains, addresses, e-mails, keys and names Rıhtım knows are replaced by stand-ins, the same one always for the same thing. You see the text, can leave out more words and change it, before you copy it. Rıhtım sends nothing. **Copy** on a single finding copies it as it is.
+
 **Checks** looks at how the page was built and is served, without turning anything on. It reads the page and its scripts from the service and tells:
 
 - a `VITE_…`, `REACT_APP_…` or `NEXT_PUBLIC_…` variable that is set on the container but was not there when the page was built,

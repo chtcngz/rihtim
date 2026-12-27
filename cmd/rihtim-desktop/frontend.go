@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/perf"
 	"github.com/chtcngz/rihtim/internal/spring"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
@@ -90,7 +92,8 @@ func (a *App) frontendService(ctx context.Context, root, name string) (frontendS
 	}
 	f.collect = browser.Service{Key: springKey(root, svc.Name), Name: svc.Name, Port: svc.Port, Route: route, Project: c.Project,
 		Networks: slices.Sorted(maps.Keys(d.Networks)), SwitchDir: filepath.Join(c.HomeDir(), state.Dir, state.SwitchDir),
-		Image: a.relayImage, Get: a.frontendFile(root, svc.Name, svc.Port, f.stripped)}
+		Image: a.relayImage, Get: a.frontendFile(root, svc.Name, svc.Port, f.stripped),
+		Leads: leads(generate.RouteOwners(c, s.state)), Behind: a.frontendBehind(root), Built: a.frontendBuilt(root, svc.Name)}
 	return f, nil
 }
 
@@ -243,3 +246,95 @@ func (a *App) FrontendClear(root, name string) (FrontendView, error) {
 
 // FrontendRebuilt is told when the service has another container: its scripts may be others.
 func (a *App) FrontendRebuilt(root, name string) { a.browser.Forget(springKey(root, name)) }
+
+// leads tells whose route a path is under: the longest one counts, as at the gateway.
+func leads(owners map[string]string) func(string) string {
+	return func(path string) string {
+		best, name := -1, ""
+		for route, owner := range owners {
+			route = strings.TrimSuffix(route, "/")
+			if len(route) > best && strings.HasPrefix(path, "/") && (path == route || strings.HasPrefix(path, route+"/")) {
+				best, name = len(route), owner
+			}
+		}
+		return name
+	}
+}
+
+// frontendBehind finds a service's longest query on the workspace's databases, begun after since: an
+// older one has nothing to do with the request that is waited for.
+func (a *App) frontendBehind(root string) func(context.Context, string, time.Time) *browser.Behind {
+	return func(ctx context.Context, service string, since time.Time) *browser.Behind {
+		view, err := a.PerfRead(root, false)
+		if err != nil || ctx.Err() != nil {
+			return nil
+		}
+		return behind(view.Servers, service, time.Since(since)+100*time.Millisecond)
+	}
+}
+
+func behind(servers []PerfServer, service string, within time.Duration) *browser.Behind {
+	var out *browser.Behind
+	for _, s := range servers {
+		who := map[int]string{}
+		for _, o := range s.Ops {
+			who[o.PID] = o.Who
+		}
+		for _, o := range s.Ops {
+			if o.Who != service || o.State != perf.Running && o.State != perf.Waiting || o.QueryMS > within.Milliseconds() || out != nil && o.QueryMS <= out.MS {
+				continue
+			}
+			out = &browser.Behind{DB: s.Service, Query: o.Query, MS: o.QueryMS, Lock: o.State == perf.Waiting}
+			if len(o.By) > 0 {
+				out.By = who[o.By[0]]
+			}
+		}
+	}
+	return out
+}
+
+// frontendBuilt is the image the service runs: another one is another build.
+func (a *App) frontendBuilt(root, name string) func(context.Context) string {
+	return func(ctx context.Context) string {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		s, err := a.springService(ctx, root, name)
+		if err != nil {
+			return ""
+		}
+		return s.container.ImageID
+	}
+}
+
+// FrontendHide is a text without what belongs to somebody, to be given to an AI: addresses, keys,
+// names, and the words the person wants left out as well.
+func (a *App) FrontendHide(text string, words []string) (string, error) {
+	names := a.diag.names
+	if names == nil {
+		return "", errors.New("the text cannot be made anonymous now")
+	}
+	a.hideWords(words)
+	return codeDots.Replace(names.Text(codeLine.ReplaceAllStringFunc(text, keepMembers))), nil
+}
+
+// In a line of code, item.no and order.ad are a thing's members, not the domains they look like.
+// Only between signs of code: in a sentence, a string or a comment they may be somebody's address.
+var (
+	codeLine = regexp.MustCompile(`(?m)^    \S+:\d+  .+$`) // as the page writes a place
+	member   = regexp.MustCompile(`([({\[=:,!&|?+]\s*|="|\{\{\s*)([A-Za-z_$][\w$]*)\.([a-z]{2,})(\s*(?:[,;)}\]=+*?&|!<>]|"|$))`)
+	comment  = regexp.MustCompile(`(^|[^:"'])//.*$`)
+	codeDots = strings.NewReplacer(memberDot, ".")
+)
+
+const memberDot = "\ue000"
+
+func keepMembers(line string) string {
+	rest := ""
+	if at := comment.FindStringIndex(line); at != nil {
+		line, rest = line[:at[0]], line[at[0]:]
+	}
+	for range 2 { // one's end is the next one's beginning
+		line = member.ReplaceAllString(line, "${1}${2}"+memberDot+"${3}${4}")
+	}
+	return line + rest
+}

@@ -102,8 +102,20 @@ function feAdvice(p) {
     : p.places.length ? __("The page did not react for {0} ms, most of it inside a library: often too much is drawn at once.", p.ms) : __("The page did not react for {0} ms.", p.ms);
   const server = p.text ? " " + __("The server says: {0}.", p.text) : "";
   if (!p.wait) return __("The answer took {0} ms.", p.ms) + server;
-  return (p.wait * 2 >= p.ms ? __("The server took {0} ms of it. If it asks a database, its service's Performance tab shows the queries.", p.wait)
+  return (p.wait * 2 >= p.ms ? (p.behind ? __("The server took {0} ms of it.", p.wait) : __("The server took {0} ms of it. If it asks a database, its service's Performance tab shows the queries.", p.wait))
     : p.size > 500e3 ? __("The answer is {0}: loading it took longer than the server did ({1} ms).", bytes(p.size), p.wait) : __("The server took only {0} ms of it: the request waited in the browser, or the answer came slowly.", p.wait)) + server;
+}
+
+// feBehind is what the service did meanwhile, in words.
+const feBehind = (b) => !b ? "" : b.lock ? __("Meanwhile its query on {0} waited for {1} ms: another transaction ({2}) had what it needed.", b.db, b.ms, b.by || "?") : __("Meanwhile it ran this query on {0}, for {1} ms by then.", b.db, b.ms);
+
+// feChain leads from a request to the service that answers it, and to its query.
+function feChain(p) {
+  if (!p.service) return "";
+  const own = p.service === state.selected;
+  if (own) return p.status === 404 ? `<p>${esc(__("The page's own server answered this: no route of the gateway leads this address to another service."))}</p>` : "";
+  const slow = p.kind === "slow" || p.kind === "repeat";
+  return `<p class="fe-chain">${__("Answered by")} <button class="link" ${slow ? "data-pm-service" : "data-fe-log"}="${esc(p.service)}" title="${esc(slow ? __("Its Performance tab") : __("Its log"))}">${esc(p.service)}</button>${p.behind ? `. ${esc(feBehind(p.behind))}` : ""}</p>${p.behind ? `<pre class="fe-stack selectable">${esc(p.behind.query)}</pre>` : ""}`;
 }
 
 const feTitle = (p) => p.kind === "code" ? p.text : p.kind === "freeze" ? __("The page froze") : p.method ? `${p.method} ${p.url}` : p.url;
@@ -112,19 +124,19 @@ const feKind = (p) => p.kind === "repeat" ? `${p.times}×` : p.kind === "slow" |
 const feMild = (p) => feSpeed(p) || p.kind === "http" && p.status >= 400 && p.status < 500;
 
 // feText is a problem to paste elsewhere.
-const feText = (p) => [`${feKind(p)}: ${feTitle(p)}`, __("{0} times, last at {1}, on {2}", p.count, feTime(p.last), p.page), feSpeed(p) ? feAdvice(p) : "", ...p.places.map((x) => `    ${x.file}:${x.line}${x.code ? `  ${x.code}` : ""}`), p.stack].filter(Boolean).join("\n");
+const feText = (p) => [`${feKind(p)}: ${feTitle(p)}`, p.count > 1 ? __("{0} times, last at {1}, on {2}", p.count, feTime(p.last), p.page) : __("At {0}, on {1}", feTime(p.last), p.page), feSpeed(p) ? feAdvice(p) : "", ...p.places.map((x) => `    ${x.file}:${x.line}${x.code ? `  ${x.code}` : ""}`), p.stack, p.service ? __("Answered by") + ` ${p.service}` : "", p.behind ? `${feBehind(p.behind)}\n    ${p.behind.query}` : ""].filter(Boolean).join("\n");
 
 const fePlace = (x) => `<div class="fe-place ${x.own ? "" : "dim"}"><span class="mono selectable">${esc(x.file)}:${x.line}</span>${x.code ? `<code class="selectable" title="${esc(x.code)}">${esc(x.code)}</code>` : ""}</div>`;
 
 function feProblem(p) {
   const open = !!FE.open[p.id], places = open ? p.places : p.places.slice(0, 2), hint = feSpeed(p) ? feAdvice(p) : feHint(p);
   const more = p.places.length > 2 || p.stack;
-  return `<div class="fe-problem" data-id="${p.id}">
+  return `<div class="fe-problem ${p.old ? "old" : ""}" data-id="${p.id}">
     <div class="fe-top"><span class="fe-kind ${feMild(p) ? "mild" : ""}">${esc(feKind(p))}</span><b class="mono selectable" title="${esc(feTitle(p))}">${esc(feTitle(p))}</b><span class="fe-count" title="${esc(__("First at {0}", feTime(p.first)))}">${p.count > 1 ? `<b>${__("{0} times", p.count)}</b> · ` : ""}${esc(feTime(p.last))}</span></div>
     ${places.map(fePlace).join("")}
     ${open && p.stack ? `<pre class="fe-stack selectable">${esc(p.stack)}</pre>` : ""}
-    ${hint ? `<p>${esc(hint)}</p>` : ""}
-    <div class="fe-foot"><span class="dim">${esc(__("On {0}", p.page || "/"))}${p.ms && !feSpeed(p) ? ` · ${p.ms} ms` : ""}</span><span class="spacer"></span>${more ? `<button class="link" data-fe-more="${p.id}">${open ? __("Less") : __("More")}</button>` : ""}<button class="link" data-fe-copy="${p.id}">${__("Copy")}</button></div>
+    ${hint ? `<p>${esc(hint)}</p>` : ""}${feChain(p)}
+    <div class="fe-foot"><span class="dim">${p.old ? `<b>${__("Not since the new build")}</b> · ` : ""}${esc(__("On {0}", p.page || "/"))}${p.ms && !feSpeed(p) ? ` · ${p.ms} ms` : ""}</span><span class="spacer"></span>${more ? `<button class="link" data-fe-more="${p.id}">${open ? __("Less") : __("More")}</button>` : ""}<button class="link" data-fe-copy="${p.id}">${__("Copy")}</button></div>
   </div>`;
 }
 
@@ -143,7 +155,8 @@ function feNav(a) {
   const v = a.view, slow = v.problems ? v.problems.filter(feSpeed).length : 0, all = v.problems ? v.problems.length : 0, pane = fePane(a);
   const names = { errors: [__("Errors"), all - slow], speed: [__("Performance"), slow], checks: [__("Checks"), a.checks ? a.checks.list.filter((x) => !x.ok).length : 0] };
   const button = pane === "checks" ? `<button class="btn small ghost" data-fe="check" ${a.checking ? "disabled" : ""}>${__("Check again")}</button>` : all ? `<button class="btn small ghost" data-fe="clear">${__("Clear")}</button>` : "";
-  return `<div class="sp-nav">${fePanes(a).map((id) => `<button data-fe-pane="${id}" ${pane === id ? 'class="on" aria-current="page"' : ""}>${names[id][0]}${names[id][1] ? ` <span class="fe-n">${names[id][1]}</span>` : ""}</button>`).join("")}<span class="spacer"></span>${button}</div>`;
+  const ai = pane === "checks" ? a.checks && a.checks.list.some((x) => !x.ok) : all > 0;
+  return `<div class="sp-nav">${fePanes(a).map((id) => `<button data-fe-pane="${id}" ${pane === id ? 'class="on" aria-current="page"' : ""}>${names[id][0]}${names[id][1] ? ` <span class="fe-n">${names[id][1]}</span>` : ""}</button>`).join("")}<span class="spacer"></span>${ai ? `<button class="btn small ghost" data-fe="ai">${__("Text for an AI…")}</button>` : ""}${button}</div>`;
 }
 
 const FE_CHECKS = {
@@ -171,6 +184,71 @@ function feChecks(a) {
     const k = FE_CHECKS[x.kind], fix = x.nginx && k.nginx ? k.nginx(c.root) : "";
     return `<div class="fe-problem" data-check="${x.kind}"><div class="fe-top"><b>${k.bad()}</b></div>${x.places.map(fePlace).join("")}<p class="selectable">${esc(k.text(x))}</p>${fix ? `<p>${__("In nginx's server block:")}</p><pre class="fe-stack selectable">${esc(fix)}</pre>` : ""}</div>`;
   }).join("")}${good.length ? `<ul class="fe-good">${good.map((x) => `<li>${FE_CHECKS[x.kind].good()}</li>`).join("")}</ul>` : ""}`;
+}
+
+// feCompare is what opening the pages takes, beside the build before.
+function feCompare(v) {
+  if (!v.visits || !v.visits.length) return "";
+  const cols = [["shown", __("Seen after"), (x) => `${x} ms`, 100], ["load", __("Loaded after"), (x) => `${x} ms`, 100], ["requests", __("Requests"), String, 1], ["size", __("Size"), bytes, 10e3], ["frozen", __("Frozen"), (x) => `${x} ms`, 50]];
+  const cell = (x, [id, , text, least]) => {
+    const now = x.now[id], was = x.before ? x.before[id] : now, d = now - was;
+    // Times differ from one opening to the next: a difference is told from a tenth on.
+    const told = x.before && Math.abs(d) >= least && Math.abs(d) >= was * 0.1;
+    return `<td class="${told ? (d < 0 ? "better" : "worse") : ""}">${esc(text(now))}${told ? ` <small>${esc(__("was {0}", text(was)))}</small>` : ""}</td>`;
+  };
+  const before = v.visits.some((x) => x.before);
+  return `<div class="fe-compare"><table><thead><tr><th>${__("Opening the page")}</th>${cols.map((c) => `<th>${c[1]}</th>`).join("")}</tr></thead><tbody>${v.visits.map((x) => `<tr><td class="mono">${esc(x.page)}</td>${cols.map((c) => cell(x, c)).join("")}</tr>`).join("")}</tbody></table>
+    <p>${before ? __("Beside the build before. Open the page a few times: the middle one counts.") : __("Build the service again and open the page: the numbers of both builds stand side by side.")}</p></div>`;
+}
+
+// feForAI is the open list as text, before anything is taken out of it.
+function feForAI(a) {
+  const pane = fePane(a), v = a.view;
+  const head = [__("These are findings from a web page ({0}). Find the cause of each in the source, and change as little as possible.", a.app.framework || "JavaScript"), __("Names such as host-1a2b3 or [secret-1a2b3] are stand-ins: the same one always stands for the same thing.")].join("\n");
+  const list = pane === "checks" ? a.checks.list.filter((x) => !x.ok && FE_CHECKS[x.kind]).map((x) => [FE_CHECKS[x.kind].bad(), FE_CHECKS[x.kind].text(x), ...x.places.map((p) => `    ${p.file}:${p.line}  ${p.code}`)].join("\n"))
+    : v.problems.filter((p) => feSpeed(p) === (pane === "speed") && !p.old).map(feText);
+  return [head, ...list.slice(0, 40).map((t, i) => `${i + 1}. ${t}`)].join("\n\n");
+}
+
+// feAI shows the text as it will be copied, with nobody's names in it.
+async function feAI(name) {
+  if (document.querySelector(".fe-ai")) return;
+  const raw = feForAI(feOf(name)), before = document.activeElement;
+  let words = [];
+  try { words = (await api().ReportInfo()).words || []; } catch { /* none kept */ }
+  const back = document.createElement("div");
+  back.className = "modal-back fe-ai";
+  back.innerHTML = `<div class="modal fe-ai-modal" role="dialog" aria-modal="true" aria-labelledby="fe-ai-title">
+    <h2 id="fe-ai-title">${__("Text for an AI")}</h2>
+    <p class="small dim">${__("Domains, addresses, e-mails, keys and the names Rıhtım knows are replaced by stand-ins. Look through it before you share it: you can change it here. Nothing is sent by Rıhtım.")}</p>
+    <label class="field"><span>${__("Leave out these words too, such as your company's or a customer's name")}</span><input type="text" id="fe-ai-words" spellcheck="false" autocomplete="off" value="${esc(words.join(", "))}" placeholder="${__("separated by commas")}"></label>
+    <textarea id="fe-ai-text" rows="16" spellcheck="false" aria-label="${__("Text for an AI")}"></textarea>
+    <div class="row"><button class="btn" data-ai="close">${__("Close")}</button><span class="spacer" style="flex:1"></span><button class="btn primary" data-ai="copy" disabled>${__("Copy")}</button></div>
+  </div>`;
+  document.body.appendChild(back);
+  const q = (s) => back.querySelector(s), copy = q('[data-ai="copy"]');
+  const close = () => { window.removeEventListener("keydown", onKey, true); back.remove(); if (before && before.isConnected) before.focus(); };
+  const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); close(); } };
+  // Without the stand-ins there is no text to copy.
+  const hide = async () => {
+    copy.disabled = true;
+    try {
+      q("#fe-ai-text").value = await api().FrontendHide(raw, diagWords(q("#fe-ai-words").value));
+      copy.disabled = false;
+    } catch (e) { q("#fe-ai-text").value = String(e); }
+  };
+  window.addEventListener("keydown", onKey, true);
+  q("#fe-ai-words").addEventListener("change", hide);
+  back.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-ai]");
+    if (ev.target === back || b && b.dataset.ai === "close") return close();
+    if (!b) return;
+    await api().CopyText(q("#fe-ai-text").value);
+    toast(__("Copied"));
+    close();
+  });
+  await hide();
+  q("#fe-ai-text").focus();
 }
 
 async function feCheck(name) {
@@ -204,8 +282,9 @@ function feHTML(a) {
   }
   const speed = fePane(a) === "speed", list = v.problems.filter((p) => feSpeed(p) === speed), times = list.reduce((n, p) => n + p.count, 0);
   const map = v.noMap ? `<div class="note">${__("The page's scripts have no source map, so the lines are those of the built file. Build with one to see your own: <span class=\"mono\">vite build --sourcemap</span>, or <span class=\"mono\">sourcemap: true</span> in its build settings.")}</div>` : "";
-  if (!list.length) return `${error}${bar}${nav}${map}<div class="fe-none">${v.pages ? `<b>${speed ? __("Nothing slow so far") : __("No error so far")}</b><p>${__("The page is open and watched. Use it as you always do.")}</p>` : `<b>${__("Waiting for the page")}</b><p>${__("Open it, or reload it where it is open already. A page that also works offline may need a second reload.")}</p>`}</div>`;
-  return `${error}${bar}${nav}${map}<div class="sp-find first"><h3>${speed ? __("{0} findings", list.length) : __("{0} problems", list.length)} <small>${times > list.length ? __("came {0} times", times) : ""}</small></h3></div>${list.map(feProblem).join("")}`;
+  const compare = speed ? feCompare(v) : "";
+  if (!list.length) return `${error}${bar}${nav}${map}${compare}<div class="fe-none">${v.pages ? `<b>${speed ? __("Nothing slow so far") : __("No error so far")}</b><p>${__("The page is open and watched. Use it as you always do.")}</p>` : `<b>${__("Waiting for the page")}</b><p>${__("Open it, or reload it where it is open already. A page that also works offline may need a second reload.")}</p>`}</div>`;
+  return `${error}${bar}${nav}${map}${compare}<div class="sp-find first"><h3>${speed ? __("{0} findings", list.length) : __("{0} problems", list.length)} <small>${times > list.length ? __("came {0} times", times) : ""}</small></h3></div>${list.map(feProblem).join("")}`;
 }
 
 async function feCollect(name, on) {
@@ -221,7 +300,13 @@ document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".fe button");
   if (!btn) return;
   const d = { ...btn.dataset }, name = state.selected, a = feOf(name);
-  if (d.fe === "check") await feCheck(name);
+  if (d.feLog) {
+    if (!await canLeave(false)) return;
+    if (state.selected !== d.feLog) { resetService(); state.selected = d.feLog; }
+    Object.assign(state, { view: "service", tab: "logs" });
+    render();
+  } else if (d.fe === "ai") await feAI(name);
+  else if (d.fe === "check") await feCheck(name);
   else if (d.fe === "start" || d.fe === "stop") await feCollect(name, d.fe === "start");
   else if (d.fe === "clear") await feLook(name, "FrontendClear");
   else if (d.fePane) {

@@ -2645,6 +2645,21 @@ button.pm-row { cursor: pointer; }
 .fe-place code { min-width: 0; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-problem p { margin: 7px 0 0; color: var(--muted); }
 .fe-stack { margin: 8px 0 0; color: var(--muted); font: calc(11.5px * var(--fs))/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fe-problem.old { opacity: .62; }
+.fe-compare { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
+.fe-compare table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fe-compare th { padding: 2px 12px 6px 0; color: var(--faint); font-weight: 400; font-size: calc(12px * var(--fs)); text-align: left; white-space: nowrap; }
+.fe-compare td { padding: 3px 12px 3px 0; white-space: nowrap; }
+.fe-compare td.mono { white-space: normal; overflow-wrap: anywhere; }
+.fe-compare td small { color: var(--muted); }
+.fe-compare .better { color: var(--accent); }
+.fe-compare .worse { color: var(--amber); }
+.fe-compare p { margin: 6px 0 0; color: var(--muted); font-size: calc(12px * var(--fs)); }
+.fe-ai-modal { width: min(820px, 92vw); }
+.fe-ai-modal .field { display: block; }
+.fe-ai-modal .field span { display: block; margin-bottom: 6px; }
+.fe-ai-modal .field input { width: 100%; }
+.fe-ai-modal textarea { width: 100%; margin: 10px 0 14px; font: calc(12px * var(--fs))/1.6 var(--mono); resize: vertical; }
 .fe-good { margin: 14px 0 0; padding: 0; list-style: none; color: var(--muted); }
 .fe-good li { padding: 4px 0 4px 22px; position: relative; }
 .fe-good li::before { content: "✓"; position: absolute; left: 2px; color: var(--accent); }

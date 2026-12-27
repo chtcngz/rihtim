@@ -15,7 +15,7 @@ function open(fetch = async () => ({ status: 200 }), extra = {}) {
     document: { currentScript: { dataset: { to: "/shop/__rihtim/browser" } }, baseURI: "http://localhost/shop/", addEventListener: (name, fn) => { on["document " + name] = fn; } },
     navigator: { sendBeacon: (to, body) => sent.push([to, JSON.parse(body)]) }, performance: { now: () => clock }, location: { origin: "http://localhost", pathname: "/shop/" },
     addEventListener: (name, fn) => { on[name] = fn; }, setTimeout: (fn, ms = 0) => { timers.set(++ids, { at: clock + ms, fn }); return ids; }, clearTimeout: (id) => timers.delete(id),
-    PerformanceObserver: class { constructor(fn) { this.fn = fn; } observe({ type }) { observers[type] = (...e) => this.fn({ getEntries: () => e }); } },
+    PerformanceObserver: class { constructor(fn) { this.fn = fn; } observe({ type }) { const before = observers[type], fn = this.fn; observers[type] = (...e) => { before?.(...e); fn({ getEntries: () => e }); }; } },
     console: { error: (...a) => written.push(a) }, fetch, Request: class {}, XMLHttpRequest: class { open() {} send() {} addEventListener(n, fn) { this[n] = fn; } }, URL, ...extra,
   };
   w.window = w;
@@ -30,7 +30,7 @@ function open(fetch = async () => ({ status: 200 }), extra = {}) {
       t.fn();
     }
   };
-  return { w, on, sent, written, observers, wait, flush: () => { wait(1e6); return sent.flatMap(([, b]) => b.reports).filter((r) => r.kind !== "page"); } };
+  return { w, on, sent, written, observers, wait, flush: () => { wait(1e6); return sent.flatMap(([, b]) => b.reports).filter((r) => r.kind !== "page" && r.kind !== "wait"); }, told: (kind) => sent.flatMap(([, b]) => b.reports).filter((r) => r.kind === kind) };
 }
 
 test("an error in a loop is one report, told at once with the page", () => {
@@ -151,4 +151,43 @@ test("a freeze in a browser without a profiler is told without a place", async (
   p.observers.longtask({ startTime: 0, duration: 250 });
   await new Promise(setImmediate);
   assert.deepEqual(p.flush().map((r) => [r.kind, r.ms, r.stack]), [["freeze", 250, ""]]);
+});
+
+test("a request that is not answered yet is told at once, three times at most, without its values", async () => {
+  let answer;
+  const p = open(() => new Promise((r) => { answer ||= r; }));
+  const asked = p.w.fetch("/report/7?token=secret");
+  p.w.fetch("http://elsewhere.example/x");
+  p.wait(300);
+  assert.equal(p.told("wait").length, 0);
+  p.wait(100);
+  assert.deepEqual(p.told("wait").map((r) => `${r.method} ${r.url} ${r.ms}`), ["GET http://localhost/report/7?… 350"]);
+  p.wait(60000);
+  assert.equal(p.told("wait").length, 3);
+  answer({ status: 200 });
+  await asked;
+});
+
+test("an answered request is not told as waiting, and many at once are told as one", async () => {
+  const p = open(async () => ({ status: 200 }));
+  await p.w.fetch("/fast");
+  p.wait(5000);
+  assert.equal(p.told("wait").length, 0);
+  const q = open(() => new Promise(() => {}));
+  for (let i = 0; i < 50; i++) q.w.fetch("/row/" + i);
+  q.wait(400);
+  assert.equal(q.told("wait").length, 1);
+});
+
+test("what opening the page took, only when it was looked at", () => {
+  const visit = (hidden) => {
+    const p = open(undefined, { performance: { now: () => 5, getEntriesByType: (t) => t === "navigation" ? [{ loadEventEnd: 900.4, encodedBodySize: 1000 }] : [{ name: "http://localhost/a.js", encodedBodySize: 500 }, { name: "http://localhost/shop/__rihtim/browser.js", encodedBodySize: 9 }] } });
+    p.w.document.hidden = hidden;
+    p.observers["largest-contentful-paint"]({ startTime: 300 }, { startTime: 700.6 });
+    p.observers.longtask({ startTime: 0, duration: 150 }, { startTime: 200, duration: 90 });
+    p.on.load({ target: p.w.document });
+    return p.flush().filter((r) => r.kind === "visit").map((r) => r.visit);
+  };
+  assert.deepEqual(visit(false), [{ shown: 701, load: 900, requests: 1, size: 1500, frozen: 140 }]);
+  assert.deepEqual(visit(true), []);
 });

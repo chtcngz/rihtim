@@ -53,6 +53,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // (http; status 0: no answer), a file that did not load (load), or that a page opened (page). Of its
 // speed: requests that come again at once (repeat), one that took long (slow), a picture far larger
 // than it is shown (image), and a while in which the page did not react (freeze).
+// wait: a request that is not answered yet; visit: what opening the page took.
 type Report struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`
@@ -69,6 +70,17 @@ type Report struct {
 	Size     int    `json:"size,omitempty"`     // slow, image: in bytes; 0: not told
 	Natural  string `json:"natural,omitempty"`  // image: its pixels,
 	Shown    string `json:"shown,omitempty"`    // and those it is shown with
+
+	Visit *Visit `json:"visit,omitempty"`
+}
+
+// Visit is one opening of a page, in ms from its start.
+type Visit struct {
+	Shown    int `json:"shown"`    // until its largest part was there
+	Load     int `json:"load"`     // until all it began with was loaded
+	Requests int `json:"requests"` // until a moment after that
+	Size     int `json:"size"`     // their bytes, as they were sent
+	Frozen   int `json:"frozen"`   // how long it did not react
 }
 
 // Batch is what a page told at once. A page's text is anybody's: it is to be shown, never trusted.

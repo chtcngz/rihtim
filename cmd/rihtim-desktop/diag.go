@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -240,6 +241,24 @@ type ReportFile struct {
 // Where a report goes; replaced in tests.
 var reportDir = report.Downloads
 
+// hideWords leaves out these words as well, from now on.
+func (a *App) hideWords(words []string) {
+	var kept []string
+	for _, w := range words {
+		if w = strings.TrimSpace(w); w != "" {
+			kept = append(kept, w)
+		}
+	}
+	a.mu.Lock()
+	same := slices.Equal(kept, a.settings.HiddenWords)
+	a.settings.HiddenWords = kept
+	a.mu.Unlock()
+	if !same {
+		a.saveSettings()
+	}
+	a.diag.names.Hide(kept...)
+}
+
 // MakeReport writes the problem report. note: what the person was doing; words: what to leave out as
 // well, kept for the next time; logs: with the last lines of the containers that failed.
 func (a *App) MakeReport(note string, words []string, logs bool) (ReportFile, error) {
@@ -251,22 +270,14 @@ func (a *App) MakeReport(note string, words []string, logs bool) (ReportFile, er
 	if names == nil {
 		return ReportFile{}, errors.New("there is no log")
 	}
-	var kept []string
-	for _, w := range words {
-		if w = strings.TrimSpace(w); w != "" {
-			kept = append(kept, w)
-		}
-	}
+	a.hideWords(words)
 	a.mu.Lock()
-	a.settings.HiddenWords = kept
 	root := ""
 	if a.stack != nil {
 		root = a.stack.Root
 	}
 	s := a.stack
 	a.mu.Unlock()
-	a.saveSettings()
-	names.Hide(kept...)
 
 	path, list, err := report.Write(a.ctx, report.Options{
 		Dir: reportDir(), LogDir: applog.Dir(), App: version, Note: note, Clean: names,

@@ -19,7 +19,7 @@ function page(app = {}) {
     refreshService: () => calls.push("refresh"),
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feAdvice, FE_CHECKS, feHint, feText, feLook });", context);
+  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feAdvice, FE_CHECKS, feCompare, feForAI, feHint, feText, feLook });", context);
   return { ...context, calls, timers, box, press: (dataset) => click({ target: { closest: () => ({ dataset }) } }) };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -200,4 +200,43 @@ test("checks: a dev server has none, another gateway still has them, the setting
   assert.match(of({ list: [check("deep", false, { names: ["/shop/x"], nginx: true })] }), /location \/shop\/ \{ try_files \$uri \/shop\/index\.html; \}/);
   assert.doesNotMatch(of({ list: [check("deep", false, { names: ["/shop/x"] })] }), /try_files/);
   for (const [kind, k] of Object.entries(FE_CHECKS)) for (const s of [k.good(), k.bad(), k.text(check(kind, false, { names: ["a"] }))]) assert.doesNotMatch(s, /undefined|\{\d\}/);
+});
+
+test("a slow request leads to the service that answers it and to its query", () => {
+  const { feHTML, FE, feText } = page();
+  FE.pane = "speed";
+  const p = speed("slow", { method: "GET", url: "/api/orders", ms: 1600, wait: 1500, service: "api", behind: { db: "db", query: "select <x> from orders where id = ?", ms: 900, lock: false, by: "" } });
+  const html = feHTML(shown({ problems: [p] }));
+  assert.match(html, /Answered by <button class="link" data-pm-service="api".*ran this query on db, for 900 ms.*select &lt;x&gt; from orders/s);
+  assert.match(feText(p), /Answered by api\nMeanwhile it ran.*\n {4}select <x>/);
+  p.behind = { ...p.behind, lock: true, by: "jobs" };
+  assert.match(feHTML(shown({ problems: [p] })), /waited for 900 ms: another transaction \(jobs\)/);
+});
+
+test("a failed request leads to the log; one the page's own server answered says why", () => {
+  const { feHTML } = page(), of = (more) => feHTML(shown({ problems: [problem({ kind: "http", method: "GET", url: "/api/x", status: 404, ...more })] }));
+  assert.match(of({ service: "api" }), /data-fe-log="api"/);
+  assert.match(of({ service: "shop" }), /no route of the gateway leads this address/);
+  assert.doesNotMatch(of({ service: "shop", status: 500 }), /no route of the gateway|data-fe-log/);
+  assert.doesNotMatch(of({ service: "" }), /Answered by/);
+});
+
+test("two builds side by side: only a real difference is told", () => {
+  const { feCompare } = page(), now = { shown: 500, load: 900, requests: 12, size: 90000, frozen: 0 };
+  assert.equal(feCompare({ visits: [] }), "");
+  assert.match(feCompare({ visits: [{ page: "/<x>/", count: 1, now, before: null }] }), /\/&lt;x&gt;\/.*Build the service again/s);
+  const html = feCompare({ visits: [{ page: "/", count: 3, now, before: { shown: 1500, load: 930, requests: 4, size: 90100, frozen: 0 } }] });
+  assert.match(html, /class="better">500 ms <small>was 1500 ms/);
+  assert.match(html, /class="">900 ms</);
+  assert.match(html, /class="worse">12 <small>was 4</);
+  assert.match(html, /class="">90000 B</);
+});
+
+test("the text for an AI has the open list, without what is over", () => {
+  const { feForAI, FE } = page(), a = { app, checks: null, view: { problems: [problem(), problem({ id: 2, text: "gone", old: true }), speed("freeze", { ms: 300 })] } };
+  FE.pane = "errors";
+  assert.match(feForAI(a), /\(Vue\).*stand-ins.*1\. Code error: TypeError: x/s);
+  assert.doesNotMatch(feForAI(a), /gone|froze/);
+  FE.pane = "speed";
+  assert.match(feForAI(a), /1\. 300 ms: The page froze/);
 });

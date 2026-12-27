@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/anon"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/pageprobe"
+	"github.com/chtcngz/rihtim/internal/perf"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -202,4 +204,61 @@ func TestE2EFrontendErrors(t *testing.T) {
 		}
 		return !strings.Contains(body, script)
 	})
+}
+
+func TestWhomARequestGoesTo(t *testing.T) {
+	to := leads(map[string]string{"/": "web", "/api": "api", "/api/v2/": "next", "/shop": "shop"})
+	for path, want := range map[string]string{"/": "web", "/x": "web", "/api": "api", "/api/orders/1": "api", "/apix": "web", "/api/v2/x": "next", "/shop/a.js": "shop", "": ""} {
+		if got := to(path); got != want {
+			t.Errorf("%q: %q, want %q", path, got, want)
+		}
+	}
+	if got := leads(map[string]string{"/api": "api"})("/x"); got != "" {
+		t.Error(got)
+	}
+}
+
+func TestTheQueryBehindARequest(t *testing.T) {
+	op := func(pid int, who, state string, ms int64, by ...int) perf.Op {
+		return perf.Op{PID: pid, Who: who, State: state, QueryMS: ms, Query: fmt.Sprint("q", pid), By: by}
+	}
+	servers := []PerfServer{{Service: "db", View: perf.View{Ops: []perf.Op{
+		op(1, "api", perf.Running, 90_000), op(2, "api", perf.Running, 200), op(3, "api", perf.Open, 300), op(4, "jobs", perf.Running, 400)}}},
+		{Service: "db2", View: perf.View{Ops: []perf.Op{op(5, "api", perf.Waiting, 350, 6), op(6, "jobs", perf.Left, 9000)}}}}
+	// The one of 90 s was there before the request, and an open transaction runs nothing.
+	if b := behind(servers, "api", time.Second); b == nil || b.Query != "q5" || b.DB != "db2" || !b.Lock || b.By != "jobs" {
+		t.Errorf("%+v", b)
+	}
+	if b := behind(servers[:1], "api", time.Second); b == nil || b.Query != "q2" || b.Lock {
+		t.Errorf("%+v", b)
+	}
+	if b := behind(servers, "web", time.Second); b != nil {
+		t.Errorf("%+v", b)
+	}
+}
+
+func TestTheTextForAnAIHasNobodysNames(t *testing.T) {
+	a := frontendWorkspace(t, nil)
+	if _, err := a.FrontendHide("x", nil); err == nil {
+		t.Error("given without stand-ins")
+	}
+	a.diag.names = anon.With([]byte("key"))
+	a.settings.HiddenWords = []string{"bereket"} // as kept: nothing is saved
+	got, err := a.FrontendHide("src/cart.js:6 fetch(\"https://pay.firma.com.tr/x?token=abc123def456\") Bereket ali@firma.com.tr 10.1.2.3 src/cart.js:9", []string{" bereket ", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"firma", "abc123def456", "ereket", "ali@", "10.1.2.3"} {
+		if strings.Contains(got, w) {
+			t.Errorf("%s is in %s", w, got)
+		}
+	}
+	if !strings.Contains(got, "src/cart.js:6") || !strings.Contains(got, "src/cart.js:9") {
+		t.Error("the places are gone: " + got)
+	}
+	const code = "    src/cart.js:6  cart.push({ name: item.ad, no: u.no }); // ask firma.no, or\n    src/App.vue:9  {{ u.ad }} <a :id=\"u.no\">firma.no</a> see firma.ad, too\n"
+	got, err = a.FrontendHide(code+"see firma.no, or (firma.no)", nil)
+	if err != nil || strings.Contains(got, "firma") || !strings.Contains(got, "name: item.ad, no: u.no }") || !strings.Contains(got, "{{ u.ad }} <a :id=\"u.no\">") {
+		t.Error(got, err)
+	}
 }

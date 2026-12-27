@@ -36,6 +36,12 @@ type Service struct {
 	Image func(context.Context) (string, error)
 	// Get reads a file of the service by its path in its container's server.
 	Get func(ctx context.Context, path string) ([]byte, error)
+	// Leads tells to which service the gateway leads a path, "" for none.
+	Leads func(path string) string
+	// Behind is the longest query a service runs on a database now, begun after since; nil: none.
+	Behind func(ctx context.Context, service string, since time.Time) *Behind
+	// Built names the build the service runs now, "" when it is not known.
+	Built func(ctx context.Context) string
 }
 
 // Manager has the services collected from now. Everything ends with Rıhtım: the relays with their
@@ -65,7 +71,7 @@ const standinLabel = "rihtim.standin.project"
 func (m *Manager) Seen(key string) (Seen, bool) {
 	s := m.session(key)
 	if s == nil {
-		return Seen{Problems: []Problem{}}, false
+		return Seen{Problems: []Problem{}, Visits: []Visits{}}, false
 	}
 	return s.problems.Seen(), true
 }
@@ -255,6 +261,7 @@ func start(ctx context.Context, v Service) (*session, error) {
 		return nil, err
 	}
 	s := &session{service: v, relay: name, problems: NewProblems(v.Get), done: make(chan struct{})}
+	s.problems.leads, s.problems.behind, s.problems.built = v.Leads, v.Behind, v.Built
 	s.close = sync.OnceFunc(func() {
 		in.Close() // which ends it by itself, a moment later: nobody waits for it
 		go func() {
