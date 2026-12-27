@@ -125,7 +125,19 @@ export default [
   }),
   t("turned off, the page is as it was and the helper is gone", async (S) => {
     await watch(S, "magaza"); for (const n of ["yonetim", "eski", "magaza"]) { await show(S, n); if (await isOn(S)) { await S.p.locator('.fe [role="switch"]').click(); await S.until("it is off", async () => !await isOn(S), 20); } }
-    await S.until("the helpers are gone", () => !relays(S), 15); const r = await fetch(url(S, "magaza"), { headers: { accept: "text/html" } }), b = await r.text(); S.must(r.ok && !/__rihtim/.test(b), b.slice(0, 200));
+    await S.until("the helpers are gone", () => !relays(S), 60); const r = await fetch(url(S, "magaza"), { headers: { accept: "text/html" } }), b = await r.text(); S.must(r.ok && !/__rihtim/.test(b), b.slice(0, 200));
   }),
-  t("Rıhtım ends while it collects: the page still opens", async (S) => { await watch(S, "magaza"); await S.page2.close(); S.page2 = null; process.kill(S.pid, "SIGKILL"); await S.until("the helper is gone", () => !relays(S), 20); await S.until("the page", () => fetch(url(S, "magaza")).then((r) => r.ok), 15); await S.quit(); }, { quits: true }),
+  t("turned off while the switch is slow, as with ports that do not answer on Windows: the page always opens", async (S) => {
+    await watch(S, "magaza"); const sw = S.ctn("switch"), nc = "/usr/local/bin/nc";
+    S.docker("exec", sw, "sh", "-c", `printf '#!/bin/sh\\nsleep 4\\nexec /usr/bin/nc "$@"\\n' > ${nc}; chmod +x ${nc}`);
+    try {
+      await S.sleep(3000); await S.p.locator('.fe [role="switch"]').click(); await S.until("it is off", async () => !await isOn(S), 20);
+      const bad = []; // until tries again after a failure, so they are kept here
+      const open = () => fetch(url(S, "magaza"), { headers: { accept: "text/html" }, signal: AbortSignal.timeout(5000) }).then((r) => r.ok || bad.push(r.status), (e) => bad.push(e.message));
+      await S.until("the helper is gone", async () => { await open(); return !relays(S); }, 90);
+      for (let i = 0; i < 8; i++) { await open(); await S.sleep(500); }
+      S.must(!bad.length, bad.join(", "));
+    } finally { S.docker("exec", sw, "rm", "-f", nc); }
+  }, { limit: 150 }),
+  t("Rıhtım ends while it collects: the page still opens", async (S) => { await watch(S, "magaza"); await S.page2.close(); S.page2 = null; process.kill(S.pid, "SIGKILL"); await S.until("the helper is gone", () => !relays(S), 40); await S.until("the page", () => fetch(url(S, "magaza")).then((r) => r.ok), 15); await S.quit(); }, { quits: true }),
 ];

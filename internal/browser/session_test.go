@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // The switch reads a line for each service of its workspace, and no file when there is none.
@@ -64,5 +65,40 @@ func TestPathIn(t *testing.T) {
 		if got := PathIn(in[0], in[1]); got != want {
 			t.Errorf("%v: %s", in, got)
 		}
+	}
+}
+
+// The switch may need longer for a round than the relay lingers: a page opened meanwhile waited for
+// a relay that was gone, and got the gateway's 504.
+func TestStopKeepsTheRelayWhileRoutesLeadToIt(t *testing.T) {
+	old := routes
+	defer func() { routes = old }()
+	led, asked := make(chan string), make(chan struct{}, 9)
+	routes = func(ctx context.Context, project string) (string, error) {
+		asked <- struct{}{}
+		if out := <-led; out != "error" {
+			return out, nil
+		}
+		return "", errors.New("no answer")
+	}
+	closed := make(chan struct{})
+	s := &session{service: Service{Name: "shop", Project: "p", SwitchDir: t.TempDir()}, relay: "rihtim-page-a", done: make(chan struct{}), close: func() { close(closed) }}
+	m := &Manager{open: map[string]*session{"k": s}}
+	m.Stop("k")
+	for _, out := range []string{`url: "http://rihtim-page-a:8080"`, "error"} {
+		<-asked
+		led <- out
+	}
+	<-asked
+	select {
+	case <-closed:
+		t.Fatal("the relay ended while the gateway led to it")
+	default:
+	}
+	led <- `url: "http://shop:80"`
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay goes on")
 	}
 }

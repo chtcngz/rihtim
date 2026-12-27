@@ -152,9 +152,11 @@ func (m *Manager) stop(key string) {
 	if s == nil {
 		return
 	}
-	// The relay goes on until the gateway leads past it (pageprobe: linger).
 	_ = m.writeRoutes(s.service.SwitchDir)
-	s.close()
+	go func() {
+		ledPast(s)
+		s.close()
+	}()
 }
 
 // Close ends every collecting.
@@ -197,35 +199,74 @@ func (m *Manager) writeRoutes(dir string) error {
 // says nothing of it: 1.9 s was the longest seen.
 const taken = 2500 * time.Millisecond
 
-// routed waits until the gateway's routes lead through the relay: a page opened before is not seen.
-func routed(ctx context.Context, project, relay string) error {
+const askEvery = 400 * time.Millisecond
+
+var errNoSwitch = errors.New("no switch runs")
+
+// routes are the gateway's as the workspace's switch wrote them last.
+var routes = func(ctx context.Context, project string) (string, error) {
 	ids, err := run.Output(run.PinDocker(ctx), "", "docker", "ps", "-q", "--filter", "label=com.docker.compose.project="+project, "--filter", "volume=/routes")
 	if err != nil {
-		return err
+		return "", err
 	}
-	switches := strings.Fields(ids)
+	if strings.TrimSpace(ids) == "" {
+		return "", errNoSwitch
+	}
+	var all strings.Builder
+	for _, id := range strings.Fields(ids) {
+		out, err := run.Output(run.PinDocker(ctx), "", "docker", "exec", id, "cat", "/routes/rihtim.yml")
+		if err != nil {
+			return "", err
+		}
+		all.WriteString(out)
+	}
+	return all.String(), nil
+}
+
+// routed waits until the gateway's routes lead through the relay: a page opened before is not seen.
+func routed(ctx context.Context, project, relay string) error {
 	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	for wait.Err() == nil && len(switches) > 0 {
-		for _, id := range switches {
-			out, err := run.Output(run.PinDocker(wait), "", "docker", "exec", id, "cat", "/routes/rihtim.yml")
-			if err == nil && strings.Contains(out, "http://"+relay+":") {
-				select {
-				case <-time.After(taken):
-				case <-ctx.Done():
-				}
-				return ctx.Err()
+	for wait.Err() == nil {
+		out, err := routes(wait, project)
+		if errors.Is(err, errNoSwitch) {
+			break
+		}
+		if err == nil && strings.Contains(out, "http://"+relay+":") {
+			select {
+			case <-time.After(taken):
+			case <-ctx.Done():
 			}
+			return ctx.Err()
 		}
 		select {
 		case <-wait.Done():
-		case <-time.After(400 * time.Millisecond):
+		case <-time.After(askEvery):
 		}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return errors.New(i18n.T("The gateway did not lead the page through Rıhtım. Press Update in the title bar so that the gateway takes this version's settings, then try again"))
+}
+
+// ledPast waits until the gateway's routes no longer lead through the relay, which would answer
+// nothing once it is gone. One round of the switch takes a second more for every port that does not
+// answer, as on Windows, so no fixed time is enough. Traefik takes the routes while the relay lingers.
+func ledPast(s *session) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		if out, err := routes(ctx, s.service.Project); errors.Is(err, errNoSwitch) || err == nil && !strings.Contains(out, "http://"+s.relay+":") {
+			return
+		}
+		select {
+		case <-s.done:
+			return
+		case <-ctx.Done():
+		case <-time.After(askEvery):
+		}
+	}
 }
 
 // start runs the relay in a container of its own on the service's networks.
