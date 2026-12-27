@@ -2,7 +2,7 @@
 // and folding, colored the way IntelliJ's New UI theme colors YAML, properties, env files, shell, JSON,
 // SQL, XML and config files. The textarea keeps the editing (caret, selection); the copy over it only
 // shows (it takes no clicks), so the selection is drawn under the text. Undo and IntelliJ's editing keys
-// are edkeys.js's.
+// are edkeys.js's; column selection and several carets are edcarets.js's.
 "use strict";
 
 // px: the line height of the editor's CSS (--ed-line), as the text size has it (appearance.js)
@@ -747,6 +747,7 @@ function codeSync(ta) {
   codeErrLine(ed, ta);
   codeCaret(ta);
   codeMarks(ta);
+  if (ta._mc) mcPaint(ta);
 }
 
 // codeErrLine puts the mark of the line the check found wrong where that line is now.
@@ -773,17 +774,22 @@ function codeCaret(ta) {
   }
 }
 
+// edNextIndent: the indentation of a new line after this one.
+function edNextIndent(ta, line) {
+  const lang = edLang(ta), unit = " ".repeat(edUnit(ta));
+  let indent = line.match(/^\s*/)[0];
+  if (lang === "yaml" && /:\s*$/.test(line) && !/^\s*#/.test(line)) indent += unit;
+  if (lang === "json" && /[{[]\s*$/.test(line)) indent += unit;
+  return indent;
+}
+
 // codeEnter keeps the line's indentation on Enter (and indents after a YAML key that opens a block).
 function codeEnter(ta, ev) {
   const start = ta.selectionStart;
   const lineStart = shown(ta).lastIndexOf("\n", start - 1) + 1;
   const line = shown(ta).slice(lineStart, start);
-  let indent = line.match(/^\s*/)[0];
-  const lang = ta.closest(".code-editor").dataset.lang;
-  if (lang === "yaml" && /:\s*$/.test(line) && !/^\s*#/.test(line)) indent += "  ";
-  if (lang === "json" && /[{[]\s*$/.test(line)) indent += "  ";
   ev.preventDefault();
-  ta.setRangeText("\n" + indent, start, ta.selectionEnd, "end");
+  ta.setRangeText("\n" + edNextIndent(ta, line), start, ta.selectionEnd, "end");
   ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
