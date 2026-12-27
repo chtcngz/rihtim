@@ -44,6 +44,8 @@ type OwnEngine struct {
 	Status  ownengine.Status  `json:"status"`
 	Events  []ownengine.Event `json:"events"`
 	Version string            `json:"version"` // Docker's
+	// How it reaches the world; nil while it does not run.
+	Network *ownengine.NetworkState `json:"network,omitempty"`
 }
 
 type ownSetup struct {
@@ -59,8 +61,12 @@ var ownSystem = struct {
 	status                    func(context.Context) ownengine.Status
 	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
 	remove                    func(context.Context) error
+	network                   func(context.Context) (ownengine.NetworkState, error)
+	way                       func(context.Context, string) error
+	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
 	goruntime.GOOS == "windows", ownengine.Installed, ownengine.Begun, desktop.Installed, ownengine.Now, installOwnEngine, ownengine.Remove,
+	ownengine.Network, ownengine.SetWay, ownengine.CheckNetwork,
 }
 
 // OwnEngine tells of it. It asks no engine and starts nothing: the window asks while Docker is away.
@@ -78,6 +84,11 @@ func (a *App) OwnEngine() OwnEngine {
 		o.Status.Problem = inWords(o.Status.Problem)
 		for i := range o.Events {
 			o.Events[i].Problem = inWords(o.Events[i].Problem)
+		}
+		if o.Status.State == "running" {
+			if n, err := ownSystem.network(ctx); err == nil {
+				o.Network = &n
+			}
 		}
 		return o
 	}
@@ -165,6 +176,20 @@ func (a *App) RemoveOwnEngine() (string, error) {
 		defer a.watcher.poke()
 		return ownSystem.remove(ctx)
 	})
+}
+
+// OwnEngineWay chooses how the engine reaches the network: auto, windows or direct.
+func (a *App) OwnEngineWay(way string) error {
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	return ownSystem.way(ctx, way)
+}
+
+// CheckOwnEngineNetwork looks at a registry ("" for Docker Hub) from Windows and from the engine.
+func (a *App) CheckOwnEngineNetwork(host string) (ownengine.NetworkCheck, error) {
+	ctx, cancel := a.withTimeout(time.Minute)
+	defer cancel()
+	return ownSystem.check(ctx, host)
 }
 
 // keepOwnEngine has the engine's helper run where the engine is set up, and be of this version.

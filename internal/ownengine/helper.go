@@ -1,6 +1,7 @@
 package ownengine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,7 +56,11 @@ type Helper struct {
 	Pauses []time.Duration
 	// Tick is how often the agent is asked while the engine starts, and a tenth of how often when it runs.
 	Tick time.Duration
+	// Net is Windows' network; Dir is where what is known of it is kept.
+	Net Net
+	Dir string
 
+	way   *way
 	proxy *Proxy
 	ports *ports
 
@@ -62,8 +68,10 @@ type Helper struct {
 	status  Status
 	sess    channel.Session
 	wanted  bool
-	since   time.Time     // of the agent's status taken last
-	changed chan struct{} // closed, and made anew, at every change of status
+	stops   int            // how often it was asked to stop
+	looking sync.WaitGroup // what watches the network; it may still be asking Windows as its connection ends
+	since   time.Time      // of the agent's status taken last
+	changed chan struct{}  // closed, and made anew, at every change of status
 	wake    chan struct{}
 }
 
@@ -71,6 +79,7 @@ func (h *Helper) setUp() {
 	h.wanted, h.changed, h.wake = true, make(chan struct{}), make(chan struct{}, 1)
 	h.status = Status{State: agent.Starting, Since: time.Now(), App: h.App, PID: os.Getpid()}
 	dial := func() (net.Conn, error) { return h.session().Dial(channel.Docker, 0) }
+	h.way = newWay(h.Net, h.Dir)
 	h.proxy = NewProxy(dial, h.up, h.Owner)
 	h.ports = &ports{proxy: h.proxy, busy: h.Busy, grace: 2 * time.Second,
 		dial: func(n int) (net.Conn, error) { return h.session().Dial(channel.Port, n) }}
@@ -132,11 +141,20 @@ func (h *Helper) up(ctx context.Context) error {
 func (h *Helper) want(on bool) {
 	h.mu.Lock()
 	h.wanted = on
+	if !on {
+		h.stops++
+	}
 	h.mu.Unlock()
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (h *Helper) stopped() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stops
 }
 
 func (h *Helper) isWanted() bool {
@@ -158,12 +176,12 @@ func (h *Helper) Run(ctx context.Context) {
 			failed = 0
 			continue
 		}
-		began := time.Now()
+		began, stops := time.Now(), h.stopped()
 		p := h.hold(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		if !h.isWanted() {
+		if !h.isWanted() || h.stopped() != stops { // asked for, and maybe wanted again since
 			continue
 		}
 		if time.Since(began) > time.Minute {
@@ -226,6 +244,7 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		}
 		if !reached {
 			reached = true
+			h.looking.Go(func() { h.watchNetwork(ctx) })
 			if n := len(st.Crashes); n > 0 { // of the time before this helper
 				crashes = st.Crashes[n-1].At
 			}
@@ -325,20 +344,27 @@ func (h *Helper) take(st agent.Status) {
 }
 
 func (h *Helper) ask(ctx context.Context, method, path string, into any) error {
+	return h.send(ctx, method, path, nil, into)
+}
+
+func (h *Helper) send(ctx context.Context, method, path string, body []byte, into any) error {
 	limit := 10 * time.Second
 	if path == "/stop" {
 		limit = 2 * time.Minute
+	}
+	if strings.HasPrefix(path, "/network/") {
+		limit = 40 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
 		return h.session().Dial(channel.Agent, 0)
 	}}}
-	return request(ctx, &c, method, path, into)
+	return request(ctx, &c, method, path, body, into)
 }
 
-func request(ctx context.Context, c *http.Client, method, path string, into any) error {
-	req, err := http.NewRequestWithContext(ctx, method, "http://rihtim"+path, nil)
+func request(ctx context.Context, c *http.Client, method, path string, body []byte, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://rihtim"+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -357,9 +383,23 @@ func request(ctx context.Context, c *http.Client, method, path string, into any)
 	return json.NewDecoder(r.Body).Decode(into)
 }
 
-// fromContainer is a connection a container opened to host.docker.internal.
+// fromContainer is a connection the engine's side opened: to host.docker.internal, or to the world.
 func (h *Helper) fromContainer(k channel.Kind, port int, c net.Conn) {
-	if k != channel.Host {
+	switch k {
+	case channel.Host:
+	case channel.TCP:
+		h.way.tcp(c)
+		return
+	case channel.UDP:
+		h.way.udp(c)
+		return
+	case channel.Web:
+		h.way.web.Serve(c)
+		return
+	case channel.Name:
+		h.way.name(c)
+		return
+	default:
 		c.Close()
 		return
 	}
@@ -421,6 +461,31 @@ func (h *Helper) Control(quit func()) http.Handler {
 		if err := h.Stop(context.WithoutCancel(r.Context())); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
+	})
+	tell := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("GET /network", func(w http.ResponseWriter, r *http.Request) { tell(w, h.networkState(r.Context())) })
+	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
+		var logs map[string]string
+		if err := h.ask(r.Context(), http.MethodGet, "/logs", &logs); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		tell(w, logs)
+	})
+	mux.HandleFunc("POST /network/way", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.way.choose(r.FormValue("way")); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+	})
+	mux.HandleFunc("POST /network/check", func(w http.ResponseWriter, r *http.Request) {
+		host := r.FormValue("host")
+		if host == "" {
+			host = checkHost
+		}
+		tell(w, h.checkNetwork(r.Context(), host))
 	})
 	// The helper leaves; the engine goes on, for a newer helper that comes at once.
 	mux.HandleFunc("POST /quit", func(http.ResponseWriter, *http.Request) { go quit() })

@@ -121,3 +121,38 @@ func TestOwnEngineTellsWhy(t *testing.T) {
 	<-removed
 	a.working.Wait()
 }
+
+func TestOwnEngineNetwork(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	ownSystem.installed = func() bool { return true }
+	state := "stopped"
+	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: state} }
+	ownSystem.network = func(context.Context) (ownengine.NetworkState, error) {
+		return ownengine.NetworkState{Way: ownengine.WayAuto, ByWindows: true, Why: "vpn"}, nil
+	}
+	var asked []string
+	ownSystem.way = func(_ context.Context, w string) error { asked = append(asked, w); return nil }
+	ownSystem.check = func(_ context.Context, h string) (ownengine.NetworkCheck, error) {
+		asked = append(asked, h)
+		return ownengine.NetworkCheck{Host: h, Code: ownengine.NetworkOffline}, nil
+	}
+	a := NewApp()
+	a.ctx = t.Context()
+	if o := a.OwnEngine(); o.Network != nil {
+		t.Error("asked of an engine that is stopped")
+	}
+	state = "running"
+	if o := a.OwnEngine(); o.Network == nil || o.Network.Why != "vpn" {
+		t.Errorf("%+v", o.Network)
+	}
+	if err := a.OwnEngineWay("windows"); err != nil {
+		t.Error(err)
+	}
+	if k, err := a.CheckOwnEngineNetwork("r.example"); err != nil || k.Code != ownengine.NetworkOffline {
+		t.Error(k, err)
+	}
+	if len(asked) != 2 || asked[0] != "windows" || asked[1] != "r.example" {
+		t.Error(asked)
+	}
+}

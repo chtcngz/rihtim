@@ -55,6 +55,13 @@ func (f *fake) Elevated(_ context.Context, args ...string) error {
 	return f.refuse
 }
 
+func (f *fake) Roots() ([]byte, error) { return []byte("the company's"), nil }
+
+func (f *fake) ByWindows(_ context.Context, args ...string) error {
+	f.calls = append(f.calls, "by windows")
+	return nil
+}
+
 func (f *fake) WSL(_ context.Context, _ io.Reader, args ...string) (string, error) {
 	f.calls = append(f.calls, args[0])
 	if f.version == "" {

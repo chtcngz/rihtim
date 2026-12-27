@@ -51,6 +51,8 @@ func newDistro(t *testing.T, script string) *distro {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			io.WriteString(w, d.list)
+		case "/networks":
+			io.WriteString(w, `[{"IPAM":{"Config":[{"Subnet":"172.17.0.0/16"}]}},{"IPAM":{"Config":null}}]`)
 		case "/events":
 			w.(http.Flusher).Flush()
 			for {
@@ -98,7 +100,11 @@ func (d *distro) cut(refuse error) {
 }
 
 func helper(t *testing.T, d *distro) *Helper {
-	h := &Helper{App: "v1", Events: &Events{Path: filepath.Join(d.dir, "events")}, Connect: d.connect,
+	return helperIn(t, d, Net{Resolver: phonebook{}, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("offline") }})
+}
+
+func helperIn(t *testing.T, d *distro, n Net) *Helper {
+	h := &Helper{App: "v1", Net: n, Dir: d.dir, Events: &Events{Path: filepath.Join(d.dir, "events")}, Connect: d.connect,
 		End:   func(context.Context) error { d.ended++; return nil },
 		Owner: func(int) string { return "" }, Busy: func(int) bool { return false },
 		Pauses: []time.Duration{time.Millisecond, time.Millisecond}, Tick: 5 * time.Millisecond}
@@ -107,7 +113,7 @@ func helper(t *testing.T, d *distro) *Helper {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan bool)
 	go func() { h.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { cancel(); <-done; h.looking.Wait() }) // it writes into d.dir
 	return h
 }
 
@@ -167,6 +173,23 @@ func TestHelperStopsAndStarts(t *testing.T) {
 		t.Error(b, err)
 	}
 	if got := kinds(h); got != "started stopped started" {
+		t.Error(got)
+	}
+}
+
+// Start right after Stop: that the connection ended is no news then.
+func TestHelperIsRestarted(t *testing.T) {
+	d := newDistro(t, good)
+	h := helper(t, d)
+	for range 15 {
+		eventually(t, "it runs", h.is(agent.Running))
+		if err := h.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		h.Start()
+	}
+	eventually(t, "it runs", h.is(agent.Running))
+	if got := kinds(h); strings.Contains(got, "lost") {
 		t.Error(got)
 	}
 }

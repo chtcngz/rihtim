@@ -10,7 +10,7 @@ const usePath = () => { const b = path.join(dir(), "bin"); if (existsSync(b) && 
 const card = (S, what) => S.p.locator(`[data-oe="${what}"]:visible`).first();
 const settings = async (S) => { await S.nav("docker"); await S.rowTab('data-dk-tab="settings"'); await S.until("the engine's settings", () => S.p.evaluate(() => !!ds.data && document.querySelector("#ds-daemon") !== null), 40); await S.sleep(400); };
 const over = (S, what) => S.until(what, () => S.p.evaluate(() => !ds.task && !state.tasks.some((t) => t.running && t.service === "docker engine")), 300);
-const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: () => process.platform !== "win32" && "only on Windows", ...more });
+const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: (S) => process.platform !== "win32" ? "only on Windows" : up(S) && !wsl("--list", "--quiet").includes("rihtim-engine") && "this computer has a Docker of its own", ...more });
 
 export default [
   t("a computer without Docker is offered one, and it is set up", async (S) => {
@@ -21,13 +21,23 @@ export default [
     usePath(); S.must(up(S), "the docker command does not find it: " + S.docker("version")); await S.until("the screen shows its containers", async () => !await S.p.locator("[data-oe]:visible").count(), 40); S.same(await S.p.evaluate(() => $("#banner").dataset.kind || ""), "", "the banner:"); await S.shot("own-runs"); return `set up in ${Math.round((Date.now() - a) / 1000)} s after the first bytes`; }, { limit: 620 }),
   t("Stop and Start are the engine's own, and its state is told in one sentence", async (S) => {
     await settings(S); S.same(await S.p.evaluate(() => ds.data.kind), "own", "it is taken for"); S.must(await card(S, "settings").isVisible(), "its card in the settings"); await S.layout("own-settings");
-    await S.p.locator('[data-ds-engine="stop"]:visible').click(); await S.p.locator("[data-cf=yes]:visible").click(); await over(S, "it stops"); S.must(!up(S), "it still answers"); S.must(!wsl("--list", "--running", "--quiet").includes("rihtim-engine"), "its Linux still runs");
+    await S.p.locator('[data-ds-engine="stop"]:visible').click(); await S.p.locator("[data-cf=yes]:visible").click(); await over(S, "it stops"); S.must(!up(S), "it still answers"); 
+    // The settings on the screen are read again after a Stop, which wakes its Linux for a moment; WSL ends it as nobody is in it.
+    await S.until("its Linux ends", () => !wsl("--list", "--running", "--quiet").includes("rihtim-engine"), 60);
     await S.rowTab('data-dk-tab="overview"'); await S.until("it is told", () => card(S, "stopped").isVisible(), 20); await S.layout("own-stopped"); await S.shot("own-stopped"); await card(S, "stopped").locator("[data-oe-start]").click(); await over(S, "it starts"); S.must(up(S), "it does not answer"); await S.until("the overview is back", async () => !await S.p.locator("[data-oe]:visible").count(), 40); }),
   t("a daemon.json Docker does not accept is named as the reason, and correcting it brings it back", async (S) => {
     await settings(S); const text = () => S.p.locator("#ds-daemon"), was = await text().inputValue(), good = JSON.stringify({ ...JSON.parse(was || "{}"), "registry-mirrors": ["https://mirror.gcr.io"] }, null, 2);
     const save = async (v) => { await text().fill(v); await S.p.locator("[data-ds-apply]:visible").first().click(); await S.sleep(800); const go = S.p.locator('[data-ds-ask="go"]'); if (await go.count()) await go.click(); await over(S, "the change is made"); };
     await save(JSON.stringify({ "no-such-setting": true })); await S.rowTab('data-dk-tab="overview"'); await S.until("why", () => S.p.locator('[data-oe-why="config"]:visible').count(), 60); await S.p.locator(".oe-said summary").click(); S.must(/no-such-setting/.test(await S.txt("[data-oe=failed]")), "what it said: " + await S.txt("[data-oe=failed]")); await S.layout("own-why"); await S.shot("own-why");
     await settings(S); await save(good); if (!up(S)) { await S.p.locator('[data-ds-engine="start"]:visible').click(); await over(S, "it starts"); } S.must(up(S), "it does not come back"); S.must(/mirror\.gcr\.io/.test(S.docker("info")), "the corrected one is not the one it reads"); }),
+  t("the network is checked from the settings, and Docker's connections go through Windows when told to", async (S) => {
+    await settings(S); const way = () => S.p.locator('[data-oe="network"]:visible [data-oe-way]').getAttribute("data-oe-way"); await S.until("the network's card", () => card(S, "network").isVisible(), 20);
+    // As a person does: selectOption alone leaves the focus where it was, and a card with the focus in it is not drawn again.
+    const choose = async (v) => { const l = S.p.locator("#oe-ways:visible"); await l.focus(); await l.selectOption(v); };
+    const check = async () => { await S.p.locator("[data-oe-check]:visible").click(); await S.until("the check", async () => !await S.p.locator("[data-oe-check]:disabled").count() && await S.p.locator("[data-oe-check-code]:visible").count(), 60); return S.p.locator("[data-oe-check-code]:visible").getAttribute("data-oe-check-code"); };
+    S.same(await check(), "", "Docker Hub is not reached: " + await S.txt("[data-oe=network]")); await S.layout("own-network"); await S.shot("own-network");
+    await choose("windows"); await S.until("the way is by Windows", async () => await way() === "windows", 30); const r = S.docker("run", "--rm", "--pull", "always", "mirror.gcr.io/library/busybox:1.37.0", "wget", "-T", "15", "-qO-", "http://dl-cdn.alpinelinux.org/"); S.must(/<html/i.test(r), "a container does not get out by Windows: " + r);
+    await S.p.locator("#oe-host:visible").fill("no-such-name.example"); S.same(await check(), "offline", "an address that is none:"); await S.shot("own-network-offline"); await S.p.locator("#oe-host:visible").fill(""); await choose("auto"); await S.until("its own way", async () => await way() === "direct", 30); }),
   t("WSL is shut down by something else: it comes back by itself, and what happened is kept", async (S) => {
     wsl("--shutdown"); await S.sleep(1500); await S.until("it is back", () => up(S), 90); await settings(S); await S.until("what happened", async () => /WSL was shut down by another program/.test(await S.txt("[data-oe=settings]")), 20); await S.shot("own-events"); }),
   t("at the end: it is removed only after the question, and the offer is back", async (S) => {

@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 )
 
 var errWindows = errors.New("Rıhtım's own engine is for Windows")
 
-func dialPipe(context.Context, string) (net.Conn, error) { return nil, errWindows }
+// Replaced in tests.
+var dialPipe = func(context.Context, string) (net.Conn, error) { return nil, errWindows }
 
 // HelperFlag is what the app is run with to be the helper.
 const HelperFlag = "--engine-helper"
@@ -20,3 +22,5 @@ func Launch(context.Context, string) error { return errWindows }
 func Remove(context.Context) error         { return errWindows }
 func NewComputer(string) Computer          { return nil }
 func UsePath()                             {}
+
+var systemProxy = http.ProxyFromEnvironment

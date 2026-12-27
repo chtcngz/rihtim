@@ -60,6 +60,10 @@
 .oe-load span.small { flex: none; min-width: 130px; text-align: right; }
 .oe-why { line-height: 1.6; }
 .oe-said pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+.oe-roots { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+.oe-host { flex: 1; min-width: 0; max-width: 380px; }
 .oe-events { margin-top: 14px; }
 .oe-events h3 { font-size: 12px; margin: 0 0 6px; }
+.oe-why + h3 { margin-top: 12px; }
 .oe-events td { overflow-wrap: anywhere; }
+.oe-events td.nowrap { white-space: nowrap; }

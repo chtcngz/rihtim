@@ -36,7 +36,7 @@ grep -n '^=====' <file>        # the sections and their lines
 | The computer | System, memory, disk space, proxy variables, WSL and its distributions |
 | Connected engine, Docker | Which engine Rıhtım uses and which one the `docker` command does (they can differ), versions, containers, why one failed (exit code, out of memory, restarts) |
 | The workspace | rihtim.yaml, the compose files, what Rıhtım generated, `.env` files with only which values are set |
-| Rıhtım's own Docker engine | Its state and events; only on Windows, where it is installed |
+| Rıhtım's own Docker engine | Its state and events, `network.json` (VPN, proxy, the way out, the last "Check the network" with its `code`) and the ends of the engine's logs; only on Windows, where it is installed or its setup was begun |
 | Tasks of this run | What was started and how it ended |
 | What the program is doing | Every goroutine: for a window that hangs. Many at the same place, or on a lock, is the place |
 
@@ -54,6 +54,7 @@ grep -n '^=====' <file>        # the sections and their lines
 | `run` | Commands such as `docker compose` (`internal/run`) |
 | `window`, `wails` | Errors of the page (`cmd/rihtim-desktop/frontend`), and of the window |
 | `engine` | Rıhtım's own engine (`internal/ownengine`) |
+| `engine-network` | How that engine reaches the network: `way`, `byWindows`, `why` (proxy, vpn, blocked), each step of a check (`internal/ownengine/way.go`) |
 | `command` | The `rihtim` command |
 
 Then search the code for the message: `grep -rn "no answer from the engine" --include=*.go .`

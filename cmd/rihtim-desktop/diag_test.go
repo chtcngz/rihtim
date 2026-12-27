@@ -13,6 +13,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/anon"
 	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/ownengine"
 	"github.com/chtcngz/rihtim/internal/report"
 )
 
@@ -157,7 +158,26 @@ func TestReportOfTheOwnEngine(t *testing.T) {
 	defer func() { ownSystem = old }()
 	ownSystem.windows, ownSystem.installed = true, func() bool { return true }
 	t.Setenv("LOCALAPPDATA", t.TempDir())
-	if got := engineSection().Make(context.Background(), anon.With(nil)); !strings.Contains(got, "status.json") {
-		t.Error(got)
+	if err := os.MkdirAll(ownengine.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"setup.json": `{"step":"image"}`,
+		"network.json": `{"way":"auto","byWindows":true,"why":"proxy","proxy":"http://vekil.yildizholding.local:8080","vpn":["Yildizholding VPN"],
+			"routes":["10.77.0.0/16"],"roots":["CN=Yildizholding Root CA"],"check":{"host":"registry-1.docker.io","code":"certificate",
+			"web":{"ok":false,"ms":12,"error":"proxyconnect tcp: dial tcp: lookup vekil.yildizholding.local: no such host","issuer":"CN=Yildizholding Root CA"}}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(ownengine.Dir(), name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := engineSection().Make(context.Background(), anon.With(nil))
+	for _, s := range []string{"status.json", "setup.json", "network.json", "registry-1.docker.io", "no such host", `"certificate"`, "engine-logs.txt"} {
+		if !strings.Contains(got, s) {
+			t.Errorf("%s is missing: %s", s, got)
+		}
+	}
+	if strings.Contains(strings.ToLower(got), "yildizholding") {
+		t.Error("the company is told:", got)
 	}
 }
