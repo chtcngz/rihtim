@@ -47,7 +47,7 @@
       ["cmd/rihtim-desktop/{snapshots,variant,switch,saved}.go", ["workspace"]], ["cmd/rihtim-desktop/frontend/{snapshots,bkrestore,variant,switch,impprogress}.js", ["workspace", "layout"]],
       ["cmd/rihtim-desktop/{search,files}.go", ["editor", "services", "docker"]],
       ["internal/{stack,run,state,port,files,pull}/**", ["services", "workspace", "ready", "starts", "cli"]], ["cmd/rihtim-desktop/frontend/{livetask,jobbar}.{js,css}", ["starts", "layout"]], ["cmd/rihtim-desktop/{ops,files,watch,terminal,hostterm}.go", ["services", "workspace"]], ["internal/hostterm/**", ["services"]],
-      ["cmd/rihtim-desktop/frontend/{editor,edkeys}.{js,css}", ["editor", "services", "workspace", "layout"]], ["cmd/rihtim-desktop/frontend/{json-view,jsondialog,restart,terminal,hostterm,confirm}.{js,css}", ["services", "workspace", "layout"]], ["cmd/rihtim-desktop/frontend/json-view.*", ["services", "layout"]],
+      ["cmd/rihtim-desktop/frontend/{editor,edkeys,edcarets}.{js,css}", ["editor", "services", "workspace", "layout"]], ["cmd/rihtim-desktop/frontend/{json-view,jsondialog,restart,terminal,hostterm,confirm}.{js,css}", ["services", "workspace", "layout"]], ["cmd/rihtim-desktop/frontend/json-view.*", ["services", "layout"]],
       ["internal/{docker,guardrails,host}/**", ["docker", "ready", "cleanup", "services"]], ["cmd/rihtim-desktop/{docker*,engine,cfiles,domains,search,host}.go", ["docker", "ready", "cleanup"]],
       ["cmd/rihtim-desktop/frontend/engine.{js,css}", ["ready", "docker", "layout"]], ["cmd/rihtim-desktop/frontend/{dk*,docker,guardrails}.{js,css}", ["docker", "cleanup", "ready", "layout"]],
       ["cmd/rihtim-desktop/frontend/{docker,engine,contexts,cfiles,registries,guardrails,health,pulls}.{js,css}", ["docker", "layout"]],

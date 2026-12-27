@@ -426,6 +426,15 @@ The workspace's files can be reached as in IntelliJ IDEA, from any screen (`Cmd`
 
 Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most. Each popup is resized by dragging an edge or a bottom corner and moved by its title (a double click on the title centers it again); it opens at that size and place next time, and `Esc` closes it.
 
+### Column selection and several carets
+
+In every code editor, as in IntelliJ IDEA (the keys can be changed in the Keymap below):
+
+- **A column:** `Alt`+drag, or drag with the middle button; `Ctrl+Alt+Shift`+drag selects one more. `Alt+Shift+Insert` turns column selection mode on and off: dragging and `Shift`+arrows then select a column. What you type, delete or paste goes to every line, and is one step of the undo.
+- **More carets:** `Alt+Shift`+click adds one (or takes it away); press `Ctrl` twice, hold it and press `↑`/`↓` for the line above or below; `Alt+Shift+G` puts one at the end of each selected line. `Escape` goes back to one.
+- **The same text:** `Alt+J` selects the next one too, `Alt+Shift+J` leaves the last one out, `Ctrl+Alt+Shift+J` selects them all.
+- **Grow and shrink the selection:** `Ctrl+W` and `Ctrl+Shift+W` (word, quoted text, line, block). `Ctrl+Shift+M` goes to the matching bracket.
+
 ### Settings: Keymap
 
 **Settings** (next to the logo in the sidebar, or `Ctrl+Alt+S`) opens the app's own settings. Its **Keymap** tab lists every shortcut by category (editing, caret and selection, find, folding in the code editors; search and navigation; files and views; view), as IntelliJ IDEA's Keymap does. Click a key to change it, or **+** to give the action one more, and press the new keys: they are recorded from the keyboard (`Shift` twice records `Shift Shift`). A key another action already has is shown before it is kept: **Remove from the others** takes it from them, **Leave** keeps both. **✕** removes a key, **↺ Reset** takes an action back to its default, **Reset all** every action. **Find by shortcut** lists the actions a key runs. The keys are kept on this computer; the defaults are IntelliJ IDEA's (`Cmd` for `Ctrl` on macOS).

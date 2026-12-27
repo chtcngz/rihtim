@@ -71,6 +71,13 @@ export default [
     await S.click("Revert"); await S.until("Revert shows the file as it is", async () => (await text(S)).endsWith("# yine-disaridan"), 5);
     await S.p.locator("#file-text").focus(); await keys(S, "Control+End"); await S.p.keyboard.type("\n# son"); await S.p.keyboard.press("Control+s"); await S.until("saved without a question", () => /# son$/.test(read(S)), 8); await saved(S);
     await S.p.keyboard.type("\n# bir daha"); await S.p.keyboard.press("Control+s"); await S.until("and again", () => /# bir daha$/.test(read(S)), 8); await saved(S); } },
+  { name: "a column is selected with the mouse and the keys, typed over, copied, and undone", after: back, async run(S) {
+    await file(S); const was = await text(S), box = await S.p.locator("#file-text").boundingBox(), start = was.split("\n").slice(0, 3), n = (re) => text(S).then((v) => v.split("\n").slice(0, 3).filter((l) => re.test(l)).length);
+    const [lh, cw] = await S.p.evaluate(() => { const t = document.querySelector("#file-text"); t.scrollTop = 0; return [edLine(), edCharWidth(t.closest(".code-editor"))]; }), at = (l, c) => [box.x + 12 + c * cw, box.y + 8 + (l + .5) * lh];
+    const drag = async () => { await S.p.keyboard.down("Alt"); await S.p.mouse.move(...at(0, 0)); await S.p.mouse.down(); await S.p.mouse.move(...at(2, 0), { steps: 4 }); await S.p.mouse.up(); await S.p.keyboard.up("Alt"); };
+    await drag(); await S.p.keyboard.type("zz "); S.same(await n(/^zz /), 3, "lines typed in: " + start.join(" / ")); await S.shot("editor-column");
+    await keys(S, "Shift+Home", "Control+c", "End", "Control+v"); S.same(await n(/^zz .*zz $/), 3, "lines with the copied piece:"); for (let i = 0; i < 8 && await text(S) !== was; i++) await keys(S, "Control+z"); S.same(await text(S), was, "after undo:");
+    await keys(S, "Escape", "Control+Home", "Alt+Shift+Insert", "Shift+ArrowDown", "Shift+ArrowDown"); await S.p.keyboard.type("q"); S.same(await n(/^q/), 3, "lines of the column mode:"); await keys(S, "Control+z", "Escape", "Alt+Shift+Insert"); S.same(await text(S), was, "after undo:"); } },
   { name: "Go to line, and every size of the window", after: back, async run(S) {
     await file(S); await keys(S, "Control+g"); const q = S.p.locator(".code-goto-q"); await q.fill("9"); await q.press("Enter"); await S.sleep(300); S.same(await S.p.evaluate(() => { const t = document.querySelector("#file-text"); return t.value.slice(0, t.selectionStart).split("\n").length; }), 9, "the line:");
     await S.layout("editor", async () => { await S.p.locator("#file-text").focus(); await keys(S, "Control+r"); }); } },

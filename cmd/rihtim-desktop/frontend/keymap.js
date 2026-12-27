@@ -53,6 +53,14 @@ const KM_DEFS = [
   ["editor.shrink", "caret", "editor", __("Shrink selection"), ["Ctrl+Shift+W"], ["Alt+ArrowDown"]],
   ["editor.home", "caret", "editor", __("Move caret to line start"), ["Home"]],
   ["editor.homeSelect", "caret", "editor", __("Move caret to line start with selection"), ["Shift+Home"]],
+  ["editor.bracket", "caret", "editor", __("Move caret to matching bracket"), ["Ctrl+Shift+M"], ["Ctrl+M"]],
+  ["editor.columnMode", "caret", "editor", __("Column selection mode"), ["Alt+Shift+Insert"], ["Meta+Shift+8"]],
+  ["editor.nextOccurrence", "caret", "editor", __("Add selection for next occurrence"), ["Alt+J"], ["Ctrl+G"]],
+  ["editor.prevOccurrence", "caret", "editor", __("Unselect occurrence"), ["Alt+Shift+J"], ["Ctrl+Shift+G"]],
+  ["editor.allOccurrences", "caret", "editor", __("Select all occurrences"), ["Ctrl+Alt+Shift+J"], ["Ctrl+Meta+G"]],
+  ["editor.caretsAtEnds", "caret", "editor", __("Add carets to ends of selected lines"), ["Alt+Shift+G"]],
+  ["editor.caretAbove", "caret", "editor", __("Clone caret above"), []],
+  ["editor.caretBelow", "caret", "editor", __("Clone caret below"), []],
   ["editor.scrollUp", "caret", "editor", __("Scroll up"), ["Ctrl+ArrowUp"], []],
   ["editor.scrollDown", "caret", "editor", __("Scroll down"), ["Ctrl+ArrowDown"], []],
   ["editor.find", "find", "editor", __("Find"), ["Mod+F"]],
@@ -84,6 +92,11 @@ const KM_DEFS = [
 
 // Shown in the keymap, not changed there: a mouse key, and keys every dialog has.
 const KM_FIXED = [
+  ["caret", __("Select a column"), "Alt+" + __("Drag")],
+  ["caret", __("Select one more column"), "Ctrl+Alt+Shift+" + __("Drag")],
+  ["caret", __("Add or remove a caret"), "Alt+Shift+" + __("Click")],
+  ["caret", __("Clone caret above or below (hold the second press)"), KM_MAC ? "⌥ ⌥ ↑ / ↓" : "Ctrl Ctrl ↑ / ↓"],
+  ["caret", __("Back to one caret"), "Escape"],
   ["fold", __("Zoom the editor's text"), "Ctrl+Wheel"],
   ["view", __("Close a popup or dialog"), "Escape"],
 ];

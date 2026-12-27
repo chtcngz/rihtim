@@ -942,6 +942,19 @@ svg.fo { flex: none; width: 16px; height: 16px; color: var(--icon); }
 .code-area textarea.code-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 8px 14px 8px 12px; border: 0; border-radius: 0; background: transparent; color: transparent; caret-color: var(--code-caret); white-space: pre; overflow: auto; resize: none; outline: none; }
 .code-area textarea.code-input::selection { background: var(--code-sel); color: transparent; }
 .code-area textarea.code-input[readonly] { caret-color: transparent; }
+/* several carets (edcarets.js): drawn here, the textarea's own hidden meanwhile */
+.code-editor .carets { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.code-editor .carets > div { position: absolute; height: var(--ed-line); }
+.code-editor .carets .sel { background: var(--code-sel); }
+.code-editor .carets .caret { width: 2px; margin-left: -1px; background: var(--code-caret); animation: ed-blink 1.06s steps(1) infinite; }
+.code-editor:not(:focus-within) .carets .caret { display: none; }
+@keyframes ed-blink { 50% { opacity: 0; } }
+.code-editor.multi textarea.code-input { caret-color: transparent; }
+.code-editor.multi textarea.code-input::selection { background: transparent; }
+.code-editor .code-column { position: absolute; right: 18px; bottom: 10px; z-index: 2; height: 22px; padding: 0 9px; border: 1px solid var(--border-hi); border-radius: 11px; background: var(--panel-2); color: var(--muted-2); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); font: 500 calc(11px * var(--fs))/1 var(--sans); cursor: pointer; }
+.code-editor .code-column:hover { color: var(--text); border-color: var(--accent); }
+.code-editor.column-mode .code-problem { right: 90px; }
+:root[data-ed-zoomed] .code-editor .code-column { bottom: 38px; }
 /* the syntax check: the line it found wrong, and its message at the bottom */
 .code-editor.has-problem { border-color: rgba(255, 107, 107, .55); }
 .code-editor .errline { display: none; position: absolute; left: 0; right: 0; top: 0; height: var(--ed-line); background: rgba(255, 107, 107, .13); box-shadow: inset 2px 0 0 #f0626d; pointer-events: none; }

@@ -39,7 +39,7 @@ function edState(ta) {
   const v = shown(ta);
   return {
     shown: v, folds: st.folds.map((f) => ({ h: f.h, body: f.body })), full: st.folds.length ? ta.value : v,
-    a: ta.selectionStart, b: ta.selectionEnd, dir: ta.selectionDirection,
+    a: ta.selectionStart, b: ta.selectionEnd, dir: ta.selectionDirection, mc: mcSnap(ta),
   };
 }
 
@@ -70,6 +70,7 @@ function edHistSel(ta) {
     h.cur.a = ta.selectionStart;
     h.cur.b = ta.selectionEnd;
     h.cur.dir = ta.selectionDirection;
+    h.cur.mc = mcSnap(ta);
   }
 }
 
@@ -104,7 +105,8 @@ function edHistInput(ta, ev) {
   const data = ev.data || "";
   const space = kind === "insertText" && /^\s+$/.test(data);
   const merge = kind === h.kind && (kind === "insertText" || kind === "deleteContentBackward" || kind === "deleteContentForward")
-    && Date.now() - h.t < ED_MERGE_MS && prev.a === prev.b && prev.a === h.caret && !(space && !h.space);
+    && Date.now() - h.t < ED_MERGE_MS && prev.a === prev.b && prev.a === h.caret && !(space && !h.space)
+    && (prev.mc ? prev.mc.length : 1) === (now.mc ? now.mc.length : 1);
   if (merge) h.cur = now;
   else edHistPush(h, now, kind, prev);
   h.t = Date.now();
@@ -122,6 +124,7 @@ function edRestore(ta, s) {
     st.full = null;
     TA_VALUE.set.call(ta, s.shown);
     ta.setSelectionRange(s.a, s.b, s.dir || "none");
+    ta._mc = s.mc ? { sels: s.mc, text: s.shown } : null;
     foldRemember(ta, st);
     ta.dispatchEvent(new Event("input", { bubbles: true }));
   } finally {
@@ -131,6 +134,7 @@ function edRestore(ta, s) {
   h.kind = "";
   const ed = ta.closest(".code-editor");
   if (ed) edFindScroll(ed, ta, s.dir === "backward" ? s.a : s.b);
+  mcPaint(ta);
 }
 
 // edUndo takes the last step back (redo: puts the last one undone in again).
@@ -410,11 +414,8 @@ function edJoin(ta) {
 // Shift+Enter: a new line after this one, indented as it (Ctrl+Alt+Enter: before it).
 function edNewLine(ta, above) {
   const v = shown(ta), a = ta.selectionStart, s = edLS(v, a), e = edLE(v, a), line = v.slice(s, e);
-  let ind = edIndentOf(line);
-  const lang = edLang(ta);
-  if (above) return edPut(ta, s, s, ind + "\n", s + ind.length);
-  if (lang === "yaml" && /:\s*$/.test(line) && !/^\s*#/.test(line)) ind += " ".repeat(edUnit(ta));
-  if (lang === "json" && /[{[]\s*$/.test(line)) ind += " ".repeat(edUnit(ta));
+  if (above) { const ind = edIndentOf(line); return edPut(ta, s, s, ind + "\n", s + ind.length); }
+  const ind = edNextIndent(ta, line);
   edPut(ta, e, e, "\n" + ind, e + 1 + ind.length);
 }
 
