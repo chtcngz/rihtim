@@ -154,14 +154,14 @@ pre[hidden] { display: none !important; }
 }
 :root {
   color-scheme: dark;
-  --bg: #0b0f14;
-  --panel: #0f141b;
-  --panel-2: #131a23;
-  --raised: #18212c;
-  --border: #222c38;
-  --text: #e7edf3;
-  --muted: #9aa7b7;
-  --faint: #8190a5;
+  --bg: #11161d;
+  --panel: #171e27;
+  --panel-2: #222b38;
+  --raised: #242e3b;
+  --border: #2b3645;
+  --text: #eaf0f6;
+  --muted: #a7b4c4;
+  --faint: #8c9aad;
   --accent: #a3d65c;
   --green: #3ddc84;
   --blue: #5aa9ff;
@@ -181,12 +181,12 @@ pre[hidden] { display: none !important; }
   --ed-line: 19px;
   /* What a white tint is on dark, a black one is on light: rgba(var(--ink), alpha). */
   --ink: 255, 255, 255;
-  --border-hi: #2c3846;
-  --scroll: #2c3846;
+  --border-hi: #364355;
+  --scroll: #364355;
   --on-accent: #11200a;
-  --tab-face: #131a23;
-  --on-face: #18212c;
-  --on-face-hi: #202b38;
+  --tab-face: #1c242f;
+  --on-face: #242e3b;
+  --on-face-hi: #2d3949;
   --accent-hi: #b4e36f;
   --accent-soft: #b4e36f;
   --purple: #c49bff;
@@ -195,52 +195,52 @@ pre[hidden] { display: none !important; }
   --tool-kafka: #b794ff;
   --tool-nats: #3cc8e0;
   --tool-traefik: #ff9248;
-  --muted-2: #a5b1c0;
+  --muted-2: #b0bbc8;
   --warn-text: #e9cf9b;
   --err-text: #f3b3b8;
-  --banner-bg: #2a1719;
-  --problem-bg: #3a2427;
+  --banner-bg: #331f23;
+  --problem-bg: #40292f;
   --shadow: 0 10px 30px rgba(0, 0, 0, .4);
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, .5);
-  --line-hover: #131c27;
-  --pre-text: #bdc6d0;
+  --line-hover: #222b38;
+  --pre-text: #cfd8e2;
   --log-pid: #c792ea;
   --log-logger: #56c8d8;
   --log-warn: #f3c676;
   --log-err: #ff8f98;
   --log-frame: #c98086;
   /* trees and file lists (IntelliJ's) */
-  --tree-text: #dfe1e5;
-  --row-hover: #18212c;
+  --tree-text: #dce3ec;
+  --row-hover: #242e3b;
   --row-sel: rgba(var(--accent-rgb), .14);
-  --hint: #9ba7b8;
-  --icon: #8c8f96;
+  --hint: #a7b4c4;
+  --icon: #9a9fa9;
   /* the code editor and its colors */
-  --code-bg: #0f141b;
-  --code-line: #222c38;
-  --code-gutter: #6f7d8e;
-  --code-cur: #151d27;
-  --code-text: #bcbec4;
+  --code-bg: #1c242f;
+  --code-line: #2b3645;
+  --code-gutter: #8392a5;
+  --code-cur: #222b38;
+  --code-text: #cfd8e2;
   --code-caret: #ced0d6;
   --code-curnum: #c8cdd8;
   --code-sel: rgba(var(--accent-rgb), .22);
-  --code-guide: #222c38;
-  --code-fold: #6f737a;
+  --code-guide: #313d4e;
+  --code-fold: #858f9c;
   --code-fold-hi: #ced0d6;
-  --code-folded-bg: #393b41;
-  --code-folded-text: #a1a3ab;
+  --code-folded-bg: #3a4250;
+  --code-folded-text: #b4bac4;
   --t-comment-style: normal;
-  --t-key: #cf8e6d;
-  --t-comment: #7a7e85;
-  --t-str: #6aab73;
-  --t-num: #2aacb8;
-  --t-kw: #cf8e6d;
+  --t-key: #d99b7c;
+  --t-comment: #858f9c;
+  --t-str: #7ec087;
+  --t-num: #45c0cc;
+  --t-kw: #d99b7c;
   --t-var: #c77dbb;
   --t-tag: #d5b778;
   --t-attr: #bababa;
   /* the terminal (its xterm colors: terminal.js & hostterm.js) */
-  --term-bg: #0f141b;
-  --term-line: #222c38;
+  --term-bg: #1c242f;
+  --term-line: #2b3645;
   /* The accent and the glow behind the window, as numbers for rgba(). */
   --accent-rgb: 163, 214, 92;
   --lift: 0 10px 30px rgba(0, 0, 0, .2);
@@ -622,7 +622,7 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 .log-search-box .gt-tog { height: 22px; min-width: 24px; }
 .toolbar .log-ctx-select.inactive { opacity: .55; }
 /* Its scroll position is kept by app.js as lines come and go above. */
-.log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: calc(12px * var(--fs))/1.6 var(--mono); background: var(--bg); color: var(--pre-text); user-select: text; }
+.log { flex: 1; overflow: auto; overflow-anchor: none; padding: 8px 0 16px; font: calc(12px * var(--fs))/1.6 var(--mono); background: var(--code-bg); color: var(--pre-text); user-select: text; }
 .log { position: relative; }
 .log .line { width: max-content; min-width: 100%; padding: 0 24px 0 21px; border-left: 3px solid transparent; white-space: pre; }
 /* Not wrapped, every row is a line high: app.js shows only the rows in view and pads the rest. */

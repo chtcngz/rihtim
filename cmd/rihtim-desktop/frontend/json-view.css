@@ -1,7 +1,7 @@
 /* The look of json-view.js. The page around it may set the --jv-… colors; Rıhtım has a copy of this file. */
 :root {
-  --jv-text: #bdc6d0; --jv-key: #c9a5e0; --jv-str: #82b88a; --jv-num: #5fb7c4; --jv-word: #d69a78;
-  --jv-dim: #8592a3; --jv-line: #222c38; --jv-hover: #18212c; --jv-accent: #a3d65c; --jv-bad: #ff8f8f;
+  --jv-text: #cfd8e2; --jv-key: #c9a5e0; --jv-str: #82b88a; --jv-num: #5fb7c4; --jv-word: #d99b7c;
+  --jv-dim: #8c9aad; --jv-line: #2b3645; --jv-hover: #242e3b; --jv-accent: #a3d65c; --jv-bad: #ff8f8f;
 }
 :root[data-theme="light"] {
   --jv-text: #2b313b; --jv-key: #7a1f8f; --jv-str: #067d17; --jv-num: #1750eb; --jv-word: #0033b3;

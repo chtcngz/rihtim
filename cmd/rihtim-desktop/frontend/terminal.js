@@ -5,10 +5,10 @@
 
 // Soft colors on a dark gray, not black: easy on the eyes for hours, every ANSI color still apart.
 const TERM_THEME = {
-  background: "#0f141b", foreground: "#c8ccd4", cursor: "#a3d65c", cursorAccent: "#0f141b",
+  background: "#1c242f", foreground: "#c8ccd4", cursor: "#a3d65c", cursorAccent: "#1c242f",
   selectionBackground: "rgba(163, 214, 92, .24)", selectionInactiveBackground: "rgba(163, 214, 92, .13)",
-  black: "#1d2129", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
-  brightBlack: "#5d6573", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
+  black: "#303947", red: "#e07b83", green: "#8fc49b", yellow: "#d9bf7f", blue: "#82a9e2", magenta: "#b99bd6", cyan: "#7cbfc4", white: "#c8ccd4",
+  brightBlack: "#707b8c", brightRed: "#ec949b", brightGreen: "#a6d3b0", brightYellow: "#e5cf98", brightBlue: "#9dbdf0", brightMagenta: "#cbb2e2", brightCyan: "#98d0d4", brightWhite: "#e4e7ec",
 };
 // The light theme's: dark ink on near-white; "white" is a gray there, or it would not show.
 const TERM_THEME_LIGHT = {
