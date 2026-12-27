@@ -55,7 +55,7 @@ jobs:
           $env:WSL_UTF8 = '1'
           Stop-Service docker -Force -ErrorAction SilentlyContinue
           wsl --update; wsl --set-default-version 2
-          wsl --install -d Ubuntu-24.04 --no-launch
+          foreach ($i in 1..5) { wsl --install -d Ubuntu-24.04 --no-launch; if (!$LASTEXITCODE) { break }; Start-Sleep 30 } # its list of distributions is at times not served
           @'
           set -e
           printf '[automount]\nroot=/\n[boot]\nsystemd=true\n' >/etc/wsl.conf
