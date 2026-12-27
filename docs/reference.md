@@ -55,6 +55,7 @@ services:
 | `rihtim trace <url or path>` | Trace a request through Traefik routes and middlewares |
 | `rihtim traefik` | Print gateway routers, middlewares, certificates, and live Traefik state as JSON |
 | `rihtim yaml <service> [--compose]` / `files <service>` | Inspect a service's YAML (`--compose` for merged output) or mounted/env files |
+| `rihtim report [<folder>]` | Write a problem report: Rıhtım's log and the state of the computer, Docker and the workspace, anonymized (default: Downloads) |
 | `rihtim check` / `generate` | Validate configuration / write override and gateway configs |
 | `rihtim migrate [-f <file>]... [--dry-run]` | Migrate a legacy `rihtim.yaml`-defined workspace to native Compose mode |
 

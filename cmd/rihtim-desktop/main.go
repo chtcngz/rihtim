@@ -4,23 +4,26 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/logger"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
+	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/desktop"
 	"github.com/chtcngz/rihtim/internal/docker"
-	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/ownengine"
+	"github.com/chtcngz/rihtim/internal/report"
 )
 
 //go:embed all:frontend
@@ -43,17 +46,23 @@ var version = "dev"
 func main() {
 	// The helper of Rıhtım's own Docker engine is this program too, without a window (ownengine.go).
 	if len(os.Args) == 2 && os.Args[1] == ownengine.HelperFlag {
+		report.Start(report.HelperLog, version)
 		if err := ownengine.RunHelper(version, desktop.Installed); err != nil {
-			log.Fatal(err)
+			fatal(err)
 		}
+		slog.Info("ended")
+		applog.Close()
 		return
 	}
+	names, crash := report.Start(report.WindowLog, version)
+	defer applog.Close()
 	ownengine.UsePath()
 	frontend, err := fs.Sub(assets, "frontend")
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	app := NewApp()
+	app.diag.names, app.diag.crash = names, crash
 	app.settings = loadSettings() // before the page is served: it opens with them (saved.go)
 	// The theme the window opens with, as last chosen (appearance.js): no flash of the other one.
 	theme, background := windows.Dark, &options.RGBA{R: 11, G: 15, B: 20, A: 255}
@@ -85,7 +94,10 @@ func main() {
 		OnBeforeClose: app.beforeClose,
 		Bind:          []any{app},
 		// An error a call ends with, as the window shows it.
-		ErrorFormatter: func(err error) any { return i18n.Error(err.Error()) },
+		ErrorFormatter: callFailed,
+		Logger:         wailsLog{},
+		// What Wails tells of itself below this has every call's answer in it.
+		LogLevel: logger.INFO, LogLevelProduction: logger.INFO,
 		// A second start brings the open window forward instead of a second app on the same stack.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               "rihtim-desktop-7a3d91c2",
@@ -96,6 +108,14 @@ func main() {
 		Linux:   &linux.Options{ProgramName: "rihtim", Icon: icon},
 	})
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
+}
+
+// fatal ends the program. A program with a window has no console to say why on: the log has it.
+func fatal(err error) {
+	slog.Error("cannot go on", "err", err)
+	applog.Close()
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
 }

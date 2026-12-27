@@ -32,7 +32,7 @@ type systrayIcon struct {
 	iconOn bool   // an icon was set
 	lang   string // the language the menu's fixed items are in
 
-	open, docker, stack, start, stop, keepItem, quitItem *systray.MenuItem
+	open, docker, stack, start, stop, keepItem, reportItem, quitItem *systray.MenuItem
 }
 
 func newTray(a *App) trayIcon {
@@ -85,6 +85,7 @@ func (t *systrayIcon) onReady() {
 	systray.AddSeparator()
 	t.keepItem = systray.AddMenuItemCheckbox(i18n.T("Keep running when the window closes"),
 		i18n.T("Closing the window hides it; the stack stays watched, auto-prune and backups go on"), t.app.keepInTray())
+	t.reportItem = systray.AddMenuItem(i18n.T("Make a problem report"), i18n.T("The log and the state of Docker in one file, without passwords and names, for whoever looks for the fault"))
 	t.quitItem = systray.AddMenuItem(i18n.T("Quit Rıhtım"), i18n.T("Close the window and stop watching"))
 	systray.SetOnTapped(func() { go t.app.showWindow() })
 
@@ -109,6 +110,8 @@ func (t *systrayIcon) clicks() {
 			go t.app.trayStop()
 		case <-t.keepItem.ClickedCh:
 			go t.app.SetKeepInTray(!t.keepItem.Checked())
+		case <-t.reportItem.ClickedCh:
+			go t.app.trayReport()
 		case <-t.quitItem.ClickedCh:
 			go t.app.trayQuit()
 			return
@@ -179,6 +182,7 @@ func (t *systrayIcon) retitle() {
 		{t.start, "Start all", "Start every service that is on; builds images it lacks"},
 		{t.stop, "Stop all", "Stop the stack, keeping its data"},
 		{t.keepItem, "Keep running when the window closes", "Closing the window hides it; the stack stays watched, auto-prune and backups go on"},
+		{t.reportItem, "Make a problem report", "The log and the state of Docker in one file, without passwords and names, for whoever looks for the fault"},
 		{t.quitItem, "Quit Rıhtım", "Close the window and stop watching"},
 	} {
 		it.item.SetTitle(i18n.T(it.title))
