@@ -627,3 +627,22 @@ test("Docker that the person stopped or that starts is not an error at the top; 
   done("Start Docker", "failed");
   assert.ok(!s.ctx.ds.slow && shown("Docker does not answer"), "it did not start");
 });
+
+test("the settings follow the log rotation, but not under somebody's hands", () => {
+  const s = screens();
+  let typing = false, painted = 0;
+  s.elements["#dk-inner"] = { contains: () => typing };
+  Object.assign(s.ctx, { paintSettings: () => painted++ });
+  vm.runInContext(fnOf(read("docker.js"), "dkSetLogRotation"), s.ctx);
+  s.ctx.dk.tab = "settings";
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  assert.equal(painted, 1);
+  typing = true;
+  s.ctx.dkSetLogRotation({ configured: true });
+  assert.ok(painted === 1 && s.ctx.dk.logRotation.configured);
+  typing = false;
+  s.ctx.dk.tab = "images";
+  s.ctx.dkSetLogRotation({ configured: false, warning: "missing" });
+  assert.equal(painted, 1);
+});

@@ -127,6 +127,15 @@ async function dkLoadQuickLinks() {
   if (state.view === "docker" && dk.tab === "overview") paintDocker();
 }
 
+// The settings are not painted with every pass, as somebody may be typing there: only when what they
+// say of the log rotation is no longer so.
+function dkSetLogRotation(rot) {
+  const said = (r) => (r ? `${r.configured} ${r.warning || ""}` : ""), was = said(dk.logRotation);
+  dk.logRotation = rot;
+  const inner = $("#dk-inner");
+  if (said(rot) !== was && dk.tab === "settings" && inner && !inner.contains(document.activeElement)) paintSettings();
+}
+
 function applyDockerSnapshot(snap) {
   if (!snap) return;
   // Hidden in the tray the collector skips stats; keep the last ones rather than blanking them.
@@ -149,7 +158,7 @@ function applyDockerSnapshot(snap) {
   if (snap.health) dk.health = snap.health;
   if (snap.topDisk) dk.topDisk = snap.topDisk;
   if (snap.security) dk.security = snap.security;
-  if (snap.logRotation) dk.logRotation = snap.logRotation;
+  if (snap.logRotation) dkSetLogRotation(snap.logRotation);
   if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
   if (snap.local !== undefined) dk.local = snap.local;
   if (snap.domains) { dk.domains = snap.domains; dk.domainsDirect = !!snap.domainsDirect; }
