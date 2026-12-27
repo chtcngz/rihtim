@@ -41,7 +41,7 @@ do { $n = [W]::Own.Count; foreach ($x in $all) { if ([W]::Own.Contains([uint32]$
 $zero = [IntPtr]::Zero
 if ($do -eq "list") { [W]::All(); exit 0 }
 if ($do -in "choose", "cancel") {
-  $d = $zero; foreach ($i in 1..40) { $d = [W]::Find("#32770", $true); if ($d -ne $zero) { break }; Start-Sleep -m 200 }
+  $d = $zero; foreach ($i in 1..100) { $d = [W]::Find("#32770", $true); if ($d -ne $zero) { break }; Start-Sleep -m 200 }
   if ($d -eq $zero) { "no dialog"; exit 2 }
   Start-Sleep -m 500
   if ($do -eq "cancel") { [void][W]::PostMessageW($d, 0x111, [IntPtr]2, $zero) }
