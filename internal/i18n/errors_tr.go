@@ -646,4 +646,6 @@ var trErrors = map[string]string{
 	"a container's port does not answer at %s on Windows: %v":                    "bir konteynerin portu Windows'ta %s adresinde yanıt vermiyor: %v",
 	"it was ended from outside (%s)":                                             "dışarıdan kapatıldı (%s)",
 	"it ended without a word (%v)":                                               "hiçbir şey söylemeden kapandı (%v)",
+	"the service has no container":                                               "servisin konteyneri yok",
+	"not a regular expression for the older lines: %w":                           "eski satırlar için geçerli bir düzenli ifade değil: %w",
 }
