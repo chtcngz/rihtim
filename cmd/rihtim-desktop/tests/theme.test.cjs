@@ -95,3 +95,23 @@ test("Stop has a red square on a plain button, and All running is calm but reada
     assert.ok(contrast(mixed, t.bg) >= 4.5, name);
   }
 });
+
+test("the dark surfaces are apart without their borders, and none is near-black", () => {
+  const t = themes.dark.app, light = (name) => contrast(t[name], "#000000");
+  const order = ["bg", "panel", "code-bg", "panel-2", "raised", "on-face-hi"];
+  for (let i = 1; i < order.length; i++) assert.ok(light(order[i]) > light(order[i - 1]), `${order[i]} is lighter than ${order[i - 1]}`);
+  assert.ok(light("bg") >= 1.14, "a near-black background tires the eyes");
+  assert.ok(contrast(t.text, t["code-bg"]) <= 14, "text on the editor does not glare");
+});
+
+test("the open tab, the log, the editor and the terminal are one surface", () => {
+  const t = themes.dark.app;
+  assert.equal(t["tab-face"], t["code-bg"]);
+  assert.equal(t["term-bg"], t["code-bg"]);
+  assert.match(app, /\n\.log \{[^}]*background: var\(--code-bg\)/);
+  for (const text of ["pre-text", "code-text"]) assert.ok(contrast(t[text], t["code-bg"]) >= 7, text);
+  for (const file of ["terminal.js", "hostterm.js"]) {
+    const js = readFileSync(require.resolve(`../frontend/${file}`), "utf8");
+    assert.ok(js.includes(`background: "${t["term-bg"]}", foreground: "#c8ccd4"`), `${file} has another background`);
+  }
+});
