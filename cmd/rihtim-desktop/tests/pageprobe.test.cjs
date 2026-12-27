@@ -7,19 +7,30 @@ const { join } = require("node:path");
 const vm = require("node:vm");
 
 const src = readFileSync(join(__dirname, "../../../internal/pageprobe/probe.js"), "utf8");
-function open(fetch = async () => ({ status: 200 })) {
-  const sent = [], on = {}, written = [];
-  let timer;
+// extra: what else the browser has. wait lets that much time pass, flush all that is still to come.
+function open(fetch = async () => ({ status: 200 }), extra = {}) {
+  const sent = [], on = {}, written = [], timers = new Map(), observers = {};
+  let clock = 5, ids = 0;
   const w = {
-    document: { currentScript: { dataset: { to: "/shop/__rihtim/browser" } }, baseURI: "http://localhost/shop/" },
-    navigator: { sendBeacon: (to, body) => sent.push([to, JSON.parse(body)]) }, performance: { now: () => 5 }, location: { origin: "http://localhost", pathname: "/shop/" },
-    addEventListener: (name, fn) => { on[name] = fn; }, setTimeout: (fn) => { timer = fn; return 1; }, clearTimeout() {},
-    console: { error: (...a) => written.push(a) }, fetch, Request: class {}, XMLHttpRequest: class { open() {} send() {} addEventListener(n, fn) { this[n] = fn; } }, URL,
+    document: { currentScript: { dataset: { to: "/shop/__rihtim/browser" } }, baseURI: "http://localhost/shop/", addEventListener: (name, fn) => { on["document " + name] = fn; } },
+    navigator: { sendBeacon: (to, body) => sent.push([to, JSON.parse(body)]) }, performance: { now: () => clock }, location: { origin: "http://localhost", pathname: "/shop/" },
+    addEventListener: (name, fn) => { on[name] = fn; }, setTimeout: (fn, ms = 0) => { timers.set(++ids, { at: clock + ms, fn }); return ids; }, clearTimeout: (id) => timers.delete(id),
+    PerformanceObserver: class { constructor(fn) { this.fn = fn; } observe({ type }) { observers[type] = (...e) => this.fn({ getEntries: () => e }); } },
+    console: { error: (...a) => written.push(a) }, fetch, Request: class {}, XMLHttpRequest: class { open() {} send() {} addEventListener(n, fn) { this[n] = fn; } }, URL, ...extra,
   };
   w.window = w;
   vm.createContext(w);
   vm.runInContext(src, w);
-  return { w, on, sent, written, flush: () => { timer?.(); return sent.flatMap(([, b]) => b.reports).filter((r) => r.kind !== "page"); } };
+  const wait = (ms) => {
+    for (const end = clock + ms; ;) {
+      const [id, t] = [...timers].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0] || [];
+      if (!t) { if (ms < 1e6) clock = end; return; }
+      timers.delete(id);
+      clock = Math.max(clock, t.at);
+      t.fn();
+    }
+  };
+  return { w, on, sent, written, observers, wait, flush: () => { wait(1e6); return sent.flatMap(([, b]) => b.reports).filter((r) => r.kind !== "page"); } };
 }
 
 test("an error in a loop is one report, told at once with the page", () => {
@@ -70,4 +81,74 @@ test("a file that did not load, and XMLHttpRequest", () => {
   x.status = 500;
   x.load.call(x);
   assert.deepEqual(p.flush().map((r) => [r.kind, r.text, r.url, r.status].join(" ")), ["load img http://localhost/logo.png?…  ".trimEnd() + " ", "http  http://localhost/api 500"]);
+});
+
+const speed = (p) => p.flush().map((r) => [r.kind, r.url, r.times ?? r.ms, r.distinct]);
+
+test("a request for every row is told once, with how many there were", async () => {
+  const p = open();
+  for (let i = 1; i <= 8; i++) { await p.w.fetch(`/stock/${i}.json?token=secret`); p.wait(50); }
+  assert.deepEqual(speed(p), [["repeat", "http://localhost/stock/1.json?…", 8, 8]]);
+});
+
+test("the same request twice at once is told; a few that differ, a POST and a poll are not", async () => {
+  const p = open();
+  await p.w.fetch("/a"); await p.w.fetch("/a");
+  for (const x of [1, 2, 3]) await p.w.fetch("/order/" + x);
+  await p.w.fetch("/b", { method: "POST" }); await p.w.fetch("/b", { method: "POST" });
+  for (let i = 0; i < 5; i++) { p.wait(2000); await p.w.fetch("/poll"); }
+  assert.deepEqual(speed(p), [["repeat", "http://localhost/a", 2, 1]]);
+});
+
+test("requests that never pause are told all the same", async () => {
+  const p = open();
+  for (let i = 0; i < 60; i++) { await p.w.fetch("/busy"); p.wait(200); }
+  assert.ok(speed(p).length >= 2);
+});
+
+test("a slow answer says how long the server took, and what it told of it", async () => {
+  let p;
+  p = open(async (url) => {
+    p.wait(/fast/.test(url) ? 100 : 1200);
+    p.observers.resource({ name: "http://localhost/report?month=12", requestStart: 10, responseStart: 1010, encodedBodySize: 700, serverTiming: [{ name: "db", duration: 950.4 }, { name: "miss", duration: 0 }] });
+    return { status: 200 };
+  });
+  await p.w.fetch("/report?month=12");
+  await p.w.fetch("/fast");
+  const [r, ...more] = p.flush();
+  assert.equal(more.length, 0);
+  assert.deepEqual([r.kind, r.url, r.ms, r.wait, r.size, r.text], ["slow", "http://localhost/report?…", 1200, 1000, 700, "db 950 ms"]);
+});
+
+test("a picture far larger than it is shown", () => {
+  const p = open(), img = (o) => p.on["document load"]({ target: { tagName: "IMG", naturalWidth: 2400, naturalHeight: 1600, clientWidth: 120, clientHeight: 80, ...o } });
+  p.observers.resource({ name: "http://localhost/small.jpg", encodedBodySize: 9e3 }, { name: "http://localhost/big.jpg", encodedBodySize: 2e5 });
+  for (const src of ["big.jpg", "big.jpg", "small.jpg", "drawn.svg"]) img({ currentSrc: "http://localhost/" + src });
+  img({ currentSrc: "http://localhost/fits.jpg", clientWidth: 1300, clientHeight: 900 });
+  img({ currentSrc: "http://localhost/hidden.jpg", clientWidth: 0 });
+  assert.deepEqual(p.flush().map((r) => [r.url, r.size, r.natural, r.shown]), [["http://localhost/big.jpg", 2e5, "2400×1600", "120×80"]]);
+});
+
+test("a freeze has the function most of it went to", async () => {
+  const at = (t, stackId) => ({ timestamp: t, stackId });
+  const trace = {
+    resources: ["http://localhost/app.js"],
+    frames: [{ name: "click", resourceId: 0, line: 1, column: 5 }, { name: "compare", resourceId: 0, line: 2, column: 9 }, { name: "other", resourceId: 0, line: 3, column: 1 }],
+    stacks: [{ frameId: 0 }, { frameId: 1, parentId: 0 }, { frameId: 2, parentId: 0 }],
+    samples: [at(5, 2), at(110, 1), at(120, 1), at(130, 2), at(140, 1), at(900, 2)],
+  };
+  const p = open(undefined, { Profiler: class { addEventListener() {} async stop() { return trace; } } });
+  p.observers.longtask({ startTime: 0, duration: 120 }, { startTime: 100, duration: 300 });
+  await new Promise(setImmediate);
+  const [r, ...more] = p.flush();
+  assert.equal(more.length, 0);
+  assert.equal(r.ms, 300);
+  assert.equal(r.stack, "    at compare (http://localhost/app.js:2:9)\n    at click (http://localhost/app.js:1:5)");
+});
+
+test("a freeze in a browser without a profiler is told without a place", async () => {
+  const p = open();
+  p.observers.longtask({ startTime: 0, duration: 250 });
+  await new Promise(setImmediate);
+  assert.deepEqual(p.flush().map((r) => [r.kind, r.ms, r.stack]), [["freeze", 250, ""]]);
 });

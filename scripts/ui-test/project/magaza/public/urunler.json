@@ -1,5 +1,10 @@
 [
   { "no": 1, "ad": "Çay bardağı", "fiyat": 45, "resim": "urunler/bardak.svg" },
   { "no": 2, "ad": "Demlik", "fiyat": 320, "resim": "urunler/demlik.svg" },
-  { "no": 3, "ad": "Semaver", "resim": "urunler/semaver.svg" }
+  { "no": 3, "ad": "Semaver", "resim": "urunler/semaver.svg" },
+  { "no": 4, "ad": "Şekerlik", "fiyat": 60, "resim": "urunler/bardak.svg" },
+  { "no": 5, "ad": "Tepsi", "fiyat": 95, "resim": "urunler/bardak.svg" },
+  { "no": 6, "ad": "Süzgeç", "fiyat": 130, "resim": "urunler/bardak.svg" },
+  { "no": 7, "ad": "Çay kaşığı", "fiyat": 165, "resim": "urunler/bardak.svg" },
+  { "no": 8, "ad": "Cezve", "fiyat": 200, "resim": "urunler/bardak.svg" }
 ]

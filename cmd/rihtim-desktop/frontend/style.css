@@ -2630,6 +2630,8 @@ button.pm-row { cursor: pointer; }
 [data-tab=frontend] { --ti: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 3h11a.8.8 0 0 1 .8.8v8.4a.8.8 0 0 1-.8.8h-11a.8.8 0 0 1-.8-.8V3.8a.8.8 0 0 1 .8-.8zM1.7 6.2h12.6' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .fe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
 .fe-bar .link { overflow-wrap: anywhere; }
+.sp-nav .btn { padding: 3px 10px; border: 1px solid var(--border); }
+.fe-n { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
 .fe-problem { margin-bottom: 8px; padding: 11px 14px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 .fe-top { display: flex; align-items: baseline; gap: 12px; }
 .fe-top > b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }

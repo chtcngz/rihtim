@@ -11,6 +11,7 @@ function page(app = {}) {
   const box = { innerHTML: "" };
   const context = vm.createContext({
     __: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
+    bytes: (n) => `${n} B`,
     esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
     state: { workspace: { root: "/w" }, view: "service", selected: "shop", tab: "frontend" },
     LANG: "en", setTimeout: (fn, ms) => { timers.push(ms); return 1; }, clearTimeout() {}, toast: (t) => calls.push(`toast ${t}`),
@@ -18,7 +19,7 @@ function page(app = {}) {
     refreshService: () => calls.push("refresh"),
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
   });
-  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feHint, feText, feLook });", context);
+  vm.runInContext(src + "\nObject.assign(this, { FE, frontendTab, feOf, feHTML, feAdvice, feHint, feText, feLook });", context);
   return { ...context, calls, timers, box, press: (dataset) => click({ target: { closest: () => ({ dataset }) } }) };
 }
 const settle = () => new Promise((r) => setImmediate(r));
@@ -127,4 +128,36 @@ test("turned on, cleared and copied", async () => {
   assert.match(p.box.innerHTML, /No error so far/);
   await p.press({ fe: "stop" });
   assert.equal(p.calls.at(-1), "FrontendCollect /w shop false");
+});
+
+const speed = (kind, more) => problem({ kind, text: "", times: 0, distinct: 0, wait: 0, size: 0, natural: "", shown: "", ...more });
+
+test("errors and speed have a list each, with their counts", async () => {
+  const view = { on: true, pages: 1, problems: [problem(), speed("repeat", { id: 2, method: "GET", url: "/stock/1.json", times: 8, distinct: 8 }), speed("freeze", { id: 3, ms: 900, places: [place("src/sum.js", 5)] })] };
+  const p = page();
+  Object.assign(p.feOf("shop"), { app, view });
+  let html = p.feHTML(shown(view));
+  assert.match(html, /Errors <span class="fe-n">1<.*Performance <span class="fe-n">2</);
+  assert.match(html, /TypeError: x/);
+  assert.doesNotMatch(html, /stock/);
+  await p.press({ fePane: "speed" });
+  html = p.box.innerHTML;
+  assert.match(html, /2 findings/);
+  assert.match(html, /8×.*GET \/stock\/1\.json.*Asked 8 times/s);
+  assert.match(html, /900 ms.*The page froze.*src\/sum\.js:5.*Web Worker/s);
+  assert.doesNotMatch(html, /TypeError/);
+  assert.match(p.feHTML(shown({ problems: [problem()] })), /Nothing slow so far/);
+});
+
+test("what can be done about something slow", () => {
+  const { feAdvice, feText } = page(), of = (kind, more) => feAdvice(speed(kind, more));
+  assert.match(of("repeat", { times: 2, distinct: 1 }), /very same request, 2 times/);
+  assert.match(of("slow", { ms: 1200, wait: 1000, text: "db 950 ms" }), /server took 1000 ms.*Performance tab.*says: db 950 ms\./);
+  assert.match(of("slow", { ms: 3000, wait: 100, size: 9e6 }), /The answer is 9000000 B/);
+  assert.match(of("slow", { ms: 3000, wait: 100, size: 90 }), /only 100 ms/);
+  assert.equal(of("slow", { ms: 3000 }), "The answer took 3000 ms.");
+  assert.match(of("image", { natural: "2400×1600", shown: "120×80", size: 5 }), /2400×1600 pixels, shown with 120×80 \(5 B\)/);
+  assert.match(of("freeze", { ms: 300, places: [place("react-dom.js", 1, false)] }), /inside a library/);
+  assert.equal(of("freeze", { ms: 300 }), "The page did not react for 300 ms.");
+  assert.match(feText(speed("slow", { method: "GET", url: "/api/x", ms: 1200, wait: 1000 })), /^1200 ms: GET \/api\/x\n.*\nThe server took 1000 ms/);
 });

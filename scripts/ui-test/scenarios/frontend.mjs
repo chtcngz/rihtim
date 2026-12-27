@@ -1,4 +1,4 @@
-// The Frontend tab, on three pages of the test project's profile "arayuz" with the faults people make in them: magaza
+// The Frontend tab, on three pages of the test project's profile "arayuz" with the faults people make in them, errors and slow things: magaza
 // (Vue, its route stripped), yonetim (React) and eski (the same without a source map). The tests follow each other.
 const url = (S, who) => S.gw() + `/${who}/`;
 const relays = (S) => S.docker("ps", "-q", "--filter", "name=rihtim-page-");
@@ -22,10 +22,14 @@ const watch = async (S, who) => {
   if (!await isOn(S)) { await S.p.locator('.fe [role="switch"]').click(); await S.until("it collects", () => isOn(S), 40); }
   await S.page2?.close(); S.page2 = await S.visit(url(S, who));
   await S.until("the page is seen", () => S.p.evaluate((n) => FE.apps[n].view.pages > 0, who), 10); await S.sleep(1500);
+  await pane(S, "errors");
   if (await S.p.locator('.fe [data-fe="clear"]').count()) await S.p.locator('.fe [data-fe="clear"]').click();
   await S.until("the list is empty", async () => !await S.p.locator(".fe-problem").count(), 5);
   return S.page2;
 };
+const pane = (S, id) => S.p.locator(`.fe [data-fe-pane="${id}"]`).click();
+/** As watch, with what is slow shown. */
+const timed = async (S, who) => { const p = await watch(S, who); await pane(S, "speed"); return p; };
 const problems = (S) => S.p.locator(".fe-problem").evaluateAll((l) => l.map((e) => e.innerText.replace(/\s*\n+\s*/g, " | ")));
 /** One problem has these words; it and the whole list are given. */
 const told = (S, ...words) => S.until("told: " + words.join(" + "), async () => { const l = await problems(S), x = l.filter((t) => words.every((w) => w instanceof RegExp ? w.test(t) : t.includes(w))); if (x.length !== 1) throw Error(x.length + " of " + JSON.stringify(l)); return { it: x[0], all: l }; }, 12);
@@ -54,6 +58,17 @@ export default [
   t("React: an error while a component is drawn", async (S) => { const p = await watch(S, "yonetim"); await p.locator('[data-siparis="2"]').click(); alone(S, await told(S, "Code error", "reading 'ad'", "src/Musteri.jsx:2", "siparis.musteri.ad")); }),
   t("React: an axios request that fails is not told a second time as its error", async (S) => { const p = await watch(S, "yonetim"); await p.locator("#rapor").click(); await told(S, "404", "GET /api/rapor?…"); await S.sleep(2000); alone(S, await told(S, "404", "GET /api/rapor?…")); }),
   t("React: an error in a promise nobody waits for", async (S) => { const p = await watch(S, "yonetim"); await p.locator("#ayarlar").click(); alone(S, await told(S, "Code error", "SyntaxError", "src/main.jsx:17")); }),
+  t("Vue: a request for every product, asked again and again, is one finding", async (S) => {
+    const p = await timed(S, "magaza"); for (let i = 0; i < 3; i++) { await p.locator("#stok").click(); await S.sleep(1300); }
+    alone(S, await told(S, "8×", "GET /magaza/stok/", "Asked 8 times", "8 addresses", "src/Stok.vue:7", "fetch(")); await S.shot("frontend-speed");
+  }),
+  t("Vue: a request made twice, and a picture far too large", async (S) => {
+    const p = await timed(S, "magaza"); await p.locator("#kampanya").click(); await told(S, "2×", "GET /magaza/kampanya.json", "very same request", "src/Kampanya.vue:7");
+    const r = await told(S, "Big picture", "/magaza/urunler/afis.jpg", "2400×1600", "120×80", "223 KB"); S.same(r.all.length, 2, JSON.stringify(r.all));
+  }),
+  t("React: a slow answer, with what the server says of it", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#gunluk").click(); alone(S, await told(S, "GET /api/cgi-bin/gunluk", /The server took 1\d{3} ms/, "db 950 ms", "src/main.jsx:23")); }),
+  t("React: a calculation that freezes the page, with its line", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#benzer").click(); alone(S, await told(S, "The page froze", /did not react for \d{3,} ms/, "src/hesap.js:2")); await pane(S, "errors"); S.must(/No error so far/.test(await S.txt(".fe")), await S.txt(".fe")); }),
+  t("React: thousands of things drawn at once", async (S) => { const p = await timed(S, "yonetim"); await p.locator("#hepsi").click(); await told(S, "The page froze", /did not react for \d{3,} ms/); }),
   t("without a source map it says how to have one, and shows the built file's places", async (S) => {
     const p = await watch(S, "eski"); await p.locator('[data-siparis="2"]').click(); await told(S, "reading 'ad'"); S.must(/no source map/.test(await S.txt(".fe")) && /--sourcemap/.test(await S.txt(".fe")), await S.txt(".fe"));
     await S.p.locator(".fe [data-fe-more]").click(); await S.until("its places", async () => /\/eski\/assets\/index-\S+\.js:\d+:\d+/.test(await S.txt(".fe")), 5);

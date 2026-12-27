@@ -18,19 +18,27 @@ import (
 	"github.com/chtcngz/rihtim/internal/pageprobe"
 )
 
-// Problem is an error or a failed request, however often it came.
+// Problem is an error, a failed request or something slow, however often it came.
 type Problem struct {
-	ID     int       `json:"id"`
-	Kind   string    `json:"kind"` // code | http | load
-	Text   string    `json:"text"` // the error's; for load, what did not load (img, script…)
-	Method string    `json:"method"`
-	URL    string    `json:"url"`    // on the page's own origin, the path alone
-	Status int       `json:"status"` // 0: no answer
-	MS     int       `json:"ms"`     // the longest wait for the failure
-	Count  int       `json:"count"`
-	First  time.Time `json:"first"`
-	Last   time.Time `json:"last"`
-	Page   string    `json:"page"` // where it came last
+	ID     int    `json:"id"`
+	Kind   string `json:"kind"` // code | http | load, and of the speed repeat | slow | image | freeze
+	Text   string `json:"text"` // the error's; for load, what did not load (img, script…)
+	Method string `json:"method"`
+	URL    string `json:"url"`    // on the page's own origin, the path alone
+	Status int    `json:"status"` // 0: no answer
+	MS     int    `json:"ms"`     // the longest wait for the failure
+	Count  int    `json:"count"`
+
+	Times    int    `json:"times"`    // repeat: the most at once,
+	Distinct int    `json:"distinct"` // and of how many addresses
+	Wait     int    `json:"wait"`     // slow: until the longest one's answer began
+	Size     int    `json:"size"`
+	Natural  string `json:"natural"`
+	Shown    string `json:"shown"`
+
+	First time.Time `json:"first"`
+	Last  time.Time `json:"last"`
+	Page  string    `json:"page"` // where it came last
 	// Places are the developer's lines it went through, the innermost first; none when no map tells
 	// them, and Stack has the script's own positions.
 	Places []Place `json:"places"`
@@ -118,6 +126,8 @@ func (p *Problems) Add(ctx context.Context, b pageprobe.Batch) {
 			x.Kind, x.Method, x.Status, x.MS = "http", r.Method, r.Status, r.MS
 		case "load":
 			x.Kind = "load"
+		case "repeat", "slow", "image", "freeze":
+			x.Kind, x.Method, x.MS, x.Times, x.Distinct, x.Wait, x.Size, x.Natural, x.Shown = r.Kind, r.Method, r.MS, r.Times, r.Distinct, r.Wait, r.Size, r.Natural, r.Shown
 		default:
 			continue
 		}
@@ -160,7 +170,11 @@ func (p *Problems) add(x Problem, count int) {
 	}
 	o := p.list[i]
 	o.Count += count
-	o.Last, o.Page, o.MS = now, x.Page, max(o.MS, x.MS)
+	// The worst one speaks for all.
+	if x.MS > o.MS || x.Times > o.Times {
+		o.MS, o.Text, o.Wait, o.Size, o.Times, o.Distinct = x.MS, x.Text, x.Wait, x.Size, x.Times, x.Distinct
+	}
+	o.Last, o.Page = now, x.Page
 }
 
 var (
@@ -190,8 +204,12 @@ func key(x Problem, at string) string {
 	switch x.Kind {
 	case "http":
 		return fmt.Sprintf("http %s %s %d", x.Method, same(x.URL), x.Status)
-	case "load":
-		return "load " + x.URL
+	case "load", "image":
+		return x.Kind + " " + x.URL
+	case "repeat", "slow":
+		return fmt.Sprintf("%s %s %s", x.Kind, x.Method, same(x.URL))
+	case "freeze":
+		return "freeze " + at
 	}
 	return "code " + same(x.Text) + "\n" + at
 }

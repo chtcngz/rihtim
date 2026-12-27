@@ -1,6 +1,7 @@
 # Read by Linux containers and shells whatever system checked them out: a Windows checkout with
 # core.autocrlf must not give them CRLF.
 *.sh text eol=lf
+**/cgi-bin/* text eol=lf
 *.go text eol=lf
 # Tests read the frontend's sources and look for \n in them.
 *.js text eol=lf
@@ -10,6 +11,7 @@
 # Windows' own.
 *.cmd text eol=crlf
 *.png binary
+*.jpg binary
 # Inno Setup reads UTF-8 by its byte order mark.
 *.iss text eol=crlf
 *.ps1 text eol=crlf

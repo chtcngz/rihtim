@@ -1,0 +1,4 @@
+#!/bin/sh
+# A slow answer that tells what took so long, as a real service does.
+sleep 1
+printf 'Content-Type: application/json\r\nServer-Timing: db;dur=950\r\n\r\n{"adet":42}'

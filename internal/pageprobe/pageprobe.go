@@ -50,7 +50,9 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 `
 
 // Report is one thing a page told: an error (kind error, promise or console), a request that failed
-// (http; status 0: no answer), a file that did not load (load), or that a page opened (page).
+// (http; status 0: no answer), a file that did not load (load), or that a page opened (page). Of its
+// speed: requests that come again at once (repeat), one that took long (slow), a picture far larger
+// than it is shown (image), and a while in which the page did not react (freeze).
 type Report struct {
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`
@@ -60,6 +62,13 @@ type Report struct {
 	Status int    `json:"status"`
 	MS     int    `json:"ms"`
 	Count  int    `json:"count"`
+
+	Times    int    `json:"times,omitempty"`    // repeat: how many at once,
+	Distinct int    `json:"distinct,omitempty"` // and of how many addresses
+	Wait     int    `json:"wait,omitempty"`     // slow: until the answer began, in ms; 0: not told
+	Size     int    `json:"size,omitempty"`     // slow, image: in bytes; 0: not told
+	Natural  string `json:"natural,omitempty"`  // image: its pixels,
+	Shown    string `json:"shown,omitempty"`    // and those it is shown with
 }
 
 // Batch is what a page told at once. A page's text is anybody's: it is to be shown, never trusted.
@@ -168,6 +177,8 @@ func inject(r *http.Response, route string) {
 	for _, k := range []string{"Content-Length", "Etag", "Last-Modified"} {
 		r.Header.Del(k)
 	}
+	// Allows the page's own profiler, which tells where it was while it did not react.
+	r.Header.Add("Document-Policy", "js-profiling")
 	// Not kept: it would be shown with the script after the collecting ends.
 	r.Header.Set("Cache-Control", "no-store")
 }

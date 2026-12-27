@@ -160,3 +160,34 @@ func TestTheListHasAnEnd(t *testing.T) {
 		t.Error(len(got), got[0])
 	}
 }
+
+func TestSpeedIsListedOnceWithItsWorst(t *testing.T) {
+	p, _ := problems(t)
+	slow := func(id, ms, wait int, text string) pageprobe.Report {
+		return pageprobe.Report{Kind: "slow", Method: "GET", URL: fmt.Sprintf("%s/api/report/%d", origin, id), MS: ms, Wait: wait, Text: text}
+	}
+	p.Add(t.Context(), batch(slow(1, 700, 600, "db 500 ms"), slow(2, 1500, 1400, "db 1300 ms"), slow(3, 800, 100, "")))
+	p.Add(t.Context(), batch(pageprobe.Report{Kind: "repeat", Method: "GET", URL: origin + "/stock/1.json", Times: 8, Distinct: 8, Stack: stack(740)}))
+	p.Add(t.Context(), batch(pageprobe.Report{Kind: "repeat", Method: "GET", URL: origin + "/stock/9.json", Times: 5, Distinct: 5, Stack: stack(740)}))
+	p.Add(t.Context(), batch(pageprobe.Report{Kind: "image", URL: origin + "/a1.jpg", Size: 9, Natural: "2400×1600", Shown: "120×80"}, pageprobe.Report{Kind: "image", URL: origin + "/a2.jpg"}))
+	p.Add(t.Context(), batch(pageprobe.Report{Kind: "freeze", MS: 300, Stack: stack(740)}, pageprobe.Report{Kind: "freeze", MS: 900, Stack: stack(740)}, pageprobe.Report{Kind: "freeze", MS: 250, Stack: stack(844)}))
+	got := map[string]Problem{}
+	for _, x := range p.Seen().Problems {
+		got[fmt.Sprintf("%s %s %d", x.Kind, x.URL, x.MS)] = x
+	}
+	if len(got) != 6 {
+		t.Fatalf("%+v", got)
+	}
+	if x := got["slow /api/report/1 1500"]; x.Count != 3 || x.Wait != 1400 || x.Text != "db 1300 ms" {
+		t.Errorf("%+v", x)
+	}
+	if x := got["repeat /stock/1.json 0"]; x.Count != 2 || x.Times != 8 || x.Distinct != 8 || len(x.Places) != 1 {
+		t.Errorf("%+v", x)
+	}
+	if x := got["image /a1.jpg 0"]; x.Size != 9 || x.Natural != "2400×1600" || x.Shown != "120×80" {
+		t.Errorf("%+v", x)
+	}
+	if x := got["freeze  900"]; x.Count != 2 || x.Places[0].File != "src/cart.js" {
+		t.Errorf("%+v", x)
+	}
+}
