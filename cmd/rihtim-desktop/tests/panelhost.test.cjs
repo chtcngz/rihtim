@@ -10,7 +10,7 @@ const cut = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 function host({ full = false, api = {} } = {}) {
-  const kept = {}, toasts = [], heard = [];
+  const kept = {}, toasts = [], heard = [], onLook = [];
   const frame = (id, port) => {
     const f = { dataset: { xpFrame: id }, src: `http://127.0.0.1:${port}/api/explorer-proxy/${id}/`, got: [] };
     f.contentWindow = { postMessage: (m, to) => { assert.equal(to, `http://127.0.0.1:${port}`); f.got.push(plain(m)); } };
@@ -19,14 +19,14 @@ function host({ full = false, api = {} } = {}) {
   const frames = [frame("a", 5000), frame("b", 5000)];
   const ctx = vm.createContext({
     __: (s) => s, URL, URLSearchParams, LANG: "tr", XP: { sessions: { a: { id: "a", type: "postgres" }, b: { id: "b", type: "kafka" } } },
-    document: { documentElement: { dataset: { theme: "light" } } }, getComputedStyle: () => ({ getPropertyValue: (n) => ({ "--bg": " #fff", "--fs": "1.2" })[n] || "" }),
+    document: { addEventListener: (name, f) => { assert.equal(name, "look:change"); onLook.push(f); }, documentElement: { dataset: { theme: "light" } } }, getComputedStyle: () => ({ getPropertyValue: (n) => ({ "--bg": " #fff", "--fs": "1.2" })[n] || "" }),
     localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { if (full) throw new Error("full"); kept[k] = v; } },
     window: { addEventListener: (_, f) => heard.push(f) }, panelKeyMessage: () => false, panelKeyFrames: () => frames,
     api: () => api, toast: (...t) => toasts.push(t),
   });
-  vm.runInContext(cut("// The address of a datacc's page", "// A NATS at an address") + "\nthis.panelAddress = panelAddress;", ctx);
+  vm.runInContext(cut("// The window's theme for a datacc's page", "// A NATS at an address") + "\nthis.panelAddress = panelAddress;", ctx);
   const say = async (data, from = frames[0], origin = "http://127.0.0.1:5000") => { await heard[0]({ data, origin, source: from.contentWindow }); await new Promise(setImmediate); return from.got.pop(); };
-  return { ctx, frames, kept, toasts, say };
+  return { ctx, frames, kept, toasts, say, onLook };
 }
 
 test("the address carries the language, colors, text size and the place files go to", () => {
@@ -104,4 +104,15 @@ test("nothing is answered to a page that is no panel's", async () => {
   assert.equal(await h.say({ type: "http-load" }, h.frames[0], "https://evil.example"), undefined);
   assert.equal(await h.say({ type: "http-load" }, { contentWindow: {}, got: [] }), undefined);
   for (const data of [null, "x", { type: "constructor" }, { type: 1 }]) assert.equal(await h.say(data), undefined);
+});
+
+test("the pages that are open take a newly chosen theme", () => {
+  const h = host();
+  h.ctx.document.documentElement.dataset = { theme: "dark", palette: "yosun" };
+  h.onLook[0]();
+  for (const frame of h.frames) {
+    const { type, look } = frame.got.pop(), given = new URLSearchParams(look);
+    assert.deepEqual([type, given.get("theme"), given.get("palette"), given.get("bg")], ["look", "dark", "yosun", "#fff"]);
+  }
+  assert.equal(new URLSearchParams(new URL(h.ctx.panelAddress("http://127.0.0.1:5000/")).hash.slice(1)).get("palette"), "yosun");
 });

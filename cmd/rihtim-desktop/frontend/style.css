@@ -1816,6 +1816,11 @@ kbd.km-key { padding: 2px 7px; }
 .pf-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid rgba(var(--ink), .05); }
 .pf-row:first-of-type { padding-top: 0; border-top: 0; }
 .pf-row-info { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.pal-list { display: grid; grid-template-columns: repeat(3, 96px); gap: 8px; }
+.pal { display: grid; gap: 5px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--muted); font: calc(12px * var(--fs)) var(--sans); cursor: pointer; }
+.pal svg { width: 100%; display: block; border-radius: 5px; box-shadow: 0 0 0 1px rgba(var(--ink), .08); }
+.pal:hover { border-color: var(--border-hi); color: var(--text); }
+.pal.on { border-color: var(--accent); color: var(--text); }
 .pf-row-info b { font-weight: 600; font-size: calc(13px * var(--fs)); }
 .pf-row-info span { font-size: calc(12px * var(--fs)); color: var(--muted); }
 

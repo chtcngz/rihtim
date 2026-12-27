@@ -132,6 +132,10 @@ function pfAppearance() {
           <button class="${curTheme === "system" ? "on" : ""}" data-look-theme="system">${__("System")}</button>
         </div>
       </div>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>${__("Dark theme colors")}</b><span>${__("datacc takes them too. The light theme has colors of its own.")}</span></div>
+        ${typeof lookPalettesHTML === "function" ? lookPalettesHTML() : ""}
+      </div>
     </div>
     <div class="pf-card">
       <h2>${__("Typography &amp; Scale")}</h2>

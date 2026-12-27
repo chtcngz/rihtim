@@ -65,7 +65,7 @@ func main() {
 	app.diag.names, app.diag.crash = names, crash
 	app.settings = loadSettings() // before the page is served: it opens with them (saved.go)
 	// The theme the window opens with, as last chosen (appearance.js): no flash of the other one.
-	theme, background := windows.Dark, &options.RGBA{R: 17, G: 22, B: 29, A: 255}
+	theme, background := windows.Dark, darkWindow(app.settings.Palette)
 	switch app.settings.Theme {
 	case "light":
 		theme, background = windows.Light, &options.RGBA{R: 243, G: 245, B: 248, A: 255}

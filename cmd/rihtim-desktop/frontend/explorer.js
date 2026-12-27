@@ -51,12 +51,25 @@ const openTool = (id, type) => openExplorer(id, type === "kafka");
 
 const isKafka = (s) => s.type === "kafka";
 
+// The window's theme for a datacc's page: the name of its colors, and those its Kafka and NATS need alone.
+function panelLook() {
+  const root = document.documentElement, css = getComputedStyle(root);
+  const look = new URLSearchParams({ theme: root.dataset.theme || "dark" });
+  if (root.dataset.palette) look.set("palette", root.dataset.palette);
+  for (const key of ["bg", "panel", "border", "text", "muted", "accent"]) look.set(key, css.getPropertyValue("--" + key).trim());
+  return look;
+}
+
+// Another theme was chosen: the pages that are open take it as they are, with what is typed in them.
+document.addEventListener("look:change", () => {
+  for (const frame of panelKeyFrames()) frame.contentWindow?.postMessage({ type: "look", look: String(panelLook()) }, new URL(frame.src).origin);
+});
+
 // The address of a datacc's page: with the window's language, colors and text size for its Kafka and NATS,
 // and where the files it saves go (internal/explorer/proxy.go).
 function panelAddress(url) {
-  const root = document.documentElement, css = getComputedStyle(root), theme = root.dataset.theme || "dark";
-  const params = new URLSearchParams({ lang: LANG, theme });
-  for (const key of ["bg", "panel", "border", "text", "muted", "accent"]) params.set(key, css.getPropertyValue("--" + key).trim());
+  const look = panelLook(), theme = look.get("theme"), css = getComputedStyle(document.documentElement);
+  const params = new URLSearchParams({ lang: LANG, ...Object.fromEntries(look) });
   params.set("fs", css.getPropertyValue("--fs").trim() || "1");
   params.set("save", "./__rihtim/save");
   params.set("engines", "host"); // a click on another kind of service there is Rıhtım's (engine-open)

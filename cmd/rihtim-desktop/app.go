@@ -469,6 +469,20 @@ func (a *App) SetAppearance(theme string) {
 	}
 }
 
+// SetPalette keeps the dark theme's colors for the next start (appearance.js).
+func (a *App) SetPalette(name string) {
+	if _, known := palettes[name]; !known {
+		name = ""
+	}
+	a.mu.Lock()
+	changed := a.settings.Palette != name
+	a.settings.Palette = name
+	a.mu.Unlock()
+	if changed {
+		a.saveSettings()
+	}
+}
+
 // SetTextSize keeps the text size and the code editors' zoom (appearance.js).
 func (a *App) SetTextSize(size, editorZoom int) {
 	a.mu.Lock()
@@ -1744,6 +1758,8 @@ type Settings struct {
 	DomainsPort int  `json:"domainsPort,omitempty"`
 	// The window's theme (appearance.js): dark (""), light or system.
 	Theme string `json:"theme,omitempty"`
+	// The dark theme's colors (palettes in saved.go): "" is Rıhtım's own.
+	Palette string `json:"palette,omitempty"`
 	// The text size, px (0: the default), and the code editors' own zoom, px over it.
 	TextSize   int `json:"textSize,omitempty"`
 	EditorZoom int `json:"editorZoom,omitempty"`
