@@ -98,7 +98,7 @@ func (d *distro) cut(refuse error) {
 }
 
 func helper(t *testing.T, d *distro) *Helper {
-	return helperIn(t, d, Net{Resolver: phonebook{}})
+	return helperIn(t, d, Net{Resolver: phonebook{}, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("offline") }})
 }
 
 func helperIn(t *testing.T, d *distro, n Net) *Helper {

@@ -109,9 +109,10 @@ type way struct {
 	web   outside.Web
 	names outside.Names
 
-	mu    sync.Mutex
-	state NetworkState
-	poke  chan struct{}
+	mu     sync.Mutex
+	state  NetworkState
+	poke   chan struct{}
+	enough context.CancelFunc // ends a try under way: somebody chose meanwhile
 }
 
 func newWay(n Net, dir string) *way {
@@ -173,6 +174,9 @@ func (w *way) choose(s string) error {
 	}
 	w.mu.Lock()
 	w.state.Way = s
+	if w.enough != nil {
+		w.enough()
+	}
 	w.mu.Unlock()
 	w.again()
 	return nil
@@ -403,6 +407,9 @@ func (h *Helper) decide(ctx context.Context, a Around, changed bool) error {
 func (h *Helper) blocked(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	h.way.mu.Lock()
+	h.way.enough = cancel
+	h.way.mu.Unlock()
 	list, err := h.way.net.Resolver.LookupIPAddr(ctx, checkHost)
 	if err != nil {
 		return false
@@ -420,7 +427,7 @@ func (h *Helper) blocked(ctx context.Context) bool {
 	if err := h.ask(ctx, http.MethodGet, "/network/check?only=direct&address="+url.QueryEscape(at), &seen); err != nil {
 		return false
 	}
-	return !seen.Direct.OK
+	return !seen.Direct.OK && ctx.Err() == nil
 }
 
 func firstV4(list []net.IPAddr) string {

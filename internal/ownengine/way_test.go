@@ -66,10 +66,10 @@ func TestTheWayFollowsTheNetwork(t *testing.T) {
 	proxy.Store(&url.URL{Scheme: "http", Host: "proxy:8080", User: url.UserPassword("ali", "gizli")})
 	now.Store(Around{Mark: "proxy"})
 	eventually(t, "a proxy was set", way(true, forProxy))
-	b, err := os.ReadFile(filepath.Join(d.dir, "network.json"))
-	if err != nil || strings.Contains(string(b), "gizli") || !strings.Contains(string(b), "proxy:8080") {
-		t.Errorf("%v %s", err, b)
-	}
+	eventually(t, "it is kept, without the password", func() bool {
+		b, _ := os.ReadFile(filepath.Join(d.dir, "network.json"))
+		return strings.Contains(string(b), "proxy:8080") && !strings.Contains(string(b), "gizli")
+	})
 	if err := h.way.choose(WayDirect); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,11 @@ func TestOverlaps(t *testing.T) {
 
 func TestTheWindowAsksForTheNetwork(t *testing.T) {
 	d := newDistro(t, good)
-	h := helper(t, d)
+	// A network that answers nothing: the choice does not wait for the try to end.
+	h := helperIn(t, d, Net{Resolver: phonebook{}, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
 	eventually(t, "it runs", h.is(agent.Running))
 	control := httptest.NewServer(h.Control(func() {}))
 	defer control.Close()
