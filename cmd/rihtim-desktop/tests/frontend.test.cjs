@@ -240,3 +240,11 @@ test("the text for an AI has the open list, without what is over", () => {
   FE.pane = "speed";
   assert.match(feForAI(a), /1\. 300 ms: The page froze/);
 });
+
+test("what the scripts are made of", () => {
+  const { feHTML, FE } = page(), of = (parts) => feHTML({ app, view: { on: false, problems: [] }, error: "", checks: { dev: false, scripts: 1, root: "/", list: [], parts } });
+  FE.pane = "checks";
+  const html = of([{ name: "vue", size: 750 }, { name: "", size: 200 }, { name: "?", size: 50 }]);
+  assert.match(html, /1000 B, before compression.*vue.*max="750" value="750".*75%.*Your own code.*20%.*The rest.*5%/s);
+  assert.doesNotMatch(of([]), /made of/);
+});

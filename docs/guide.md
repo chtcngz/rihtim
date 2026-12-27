@@ -154,6 +154,8 @@ The table at the top has what opening the page takes: until it is seen, until it
 - an address inside the page that is not found when it is reloaded,
 - scripts sent uncompressed, files the browser could keep but asks for again, and a page it keeps although it should not.
 
+Below them stands what the scripts are made of: how much is your own code and how much each package, where there is a source map.
+
 For nginx it shows the lines to add. Values of variables are never shown. A development server is not checked.
 
 An error that comes again is listed once, with how often and when it came last. Errors and requests that differ in a number or an id alone count as the same one. An error that only repeats a failed request is left out. The lines are those of your own source when the build has source maps (`vite build --sourcemap`); a map only needs to lie beside its script. Without one the tab shows the places in the built file.

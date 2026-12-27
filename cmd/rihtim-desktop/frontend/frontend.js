@@ -174,6 +174,14 @@ const FE_CHECKS = {
     text: () => __("The server tells the browser to keep the page itself, so it goes on with the old scripts after an update. The page should have Cache-Control: no-cache."), nginx: () => 'add_header Cache-Control "no-cache";' },
 };
 
+// feParts is what the scripts are made of, by package.
+function feParts(parts) {
+  if (!parts || !parts.length) return "";
+  const all = parts.reduce((n, x) => n + x.size, 0), most = Math.max(...parts.map((x) => x.size));
+  const name = (x) => x.name === "" ? `<b>${__("Your own code")}</b>` : x.name === "?" ? `<span class="dim">${__("The rest")}</span>` : `<span class="mono">${esc(x.name)}</span>`;
+  return `<div class="sp-find"><h3>${__("What the scripts are made of")} <small>${__("{0}, before compression", bytes(all))}</small></h3></div><table class="fe-parts">${parts.map((x) => `<tr><td>${name(x)}</td><td><meter min="0" max="${most}" value="${x.size}"></meter></td><td>${bytes(x.size)}</td><td>${Math.round(x.size / all * 100)}%</td></tr>`).join("")}</table>`;
+}
+
 function feChecks(a) {
   const c = a.checks;
   if (a.checkError) return `<div class="note error">${esc(a.checkError)}</div>`;
@@ -183,7 +191,7 @@ function feChecks(a) {
   return `<div class="sp-find first"><h3>${bad.length ? __("{0} findings", bad.length) : __("Nothing to change")} <small>${__("{0} scripts read", c.scripts)}</small></h3></div>${bad.map((x) => {
     const k = FE_CHECKS[x.kind], fix = x.nginx && k.nginx ? k.nginx(c.root) : "";
     return `<div class="fe-problem" data-check="${x.kind}"><div class="fe-top"><b>${k.bad()}</b></div>${x.places.map(fePlace).join("")}<p class="selectable">${esc(k.text(x))}</p>${fix ? `<p>${__("In nginx's server block:")}</p><pre class="fe-stack selectable">${esc(fix)}</pre>` : ""}</div>`;
-  }).join("")}${good.length ? `<ul class="fe-good">${good.map((x) => `<li>${FE_CHECKS[x.kind].good()}</li>`).join("")}</ul>` : ""}`;
+  }).join("")}${good.length ? `<ul class="fe-good">${good.map((x) => `<li>${FE_CHECKS[x.kind].good()}</li>`).join("")}</ul>` : ""}${feParts(c.parts)}`;
 }
 
 // feCompare is what opening the pages takes, beside the build before.
