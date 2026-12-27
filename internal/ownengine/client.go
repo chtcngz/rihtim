@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -53,7 +55,7 @@ func History(n int) []Event {
 func Ask(ctx context.Context, method, path string, into any) error {
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dialPipe(ctx, controlPipe) }}}
-	return request(ctx, &c, method, path, into)
+	return request(ctx, &c, method, path, nil, into)
 }
 
 // Now is the engine's status; one whose helper does not run is stopped.
@@ -91,4 +93,61 @@ func Helping(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return Ask(ctx, http.MethodGet, "/status", nil) == nil
+}
+
+// Network tells how the engine reaches the world.
+func Network(ctx context.Context) (NetworkState, error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	var s NetworkState
+	err := Ask(ctx, http.MethodGet, "/network", &s)
+	return s, err
+}
+
+// SetWay chooses it: WayAuto, WayWindows or WayDirect.
+func SetWay(ctx context.Context, way string) error {
+	return Ask(ctx, http.MethodPost, "/network/way?way="+url.QueryEscape(way), nil)
+}
+
+// CheckNetwork looks at host (a registry's name; "" for Docker Hub) from Windows and from the engine.
+func CheckNetwork(ctx context.Context, host string) (NetworkCheck, error) {
+	var k NetworkCheck
+	host = strings.TrimSpace(host)
+	if _, rest, ok := strings.Cut(host, "://"); ok {
+		host = rest
+	}
+	host, _, _ = strings.Cut(host, "/")
+	err := Ask(ctx, http.MethodPost, "/network/check?host="+url.QueryEscape(host), &k)
+	return k, err
+}
+
+// Report puts what is known of the engine's troubles into dir, for a report of a problem: the files the
+// helper keeps and the ends of the engine's logs. It starts nothing, WSL least of all.
+func Report(ctx context.Context, dir string) error {
+	if !Installed() && !Begun() {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var bad error
+	for _, name := range []string{"events.jsonl", "setup.json", "network.json"} {
+		b, err := os.ReadFile(filepath.Join(Dir(), name))
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), b, 0o600)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			bad = errors.Join(bad, err)
+		}
+	}
+	var logs map[string]string
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := Ask(ctx, http.MethodGet, "/logs", &logs); err != nil {
+		return errors.Join(bad, os.WriteFile(filepath.Join(dir, "engine-logs.txt"), []byte("not read: "+err.Error()+"\n"), 0o600))
+	}
+	for name, text := range logs {
+		bad = errors.Join(bad, os.WriteFile(filepath.Join(dir, filepath.Base(name)), []byte(text), 0o600))
+	}
+	return bad
 }

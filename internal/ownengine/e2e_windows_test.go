@@ -240,6 +240,10 @@ func TestE2EOwnEngine(t *testing.T) {
 	ok(started, "", "inspect", "-f", "{{.State.StartedAt}}", "ownengine-web-1")
 	took("broken and replaced")
 
+	networks(t, ok, alpine)
+	runs("the networks tried", time.Minute)
+	took("networks")
+
 	// Docker Desktop is installed later: its address is left to it.
 	marker := filepath.Join(Dir(), "test-desktop")
 	os.WriteFile(marker, nil, 0o644)

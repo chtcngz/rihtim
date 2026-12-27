@@ -137,7 +137,7 @@ func RunHelper(app string, desktop func() bool) error {
 		},
 		Owner: owner, Busy: busy,
 		Pauses: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second},
-		Tick:   500 * time.Millisecond}
+		Tick:   500 * time.Millisecond, Net: windowsNet(), Dir: Dir()}
 	h.setUp()
 	own, err := listen(Pipe)
 	if err != nil {

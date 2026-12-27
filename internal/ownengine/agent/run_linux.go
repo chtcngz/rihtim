@@ -16,9 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"gvisor.dev/gvisor/pkg/tcpip/link/fdbased"
-	"gvisor.dev/gvisor/pkg/tcpip/link/tun"
-
 	"github.com/chtcngz/rihtim/internal/ownengine/channel"
 )
 
@@ -26,26 +23,29 @@ const (
 	dir          = "/run/rihtim"
 	socket       = dir + "/agent.sock"
 	dockerSocket = "/var/run/docker.sock"
-	hostDevice   = "rihtim0"      // where HostIP is
-	hostSide     = "192.168.65.1" // this side of it
-	hostMTU      = 1500
 	Log          = "/var/log/dockerd.log"
 	ownLog       = "/var/log/rihtim-agent.log"
 )
 
 // Main is the agent's program: "connect" is what the helper runs through wsl.exe, and it starts
-// "serve" where that does not run. They are two so that the engine and its containers go on while the
+// "serve" where that does not run; "roots" and "by-windows" are for the setup. They are two so that the engine and its containers go on while the
 // helper is replaced by a newer one.
 func Main(args []string) error {
+	if len(args) > 1 && args[0] == "by-windows" {
+		return byWindows(args[1:])
+	}
 	if len(args) == 1 {
 		switch args[0] {
+		case "roots":
+			_, err := addRoots(os.Stdin)
+			return err
 		case "connect":
 			return connect()
 		case "serve":
 			return serve()
 		}
 	}
-	return errors.New("use: connect | serve")
+	return errors.New("use: connect | serve | roots | by-windows <command>")
 }
 
 func connect() error {
@@ -81,6 +81,7 @@ func background() error {
 	if err != nil {
 		return err
 	}
+	_ = os.Rename(ownLog, ownLog+".1") // why the one before ended
 	f, err := os.OpenFile(ownLog, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -111,15 +112,16 @@ func serve() error {
 		return err
 	}
 	prepare()
-	s := &Server{Socket: dockerSocket, Engine: &Supervisor{
-		Command: dockerd, Log: Log, Ready: answers, Clean: func() { endContainers("/proc", 10*time.Second) },
+	s := &Server{Socket: dockerSocket, Logs: []string{Log, Log + ".1", ownLog, ownLog + ".1"}}
+	s.Engine = &Supervisor{
+		Command: s.dockerd, Log: Log, Ready: answers, Clean: func() { endContainers("/proc", 10*time.Second) },
 		Pauses:  []time.Duration{time.Second, 3 * time.Second, 10 * time.Second, 30 * time.Second},
 		Healthy: 10 * time.Minute, StopTimeout: 90 * time.Second,
-	}}
-	s.Engine.Start()
-	if err := s.toHost(); err != nil { // the engine is of use without it
-		log.Print("host.docker.internal: ", err)
 	}
+	if err := s.openGate(); err != nil { // the engine is of use without it
+		log.Print("the way through Windows: ", err)
+	}
+	s.Engine.Start()
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -144,8 +146,13 @@ func prepare() {
 	sh("pidof dockerd >/dev/null || rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid")
 }
 
-func dockerd() *exec.Cmd {
-	return exec.Command("dockerd", "--host", "unix://"+dockerSocket, "--host-gateway-ip", channel.HostIP)
+func (s *Server) dockerd() *exec.Cmd {
+	cmd := exec.Command("dockerd", "--host", "unix://"+dockerSocket, "--host-gateway-ip", channel.HostIP)
+	if s.gate { // a proxy named in daemon.json goes before it
+		cmd.Env = append(os.Environ(), "HTTP_PROXY="+webProxy, "HTTPS_PROXY="+webProxy, "NO_PROXY=localhost,127.0.0.0/8,::1")
+	}
+	s.rootsUsed()
+	return cmd
 }
 
 // endContainers ends the containers that outlived a crashed dockerd. A new one would do it, but then
@@ -215,28 +222,4 @@ func answers() bool {
 	}
 	r.Body.Close()
 	return r.StatusCode == http.StatusOK
-}
-
-// toHost brings HostIP to life: a network device of this distribution, with answerFor behind it.
-func (s *Server) toHost() error {
-	fd, err := tun.Open(hostDevice)
-	if err != nil {
-		return err
-	}
-	// The device's own address is what the containers' connections come from (dockerd masquerades them).
-	for _, a := range [][]string{
-		{"link", "set", hostDevice, "mtu", strconv.Itoa(hostMTU), "up"},
-		{"addr", "replace", hostSide + "/32", "dev", hostDevice},
-		{"route", "replace", channel.HostIP + "/32", "dev", hostDevice, "src", hostSide},
-	} {
-		if out, err := exec.Command("ip", a...).CombinedOutput(); err != nil {
-			return fmt.Errorf("ip %s: %w %s", strings.Join(a, " "), err, out)
-		}
-	}
-	link, err := fdbased.New(&fdbased.Options{FDs: []int{fd}, MTU: hostMTU})
-	if err != nil {
-		return err
-	}
-	_, err = answerFor(link, s.Host)
-	return err
 }

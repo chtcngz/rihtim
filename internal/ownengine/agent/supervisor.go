@@ -218,7 +218,7 @@ func tail(path string, from int64, n int) []string {
 	if err != nil {
 		return nil
 	}
-	from = max(from, end-64<<10)
+	from = max(from, end-256<<10)
 	b := make([]byte, end-from)
 	k, _ := f.ReadAt(b, from)
 	lines := strings.Split(strings.TrimSpace(string(b[:k])), "\n")

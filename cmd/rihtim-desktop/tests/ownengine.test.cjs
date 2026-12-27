@@ -18,9 +18,9 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngine: async () => { asked.push("setup"); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, OE_WHY, OE_STEPS });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
@@ -142,4 +142,43 @@ test("the card in the settings is read again when it is old, and drawn again onl
   c.data = { ...c.data, events: [{ at: "2026-12-27T10:00:00Z", kind: "lost", code: "wsl-stopped" }] };
   await c.oeLoad();
   assert.equal(drawn, 2);
+});
+
+test("the settings tell how Docker reaches the network, and why it does not", async () => {
+  const seen = { ok: true, ms: 12 }, no = { ok: false, ms: 6000, error: "i/o <timeout>" };
+  const network = { way: "auto", byWindows: true, why: "vpn", vpn: ["Some VPN <1>"], roots: ["CN=Company"], newRoots: true };
+  const c = page({ ...base, installed: true, status: { state: "running" }, network });
+  await c.oeLoad();
+  let html = c.oeSettingsHTML();
+  assert.match(html, /data-oe-way="windows">A VPN is on.*Some VPN &lt;1>/s);
+  assert.match(html, /Certificates taken from Windows: 1.*CN=Company/s);
+  assert.match(html, /data-oe-restart/);
+  assert.match(html, /value="auto" selected/);
+  await c.listeners.change({ target: { id: "oe-ways", value: "windows", blur() {} } });
+  c.listeners.input({ target: { id: "oe-host", value: "registry.company.example" } });
+  c.found = { at: "2026-12-27T10:00:00Z", host: "registry.company.example", code: "certificate", names: seen, web: { ...seen, issuer: "CN=Company" }, engine: { direct: no, names: seen, web: no }, overlaps: ["172.17.0.0/16 = 172.16.0.0/12"] };
+  await click(c, "oeCheck");
+  await click(c, "oeRestart");
+  assert.deepEqual(c.asked, ["way windows", "check registry.company.example", "Restart Docker", "restart"]);
+  html = c.oeSettingsHTML();
+  assert.match(html, /data-oe-check-code="certificate".*does not trust the certificate/s);
+  assert.match(html, /certificate by CN=Company/);
+  assert.match(html, /i\/o &lt;timeout>/);
+  assert.match(html, /172\.17\.0\.0\/16 = 172\.16\.0\.0\/12/);
+  assert.match(html, /value="registry\.company\.example"/);
+  c.data = { ...c.data, network: { way: "direct", byWindows: false } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-way="direct">Docker uses its own way/);
+  c.data = { ...c.data, network: undefined };
+  await c.oeLoad();
+  assert.doesNotMatch(c.oeSettingsHTML(), /data-oe="network"/, "it does not run");
+});
+
+test("every way and every fault the helper names has its sentence", () => {
+  const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/way.go"), "utf8");
+  const of = (from) => { const at = go.indexOf(from); return [...go.slice(at, go.indexOf(")\n", at)).matchAll(/= "([a-z-]+)"/g)].map((m) => m[1]); };
+  for (const x of of("NetworkOffline ")) assert.ok(c.OE_NET[x], x);
+  for (const x of of("forProxy ")) assert.ok(c.OE_BY[x], x);
+  assert.equal(of("NetworkOffline ").length, 5);
+  assert.equal(of("forProxy ").length, 3);
 });

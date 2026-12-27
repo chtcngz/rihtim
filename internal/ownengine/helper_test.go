@@ -98,7 +98,11 @@ func (d *distro) cut(refuse error) {
 }
 
 func helper(t *testing.T, d *distro) *Helper {
-	h := &Helper{App: "v1", Events: &Events{Path: filepath.Join(d.dir, "events")}, Connect: d.connect,
+	return helperIn(t, d, Net{Resolver: phonebook{}})
+}
+
+func helperIn(t *testing.T, d *distro, n Net) *Helper {
+	h := &Helper{App: "v1", Net: n, Dir: d.dir, Events: &Events{Path: filepath.Join(d.dir, "events")}, Connect: d.connect,
 		End:   func(context.Context) error { d.ended++; return nil },
 		Owner: func(int) string { return "" }, Busy: func(int) bool { return false },
 		Pauses: []time.Duration{time.Millisecond, time.Millisecond}, Tick: 5 * time.Millisecond}
@@ -167,6 +171,23 @@ func TestHelperStopsAndStarts(t *testing.T) {
 		t.Error(b, err)
 	}
 	if got := kinds(h); got != "started stopped started" {
+		t.Error(got)
+	}
+}
+
+// Start right after Stop: that the connection ended is no news then.
+func TestHelperIsRestarted(t *testing.T) {
+	d := newDistro(t, good)
+	h := helper(t, d)
+	for range 15 {
+		eventually(t, "it runs", h.is(agent.Running))
+		if err := h.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		h.Start()
+	}
+	eventually(t, "it runs", h.is(agent.Running))
+	if got := kinds(h); strings.Contains(got, "lost") {
 		t.Error(got)
 	}
 }

@@ -28,6 +28,19 @@ const (
 	Agent  Kind = 'A' // the agent itself (HTTP: /status, /start, /stop)
 	Port   Kind = 'P' // a port in the distribution
 	Host   Kind = 'H' // a port of Windows, opened by the agent
+	// What leaves the engine by way of Windows, opened by the agent. After TCP and UDP comes the
+	// address (To).
+	TCP  Kind = 'T'
+	UDP  Kind = 'U' // each datagram as one frame
+	Web  Kind = 'W' // what a program sends to an HTTP proxy
+	Name Kind = 'N' // one DNS question and its answer, as frames
+)
+
+// Gate is the engine's side of the network it shares with Windows. dockerd finds a web proxy there, and
+// the containers their name server; neither listens on an address other computers reach.
+const (
+	Gate    = "192.168.65.1"
+	WebPort = 3128
 )
 
 // Session is the many connections over one.
@@ -87,6 +100,69 @@ func (s Session) DialHost(ctx context.Context, port int) (net.Conn, error) {
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	return c, nil
+}
+
+// DialTo opens an address by way of Windows; an error where Windows does not reach it.
+func (s Session) DialTo(ctx context.Context, k Kind, address string) (net.Conn, error) {
+	c, err := s.Dial(k, 0)
+	if err != nil {
+		return nil, err
+	}
+	if end, ok := ctx.Deadline(); ok {
+		_ = c.SetDeadline(end)
+	}
+	if err := Frame(c, []byte(address)); err != nil {
+		c.Close()
+		return nil, err
+	}
+	// Nothing: it is open. Anything else is why it is not.
+	why, err := Framed(c)
+	if err == nil && len(why) > 0 {
+		err = errors.New(string(why))
+	}
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	_ = c.SetDeadline(time.Time{})
+	return c, nil
+}
+
+// To reads the address of a TCP or UDP connection; Reached answers it.
+func To(c net.Conn) (string, error) {
+	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+	b, err := Framed(c)
+	_ = c.SetReadDeadline(time.Time{})
+	return string(b), err
+}
+
+func Reached(c net.Conn, err error) error {
+	why := ""
+	if err != nil {
+		if why = err.Error(); why == "" {
+			why = "not reached"
+		}
+	}
+	return Frame(c, []byte(why[:min(len(why), 1<<10)]))
+}
+
+// Frame writes b with its length before it, as DNS does over TCP.
+func Frame(w io.Writer, b []byte) error {
+	if len(b) > 0xffff {
+		return errors.New("too long")
+	}
+	_, err := w.Write(append(binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(b)), uint16(len(b))), b...))
+	return err
+}
+
+func Framed(r io.Reader) ([]byte, error) {
+	var n [2]byte
+	if _, err := io.ReadFull(r, n[:]); err != nil {
+		return nil, err
+	}
+	b := make([]byte, binary.BigEndian.Uint16(n[:]))
+	_, err := io.ReadFull(r, b)
+	return b, err
 }
 
 // Opened tells the other side that the port it asked for is open.

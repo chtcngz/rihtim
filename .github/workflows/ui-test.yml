@@ -111,6 +111,7 @@ jobs:
           # Its commands too: Rıhtım is to bring them.
           Get-Command docker, docker-compose -All -ErrorAction SilentlyContinue | ForEach-Object { Rename-Item $_.Source ($_.Source + '.off') -ErrorAction Continue }
           foreach ($d in "$env:ProgramFiles\Docker", "$env:ProgramData\docker\cli-plugins", "$HOME\.docker") { if (Test-Path $d) { Rename-Item $d ($d + '.off') } }
+          choco install wireguard -y --no-progress | Select-Object -Last 3 # an adapter of a VPN, for the networks' part of the tests
           if (Get-Command docker -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }
       - name: The programs
         shell: bash
@@ -130,7 +131,7 @@ jobs:
             wsl) tests ${CATEGORIES:+--category "$CATEGORIES"} ;;
             none)
               bad=0; export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
-              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, wsl" || bad=1
+              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1
               # A project on it: the core, and what stops and starts any engine.
               tests --category core || bad=1; tests --category docker --only "engine, Docker Desktop's or another" || bad=1
               tests --category own --only "own engine, at the end" || bad=1; exit $bad ;;
@@ -141,7 +142,7 @@ jobs:
         env: {RIHTIM_TEST_OWN_ENGINE: "1", RIHTIM_TEST_IDLE: "30s"}
         run: |
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
-          cd src && go test -count=1 -v -timeout 20m -run TestE2EOwnEngine ./internal/ownengine
+          cd src && go test -count=1 -v -timeout 30m -run TestE2EOwnEngine ./internal/ownengine
       - name: The result
         if: always()
         shell: bash
