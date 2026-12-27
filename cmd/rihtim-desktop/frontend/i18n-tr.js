@@ -3371,7 +3371,6 @@ const I18N_TR = {
   "Rıhtım's Docker engine": "Rıhtım'ın Docker motoru",
   "Start it again": "Yeniden başlat",
   "Docker screen": "Docker ekranı",
-<<<<<<< HEAD
   "Frontend": "Arayüz",
   "The page calls this address by itself, past the gateway. Nothing answers there, or it does not allow this page.": "Sayfa bu adresi ağ geçidinden geçmeden kendisi çağırıyor. Orada yanıt veren yok ya da bu sayfaya izin vermiyor.",
   "No answer: the server cannot be reached, or it does not allow this page (CORS).": "Yanıt yok: sunucuya ulaşılamıyor ya da bu sayfaya izin vermiyor (CORS).",
@@ -3404,7 +3403,6 @@ const I18N_TR = {
   "Open it, or reload it where it is open already. A page that also works offline may need a second reload.": "Sayfayı aç, zaten açıksa yenile. Çevrimdışı da çalışan bir sayfayı ikinci kez yenilemen gerekebilir.",
   "{0} problems": "{0} sorun",
   "came {0} times": "toplam {0} kez geldi",
-=======
   "Something went wrong?": "Bir sorun mu oldu?",
   "Problem report": "Sorun raporu",
   "Problem report…": "Sorun raporu…",
@@ -3426,7 +3424,6 @@ const I18N_TR = {
   "Looking at the computer, Docker and the workspace… up to 20 seconds.": "Bilgisayara, Docker'a ve çalışma alanına bakılıyor… en çok 20 saniye.",
   "Rıhtım ended unexpectedly the last time": "Rıhtım geçen sefer beklenmedik şekilde kapandı",
   "Why is in the log. With a problem report it can be found.": "Nedeni günlükte yazıyor. Sorun raporuyla bulunabilir.",
->>>>>>> origin/main
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };
