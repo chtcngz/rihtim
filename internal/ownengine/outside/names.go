@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,31 +74,18 @@ func (n *Names) remember(ip netip.Addr, name string) {
 		n.known = map[netip.Addr]named{}
 	}
 	if len(n.known) >= keepNames { // the older half goes, but not those that lead nowhere without their name
-		var times []time.Time
-		for _, x := range n.known {
-			times = append(times, x.at)
-		}
-		mid := middle(times)
-		for k, x := range n.known {
-			if x.at.Before(mid) && !ours.Contains(k) {
-				delete(n.known, k)
+		var old []netip.Addr
+		for k := range n.known {
+			if !ours.Contains(k) {
+				old = append(old, k)
 			}
+		}
+		slices.SortFunc(old, func(a, b netip.Addr) int { return n.known[a].at.Compare(n.known[b].at) })
+		for _, k := range old[:len(old)/2] {
+			delete(n.known, k)
 		}
 	}
 	n.known[ip.Unmap()] = named{name, time.Now()}
-}
-
-func middle(t []time.Time) time.Time {
-	lo, hi := t[0], t[0]
-	for _, x := range t {
-		if x.Before(lo) {
-			lo = x
-		}
-		if x.After(hi) {
-			hi = x
-		}
-	}
-	return lo.Add(hi.Sub(lo) / 2)
 }
 
 func (n *Names) give(name string) netip.Addr {
