@@ -2673,6 +2673,12 @@ button.pm-row { cursor: pointer; }
 .fe-ai-modal .field span { display: block; margin-bottom: 6px; }
 .fe-ai-modal .field input { width: 100%; }
 .fe-ai-modal textarea { width: 100%; margin: 10px 0 14px; font: calc(12px * var(--fs))/1.6 var(--mono); resize: vertical; }
+.fe-parts { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fe-parts td { padding: 4px 14px 4px 0; white-space: nowrap; }
+.fe-parts td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.fe-parts td:nth-child(2) { width: 45%; }
+.fe-parts td:nth-child(n+3) { text-align: right; color: var(--muted); }
+.fe-parts meter { width: 100%; height: 8px; }
 .fe-good { margin: 14px 0 0; padding: 0; list-style: none; color: var(--muted); }
 .fe-good li { padding: 4px 0 4px 22px; position: relative; }
 .fe-good li::before { content: "✓"; position: absolute; left: 2px; color: var(--accent); }

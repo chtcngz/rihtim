@@ -38,6 +38,7 @@ type Checks struct {
 	Dev     bool    `json:"dev"`     // a dev server: nothing was built, nothing is checked
 	Scripts int     `json:"scripts"` // how many were read
 	List    []Check `json:"list"`
+	Parts   []Part  `json:"parts"` // what the scripts with a source map are made of, the largest first
 }
 
 // Checked is the page to look at.
@@ -49,6 +50,8 @@ type Checked struct {
 	Get       func(ctx context.Context, path string, header http.Header) (Answer, error)
 	// Outside asks through the gateway, which may compress what the service does not. nil: it cannot.
 	Outside func(ctx context.Context, path string, header http.Header) (Answer, error)
+
+	maps map[string]*sourceMap // by script, once read
 }
 
 const (
@@ -78,7 +81,7 @@ func Look(ctx context.Context, c Checked) (Checks, error) {
 	if err != nil {
 		return Checks{}, err
 	}
-	out := Checks{List: []Check{}}
+	out := Checks{List: []Check{}, Parts: []Part{}}
 	if page.Status != http.StatusOK {
 		return out, &StatusError{page.Status}
 	}
@@ -99,6 +102,16 @@ func Look(ctx context.Context, c Checked) (Checks, error) {
 		out.List = append(out.List, x)
 	}
 	if len(names) > 0 {
+		c.maps = map[string]*sourceMap{}
+		sizes := map[string]int{}
+		for _, n := range names {
+			if m := c.mapOf(ctx, n); m != nil {
+				for part, size := range m.parts(scripts[n].Body) {
+					sizes[part] += size
+				}
+			}
+		}
+		out.Parts = largest(sizes)
 		if x, ok := c.env(scripts); ok {
 			add(x)
 		}
@@ -199,13 +212,7 @@ func (c Checked) addresses(ctx context.Context, scripts map[string]Answer, names
 			}
 			if !read {
 				read = true
-				m, _ = mapOf(name, func(p string) ([]byte, error) {
-					a, err := c.Get(ctx, p, nil)
-					if err == nil && a.Status != http.StatusOK {
-						err = &StatusError{a.Status}
-					}
-					return a.Body, err
-				})
+				m = c.mapOf(ctx, name)
 			}
 			if m != nil {
 				before := body[:at[0]]
@@ -226,6 +233,21 @@ func (c Checked) addresses(ctx context.Context, scripts map[string]Answer, names
 		}
 	}
 	return x
+}
+
+func (c Checked) mapOf(ctx context.Context, script string) *sourceMap {
+	m, known := c.maps[script]
+	if !known {
+		m, _ = mapOf(script, func(p string) ([]byte, error) {
+			a, err := c.Get(ctx, p, nil)
+			if err == nil && a.Status != http.StatusOK {
+				err = &StatusError{a.Status}
+			}
+			return a.Body, err
+		})
+		c.maps[script] = m
+	}
+	return m
 }
 
 // columns counts as JavaScript does, in UTF-16.

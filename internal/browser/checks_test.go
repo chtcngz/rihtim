@@ -147,7 +147,7 @@ func TestAnEndlessChainOfScriptsEnds(t *testing.T) {
 		}
 		return answer(fmt.Sprintf(`import("./b-%08d.js");import("./b-%08d.js")`, rand.IntN(1e8), rand.IntN(1e8))), nil
 	}
-	if got, err := Look(t.Context(), Checked{Page: "/", Get: get}); err != nil || got.Scripts != maxCheckedScripts || asked > 100 {
+	if got, err := Look(t.Context(), Checked{Page: "/", Get: get}); err != nil || got.Scripts != maxCheckedScripts || asked > 200 { // each has its map asked for too
 		t.Error(got.Scripts, asked, err)
 	}
 }

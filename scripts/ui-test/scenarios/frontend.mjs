@@ -50,6 +50,7 @@ export default [
     for (const [kind, ...words] of [["env", "VITE_API"], ["address", "http://localhost:9/odeme", "src/sepet.js:11"], ["deep", "/magaza/rihtim-check/1", "try_files"], ["compress", "KB", "gzip on;"], ["cache", "/magaza/assets/index-", "immutable"]])
       S.must(l[kind] && words.every((w) => l[kind].includes(w)), kind + ": " + JSON.stringify(l));
     S.same(Object.keys(l).length, 5, JSON.stringify(l)); S.must(!/api\.magaza\.example/.test(await S.txt(".fe")), "a variable's value is shown"); S.must(!relays(S), "a helper runs");
+    const made = await S.txt(".fe-parts"); S.must(/@vue\/runtime-core[\s\S]*KB/.test(made) && /Your own code/.test(made), made);
   }),
   t("checks: with nginx set as they say, they are fine", async (S) => {
     await checked(S, "magaza"); const c = S.ctn("magaza"), conf = "/etc/nginx/conf.d/default.conf", was = S.docker("exec", c, "cat", conf);
