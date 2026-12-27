@@ -1,19 +1,16 @@
 # Works the real desktop app on Windows, with Docker Engine in WSL2, and says pass or fail by itself
-# (scripts/ui-test). By hand from the Actions tab, or when the tests change on their own branch.
+# (scripts/ui-test). By hand from the Actions tab.
 name: ui-test
 on:
   workflow_dispatch:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
       categories: {description: "Categories, comma separated (empty: all)", default: ""}
-  push:
-    branches: [claude/project-thread-0jz8ns]
-    paths: [scripts/ui-test/**, .github/workflows/ui-test.yml]
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
 env:
-  REF: ${{ inputs.ref || (github.event_name == 'push' && github.sha) || 'main' }}
-  CATEGORIES: ${{ inputs.categories || (github.event_name == 'push' && 'tools,performance') || '' }}
+  REF: ${{ inputs.ref || 'main' }}
+  CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
   windows:
