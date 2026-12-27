@@ -888,10 +888,16 @@ function logOf(id) {
 }
 
 function logMatchCountText(l) {
-  const total = l.lines.filter((line) => !line.note).length;
+  let total = l.lines.filter((line) => !line.note).length;
   if (!total) return "";
   if (l.filter || l.level) {
-    const shown = l.view.filter((line) => !line.note && !line.ctx).length;
+    let shown = l.view.filter((line) => !line.note && !line.ctx).length;
+    // While the whole log is searched, the lines found before that are shown.
+    const s = l.search && l.search.state !== "done" ? l.search.prev : l.search;
+    if (s && s.state === "done") {
+      total += s.older;
+      shown += s.omitted || 0;
+    }
     return `${shown.toLocaleString()} / ${total.toLocaleString()}`;
   }
   return `${total.toLocaleString()}`;
@@ -919,6 +925,7 @@ function logToolbar(l) {
       <div class="seg" role="group" aria-label="${__("Log display options")}">
         <button class="${l.time ? "on" : ""}" id="${b}-time" data-log-toggle="time" data-box="${b}" aria-pressed="${!!l.time}" title="${__("Show Docker timestamps in your local time")}">${__("Time")}</button>
         <button class="${l.wrap ? "on" : ""}" id="${b}-wrap" data-log-toggle="wrap" data-box="${b}" aria-pressed="${!!l.wrap}" title="${__("Wrap long lines")}">${__("Wrap")}</button>
+        <button data-log="start" data-box="${b}" title="${__("Go to the start of the log")}" aria-label="${__("Go to the start of the log")}">⤒</button>
         <button class="${l.follow ? "on" : ""}" id="${b}-follow" data-log-toggle="follow" data-box="${b}" aria-pressed="${!!l.follow}" title="${__("Auto-scroll to newest lines")}">${__("Follow")}</button>
       </div>
       <button class="btn small-btn ${l.paused ? "primary" : ""}" data-log="pause" data-box="${b}" id="${b}-pause">${pauseLabel(l)}</button>
@@ -929,11 +936,12 @@ function logToolbar(l) {
     </div>`;
 }
 
-// The log itself, with the notice that it comes too fast (paintRate) and the button to its end
-// (paintJump) over it.
+// The log itself, with the notice that it comes too fast (paintRate), the way back to a search
+// (paintFound) and the button to its end (paintJump).
 function logBoxHTML(l) {
   return `<div class="log-host">
       <div class="log-rate hidden" id="${l.box}-rate"></div>
+      <div class="log-found hidden" id="${l.box}-found"></div>
       <div class="log ${l.wrap ? "wrap" : ""}" id="${l.box}"></div>
       <button class="log-jump hidden" id="${l.box}-jump" data-log="jump" data-box="${l.box}"></button>
     </div>`;
@@ -971,11 +979,12 @@ function logNote(s) {
 async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
+  if (l.search) api().StopLogs(l.search.id);
   l.error = "";
   const stream = l.stream + 1;
   // Named here: a stopped container's log is over before StartLogs answers.
   const id = `log-${Date.now().toString(36)}-${stream}`;
-  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [] });
+  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null });
   paintLog(l);
   try {
     await api().StartLogs(id, name, 1000);
@@ -1143,7 +1152,7 @@ function addLines(l, raws, src = "") {
   const added = parseLines(raws, l.next[src] || "");
   if (added.length) l.next[src] = added[added.length - 1].next;
   for (const line of added) line.src = src;
-  l.lines.push(...added);
+  liveLines(l).push(...added);
   return added;
 }
 
@@ -1203,11 +1212,12 @@ const contextOf = (l) => (l.filter && !filterError(l) ? l.context || 0 : 0);
 function viewAdd(l, lines) {
   const n = contextOf(l), v = l.view;
   if (!n) {
-    for (const line of lines) if (lineVisible(l, line)) { line.ctx = false; v.push(line); }
+    for (const line of lines) if (!line.cut && lineVisible(l, line)) { line.ctx = false; v.push(line); }
     return;
   }
   const cx = l.cx || (l.cx = { before: [], after: 0, gap: false });
   for (const line of lines) {
+    if (line.cut) { Object.assign(cx, { before: [], after: 0, gap: true }); continue; }
     if (!lineBase(l, line)) continue;
     if (line.note) { v.push(line); continue; }
     if (lineMatches(l, line)) {
@@ -1231,6 +1241,8 @@ function viewAdd(l, lines) {
 function makeView(l) {
   l.view = [];
   l.cx = null;
+  // The ones the search found before them (logsearch.js).
+  if (l.old && l.old.length) viewAdd(l, [...l.old, { cut: true }]);
   viewAdd(l, l.lines);
 }
 
@@ -1263,7 +1275,9 @@ function lineHTML(l, line) {
     return cls && text ? `<span class="l-${cls}">${out}</span>` : out;
   }).join("");
   const time = l.time ? `<span class="l-at">${line.at ? clock(line.at) : ""}</span>` : "";
-  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}">${json ? `<button class="l-json" tabindex="-1" title="${__("Open as JSON")}" aria-label="${__("Open as JSON")}"></button>` : ""}${time}${src}${html || " "}${line.more ? `<span class="l-dim"> ${__("… {0} more characters left out", line.more.toLocaleString())}</span>` : ""}</div>`;
+  // In a search, each line has the way to its place in the whole log.
+  const go = l.filter || l.level ? `<button class="l-go" tabindex="-1" data-log="goto" data-box="${l.box}" title="${__("Go to this line in the whole log")}" aria-label="${__("Go to this line in the whole log")}"></button>` : "";
+  return `<div class="line ${line.level}${line.ctx ? " ctx" : ""}${line === l.found ? " found" : ""}">${go}${json ? `<button class="l-json" tabindex="-1" title="${__("Open as JSON")}" aria-label="${__("Open as JSON")}"></button>` : ""}${time}${src}${html || " "}${line.more ? `<span class="l-dim"> ${__("… {0} more characters left out", line.more.toLocaleString())}</span>` : ""}</div>`;
 }
 
 // A note is a line too: lines are dropped and added by their count.
@@ -1272,6 +1286,7 @@ function noteHTML(l, line, src) {
   const text = line.note === "started" ? (l.multi ? __("started") : __("the container started"))
     : line.note === "stopped" ? (l.multi ? __("stopped: its lines go on here when it runs again") : __("the container stopped: its lines go on here when it runs again"))
     : line.note === "skipped" ? (l.multi ? __("{0} lines left out: the logs write faster than they can be shown", line.skipped) : __("{0} lines left out: the log writes faster than they can be shown", line.skipped))
+    : line.note === "between" ? __("{0} more lines match between these", line.skipped.toLocaleString())
     : line.src ? `${__("its log cannot be read: {0}", line.error)}` : line.error;
   const time = l.time ? `<span class="l-at"></span>` : "";
   return `<div class="line l-note n-${line.note}">${time}${src}— ${esc(text)} —</div>`;
@@ -1281,6 +1296,7 @@ function noteHTML(l, line, src) {
 function emptyLog(l) {
   if (l.error) return esc(l.error);
   if (filterError(l)) return esc(filterError(l));
+  if (l.lines.length && l.search && l.search.state === "running") return __("Searching…");
   if (l.lines.length) return __("No line matches.");
   if (l.ended) return __("No log: the container is not running.");
   return l.loaded ? __("Nothing in the log yet.") : __("Waiting for the log…");
@@ -1289,17 +1305,19 @@ function emptyLog(l) {
 // The view: its lines that are shown (l.view) as rows. A log keeps up to thousands of them, and as
 // many rows would be laid out again at each change: the page has the rows in view, and pads above
 // and below as high as the rest (paintRows).
-function paintLog(l = state.logs) {
+function paintLog(l = state.logs, to = null) {
   const el = $("#" + l.box);
   if (!el) return;
   makeView(l);
+  paintFound(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
-    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "")
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "")
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
   paintRows(l);
   paintJump(l);
   paintLogCount(l);
+  if (to) showLine(l, to);
   fillLog(l);
 }
 
@@ -1399,6 +1417,7 @@ function paintRows(l, shift = 0) {
     at += y - anchorY;
   }
   if (Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
+  if (l.jumpTop != null) l.jumpTop = el.scrollTop;
 }
 
 // Keep a bounded raw tail off screen. Defer parsing, filtering and painting until the tab returns.
@@ -1435,13 +1454,23 @@ function showAdded(l, lines) {
   countRate(l, lines);
   // Paused, the lines wait: the view stays as it is.
   if (l.paused) {
-    l.lines.length -= lines.length;
+    liveLines(l).length -= lines.length;
     (l.held || (l.held = [])).push(...lines);
     if (l.held.length > MAX_OLDER_LINES) {
       l.heldOut = (l.heldOut || 0) + l.held.length - MAX_OLDER_LINES;
       l.held.splice(0, l.held.length - MAX_OLDER_LINES);
     }
     return paintPause(l);
+  }
+  // An older part of the log is shown: they wait at its end.
+  if (l.away) {
+    const live = l.away.lines, most = Math.max(l.tail || 0, MAX_OLDER_LINES);
+    if (live.length > most + 1000) {
+      live.splice(0, live.length - most);
+      if (l.away.older !== "cleared") l.away.older = l.tail ? "dropped" : "limit";
+    }
+    l.unseen = (l.unseen || 0) + lines.filter((line) => !line.note).length;
+    return paintJump(l);
   }
   const was = l.view.length;
   viewAdd(l, lines);
@@ -1456,6 +1485,7 @@ function showAdded(l, lines) {
     dropOldest(l, l.lines.length - max);
     if (l.older !== "cleared") l.older = l.tail ? "dropped" : max === MAX_LOG_LINES ? "more" : "limit";
     paintOlder(l);
+    if (wantsSearch(l)) searchLog(l, false);
   }
   const el = $("#" + l.box);
   if (!el) return;
@@ -1468,7 +1498,21 @@ function showAdded(l, lines) {
 
 // Drops the first lines; the ones in view stay where they are.
 function dropOldest(l, count) {
-  const out = new Set(l.lines.splice(0, count));
+  let lines = l.lines.splice(0, count);
+  // In a search the ones that match stay, with those found before them, as long as they are not too many.
+  if (l.search && !l.away) {
+    const shown = new Set(l.view), kept = [];
+    for (const line of lines) {
+      if (shown.has(line)) kept.push(line);
+      else if (kept.length && !kept[kept.length - 1].cut) kept.push({ cut: true });
+    }
+    l.search.older += lines.length;
+    if (l.old.length + kept.length <= MAX_OLDER_LINES) return void l.old.push(...kept);
+    lines = l.old.concat(lines);
+    Object.assign(l.search, { older: 0, start: false, omitted: 0 });
+    l.old = [];
+  }
+  const out = new Set(lines);
   // The view's first rows that are gone: the lines dropped, and a gap before the first one kept.
   let gone = 0;
   while (gone < l.view.length && (out.has(l.view[gone]) || l.view[gone].note === "gap")) gone++;
@@ -1490,12 +1534,13 @@ function logText(l, lines) {
 function paintOlder(l) {
   const el = $(`#${l.box}-older`);
   if (!el) return;
-  el.innerHTML = !l.lines.length ? "" : {
+  // In a search, the bar over the log says how far it looked (paintFound).
+  el.innerHTML = !l.lines.length || (l.filter && canSearch(l) && l.older !== "start") ? "" : {
     more: `<button class="link" data-log="older" data-box="${l.box}">${__("Load older lines")}</button>`,
     loading: __("Loading older lines…"),
     failed: `${__("Could not load older lines.")} <button class="link" data-log="older" data-box="${l.box}">${__("Try again")}</button>`,
     start: __("— the log starts here —"),
-    limit: `${__("— the last {0} lines; rihtim logs has the older ones —", MAX_OLDER_LINES)}`,
+    limit: `${__("— the last {0} lines —", MAX_OLDER_LINES.toLocaleString())} <button class="link" data-log="start" data-box="${l.box}">${__("Go to the start of the log")}</button>`,
     // A Docker log: the last lines it was opened with, or what is kept of it since.
     tail: `${__("— the last {0} lines{1}: read back further with the numbers above —", l.tail, l.multi ? __(" of them all") : "")}`,
     dropped: `${__("— older lines are left out as new ones come —")}`,
@@ -1506,8 +1551,15 @@ function paintOlder(l) {
 // that match, in a search) do not fill the view.
 function fillLog(l) {
   const el = $("#" + l.box);
-  if (el && el.scrollTop < 300 && l.older === "more") loadOlder();
+  if (!el) return;
+  if (wantsSearch(l)) return void searchLog(l, false);
+  if (l.filter && canSearch(l)) return;
+  if (el.scrollTop < 300 && l.older === "more") return void olderLines(l);
+  if (l.away && !l.away.failed && el.scrollHeight - el.scrollTop - el.clientHeight < 300) morePart(l, false);
 }
+
+// The live lines of a service go back by its stack, others by their container.
+const olderLines = (l) => (l === state.logs && !l.away ? loadOlder() : morePart(l, true));
 
 async function loadOlder() {
   const l = state.logs, stream = l.stream;
@@ -1524,6 +1576,7 @@ async function loadOlder() {
     if (l.stream !== stream || l.older !== "loading") return;
     l.older = "failed";
     paintOlder(l);
+    fillLog(l);
     return toast(__("Could not load older lines"), String(e), "error");
   }
   // Not the lines before the oldest one anymore: another log, or this one cleared or cut meanwhile.
@@ -1534,8 +1587,7 @@ async function loadOlder() {
   fillLog(l);
 }
 
-function prependLog(raws) {
-  const l = state.logs;
+function prependLog(raws, l = state.logs) {
   const added = parseLines(raws, "");
   let before = added.length ? added[added.length - 1].next : "";
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
@@ -1544,6 +1596,7 @@ function prependLog(raws) {
     if (line.more) break; // cut: what it was read as whole holds
     const now = { ...parseLine(line.text, before), at: line.at, src: line.src };
     if (now.level === line.level && now.next === line.next) break;
+    if (line === l.found) l.found = now;
     changed.push(now);
     before = now.next;
   }
@@ -1586,7 +1639,7 @@ function setPaused(l, paused) {
     if (l.heldOut) held.unshift({ note: "skipped", skipped: l.heldOut, src: "", error: "", text: "", level: "" });
     l.held = [];
     l.heldOut = 0;
-    l.lines.push(...held);
+    liveLines(l).push(...held);
     // The lines that came do not count again as coming now.
     const ticks = l.ticks;
     showAdded(l, held);
@@ -1614,6 +1667,11 @@ function syncLogToggleBtn(id, on) {
 
 function jumpToEnd(l) {
   l.follow = true;
+  l.jumpTop = null;
+  if (l.away) {
+    leavePart(l);
+    paintLog(l);
+  }
   syncLogToggleBtn(`${l.box}-follow`, true);
   paintJump(l);
   paintRows(l);
@@ -3627,8 +3685,8 @@ document.addEventListener("click", async (ev) => {
     const what = d.logToggle;
     l[what] = !l[what];
     syncLogToggleBtn(`${l.box}-${what}`, l[what]);
-    if (what === "follow") { paintJump(l); if (l.follow) paintLog(l); }
-    else if (what === "regex") { paintFilter(l); paintLog(l); }
+    if (what === "follow") { if (l.follow) leavePart(l); paintJump(l); if (l.follow) paintLog(l); }
+    else if (what === "regex") { if (l.filter) newSearch(l); paintFilter(l); paintLog(l); }
     else if (what === "wrap") { $("#" + l.box)?.classList.toggle("wrap", l.wrap); paintRows(l); }
     else if (what === "time") { paintLog(l); }
     return;
@@ -3867,10 +3925,18 @@ document.addEventListener("click", async (ev) => {
 
   if (d.log) {
     const l = logOf(d.box) || state.logs;
-    if (d.log === "clear") { Object.assign(l, { lines: [], view: [], older: "cleared", held: [], heldOut: 0, unseen: 0 }); paintPause(l); return paintLog(l); }
+    if (d.log === "clear") { newSearch(l); Object.assign(l, { lines: [], view: [], older: "cleared", held: [], heldOut: 0, unseen: 0 }); paintPause(l); return paintLog(l); }
     if (d.log === "pause") return setPaused(l, !l.paused);
     if (d.log === "jump") return jumpToEnd(l);
-    if (d.log === "older") return loadOlder();
+    if (d.log === "older") return olderLines(l);
+    if (d.log === "start") return goToStart(l);
+    if (d.log === "search" || d.log === "deep") return searchLog(l, d.log === "deep");
+    if (d.log === "endsearch") return endDeepSearch(l);
+    if (d.log === "goto") {
+      const row = el.closest(".line"), rows = row.parentElement;
+      return goToLine(l, rows.lines[[...rows.children].indexOf(row)]);
+    }
+    if (d.log === "back") return backToSearch(l);
     if (d.log === "copy") {
       await call("CopyText", logText(l, l.view));
       return toast(__("Copied"), `${__("{0} visible log lines", l.view.filter((x) => !x.note).length.toLocaleString())}`);
@@ -3923,6 +3989,7 @@ document.addEventListener("input", (ev) => {
   const l = logOf(t.id);
   if (l && t.id === `${l.box}-filter`) {
     l.filter = t.value;
+    newSearch(l);
     paintFilter(l);
     return paintLog(l);
   }
@@ -3970,11 +4037,11 @@ document.addEventListener("change", (ev) => {
   if (l) {
     const what = t.id.slice(l.box.length + 1);
     if (what === "follow") { l.follow = t.checked; paintJump(l); if (l.follow) paintLog(l); }
-    if (what === "regex") { l.regex = t.checked; paintFilter(l); paintLog(l); }
-    if (what === "context") { l.context = Number(t.value); paintLog(l); }
+    if (what === "regex") { l.regex = t.checked; newSearch(l); paintFilter(l); paintLog(l); }
+    if (what === "context") { l.context = Number(t.value); if (l.filter) newSearch(l); paintLog(l); }
     if (what === "wrap") { l.wrap = t.checked; $("#" + l.box).classList.toggle("wrap", l.wrap); paintRows(l); }
     if (what === "time") { l.time = t.checked; paintLog(l); }
-    if (what === "level") { l.level = t.value; paintLog(l); }
+    if (what === "level") { l.level = t.value; newSearch(l); paintLog(l); }
   }
   if (state.imp && t.dataset.impFile !== undefined) {
     const o = state.imp.opts, f = t.dataset.impFile;
@@ -4062,7 +4129,10 @@ document.addEventListener("scroll", (ev) => {
   const l = logOf(ev.target.id);
   if (!l || ev.target.id !== l.box) return;
   const el = ev.target;
-  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  // The scroll to a line found (showLine) does not follow, even at the log's end; the next one may.
+  const jumped = l.jumpTop != null && Math.abs(l.jumpTop - el.scrollTop) < 1;
+  if (!jumped) l.jumpTop = null;
+  const atEnd = !jumped && !l.away && el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
   if (atEnd !== l.follow) {
     l.follow = atEnd;
     syncLogToggleBtn(`${l.box}-follow`, atEnd);
@@ -4159,6 +4229,7 @@ async function boot() {
   on("task:done", onTaskDone);
   if (typeof snapListen === "function") snapListen();
   on("logs:output", ({ id, text }) => { if (id === state.logs.id) receiveLog(text); });
+  on("logs:search", onSearchProgress);
   on("logs:end", ({ id, error }) => {
     if (id !== state.logs.id) return;
     if (state.logs.rest && !state.logs.pending) receiveLog("\n");

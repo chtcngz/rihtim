@@ -274,6 +274,7 @@ function enStopLog() {
   if (!l) return;
   EN.look = { tail: l.tail, regex: l.regex, context: l.context, level: l.level, time: l.time, wrap: l.wrap };
   if (l.id) api().StopLogs(l.id);
+  stopSearch(l);
   EN.log = null;
 }
 

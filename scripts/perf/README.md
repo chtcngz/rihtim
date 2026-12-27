@@ -17,6 +17,7 @@ Test tooling only: nothing here is part of the app, and nothing here changes the
 | `dbbackup/` | Go program that runs pgbench on a PostgreSQL of its own, alone and while it is backed up (`go run ./scripts/perf/dbbackup`), and prints both speeds, the time, the size and the memory taken. Needs none of the setup. |
 | `activity/` | Go program that runs pgbench on a PostgreSQL of its own, alone and while it is read as the Performance screen does (`go run ./scripts/perf/activity`), and prints both speeds and the time of one read with few and with 90 connections. Needs none of the setup. |
 | `pageprobe/` | Go program that loads a page and its files with and without the relay the Frontend tab puts in front of a service, and feeds it a page that fails in a loop (`go run ./scripts/perf/pageprobe`). Needs neither Docker nor the setup. |
+| `logsearch/` | Go program that searches the whole log of a container of its own (`go run ./scripts/perf/logsearch -lines 2000000`) as the log view's filter does, and jumps to a line of it. Prints times, CPU and memory. Needs none of the setup. |
 | `ui-cdp.mjs`, `ui-stub.js` | Measures the window over CDP: time to the container list, paint times, long tasks, input lag of the filter, JS heap of a heavy log, tab switching. Wails passes WebView2 its own browser arguments, so the app's debugging port cannot be turned on from outside; `--bench` serves the real frontend files to Edge/Chrome instead, with `ui-stub.js` replaying data the harness's `capture` scenario took from the real engine. |
 
 ```bash

@@ -664,6 +664,14 @@ h2 .hint { font-weight: 400; color: var(--faint); font-size: calc(12px * var(--f
 .log-jump { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font: 650 calc(12px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); z-index: 2; }
 .log-jump:hover { filter: brightness(1.1); }
 .log .line.ctx { opacity: .6; }
+.log-found { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 24px; font-size: calc(12px * var(--fs)); color: var(--muted); border-bottom: 1px solid var(--border); }
+.dk-logbox .log-found { padding: 6px 12px; }
+.log .line.found { background: rgba(var(--accent-rgb), .16); border-left-color: var(--accent); }
+/* A target: a ring with a dot. As high as the line, so that rows stay as high as they were. */
+.log .l-go { position: relative; display: inline-block; vertical-align: top; width: 16px; height: calc(19.2px * var(--fs)); margin-right: 8px; padding: 0; border: 0; background: none; color: var(--faint); cursor: pointer; user-select: none; }
+.log .l-go::before { content: ""; position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; transform: translate(-50%, -50%); }
+.log .l-go::after { content: ""; position: absolute; top: 50%; left: 50%; width: 3px; height: 3px; border-radius: 50%; background: currentColor; transform: translate(-50%, -50%); }
+.log .line:hover .l-go, .log .l-go:hover { color: var(--accent); }
 .log .line.n-gap { color: var(--faint); text-align: left; }
 .toolbar input.invalid { border-color: var(--red); outline-color: var(--red); }
 .toolbar .toggle { font-family: var(--mono); }
