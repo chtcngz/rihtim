@@ -52,6 +52,7 @@ type App struct {
 	// See daemon.
 	wslDaemon wslDaemon
 	own       ownSetup
+	diag      diagnosis // diag.go
 	ctx       context.Context
 
 	mu    sync.Mutex
@@ -100,6 +101,7 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.diagStart()
 	i18n.SetLang(startLanguage(a.settings.Language))
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
@@ -132,11 +134,13 @@ func (a *App) startup(ctx context.Context) {
 		Daemon: a.daemon,
 		OnAudit: func(action, target, status, detail string) {
 			a.recordAudit(action, target, status, 0, detail)
+			logRun("guardrails", action, target, status, detail)
 		},
 		OnNotify: a.tell,
 	})
 	a.backups.SetHooks(func(action, target, status, detail string) {
 		a.recordAudit(action, target, status, 0, detail)
+		logRun("backup", action, target, status, detail)
 	}, a.tell)
 	a.backups.SetProgressHook(func(p backup.RunProgress) {
 		emit(ctx, "backup:progress", p)
@@ -202,6 +206,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	defer a.diagEnd()
 	a.stopWatch()
 	a.chaos.Close()
 	a.spring.Close()
@@ -310,6 +315,7 @@ func (a *App) open(root string) error {
 	_ = workspaces.Add("", s.Root, true)
 	windowTitle(a.ctx, "Rıhtım — "+s.Root)
 	a.trayWorkspace(s.Root)
+	a.learnWorkspace(s)
 	// The extensions (AKHQ) connect to this workspace's Kafka.
 	if a.watcher != nil {
 		go a.followExtensions()
@@ -724,6 +730,7 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 	a.mu.Unlock()
 
 	emit(a.ctx, "task:start", started)
+	taskLog.Info("begins", "task", id, "title", started.Title, "service", started.Service)
 	a.trayRefresh()
 	a.working.Add(1)
 	go func() {
@@ -738,6 +745,7 @@ func (a *App) begin(t *task, before []*task, op func(ctx context.Context, out *e
 		}
 		cancelled := ctx.Err() != nil
 		t.out.Close()
+		logTask(t, err, cancelled)
 		cancel()
 		a.mu.Lock()
 		quit := a.snapshotEnded(t.ID, err)
@@ -1503,6 +1511,7 @@ func (a *App) LogTail(name string, count int) ([]string, error) {
 // open window does not tell the same thing twice.
 func (a *App) notify(id, title, body string) {
 	emit(a.ctx, "notice", map[string]string{"title": title, "body": body})
+	windowLog.Info("notice", "title", title, "body", body)
 	a.notifyOutside(id, title, body)
 }
 
@@ -1691,6 +1700,8 @@ type Settings struct {
 	Keymap map[string][]string `json:"keymap,omitempty"`
 	// The interface's language (i18n.js): en or tr; "" until the window tells it.
 	Language string `json:"language,omitempty"`
+	// Words the person wants left out of the log and the problem report (diag.go).
+	HiddenWords []string `json:"hiddenWords,omitempty"`
 	// The project's compose files, relative to the workspace (a compose workspace).
 	ComposeFiles []string `json:"composeFiles"`
 	// rihtim.yaml defines the services itself (an older import) and the folder has a compose file:

@@ -58,7 +58,7 @@ func NewClient(cfg DockerContext) *Client {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
 	c.transport = tr
-	c.httpClient = &http.Client{Transport: tr}
+	c.httpClient = &http.Client{Transport: watched{tr}}
 	return c
 }
 
@@ -546,7 +546,11 @@ type APIError struct {
 func (e *APIError) Error() string { return e.Message }
 
 func apiError(method, path string, resp *http.Response, data []byte) error {
-	return &APIError{Status: resp.StatusCode, Message: refusal(method, path, resp, data)}
+	e := &APIError{Status: resp.StatusCode, Message: refusal(method, path, resp, data)}
+	if e.Status != http.StatusNotFound { // asked for to see whether it is there
+		log.Warn("the engine refused", "request", method+" "+withoutQuery(path), "status", e.Status, "err", e.Message)
+	}
+	return e
 }
 
 // refusal is why the engine refused a request: its message, else what the answer says in plain text

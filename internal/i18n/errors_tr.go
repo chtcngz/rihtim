@@ -652,4 +652,7 @@ var trErrors = map[string]string{
 	"the map is elsewhere: %s":                                                   "harita başka yerde: %s",
 	"%s is too large":                                                            "%s çok büyük",
 	"nothing to collect from: %s":                                                "toplanacak bir şey yok: %s",
+	"a problem report is being made already":                                     "bir sorun raporu zaten hazırlanıyor",
+	"there is no log":                                                            "günlük yok",
+	"no log: a folder and a cleaner are needed":                                  "günlük açılamadı: bir klasör ve temizleyici gerekli",
 }

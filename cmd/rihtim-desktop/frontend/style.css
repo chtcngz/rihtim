@@ -2618,6 +2618,7 @@ button.pm-row { cursor: pointer; }
 .zx-need { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .zx-needs .field textarea { width: 100%; }
 
+<<<<<<< HEAD
 /* The Frontend tab (frontend.js): the errors of a service's page. */
 [data-tab=frontend] { --ti: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 3h11a.8.8 0 0 1 .8.8v8.4a.8.8 0 0 1-.8.8h-11a.8.8 0 0 1-.8-.8V3.8a.8.8 0 0 1 .8-.8zM1.7 6.2h12.6' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .fe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
@@ -2638,3 +2639,16 @@ button.pm-row { cursor: pointer; }
 .fe-foot { display: flex; align-items: center; gap: 12px; margin-top: 7px; font-size: calc(12px * var(--fs)); }
 .fe-none { padding: 34px 0; text-align: center; }
 .fe-none p { margin: 6px 0 0; color: var(--muted); }
+=======
+/* the problem report (diagreport.js) */
+.modal.dg-modal { width: 600px; max-height: 88vh; overflow: auto; }
+.dg-modal .field { display: block; margin: 12px 0; }
+.dg-modal .field > span { display: block; margin-bottom: 4px; }
+.dg-modal textarea, .dg-modal .field input { width: 100%; box-sizing: border-box; }
+.dg-modal .check { align-items: flex-start; }
+.dg-out { margin-top: 12px; }
+.dg-path { margin: 6px 0; word-break: break-all; }
+.dg-links { gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.dg-actions { gap: 8px; margin-top: 16px; }
+.toast > [data-diag] { margin-top: 6px; }
+>>>>>>> origin/main

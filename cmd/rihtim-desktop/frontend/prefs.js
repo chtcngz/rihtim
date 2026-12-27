@@ -103,6 +103,7 @@ function pfGeneral() {
       </div>
       ${home && home.synced ? `<div class="note warn small" style="margin:0">${__("This folder is cloud-synced (OneDrive/Dropbox). Keep mounted files <i>Always keep on this device</i> or choose a local folder outside sync.")}</div>` : ""}
     </div>
+    ${typeof diagCardHTML === "function" ? diagCardHTML() : ""}
     <div class="pf-card">
       <h2>${__("Disk &amp; Cleanup Warnings")}</h2>
       <div class="pf-row">

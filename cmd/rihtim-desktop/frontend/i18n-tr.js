@@ -3371,6 +3371,7 @@ const I18N_TR = {
   "Rıhtım's Docker engine": "Rıhtım'ın Docker motoru",
   "Start it again": "Yeniden başlat",
   "Docker screen": "Docker ekranı",
+<<<<<<< HEAD
   "Frontend": "Arayüz",
   "The page calls this address by itself, past the gateway. Nothing answers there, or it does not allow this page.": "Sayfa bu adresi ağ geçidinden geçmeden kendisi çağırıyor. Orada yanıt veren yok ya da bu sayfaya izin vermiyor.",
   "No answer: the server cannot be reached, or it does not allow this page (CORS).": "Yanıt yok: sunucuya ulaşılamıyor ya da bu sayfaya izin vermiyor (CORS).",
@@ -3403,6 +3404,29 @@ const I18N_TR = {
   "Open it, or reload it where it is open already. A page that also works offline may need a second reload.": "Sayfayı aç, zaten açıksa yenile. Çevrimdışı da çalışan bir sayfayı ikinci kez yenilemen gerekebilir.",
   "{0} problems": "{0} sorun",
   "came {0} times": "toplam {0} kez geldi",
+=======
+  "Something went wrong?": "Bir sorun mu oldu?",
+  "Problem report": "Sorun raporu",
+  "Problem report…": "Sorun raporu…",
+  "One file with Rıhtım's log and the state of Docker and the workspace. Passwords, keys, domains, addresses and names are replaced by stand-ins. The log takes 30 MB at most; the oldest part goes first.": "Rıhtım'ın günlüğü ile Docker'ın ve çalışma alanının durumu tek dosyada. Şifre, anahtar, domain, adres ve adların yerine takma adlar yazılır. Günlük en çok 30 MB yer tutar, önce en eskisi silinir.",
+  "Log folder": "Günlük klasörü",
+  "Make a report…": "Rapor hazırla…",
+  "Rıhtım ended unexpectedly the last time. Why is in the report.": "Rıhtım geçen sefer beklenmedik şekilde kapandı. Nedeni raporda yazıyor.",
+  "The file has Rıhtım's log, the state of this computer, Docker and the open workspace. It stays on this computer until you share it.": "Dosyada Rıhtım'ın günlüğü, bu bilgisayarın, Docker'ın ve açık çalışma alanının durumu var. Siz paylaşana kadar bu bilgisayarda kalır.",
+  "What were you doing? (optional)": "Ne yapıyordunuz? (isteğe bağlı)",
+  "I pressed Start all, one service stayed red…": "Hepsini başlat'a bastım, bir servis kırmızı kaldı…",
+  "Leave out these words too, such as your company's or a customer's name": "Şu kelimeler de gizlensin (şirketinizin ya da bir müşterinin adı gibi)",
+  "separated by commas": "virgülle ayırın",
+  "Add the last 40 log lines of the containers that failed. They are your own programs' words: look through them before you share the file.": "Hata veren konteynerlerin son 40 log satırını ekle. Bunlar kendi programlarınızın yazdıklarıdır, dosyayı paylaşmadan önce göz atın.",
+  "Make the report": "Raporu hazırla",
+  "The report is ready ({0} KB)": "Rapor hazır ({0} KB)",
+  "Drag the file into the chat with Claude, or send it to whoever helps you.": "Dosyayı Claude ile sohbetinize sürükleyin ya da size yardım edene gönderin.",
+  "Copy the path": "Yolu kopyala",
+  "What the stand-ins stand for (for you only)": "Takma adların karşılıkları (yalnızca sizin için)",
+  "Looking at the computer, Docker and the workspace… up to 20 seconds.": "Bilgisayara, Docker'a ve çalışma alanına bakılıyor… en çok 20 saniye.",
+  "Rıhtım ended unexpectedly the last time": "Rıhtım geçen sefer beklenmedik şekilde kapandı",
+  "Why is in the log. With a problem report it can be found.": "Nedeni günlükte yazıyor. Sorun raporuyla bulunabilir.",
+>>>>>>> origin/main
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

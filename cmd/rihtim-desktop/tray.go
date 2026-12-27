@@ -42,6 +42,7 @@ type trayFeed struct {
 	dockerErr  string
 	context    string // the Docker context's name, when it is not the local engine
 	containers int
+	asked      bool // Docker, at least once
 }
 
 type trayParts struct {
@@ -109,8 +110,13 @@ func (a *App) trayDocker(snap docker.Snapshot) {
 	}
 	f := &a.tray.feed
 	f.mu.Lock()
-	f.dockerErr, f.context, f.containers = snap.Error, name, running
+	before, first := f.dockerErr, !f.asked
+	f.dockerErr, f.context, f.containers, f.asked = snap.Error, name, running, true
 	f.mu.Unlock()
+	a.learnSnapshot(snap)
+	if snap.Error != before || first {
+		logEngine(snap)
+	}
 	a.trayRefresh()
 }
 
