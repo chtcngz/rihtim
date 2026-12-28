@@ -14,6 +14,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/audit"
 	"github.com/chtcngz/rihtim/internal/backup"
+	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
@@ -392,6 +393,10 @@ func (a *App) DockerQuickLinks() []QuickLink {
 			}
 			routerName := strings.TrimSuffix(strings.TrimPrefix(k, "traefik.http.routers."), ".rule")
 			hm := traefikHostRe.FindStringSubmatch(v)
+			if to := c.Labels["traefik.http.routers."+routerName+".service"]; strings.HasPrefix(to, config.GatewayService("")) && strings.HasSuffix(to, "@file") {
+				// On the switch's container for another service, which has its link above.
+				continue
+			}
 			pm := traefikPrefixRe.FindStringSubmatch(v)
 			if hm != nil {
 				scheme := "http"

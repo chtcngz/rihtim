@@ -21,6 +21,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
@@ -39,6 +40,8 @@ type LocalRun struct {
 	// Its port in the container, its route on the gateway.
 	Port  int    `json:"port"`
 	Route string `json:"route"`
+	// The host name its route is opened by, when it has one: a dev server has to answer to it.
+	Host string `json:"host"`
 	// Something on this machine listens on the port it has (LocalPort, else DefaultPort).
 	Listening bool `json:"listening"`
 	Pinned    bool `json:"pinned"`
@@ -136,6 +139,9 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	}
 	out := LocalRun{Service: svc.Name, Switch: set.Switch, Port: svc.Port, Route: svc.Route,
 		Pinned: st.IsPinned(svc.Name), Stamp: stampOf(data), Published: map[int]string{}, Taken: map[int]string{}}
+	if carried, _ := generate.CarriedRouters(c, st); carried[svc.Name] {
+		out.Route, out.Host = svc.Routers.Route, svc.Routers.Host
+	}
 	if set.LocalPort != nil {
 		out.LocalPort = *set.LocalPort
 	}
@@ -162,7 +168,7 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	}
 	if out.DefaultPort == 0 {
 		switch {
-		case svc.Route == "":
+		case svc.Route == "" && !svc.HasRouterLabels():
 			out.NoDefault = i18n.T("it has no route on the gateway: give the port your process listens on")
 		case svc.Port == 0:
 			out.NoDefault = i18n.T("its container has no single port: give the port your process listens on")
@@ -278,6 +284,9 @@ func SwitchSettings(c *config.Config) map[string]string {
 	out := map[string]string{}
 	for _, svc := range c.Services {
 		out[svc.Name] = fmt.Sprintf("%t %d %s", svc.Switch, svc.LocalPort, svc.Route)
+		if svc.Routers != nil {
+			out[svc.Name] += svc.Routers.Route
+		}
 		for _, a := range c.HostAccessOf(svc.Name) {
 			out[svc.Name] += fmt.Sprintf(" 127.0.0.1:%d:%d", a.HostPort, a.Port)
 		}
@@ -320,6 +329,10 @@ func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched, re
 		fmt.Fprintln(out, "The stack is not running: it takes it when it starts.")
 		return nil
 	}
+	remade, err := s.remakeForRouters(ctx, c, st, out)
+	if err != nil {
+		return err
+	}
 	for _, name := range restart {
 		if !s.running(ctx, c.Project, name) {
 			fmt.Fprintf(out, "%s is switched no more: its container starts again\n", name)
@@ -330,7 +343,7 @@ func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched, re
 	}
 	for _, name := range reached {
 		svc := c.Service(name)
-		if svc == nil || slices.Contains(restart, name) || !s.running(ctx, c.Project, name) {
+		if svc == nil || slices.Contains(restart, name) || slices.Contains(remade, name) || !s.running(ctx, c.Project, name) {
 			continue
 		}
 		var ports []string
@@ -348,6 +361,45 @@ func (s *Stack) ApplyLocalRun(ctx context.Context, out io.Writer, unswitched, re
 	}
 	fmt.Fprintln(out, "The switch and the gateway have it now.")
 	return nil
+}
+
+// remakeForRouters makes again the containers whose Traefik routers the switch carries since (the
+// service got a port on this machine), or no more: the labels are the container's otherwise, and a
+// container cannot change its own. A stopped one stays stopped.
+func (s *Stack) remakeForRouters(ctx context.Context, c *config.Config, st state.State, out io.Writer) ([]string, error) {
+	if c.Gateway.Kind != config.Traefik {
+		return nil, nil
+	}
+	list, err := run.Output(ctx, "", "docker", "ps", "-a", "--filter", "label=com.docker.compose.project="+c.Project,
+		"--format", `{{.Label "com.docker.compose.service"}}	{{.State}}	{{.Labels}}`)
+	if err != nil {
+		return nil, err
+	}
+	carried, _ := generate.CarriedRouters(c, st)
+	var remade []string
+	for _, line := range strings.Split(strings.TrimSpace(list), "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) < 3 {
+			continue
+		}
+		svc := c.Service(f[0])
+		if svc == nil || !generate.Enabled(svc, st) || slices.Contains(remade, svc.Name) {
+			continue
+		}
+		if has := strings.Contains(f[2], "traefik.http.routers."); has == (svc.HasRouterLabels() && !carried[svc.Name] && len(svc.RouteLabels) == 0) {
+			continue
+		}
+		fmt.Fprintf(out, "%s: its container is made again, for its Traefik routers\n", svc.Name)
+		args := []string{"up", "-d", "--no-deps", svc.Name}
+		if f[1] != "running" {
+			args = []string{"up", "--no-start", "--no-deps", svc.Name}
+		}
+		if err := s.compose(ctx, c, st, out, args...); err != nil {
+			return remade, err
+		}
+		remade = append(remade, svc.Name)
+	}
+	return remade, nil
 }
 
 var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)

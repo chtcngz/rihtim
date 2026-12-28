@@ -25,6 +25,10 @@
 # them: Traefik has one file provider. Traefik Studio's rules (/state/studio) are written into the
 # same file as the routes: a switch that does not know them (an older rihtim) writes it without them.
 #
+# A service whose Traefik routers are more than a path prefix (a Host rule, say) has them on this
+# container's labels, which its own would take with it when it is stopped (internal/config/routers.go):
+# they lead to a service of the same file, rihtim-<service>, for each of GATEWAY_SERVICES.
+#
 # The stack's other services call a switched service by its name (http://catalog-service:8081), and
 # another one on the developer's machine by the port rihtim publishes it on: both are its container's,
 # gone while it is stopped. So meanwhile a stand-in (<project>-<service>-local, the gateway's Traefik
@@ -299,6 +303,14 @@ studio_entries() {
   sed -n "s/^$1 /    /p" "$STUDIO"
 }
 
+# The service of a route: its container, or the developer's machine.
+write_service() {
+  echo "    rihtim-$1:"
+  echo "      loadBalancer:"
+  echo "        servers:"
+  echo "          - url: \"$(upstream_of "$2" "$3" "$1")\""
+}
+
 write_routes() {
   [ "${GATEWAY_KIND:-}" = traefik ] || return 0
   [ -d "$ROUTES_DIR" ] || return 0
@@ -364,21 +376,24 @@ EOT
         [ "$first" = yes ] && echo "  middlewares:"
         studio_entries middleware
       fi
-      if [ -n "${GATEWAY_ROUTES:-}" ] || grep -q '^service ' "$STUDIO"; then
-        echo "  services:"
-        for r in ${GATEWAY_ROUTES:-}; do
-          IFS=, read -r name path strip up port eps tls mws <<EOT
-$r
-EOT
-          echo "    rihtim-$name:"
-          echo "      loadBalancer:"
-          echo "        servers:"
-          echo "          - url: \"$(upstream_of "$up" "$port" "$name")\""
-        done
-        studio_entries service
-      fi
     else
       echo "  routers: {}"
+    fi
+    if [ -n "${GATEWAY_ROUTES:-}" ] || [ -n "${GATEWAY_SERVICES:-}" ] || grep -q '^service ' "$STUDIO"; then
+      echo "  services:"
+      for r in ${GATEWAY_ROUTES:-}; do
+        IFS=, read -r name path strip up port eps tls mws <<EOT
+$r
+EOT
+        write_service "$name" "$up" "$port"
+      done
+      for r in ${GATEWAY_SERVICES:-}; do
+        IFS=, read -r name up port <<EOT
+$r
+EOT
+        write_service "$name" "$up" "$port"
+      done
+      studio_entries service
     fi
     sed -n 's/^tls /tls: /p' "$STUDIO"
   } > "$tmp"

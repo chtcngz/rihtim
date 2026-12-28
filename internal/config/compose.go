@@ -904,6 +904,10 @@ func (c *Config) fromModel(m *composeModel, settings map[string]*ServiceSettings
 				s.Router = &Router{EntryPoints: r.entryPoints, TLS: r.tls, Middlewares: r.middlewares}
 			}
 			c.Notes = append(c.Notes, r.notes...)
+		} else if own, why := c.ownRouters(name, raw, set); own != nil {
+			s.Routers, s.Port = own, own.Port
+		} else if why != "" {
+			c.Notes = append(c.Notes, why)
 		} else {
 			c.Notes = append(c.Notes, r.notes...)
 		}
@@ -925,6 +929,22 @@ func (c *Config) fromModel(m *composeModel, settings map[string]*ServiceSettings
 	}
 	c.Notes = append(c.Notes, sharedRouteNotes(c.Services)...)
 	return nil
+}
+
+// ownRouters are the service's Traefik routers for the switch to carry: only of a service that has a
+// port on the developer's machine. The others' labels are left alone.
+func (c *Config) ownRouters(name string, raw map[string]any, set *ServiceSettings) (*Routers, string) {
+	if set.LocalPort == nil || *set.LocalPort == 0 || (c.Gateway.Kind != "" && c.Gateway.Kind != Traefik) {
+		return nil, ""
+	}
+	r, why := routersFromLabels(name, raw, c.dockerConstraints())
+	if r != nil && set.Port != nil {
+		r.Port = *set.Port
+	}
+	if r != nil && r.Port == 0 {
+		return nil, i18n.F("%s: Traefik router %s has no port (loadbalancer.server.port); kept as labels", name, r.Route)
+	}
+	return r, why
 }
 
 // sharedRouteNotes tell of the services whose Traefik routers have the same path prefix: the

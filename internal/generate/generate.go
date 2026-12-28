@@ -132,6 +132,38 @@ func RouteOwners(c *config.Config, st state.State) map[string]string {
 	return owners
 }
 
+// CarriedRouters are the services whose own Traefik routers the switch's container carries
+// (config.Routers): those that are on. One whose middleware another defines differently keeps its
+// labels, as Traefik would refuse both; the warnings say so.
+func CarriedRouters(c *config.Config, st state.State) (map[string]bool, []string) {
+	out := map[string]bool{}
+	if c.Gateway.Kind != config.Traefik {
+		return out, nil
+	}
+	var warnings []string
+	all := map[string]string{}
+	for _, s := range c.Services {
+		if s.Routers == nil || !Enabled(s, st) {
+			continue
+		}
+		clash := ""
+		for k, v := range s.Routers.Labels {
+			if old, set := all[k]; set && old != v && (clash == "" || k < clash) {
+				clash = k
+			}
+		}
+		if clash != "" {
+			warnings = append(warnings, i18n.F("%s: another service has the label %s with another value: its Traefik routers cannot go to your machine", s.Name, clash))
+			continue
+		}
+		for k, v := range s.Routers.Labels {
+			all[k] = v
+		}
+		out[s.Name] = true
+	}
+	return out, warnings
+}
+
 // SharedRouteWarnings name the services that are on at the same time with the same route (two
 // profiles of variants turned on together, say): only one of them gets it.
 func SharedRouteWarnings(c *config.Config, st state.State) []string {
