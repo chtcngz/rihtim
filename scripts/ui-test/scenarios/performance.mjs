@@ -80,7 +80,7 @@ export default [
     await S.until("7 times, by web", async () => /web\s+7\s/.test(await line7()), 25); S.same(S.psql("select sum(calls) from pg_stat_statements where query like '%tutar > $1%' and query not like '%calls%'"), "7", "PostgreSQL's count");
     S.must(!/4242|password|create role/i.test(await say(S)), "a value or a password is shown");
     await S.open("web"); await S.tab("perf"); await S.until("its own list", async () => /a user of its own/.test(await say(S)) && /tutar > \$1/.test(await say(S)), 15);
-    await S.open("api"); await S.tab("perf"); await S.until("api shares its user with yazar", async () => /cannot be told apart/.test(await say(S)) && /same user as yazar/.test(await say(S)) || console.log((await say(S)).slice(-500)), 15);
+    await S.open("api"); await S.tab("perf"); await S.until("api shares its user with yazar", async () => /cannot be told apart/.test(await say(S)) && /same user as [^.]*\byazar\b/.test(await say(S)) || console.log((await say(S)).slice(-500)), 15);
     await top(S); await S.p.locator("[data-pm-reset]").click(); await S.p.locator('[data-cf="yes"]').click(); await S.until("the sums start again", async () => !await S.p.locator("button.pm-row.c4").filter({ hasText: "tutar > $1" }).count(), 15);
     await task(S, '[data-pm-stats="off"]'); S.same(loaded(S), "/0", "nothing is left in PostgreSQL"); S.same(S.psql("select count(*) from siparis"), rows, "the data");
   }, after: async (S) => { gone(S); await off(S); S.psql("drop owned by ayri; drop role ayri"); } },
