@@ -50,6 +50,7 @@ func (h *Helper) use(r *http.Request) (done func(), err error) {
 	h.used = time.Now()
 	h.mu.Unlock()
 	if asleep {
+		note.Info("the engine is opened", "for", r.Method+" "+r.URL.Path, "by", r.UserAgent())
 		h.Start()
 	}
 	return func() {

@@ -233,10 +233,13 @@ func (s perfScope) who(ctx context.Context, addresses map[string]perf.Peer, serv
 
 // PerfRead reads what the workspace's services do now. values: the queries keep the values in them.
 func (a *App) PerfRead(root string, values bool) (PerfView, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(run.Look(a.ctx), 15*time.Second) // the window reads it again and again
 	defer cancel()
 	view := PerfView{Servers: []PerfServer{}, Requests: map[string]PerfRequests{}}
 	s, err := a.perfScope(ctx, root)
+	if run.Asleep(err) {
+		return view, nil // no server runs
+	}
 	if err != nil {
 		return view, err
 	}
