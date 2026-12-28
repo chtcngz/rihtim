@@ -365,8 +365,12 @@ func naps(t *testing.T, ok func(want, stdin string, args ...string) string, down
 	}
 	ok("", "", down...)
 	before, had := vm(), free()
-	began := time.Now()
+	began, last := time.Now(), ""
 	for Now(ctx).State != Asleep {
+		if st := Now(ctx); fmt.Sprint(st.LastUse, len(st.InUse)) != last {
+			last = fmt.Sprint(st.LastUse, len(st.InUse))
+			t.Logf("%s: last use %s; under way %v", time.Since(began).Round(time.Second), st.LastUse, st.InUse)
+		}
 		if time.Since(began) > 3*time.Minute {
 			t.Errorf("it is not closed: %+v", Now(ctx))
 			return
@@ -376,7 +380,7 @@ func naps(t *testing.T, ok func(want, stdin string, args ...string) string, down
 	t.Logf("closed %s after the last use", time.Since(began).Round(time.Second))
 	time.Sleep(90 * time.Second) // WSL ends its machine a minute after the last distribution
 	if out, _ := runWSL(ctx, nil, "--list", "--running", "--quiet"); strings.Contains(out, Distro) {
-		t.Error("its distribution still runs:", out)
+		t.Errorf("its distribution still runs: %s %+v", out, Now(ctx))
 	}
 	t.Logf("WSL's memory: %d MB, now %d MB; free: %d MB, now %d MB", before, vm(), had, free())
 	t.Setenv("DOCKER_CUSTOM_HEADERS", run.LookHeader+"=1")

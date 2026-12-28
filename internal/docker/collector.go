@@ -711,7 +711,7 @@ func (sc *StatsCollector) logSizesFor(cl *Client, ctxID string, inspects []Conta
 	}
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), logHelperBudget)
+		ctx, cancel := context.WithTimeout(run.Look(context.Background()), logHelperBudget)
 		defer cancel()
 		got, err := cl.LogSizesViaHelper(ctx, paths)
 		sc.mu.Lock()

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,32 +34,73 @@ var errAsleep = errors.New(run.AsleepText)
 
 func looks(r *http.Request) bool { return r.Header.Get(run.LookHeader) != "" }
 
+// use is one request under way.
+type use struct {
+	what  string
+	since time.Time
+	looks bool
+}
+
+func (u use) String() string {
+	mark := ""
+	if u.looks {
+		mark = ", only looks"
+	}
+	return fmt.Sprintf("%s, %s ago%s", u.what, time.Since(u.since).Round(time.Second), mark)
+}
+
+// named says what r is without the names in it: this goes into problem reports.
+func named(r *http.Request) string {
+	parts := strings.Split(strings.Trim(apiVersion.ReplaceAllString(r.URL.Path, ""), "/"), "/")
+	what := "/" + parts[0]
+	if len(parts) > 2 {
+		what += "/…/" + parts[len(parts)-1]
+	} else if len(parts) == 2 && parts[1] == "json" {
+		what += "/json"
+	}
+	by, _, _ := strings.Cut(r.UserAgent(), " ")
+	return strings.TrimSpace(r.Method + " " + what + " " + by)
+}
+
+var apiVersion = regexp.MustCompile(`^/v[0-9.]+`)
+
+func (h *Helper) inUse() []string { // h.mu is held
+	list := slices.SortedFunc(maps.Keys(h.uses), func(a, b *use) int { return a.since.Compare(b.since) })
+	var out []string
+	for _, u := range list[:min(len(list), 10)] {
+		out = append(out, u.String())
+	}
+	return out
+}
+
 // use notes a request; done is to be called at its end. An engine that sleeps is opened.
 func (h *Helper) use(r *http.Request) (done func(), err error) {
+	u := &use{what: named(r), since: time.Now(), looks: looks(r)}
 	h.mu.Lock()
 	asleep := h.status.State == Asleep
-	if looks(r) {
-		defer h.mu.Unlock()
-		switch {
-		case asleep:
-			return nil, errAsleep
-		case strings.HasSuffix(r.URL.Path, "/events"): // it has no end
-			return func() {}, nil
-		}
-		h.uses++ // not cut short, but no use either
-		return func() { h.mu.Lock(); h.uses--; h.mu.Unlock() }, nil
+	if u.looks && asleep {
+		h.mu.Unlock()
+		return nil, errAsleep
 	}
-	h.uses++
-	h.used = time.Now()
+	if u.looks && strings.HasSuffix(r.URL.Path, "/events") { // it has no end
+		h.mu.Unlock()
+		return func() {}, nil
+	}
+	h.uses[u] = true // one that only looks is not cut short, but it is no use either
+	if !u.looks {
+		h.used, h.status.LastUse = u.since, u.what
+	}
 	h.mu.Unlock()
 	if asleep {
-		note.Info("the engine is opened", "for", r.Method+" "+r.URL.Path, "by", r.UserAgent())
+		note.Info("the engine is opened", "for", u.what)
 		h.Start()
 	}
 	return func() {
 		h.mu.Lock()
-		h.uses--
-		h.used = time.Now()
+		delete(h.uses, u)
+		if !u.looks {
+			h.used = time.Now()
+		}
 		h.mu.Unlock()
 	}, nil
 }
@@ -71,7 +115,7 @@ func (h *Helper) stay() {
 // nap tells whether nobody used the engine for long enough; it is asleep then, and to be closed.
 func (h *Helper) nap(ctx context.Context) bool {
 	unused := func() bool { // h.mu is held
-		return h.napAfter > 0 && h.wanted && h.uses == 0 && h.status.State == agent.Running &&
+		return h.napAfter > 0 && h.wanted && len(h.uses) == 0 && h.status.State == agent.Running &&
 			time.Since(h.used) > h.napAfter && time.Since(h.status.Since) > h.napAfter
 	}
 	h.mu.Lock()

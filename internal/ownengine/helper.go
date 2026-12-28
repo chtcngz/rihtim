@@ -34,6 +34,9 @@ type Status struct {
 	Full bool `json:"full,omitempty"`
 	// After how many minutes without use it is closed; 0: never.
 	NapAfter int `json:"napAfter"`
+	// What keeps it open: the last request that was a use of it, and those under way, longest first.
+	LastUse string   `json:"lastUse,omitempty"`
+	InUse   []string `json:"inUse,omitempty"`
 }
 
 // Channel is one wsl.exe that speaks to the agent.
@@ -86,7 +89,7 @@ type Helper struct {
 	stops    int            // how often it was asked to stop
 	looking  sync.WaitGroup // what watches the network; it may still be asking Windows as its connection ends
 	since    time.Time      // of the agent's status taken last
-	uses     int            // requests under way
+	uses     map[*use]bool  // requests under way
 	used     time.Time      // when it was used last
 	napAfter time.Duration  // how long it is left open without use; 0: always
 	changed  chan struct{}  // closed, and made anew, at every change of status
@@ -95,6 +98,7 @@ type Helper struct {
 
 func (h *Helper) setUp() {
 	h.wanted, h.changed, h.wake = true, make(chan struct{}), make(chan struct{}, 1)
+	h.uses = map[*use]bool{}
 	h.used, h.napAfter = time.Now(), h.readNap()
 	h.status = Status{State: agent.Starting, Since: time.Now(), App: h.App, PID: os.Getpid(), NapAfter: int(h.napAfter / time.Minute)}
 	dial := func() (net.Conn, error) { return h.session().Dial(channel.Docker, 0) }
@@ -114,7 +118,9 @@ func (h *Helper) session() channel.Session {
 func (h *Helper) Status() Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.status
+	st := h.status
+	st.InUse = h.inUse()
+	return st
 }
 
 func (h *Helper) update(do func(*Status)) {

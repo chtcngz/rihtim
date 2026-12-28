@@ -98,6 +98,9 @@ func TestNoNapWhileInUse(t *testing.T) {
 		}()
 		eventually(t, "it runs", h.is(agent.Running))
 		awake(t, h)
+		if st := h.Status(); !strings.HasPrefix(st.LastUse, "GET /events") || len(st.InUse) != 1 {
+			t.Errorf("what keeps it open: %+v", st)
+		}
 		cancel()
 		<-done
 		eventually(t, "it sleeps", h.is(Asleep))
@@ -114,6 +117,20 @@ func TestNoNapWhileInUse(t *testing.T) {
 		eventually(t, "it runs", h.is(agent.Running))
 		awake(t, h)
 	})
+}
+
+// What is told of a request has no name of the person's in it.
+func TestNamed(t *testing.T) {
+	for in, want := range map[string]string{
+		"/v1.57/containers/shop-db/json": "GET /containers/…/json docker/29", "/v1.57/containers/json?all=1": "GET /containers/json docker/29",
+		"/images/company/secret:1/json": "GET /images/…/json docker/29", "/volumes/secret": "GET /volumes docker/29", "/_ping": "GET /_ping docker/29",
+	} {
+		r := httptest.NewRequest(http.MethodGet, in, nil)
+		r.Header.Set("User-Agent", "docker/29 (windows)")
+		if got := named(r); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
 }
 
 // Stop and Start are the person's, whether it sleeps or not.

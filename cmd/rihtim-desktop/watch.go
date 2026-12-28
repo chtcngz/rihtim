@@ -110,11 +110,11 @@ func (w *watcher) tick() {
 	}
 	ctx, cancel := context.WithTimeout(w.app.ctx, 15*time.Second)
 	defer cancel()
-	if w.last != nil { // the first read is a workspace being opened, the others only look
+	if w.last != nil || w.failed > 0 { // the first read is a workspace being opened, the others only look
 		ctx = run.Look(ctx)
 	}
 	services, err := w.app.statuses.read(s.Root, func() ([]stack.ServiceStatus, error) { return w.status(ctx, s) })
-	if run.Asleep(err) && w.last != nil {
+	if run.Asleep(err) {
 		return // nothing runs, as it was seen last
 	}
 	if err != nil {
