@@ -240,3 +240,40 @@ func TestMacWithoutDocker(t *testing.T) {
 		}
 	}
 }
+
+// A new Docker is told in the window, and looked for only where the engine can be.
+func TestWatchDocker(t *testing.T) {
+	ownComputer(t)
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	told := make(chan map[string]string, 9)
+	eventsEmit = func(_ context.Context, name string, data ...any) {
+		if n, ok := data[0].(map[string]string); ok && name == "notice" {
+			told <- n
+		}
+	}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), "events", true))
+	a := &App{ctx: ctx}
+	answers := []string{"", "29.11.0", ""}
+	asked := 0
+	ownSystem.news = func(context.Context) (string, error) {
+		asked++
+		if asked > len(answers) {
+			cancel()
+			return "", errors.New("no answer")
+		}
+		return answers[asked-1], nil
+	}
+	a.watchDocker(ctx, 0, time.Millisecond)
+	if len(told) != 1 {
+		t.Fatalf("told %d times", len(told))
+	}
+	if n := <-told; n["title"] != "Docker 29.11.0 is out" {
+		t.Error(n)
+	}
+	ownSystem.windows = false
+	a.watchDocker(t.Context(), 0, time.Hour) // returns
+	if asked != len(answers)+1 {
+		t.Error("asked elsewhere than on Windows")
+	}
+}

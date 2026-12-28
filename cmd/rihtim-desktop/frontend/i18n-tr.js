@@ -3489,6 +3489,8 @@ const I18N_TR = {
   "Docker stops, and with it every container. Those that run now are started again afterwards. Images, containers and volumes stay.": "Docker ve bütün konteynerler durur. Şu an çalışanlar sonra yeniden başlatılır. İmajlar, konteynerler ve birimler kalır.",
   "This is a new main version, so Docker's data is copied first: it takes a few minutes more, and as much free space as the data takes.": "Bu yeni bir ana sürüm olduğu için önce Docker'ın verisi kopyalanır. Bu birkaç dakika daha sürer ve verinin kapladığı kadar boş yer ister.",
   "Go back": "Geri dön",
+  "Docker {0} is out. It comes to this engine with a newer version of Rıhtım, once it has been tried.": "Docker {0} çıktı. Denendikten sonra bu motora Rıhtım'ın yeni bir sürümüyle gelir.",
+  "Rıhtım's versions": "Rıhtım sürümleri",
   "Remove from this computer…": "Bu bilgisayardan kaldır…",
   "Remove Rıhtım's Docker engine?": "Rıhtım'ın Docker motoru kaldırılsın mı?",
   "Every image, container and volume in it is deleted, with the data in them. This cannot be undone.\n\nWSL and your other Linux distributions stay.": "İçindeki bütün imajlar, konteynerler ve birimler verileriyle birlikte silinir. Bu geri alınamaz.\n\nWSL ve öteki Linux dağıtımların kalır.",

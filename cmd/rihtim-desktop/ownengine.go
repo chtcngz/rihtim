@@ -71,13 +71,14 @@ var ownSystem = struct {
 	versions                  func() ownengine.Versions
 	change                    func(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error
 	launch                    func(ctx context.Context, app string) error
+	news                      func(context.Context) (string, error)
 	remove                    func(context.Context) error
 	network                   func(context.Context) (ownengine.NetworkState, error)
 	way                       func(context.Context, string) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
 	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
-	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.Remove,
+	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.CheckNetwork,
 }
 
@@ -274,6 +275,28 @@ func (a *App) keepOwnEngine(ctx context.Context) {
 	if ownSystem.versions().Unfinished {
 		if _, err := a.UpdateOwnEngine(); err != nil {
 			runtime.LogWarningf(ctx, "Rıhtım's Docker engine: %v", err)
+		}
+	}
+}
+
+// watchDocker tells of a new Docker for the engine: its site is asked at most once a day, and again
+// within the hour where it did not answer.
+func (a *App) watchDocker(ctx context.Context, first, every time.Duration) {
+	if !ownSystem.windows {
+		return
+	}
+	for wait := first; ; wait = every {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		v, err := ownSystem.news(ctx)
+		if err != nil {
+			dockerLog.Info("Docker's new versions were not looked for", "err", err)
+		}
+		if v != "" {
+			a.notify("docker-news", i18n.F("Docker %s is out", v), i18n.T("Rıhtım's own engine gets it with a newer version of Rıhtım."))
 		}
 	}
 }

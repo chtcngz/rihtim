@@ -25,6 +25,7 @@ var trErrors = map[string]string{
 	"%q is not a variable name (letters, digits, _)":                                     "%q bir değişken adı değil (harf, rakam, _)",
 	"%q is not an image's name, such as nginx:1.27 or registry.example.com/team/app:1.0": "%q bir imaj adı değil (örnek: nginx:1.27 ya da registry.example.com/team/app:1.0)",
 	"%s (a variant: base, project, images): %w":                                          "%s (bir varyant: base, project, images): %w",
+	"%s answered %s":                                                                     "%s, %s yanıtını verdi",
 	"%s answered %d":                                                                     "%s, %d yanıtını verdi",
 	"%s answered %d %s":                                                                  "%s, %d %s yanıtını verdi",
 	"%s asks for a login in a way that is not understood":                                "%s girişi anlaşılmayan bir yolla istiyor",

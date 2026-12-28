@@ -106,6 +106,7 @@ func (a *App) startup(ctx context.Context) {
 	// Asked by the window's first Workspace(): under way while the page loads.
 	go a.dockerOK.check(ctx)
 	go a.keepOwnEngine(ctx)
+	go a.watchDocker(ctx, 2*time.Minute, time.Hour)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
 	}
