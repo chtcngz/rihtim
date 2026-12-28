@@ -147,7 +147,7 @@ test("JSON lines are records of their own", () => {
 ## Skill'ler
 
 Sık yapılan işlerin adımları ve tuzakları `.claude/skills/` altındadır: `ui-test` (gerçek pencerenin ekran testleri), `release`
-(sürüm çıkarma), `problem-report` (sorun raporundan nedeni bulma). Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
+(sürüm çıkarma), `problem-report` (sorun raporundan nedeni bulma), `gemini-design` (ekranı Gemini ile tasarlama). Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
 dosya aynı PR'da güncellenir. Depo herkese açıktır: kişisel bilgi, bilgisayar adı ya da şirket adı yazılmaz.
 
 ## Commit ve PR
