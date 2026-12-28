@@ -63,7 +63,8 @@ jobs:
         run: |
           node --input-type=module -e 'import {driver} from "./scripts/ui-test/lib.mjs"; const S=driver({root:process.env.HOME+"/t/ui",name:"rihtim-ui"}); await S.setup(); if(process.argv[1]==="window")S.pages();' '${{ matrix.job }}'
           cd ~/t/ui/project; [ '${{ matrix.job }}' != window ] || export COMPOSE_PROFILES=arayuz
-          docker compose -p rihtim-ui up -d --no-build 2>&1 | tail -5; docker compose -p rihtim-ui ps -a --format '{{.Service}} {{.Status}}'
+          for i in 1 2 3; do docker compose -p rihtim-ui up -d --no-build && break; sleep 20; done # the database's first start can outlast its health check
+          docker compose -p rihtim-ui ps -a --format '{{.Service}} {{.Status}}'
       - name: The window
         if: matrix.job == 'window'
         run: |
