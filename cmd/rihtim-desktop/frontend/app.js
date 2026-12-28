@@ -747,7 +747,7 @@ function serviceHeader(s) {
       ${img ? `<span>${img}</span>` : ""}
       ${stale}
       ${driftBadge(s)}
-      ${st ? `<span>${__("CPU <b>{0}</b> · Memory", esc(st.cpu))} <b>${esc(st.memory)}</b></span>` : ""}
+      ${st ? `<span>${__("CPU <b>{0}</b> · Memory", esc(pmPercent(st.cpu)))} <b>${esc(pmMemory(st.memory))}</b></span>` : ""}
       ${typeof pmFact === "function" ? pmFact(s) : ""}
       ${(s.profiles || []).length ? `<span>${__("Profiles")} ${s.profiles.map((p) => `<span class="tag ${state.profiles.some((x) => x.name === p && x.on) ? "on" : ""}">${esc(p)}</span>`).join("")}</span>` : ""}
       ${s.envOverrides ? `<span style="color:var(--amber)">${__("{0} variable{1} changed", s.envOverrides, s.envOverrides > 1 ? "s" : "")}</span>` : ""}
@@ -4319,6 +4319,7 @@ async function refreshStats() {
     const stats = await api().Stats();
     if (epoch !== workspaceEpoch) return;
     state.stats = stats || {};
+    if (typeof pmSample === "function") pmSample(state.stats);
     renderSidebar();
     if (typeof pmLooked === "function" && pmLooked()) pmPaint();
     else if (state.view === "service") refreshService();

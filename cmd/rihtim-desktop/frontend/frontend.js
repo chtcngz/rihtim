@@ -118,26 +118,38 @@ function feChain(p) {
   return `<p class="fe-chain">${__("Answered by")} <button class="link" ${slow ? "data-pm-service" : "data-fe-log"}="${esc(p.service)}" title="${esc(slow ? __("Its Performance tab") : __("Its log"))}">${esc(p.service)}</button>${p.behind ? `. ${esc(feBehind(p.behind))}` : ""}</p>${p.behind ? `<pre class="fe-stack selectable">${esc(p.behind.query)}</pre>` : ""}`;
 }
 
-const feTitle = (p) => p.kind === "code" ? p.text : p.kind === "freeze" ? __("The page froze") : p.method ? `${p.method} ${p.url}` : p.url;
-const feKind = (p) => p.kind === "repeat" ? `${p.times}×` : p.kind === "slow" || p.kind === "freeze" ? `${p.ms} ms` : p.kind === "image" ? __("Big picture") : p.kind === "code" ? __("Code error") : p.kind === "load" ? __("Did not load") : p.status ? String(p.status) : __("No answer");
+const feTitle = (p) => p.kind === "code" ? p.text : p.kind === "freeze" ? "" : p.method ? `${p.method} ${p.url}` : p.url;
+const FE_KINDS = { repeat: __("Repeated request"), slow: __("Slow request"), image: __("Big picture"), freeze: __("The page froze"), code: __("Code error"), load: __("Did not load") };
+const feKind = (p) => FE_KINDS[p.kind] || (p.status ? String(p.status) : __("No answer"));
+// feMeasure is how bad something slow is, in one number.
+const feMeasure = (p) => p.kind === "repeat" ? `${p.times}×` : p.kind === "slow" || p.kind === "freeze" ? `${p.ms} ms` : p.kind === "image" && p.size ? bytes(p.size) : "";
 // 4xx is often how a service says no; the rest is a fault.
 const feMild = (p) => feSpeed(p) || p.kind === "http" && p.status >= 400 && p.status < 500;
 
 // feText is a problem to paste elsewhere.
-const feText = (p) => [`${feKind(p)}: ${feTitle(p)}`, p.count > 1 ? __("{0} times, last at {1}, on {2}", p.count, feTime(p.last), p.page) : __("At {0}, on {1}", feTime(p.last), p.page), feSpeed(p) ? feAdvice(p) : "", ...p.places.map((x) => `    ${x.file}:${x.line}${x.code ? `  ${x.code}` : ""}`), p.stack, p.service ? __("Answered by") + ` ${p.service}` : "", p.behind ? `${feBehind(p.behind)}\n    ${p.behind.query}` : ""].filter(Boolean).join("\n");
+const feText = (p) => [[[feKind(p), feMeasure(p)].filter(Boolean).join(", "), feTitle(p)].filter(Boolean).join(": "), p.count > 1 ? __("{0} times, last at {1}, on {2}", p.count, feTime(p.last), p.page) : __("At {0}, on {1}", feTime(p.last), p.page), feSpeed(p) ? feAdvice(p) : "", ...p.places.map((x) => `    ${x.file}:${x.line}${x.code ? `  ${x.code}` : ""}`), p.stack, p.service ? __("Answered by") + ` ${p.service}` : "", p.behind ? `${feBehind(p.behind)}\n    ${p.behind.query}` : ""].filter(Boolean).join("\n");
 
 const fePlace = (x) => `<div class="fe-place ${x.own ? "" : "dim"}"><span class="mono selectable">${esc(x.file)}:${x.line}</span>${x.code ? `<code class="selectable" title="${esc(x.code)}">${esc(x.code)}</code>` : ""}</div>`;
 
 function feProblem(p) {
   const open = !!FE.open[p.id], places = open ? p.places : p.places.slice(0, 2), hint = feSpeed(p) ? feAdvice(p) : feHint(p);
   const more = p.places.length > 2 || p.stack;
+  // Where the split and the query tell it already, the same is not said a third time.
+  const split = feSplit(p), said = split && p.behind && !p.text && p.wait * 2 >= p.ms, title = feTitle(p), measure = feMeasure(p), page = __("On {0}", p.page || "/");
   return `<div class="fe-problem ${p.old ? "old" : ""}" data-id="${p.id}">
-    <div class="fe-top"><span class="fe-kind ${feMild(p) ? "mild" : ""}">${esc(feKind(p))}</span><b class="mono selectable" title="${esc(feTitle(p))}">${esc(feTitle(p))}</b><span class="fe-count" title="${esc(__("First at {0}", feTime(p.first)))}">${p.count > 1 ? `<b>${__("{0} times", p.count)}</b> · ` : ""}${esc(feTime(p.last))}</span></div>
-    ${places.map(fePlace).join("")}
+    <div class="fe-top"><span class="fe-kind ${feMild(p) ? "mild" : ""}">${esc(feKind(p))}</span>${measure ? `<b class="fe-measure">${esc(measure)}</b>` : ""}<b class="fe-title mono selectable" title="${esc(title)}">${esc(title)}</b>
+      <span class="fe-count" title="${esc(__("First at {0}", feTime(p.first)))}">${p.count > 1 ? `<b>${__("{0} times", p.count)}</b> · ` : ""}${p.ms && !feSpeed(p) ? `${p.ms} ms · ` : ""}<span class="fe-page" title="${esc(page)}">${esc(page)}</span> · ${esc(feTime(p.last))}</span>
+      ${more ? `<button class="link" data-fe-more="${p.id}">${open ? __("Less") : __("More")}</button>` : ""}<button class="link" data-fe-copy="${p.id}">${__("Copy")}</button></div>
+    ${p.old ? `<p><b>${__("Not since the new build")}</b></p>` : ""}${places.map(fePlace).join("")}
     ${open && p.stack ? `<pre class="fe-stack selectable">${esc(p.stack)}</pre>` : ""}
-    ${hint ? `<p>${esc(hint)}</p>` : ""}${feChain(p)}
-    <div class="fe-foot"><span class="dim">${p.old ? `<b>${__("Not since the new build")}</b> · ` : ""}${esc(__("On {0}", p.page || "/"))}${p.ms && !feSpeed(p) ? ` · ${p.ms} ms` : ""}</span><span class="spacer"></span>${more ? `<button class="link" data-fe-more="${p.id}">${open ? __("Less") : __("More")}</button>` : ""}<button class="link" data-fe-copy="${p.id}">${__("Copy")}</button></div>
+    ${split}${hint && !said ? `<p>${esc(hint)}</p>` : ""}${feChain(p)}
   </div>`;
+}
+
+// feSplit is where a slow request's time went: until its answer began, and after.
+function feSplit(p) {
+  if (p.kind !== "slow" || !p.wait || p.wait > p.ms) return "";
+  return `<div class="fe-split"><span class="fe-share" aria-hidden="true"><i style="width:${(100 * p.wait / p.ms).toFixed(1)}%"></i></span>${__("Server {0} ms · network and browser {1} ms", p.wait, p.ms - p.wait)}</div>`;
 }
 
 const feWhy = (why) => ({
@@ -277,8 +289,8 @@ function feHTML(a) {
   const error = a.error ? `<div class="note error">${esc(a.error)}</div>` : "";
   const on = !!(v && v.on), why = a.app.why;
   if (!on && why) return `${error}<div class="note">${esc(feWhy(why))}</div>${a.view && fePanes(a).length ? feNav(a) + feChecks(a) : ""}`;
-  const page = a.app.url ? `<button class="link mono" data-open="${esc(a.app.url)}">${esc(a.app.url)}</button>` : "";
-  const bar = `<div class="fe-bar"><button class="sp-topic" role="switch" aria-checked="${on}" data-fe="${on ? "stop" : "start"}" ${a.starting ? "disabled" : ""}><span class="sp-sw ${on ? "on" : ""}"></span><span><b>${__("Watch the page in the browser")}</b><small>${a.starting ? (on ? __("Ending…") : __("Starting…")) : on ? __("Open the page at its usual address") : __("Neither the project nor its image changes")}</small></span></button>${on ? page : ""}<span class="spacer"></span><span class="sp-meta">${esc(a.app.framework)}</span></div>`;
+  const page = a.app.url ? `<button class="link" data-open="${esc(a.app.url)}" title="${esc(a.app.url)}">${__("Open the page")} ${IC.external}</button>` : "";
+  const bar = `<div class="fe-bar"><button class="sp-topic" role="switch" aria-checked="${on}" data-fe="${on ? "stop" : "start"}" ${a.starting ? "disabled" : ""}><span class="sp-sw ${on ? "on" : ""}"></span><span><b>${__("Watch the page in the browser")}</b><small>${a.starting ? (on ? __("Ending…") : __("Starting…")) : on ? "" : __("Neither the project nor its image changes")}</small></span></button>${on ? page : ""}<span class="spacer"></span><span class="sp-meta">${esc(a.app.framework)}</span></div>`;
   const nav = a.view ? feNav(a) : "";
   if (nav && fePane(a) === "checks") return `${error}${bar}${nav}${feChecks(a)}`;
   if (!on) {

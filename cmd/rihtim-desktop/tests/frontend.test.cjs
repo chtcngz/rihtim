@@ -14,7 +14,7 @@ function page(app = {}) {
     bytes: (n) => `${n} B`,
     esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
     state: { workspace: { root: "/w" }, view: "service", selected: "shop", tab: "frontend" },
-    LANG: "en", setTimeout: (fn, ms) => { timers.push(ms); return 1; }, clearTimeout() {}, toast: (t) => calls.push(`toast ${t}`),
+    LANG: "en", IC: { external: "" }, setTimeout: (fn, ms) => { timers.push(ms); return 1; }, clearTimeout() {}, toast: (t) => calls.push(`toast ${t}`),
     document: { hidden: false, addEventListener: (_, fn) => { click = fn; } }, $: () => box, morphHTML: (el, html) => { el.innerHTML = html; }, loadingNote: () => "loading",
     refreshService: () => calls.push("refresh"),
     api: () => new Proxy({}, { get: (_, fn) => async (...args) => { calls.push([fn, ...args].join(" ")); return app[fn] ? app[fn](...args) : null; } }),
@@ -150,7 +150,7 @@ test("errors and speed have a list each, with their counts", async () => {
   html = p.box.innerHTML;
   assert.match(html, /2 findings/);
   assert.match(html, /8×.*GET \/stock\/1\.json.*Asked 8 times/s);
-  assert.match(html, /900 ms.*The page froze.*src\/sum\.js:5.*Web Worker/s);
+  assert.match(html, /The page froze.*900 ms.*src\/sum\.js:5.*Web Worker/s);
   assert.doesNotMatch(html, /TypeError/);
   assert.match(p.feHTML(shown({ problems: [problem()] })), /Nothing slow so far/);
 });
@@ -165,7 +165,7 @@ test("what can be done about something slow", () => {
   assert.match(of("image", { natural: "2400×1600", shown: "120×80", size: 5 }), /2400×1600 pixels, shown with 120×80 \(5 B\)/);
   assert.match(of("freeze", { ms: 300, places: [place("react-dom.js", 1, false)] }), /inside a library/);
   assert.equal(of("freeze", { ms: 300 }), "The page did not react for 300 ms.");
-  assert.match(feText(speed("slow", { method: "GET", url: "/api/x", ms: 1200, wait: 1000 })), /^1200 ms: GET \/api\/x\n.*\nThe server took 1000 ms/);
+  assert.match(feText(speed("slow", { method: "GET", url: "/api/x", ms: 1200, wait: 1000 })), /^Slow request, 1200 ms: GET \/api\/x\n.*\nThe server took 1000 ms/);
 });
 
 const check = (kind, ok, more) => ({ kind, ok, names: [], places: [], size: 0, small: 0, nginx: false, ...more });
@@ -227,6 +227,14 @@ test("a failed request leads to the log; one the page's own server answered says
   assert.doesNotMatch(of({ service: "" }), /Answered by/);
 });
 
+test("a slow request shows how much of its time was the server's", () => {
+  const { feHTML, FE } = page(), of = (more) => feHTML(shown({ problems: [speed("slow", { method: "GET", url: "/api/x", ms: 1600, ...more })] }));
+  FE.pane = "speed";
+  assert.match(of({ wait: 1200 }), /width:75\.0%.*Server 1200 ms · network and browser 400 ms/s);
+  assert.doesNotMatch(of({ wait: 0 }), /fe-split/, "not known");
+  assert.match(of({ wait: 0 }), /fe-kind mild">Slow request<.*fe-measure">1600 ms/s);
+});
+
 test("two builds side by side: only a real difference is told", () => {
   const { feCompare } = page(), now = { shown: 500, load: 900, requests: 12, size: 90000, frozen: 0 };
   assert.equal(feCompare({ visits: [] }), "");
@@ -244,7 +252,7 @@ test("the text for an AI has the open list, without what is over", () => {
   assert.match(feForAI(a), /\(Vue\).*stand-ins.*1\. Code error: TypeError: x/s);
   assert.doesNotMatch(feForAI(a), /gone|froze/);
   FE.pane = "speed";
-  assert.match(feForAI(a), /1\. 300 ms: The page froze/);
+  assert.match(feForAI(a), /1\. The page froze, 300 ms\n/);
 });
 
 test("what the scripts are made of", () => {
