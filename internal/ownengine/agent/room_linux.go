@@ -79,7 +79,7 @@ func ofRoot(dev string) (int64, error) {
 		return 0, err
 	}
 	if binary.LittleEndian.Uint16(sb[0x38:]) != 0xef53 {
-		return 0, errors.New(dev + " is no ext4")
+		return 0, errors.ErrUnsupported
 	}
 	return int64(binary.LittleEndian.Uint32(sb[8:])) | int64(binary.LittleEndian.Uint32(sb[0x154:]))<<32, nil
 }
