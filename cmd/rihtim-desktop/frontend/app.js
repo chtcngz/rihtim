@@ -979,12 +979,17 @@ function logNote(s) {
 async function startLogs(name) {
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
+  keptLogLeave(l);
   if (l.search) api().StopLogs(l.search.id);
   l.error = "";
   const stream = l.stream + 1;
   // Named here: a stopped container's log is over before StartLogs answers.
   const id = `log-${Date.now().toString(36)}-${stream}`;
-  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null });
+  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null, of: name });
+  // The lines from before show until the new ones are read.
+  const kept = keptTake("logs", name);
+  l.stale = !!kept;
+  if (kept) Object.assign(l, { lines: kept, loaded: !kept.length }); // one that was empty is most likely still
   paintLog(l);
   try {
     await api().StartLogs(id, name, 1000);
@@ -996,11 +1001,14 @@ async function startLogs(name) {
       if (l.stream !== stream) return;
       l.settled = true;
       l.loaded = true;
+      if (l.stale && !l.lines.length) keptLogOver(l);
+      else if (l.stale) setTimeout(() => { if (l.stream === stream && keptLogOver(l)) paintLog(l); }, 3000); // a new container with nothing to say yet
       if (!l.lines.length) paintLog(l);
       else fillLog(l);
     }, 500);
   } catch (e) {
     if (l.stream !== stream) return;
+    keptLogOver(l);
     l.id = null;
     l.error = String(e);
     paintLog(l);
@@ -1446,7 +1454,10 @@ function appendLog(text) {
   if (raws.length > MAX_OLDER_LINES) {
     raws.splice(0, raws.length - MAX_OLDER_LINES + 1, __("— earlier output omitted —"));
   }
+  if (!raws.length) return;
+  const first = keptLogOver(l);
   showAdded(l, addLines(l, raws));
+  if (first) paintLog(l);
 }
 
 // Shows the lines just added to the end of l, and keeps it to its size.
@@ -1565,7 +1576,7 @@ async function loadOlder() {
   const l = state.logs, stream = l.stream;
   const oldest = () => (l.lines.find((line) => line.at) || {}).at;
   const before = oldest();
-  if (!l.settled || !before || l.older === "loading") return;
+  if (!l.settled || l.stale || !before || l.older === "loading") return;
   l.older = "loading";
   paintOlder(l);
   let page;
@@ -1720,6 +1731,8 @@ async function loadEnv(name) {
 }
 
 async function renderEnv(body, s) {
+  const kept = state.env.service !== s.name && keptTake("env", s.name);
+  if (kept) { state.env = kept; keptEnvAgain(s.name); }
   if (state.env.service !== s.name) {
     body.innerHTML = `<div class="scroll">${loadingNote(__("Loading…"))}</div>`;
     try { await loadEnv(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }
@@ -1977,6 +1990,7 @@ function paintTaskOutput(t) {
 // rihtim.yaml changed on disk (the Switch tab, the YAML tab, Configuration, an editor): what shows it is
 // read again, unless it has changes of its own, which are not overwritten.
 async function onConfigChanged(stamp) {
+  keptDrop(false);
   await switchConfigChanged(stamp);
   if (!Object.keys(state.env.edits || {}).length) {
     state.env.service = null;
@@ -1999,7 +2013,7 @@ async function renderConfig(main) {
       const epoch = workspaceEpoch;
       const config = await api().ReadConfig();
       if (epoch !== workspaceEpoch || state.config || state.view !== "config") return;
-      state.config = config;
+      state.config = { ...config, read: config };
       state.configDraft = { rihtim: state.config.rihtim, env: state.config.env };
       for (const f of state.config.envFiles || []) {
         state.config["file:" + f.path] = f.content;
@@ -2133,6 +2147,7 @@ async function saveEdits(workspace) {
 }
 
 function resetService() {
+  keptLeave();
   state.env = { service: null, docker: [], edits: {}, host: null };
   state.files = { service: null };
   state.yaml = { service: null };
@@ -2147,9 +2162,10 @@ function enterWorkspace(workspace) {
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
   $("#service-search").value = "";
   resetService();
+  keptDrop();
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
-  Object.assign(l, { stream: l.stream + 1, id: null, service: null, pending: null, pendingSize: 0, savedTop: null, lines: [], view: [], held: [], rest: "", error: "" });
+  Object.assign(l, { stream: l.stream + 1, id: null, service: null, of: null, stale: false, pending: null, pendingSize: 0, savedTop: null, lines: [], view: [], held: [], rest: "", error: "" });
   Object.assign(state, {
     workspace, imp: null, config: null, configDraft: null, configTab: "rihtim", services: [], statusLoaded: false, selected: null,
     tabs: {}, branches: {}, branchMenu: { service: null, filter: "", active: -1, loading: false },
@@ -2374,6 +2390,8 @@ function treeHTML(f, node, depth) {
 
 async function renderFiles(body, s) {
   let f = state.files;
+  const kept = f.service !== s.name && keptTake("files", s.name);
+  if (kept) { f = state.files = kept; keptFilesAgain(s.name); }
   if (f.service !== s.name || !f.data) {
     if (f.service !== s.name) f = state.files = { root: state.workspace.root, service: s.name, data: null, path: null, content: null, draft: null, error: "", msg: "", open: {} };
     body.innerHTML = `<div class="scroll">${loadingNote(__("Reading the files…"))}</div>`;
@@ -2694,6 +2712,8 @@ async function nfCreate() {
 
 async function renderYaml(body, s) {
   let y = state.yaml;
+  const kept = y.service !== s.name && keptTake("yaml", s.name);
+  if (kept) { y = state.yaml = kept; keptYamlAgain(s.name); }
   if (y.service !== s.name || !y.data) {
     if (y.service !== s.name) y = state.yaml = { root: state.workspace.root, service: s.name, data: null, drafts: {}, error: "", msg: "", view: "" };
     body.innerHTML = `<div class="scroll">${loadingNote(__("Reading its configuration…"))}</div>`;
@@ -2703,8 +2723,19 @@ async function renderYaml(body, s) {
       y.error = String(e);
     }
     if (state.yaml !== y || state.selected !== s.name || state.tab !== "yaml") return;
+    if (y.data) yamlResolve(y);
   }
   paintYaml();
+}
+
+// yamlResolve asks docker compose what it makes of the service, which takes it a second or more: the
+// entries do not wait for it.
+async function yamlResolve(y) {
+  let text = "";
+  try { text = await api().ServiceCompose(y.service); } catch { /* as before the first start: the view says so */ }
+  if (state.yaml !== y || y.compose === text) return;
+  y.compose = text;
+  if (y.view === "resolved" && state.view === "service" && state.tab === "yaml" && state.selected === y.service) paintYaml();
 }
 
 // loadYaml reads the service's entries afresh: drafts become what the files hold.
@@ -2758,7 +2789,8 @@ function paintYaml() {
             <button class="btn" data-yaml="revert" ${dirty ? "" : "disabled"}>${__("Revert")}</button>
             <span class="small dim">${s.gateway ? __("Applies once the gateway is recreated (Traefik tab, Apply).") : __("Applies on the next start or restart; the running container is not touched.")}</span>
           </div>`
-        : codeEditor({ text: d.compose || __("# Not generated yet: start the stack once.\n"), lang: "yaml", readonly: true })}
+        : y.compose === undefined ? loadingNote(__("Loading…"))
+        : codeEditor({ text: y.compose || __("# Not generated yet: start the stack once.\n"), lang: "yaml", readonly: true })}
     </div>`;
 }
 
@@ -2804,6 +2836,7 @@ async function yamlAction(kind) {
       }
       y.data = fresh.data;
       y.drafts = fresh.drafts;
+      yamlResolve(y);
       if (!anyConfigDirty()) state.config = null;
       if (!fileDirty()) state.files = { service: null };
       await refreshWorkspace();
@@ -3709,7 +3742,7 @@ document.addEventListener("click", async (ev) => {
     state.svcMenuOpen = false;
     state.cfgExportOpen = false;
     state.view = d.view;
-    if (d.view === "config" && !anyConfigDirty()) state.config = null;
+    if (d.view === "config" && state.config && !anyConfigDirty()) keptConfigAgain();
     return render();
   }
   if (d.tab) {
@@ -4232,6 +4265,7 @@ async function boot() {
   on("logs:end", ({ id, error }) => {
     if (id !== state.logs.id) return;
     if (state.logs.rest && !state.logs.pending) receiveLog("\n");
+    if (!state.logs.pending) keptLogOver(state.logs);
     state.logs.error = error || "";
     state.logs.ended = true;
     state.logs.id = null;

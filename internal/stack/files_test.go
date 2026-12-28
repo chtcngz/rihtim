@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,6 +141,14 @@ func TestServiceYAML(t *testing.T) {
 	}
 	if !strings.Contains(y.Compose, "api:") || !strings.Contains(y.Compose, "image: traefik/whoami") || !strings.Contains(y.Compose, "host.docker.internal") {
 		t.Errorf("what docker compose runs: %s", y.Compose)
+	}
+	// The entries alone, for the screen that does not wait for docker compose.
+	only, err := s.Entries("api")
+	if err != nil || only.Compose != "" || !slices.Equal(only.Sections, y.Sections) {
+		t.Errorf("the entries alone: %v %+v", err, only)
+	}
+	if _, err := s.Entries("nothing-such"); err == nil {
+		t.Error("the entries of no service")
 	}
 	if err := s.SaveYAML("api", "rihtim", "api:\n  local_port: 9081\n  switch: true\n", false); err != nil {
 		t.Fatal(err)

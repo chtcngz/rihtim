@@ -83,7 +83,7 @@ function logPage(startLogs) {
     state: { view: "service", tab: "logs", selected: "mig", logs: { id: null, stream: 0, service: null, lines: [], follow: true } },
     api: () => ({ StopLogs() {}, StartLogs: (id, name) => startLogs(on, id, name) }),
   });
-  vm.runInContext(slice("async function startLogs", "// The heads of the log lines") + slice('  on("logs:output"', '  on("notice"') + "\nObject.assign(globalThis, { startLogs, logsTaskDone });", c);
+  vm.runInContext(readFileSync(require.resolve("../frontend/kept.js"), "utf8") + slice("async function startLogs", "// The heads of the log lines") + slice('  on("logs:output"', '  on("notice"') + "\nObject.assign(globalThis, { startLogs, logsTaskDone });", c);
   return { c, painted, rendered, logs: () => c.state.logs };
 }
 

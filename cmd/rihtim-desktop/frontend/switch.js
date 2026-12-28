@@ -193,6 +193,11 @@ function swUnreached(s) {
 }
 
 async function renderSwitch(body, s) {
+  const kept = SW.service !== s.name && keptTake("switch", s.name);
+  if (kept) {
+    Object.assign(SW, { service: s.name, data: kept.data, file: kept.file, draft: swFromData(kept.data), stale: false, error: "", shown: new Set(), open: new Set(), filter: "all", query: "", steps: null });
+    keptSwitchAgain(s.name);
+  }
   if (SW.service !== s.name) {
     body.innerHTML = `<div class="scroll">${loadingNote(__("Loading…"))}</div>`;
     try { await loadSwitch(s.name); } catch (e) { body.innerHTML = `<div class="scroll"><div class="note error">${esc(e)}</div></div>`; return; }

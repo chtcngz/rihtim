@@ -10,7 +10,7 @@ const read = (name) => readFileSync(require.resolve("../frontend/" + name), "utf
 const app = read("app.js");
 const slice = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return app.slice(i, j); };
 const code = [
-  "const MAX_LOG_LINES = 5000, MAX_OLDER_LINES = 20000, IC = {};",
+  "const MAX_LOG_LINES = 5000, MAX_OLDER_LINES = 20000, IC = {};", read("kept.js"),
   slice("const $ = (", "\n\n"),
   slice("// --- logs ---", "function renderLogs("),
   slice("// The heads of the log lines", "// Keep a bounded raw tail off screen"),
