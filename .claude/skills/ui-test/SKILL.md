@@ -74,6 +74,16 @@ gh api repos/chtcngz/rihtim/actions/jobs/<job>/logs | grep -A1 -E 'FAIL  |[0-9]+
 The first `ref` is where the tests come from, `inputs[ref]` the app they test. A second run on the same branch cancels the
 first. The run's artifact has `report.html` and a picture of each failure.
 
+Rıhtım's own engine under hard conditions, when its setup, update, helper or agent changed in a way that touches data or the
+disk (Disk and Cut take about 15 minutes, Big half an hour, Idle nearly five hours):
+
+```bash
+gh api repos/chtcngz/rihtim/actions/workflows/ui-test.yml/dispatches -f ref=<branch> -f 'inputs[ref]=<branch>' \
+  -f 'inputs[categories]=own-hard' -f 'inputs[parts]=["Disk","Cut"]'      # Big, Disk, Cut, Idle
+```
+
+Runs with other `parts` do not cancel each other.
+
 ## On somebody's own computer
 
 - Only when its owner agreed to a trial there.
