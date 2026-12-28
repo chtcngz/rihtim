@@ -118,10 +118,11 @@ export function driver(o = {}) {
 
   // ---- datacc
   S.frame = async () => (await S.p.waitForSelector("#explorer iframe:not(.hidden)", { timeout: 40000 })).contentFrame();
+  // The button comes with Docker's list of containers, which a slow machine takes longer than a click's wait for.
   S.datacc = async (service = "db") => {
     if (S.f && !S.f.isDetached() && S.dcOf === service && await S.p.locator("#explorer iframe:not(.hidden)").isVisible().catch(() => false)) return S.f;
     if (!await S.p.locator('#explorer iframe:not(.hidden)[title*="-' + service + '-"]').isVisible().catch(() => false)) { await S.open(service); await sleep(300); }
-    if (!await S.p.locator('#explorer iframe:not(.hidden)[title*="-' + service + '-"]').isVisible().catch(() => false)) await S.p.locator("#main [data-xp-open], #main button:has-text('datacc'), #main [role=tab]:has-text('datacc')").first().click();
+    if (!await S.p.locator('#explorer iframe:not(.hidden)[title*="-' + service + '-"]').isVisible().catch(() => false)) await S.p.locator("#main [data-xp-open], #main button:has-text('datacc'), #main [role=tab]:has-text('datacc')").first().click({ timeout: 40000 });
     S.f = await S.frame(); await S.f.waitForSelector(".tool-rail", { timeout: 40000 }); S.dcOf = service; await sleep(600); return S.f;
   };
   S.ft = async () => (await S.f.locator("body").innerText()).replace(/\n+/g, " | ");
