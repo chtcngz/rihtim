@@ -29,9 +29,8 @@ test("a merge publishes nothing unless told to", async () => {
 
 test("of a log only what failed is kept", async () => {
   const { failures } = await script;
-  const log = ["2026-12-28T10:00:00.1234567Z ok  a", "2026-12-28T10:00:00.1234567Z --- FAIL: TestX (0.1s)", "    x_test.go:4: got 1", ...Array(9).fill("ok  b")].join("\n");
-  assert.deepEqual(failures(log).slice(0, 2), ["--- FAIL: TestX (0.1s)", "    x_test.go:4: got 1"]);
-  assert.equal(failures(log).length, 6);
+  const log = ["2026-12-28T10:00:00.1234567Z ok  a", "2026-12-28T10:00:00.1234567Z --- FAIL: TestX (0.1s)", "    x_test.go:4: got 1", ...Array(9).fill("ok  \tb")].join("\n");
+  assert.deepEqual(failures(log), ["--- FAIL: TestX (0.1s)", "    x_test.go:4: got 1"]);
   assert.equal(failures(Array(500).fill("FAIL x").join("\n")).length, 60);
   assert.equal(failures("a\nb").length, 2); // nothing known: its end
 });

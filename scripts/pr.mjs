@@ -61,7 +61,7 @@ export function failures(log, max = 60) {
   const bad = /^\s*--- FAIL|^FAIL\b|^panic:|^\s*not ok |^\s*✖ |##\[error\]|\berror TS\d+|DATA RACE|^\S+\.go:\d+:\d+: /;
   const keep = new Set();
   lines.forEach((l, i) => { if (bad.test(l)) for (let k = i; k < Math.min(i + 6, lines.length); k++) keep.add(k); });
-  const out = [...keep].sort((a, b) => a - b).map((i) => lines[i].slice(0, 300)).filter((l) => l.trim());
+  const out = [...keep].sort((a, b) => a - b).map((i) => lines[i].slice(0, 300)).filter((l) => l.trim() && !/^(ok|\?) +\t|^##\[(end)?group\]/.test(l));
   return out.length ? out.slice(0, max) : lines.filter((l) => l.trim()).slice(-25).map((l) => l.slice(0, 300));
 }
 

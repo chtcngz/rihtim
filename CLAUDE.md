@@ -153,7 +153,8 @@ eklenir. Ayrıntısı [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Sık yapılan işlerin adımları ve tuzakları `.claude/skills/` altındadır: `pull-request` (kontrol, PR, birleştirme), `screenshots`
 (ekranın resmi), `ui-test` (gerçek pencerenin Windows ve macOS testleri), `release` (sürüm çıkarma), `problem-report` (sorun
-raporundan nedeni bulma). `pull-request` ve `screenshots` datacc'de de vardır, ikisi birlikte değişir. Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
+raporundan nedeni bulma), `gemini-design` (ekranı Gemini ile tasarlama). `pull-request`, `screenshots` ve `gemini-design`
+datacc'de de vardır, ikisi birlikte değişir. Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
 dosya aynı PR'da güncellenir. Depo herkese açıktır: kişisel bilgi, bilgisayar adı ya da şirket adı yazılmaz.
 
 ## Commit ve PR
