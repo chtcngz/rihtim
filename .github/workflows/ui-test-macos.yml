@@ -1,0 +1,77 @@
+# Rıhtım on macOS (scripts/ui-test), by hand from the Actions tab. GitHub's Apple silicon machines cannot run Docker,
+# the Intel ones do with colima, slowly. Not real here: Docker Desktop, and Docker on Apple silicon.
+name: ui-test-macos
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "As JSON. released: the published file opens; window: every screen of the real window; anything else: categories of the tests"
+        default: '["released","window","core"]'
+permissions: {contents: read}
+concurrency: {group: "ui-test-macos-${{ github.ref }}-${{ inputs.jobs }}", cancel-in-progress: true}
+jobs:
+  mac:
+    name: ${{ matrix.job }}
+    runs-on: ${{ matrix.job == 'released' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      max-parallel: 4 # more hold up a release's macOS build
+      matrix: {job: "${{ fromJSON(inputs.jobs) }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The published program opens
+        if: matrix.job == 'released'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          # The newest version that has its macOS file: it is added to a release later, at times by hand.
+          V=$(gh api repos/chtcngz/rihtim/releases --jq '[.[] | select(any(.assets[]; .name == "rihtim-macos-arm64.zip"))][0].tag_name'); echo "tried: $V"
+          mkdir -p out r; gh release download "$V" -R chtcngz/rihtim -p rihtim-macos-arm64.zip -O r.zip; ditto -xk r.zip r
+          codesign --verify --strict --verbose=2 r/Rihtim.app; ./r/rihtim version
+          open r/Rihtim.app; sleep 15; pgrep -fl rihtim-desktop; screencapture -x out/released.png; pkill -f rihtim-desktop
+      - uses: actions/setup-go@v5
+        if: matrix.job != 'released'
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v4
+        if: matrix.job != 'released'
+        with: {node-version: 22}
+      - name: Docker (colima)
+        if: matrix.job != 'released'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          mkdir -p "$RUNNER_TEMP/d" ~/.docker/cli-plugins; cd "$RUNNER_TEMP/d"
+          gh release download -R abiosoft/colima -p colima-Darwin-x86_64 -O colima
+          gh release download -R lima-vm/lima -p 'lima-[0-9]*-Darwin-x86_64.tar.gz' -O lima.tgz
+          gh release download -R docker/compose -p docker-compose-darwin-x86_64 -O ~/.docker/cli-plugins/docker-compose
+          gh release download -R docker/buildx -p 'buildx-*.darwin-amd64' -O ~/.docker/cli-plugins/docker-buildx
+          curl -fsSL https://download.docker.com/mac/static/stable/x86_64/docker-29.4.0.tgz | tar xz
+          chmod +x colima ~/.docker/cli-plugins/*; sudo tar xzf lima.tgz -C /usr/local; sudo cp colima docker/docker /usr/local/bin/
+          colima start --vm-type vz --cpu 3 --memory 6 2>&1 | tail -4; docker version -f '{{.Server.Version}}'
+          cd "$GITHUB_WORKSPACE"
+          for i in $(grep -hoE '(image: "?|FROM )[a-z0-9/.-]+:[a-z0-9.-]+' scripts/ui-test/project/docker-compose.yml scripts/ui-test/project/*/Dockerfile | sed -E 's/.*(image: "?|FROM )//' | sort -u); do
+            case $i in */*) m=mirror.gcr.io/$i;; *) m=mirror.gcr.io/library/$i;; esac; (docker pull -q $m && docker tag $m $i) || docker pull -q $i || true; done
+      - name: The programs
+        if: matrix.job != 'released'
+        run: |
+          mkdir -p ~/t out; ln -sfn ~/t/ui/appdata/rihtim ~/Library/Application\ Support/rihtim
+          go run ./tools/relayimage; go run ./tools/engineagent; go run ./tools/dataccimage
+          (cd scripts/ui-test && npm install --no-audit --no-fund && npx playwright-core install chromium)
+          echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; echo "DOCKER_HOST=$(docker context inspect colima -f '{{.Endpoints.docker.Host}}')" >> "$GITHUB_ENV"
+      - name: The window
+        if: matrix.job == 'window'
+        run: |
+          node --input-type=module -e 'import {driver} from "./scripts/ui-test/lib.mjs"; const S=driver({root:process.env.HOME+"/t/ui",name:"rihtim-ui"}); await S.setup(); S.pages();'
+          (cd ~/t/ui/project && COMPOSE_PROFILES=arayuz docker compose -p rihtim-ui up -d --no-build 2>&1 | tail -5) || true
+          node scripts/ui-test/macos-window.mjs ~/t/ui out
+      - name: The tests
+        if: matrix.job != 'window' && matrix.job != 'released'
+        env: {CGO_LDFLAGS: "-framework UniformTypeIdentifiers"}
+        run: |
+          go build -tags dev -o ~/t/rdesk ./cmd/rihtim-desktop; go build -o ~/t/rihtim ./cmd/rihtim
+          node scripts/ui-test/run.mjs --exe ~/t/rdesk --cli ~/t/rihtim --root ~/t/ui --name rihtim-ui --keep --own-engine --category '${{ matrix.job }}'
+      - name: The result
+        if: always()
+        run: cp ~/t/ui/out/report.html ~/t/ui/out/app.log ~/t/ui/out/shots/FAIL-*.png out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "ui-test-macos-${{ matrix.job }}", path: out, retention-days: 14}

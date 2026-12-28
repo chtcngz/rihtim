@@ -1,6 +1,6 @@
 ---
 name: ui-test
-description: Write, choose and run the tests of Rıhtım's real window (scripts/ui-test), datacc inside it included. Use when a screen of Rıhtım or datacc changed or gets a new feature, when asked to try something in the real app or on Windows, or when a screen test fails.
+description: Write, choose and run the tests of Rıhtım's real window (scripts/ui-test), datacc inside it included. Use when a screen of Rıhtım or datacc changed or gets a new feature, when asked to try something in the real app, on Windows or on a Mac ("Windows'ta dene", "macOS'ta dene"), before a release, or when a screen test fails. Only to see how a screen looks, use the skill screenshots.
 ---
 
 # Screen tests
@@ -83,6 +83,31 @@ gh api repos/chtcngz/rihtim/actions/workflows/ui-test.yml/dispatches -f ref=<bra
 ```
 
 Runs with other `parts` do not cancel each other.
+
+**While a run goes on, end the turn**: set one timed check for when it should be over (core about 15 minutes, everything an hour), and
+read only the `grep` above. Looking again and again, or waiting for hours in a long conversation, costs more than the run is worth.
+Choose the categories with `--list` first, and send all you want to try in one run.
+
+## 5. Run it on a Mac
+
+Same way, workflow `ui-test-macos.yml` (from `main`, or with `ref` a branch that has it). `jobs` is JSON, each its own machine:
+
+```bash
+gh api repos/chtcngz/rihtim/actions/workflows/ui-test-macos.yml/dispatches -f ref=<branch> \
+  -f 'inputs[jobs]=["released","window","core"]'
+```
+
+| Job | What |
+| --- | --- |
+| `released` | The published Apple silicon file opens (no Docker there) |
+| `window` | Every screen of the real window (WKWebView), and datacc's panels |
+| categories, `"docker,tools"` | The tests, with the page in Chromium, on an Intel Mac with colima |
+
+- All categories: `["services,editor,workspace,ready","docker,tools,settings,starts","datacc,postgres,redis,kafka-nats,http,cli","layout,spring,frontend,performance"]`.
+- Three to ten times slower than Linux. GitHub cancels a job that finds no machine in 15 minutes: "Re-run failed jobs" once.
+- Not while a release is being built: it waits for the same machines. A release does not wait for a trial on a Mac.
+- Never tried there: Docker Desktop on a Mac, Docker on Apple silicon. Say so.
+- A file filter with two dots (`*.tar.gz`) crashes the app on macOS: dialogs go through `openFileDialog` and `saveFileDialog`.
 
 ## On somebody's own computer
 

@@ -19,6 +19,7 @@ More options: `--cli rihtim.exe` (the `cli` tests), `--datacc-dir <folder>` with
 datacc-desktop.exe (the `standalone` tests), `--root`, `--name`, `--port`, `--keep`.
 
 On GitHub: Actions > ui-test > Run workflow (`.github/workflows/ui-test.yml`), for any version and any categories.
+On a Mac: `ui-test-macos` there; `macos-window.mjs` walks the screens of the real window.
 
 - Categories: core (always), services, workspace, spring, frontend, ready, starts, cleanup, docker, tools, settings, layout, datacc, postgres, redis,
   kafka-nats, http, standalone, cli.
