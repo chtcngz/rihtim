@@ -352,6 +352,18 @@ func (computer) WSL(ctx context.Context, stdin io.Reader, args ...string) (strin
 	return runWSL(ctx, stdin, args...)
 }
 
+func (computer) Read(ctx context.Context, out io.Writer, args ...string) error {
+	cmd := run.Command(ctx, "wsl.exe", args...)
+	cmd.Env = append(os.Environ(), "WSL_UTF8=1")
+	said := &lastWords{}
+	cmd.Stdout, cmd.Stderr = out, said
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Run(); err != nil {
+		return run.Error("wsl", args, err, said.String())
+	}
+	return nil
+}
+
 // Elevated has Windows ask the person, and waits for wsl.exe to end.
 func (computer) Elevated(ctx context.Context, args ...string) error {
 	system, err := windows.GetSystemDirectory()

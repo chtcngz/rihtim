@@ -16,6 +16,13 @@ import (
 	"github.com/chtcngz/rihtim/internal/ownengine/outside"
 )
 
+// Engines has the versions of Docker that came by an update, each in a folder of its own; EngineLink
+// leads to the one to run. Without it the first one is run, in /usr/local/bin.
+const (
+	Engines    = "/usr/local/lib/rihtim"
+	EngineLink = Engines + "/docker"
+)
+
 // Server is the agent's side of the channel.
 type Server struct {
 	Engine *Supervisor

@@ -44,7 +44,7 @@ function dockerNotesHTML() {
     "desktop-too": __("Docker Desktop runs as well, but Rıhtım is connected to another engine: <b>{0}</b>. The containers here, and Stop, are that one's.", esc(os)),
     "cli-elsewhere": __("The <span class=\"mono\">docker</span> command speaks to another engine than Rıhtım: what you start in a terminal is not listed here. <span class=\"mono\">docker context ls</span> shows which one it uses."),
   };
-  return (dk.notes || []).filter((n) => text[n.kind]).map((n) => `<div class="note warn small" data-dk-note="${esc(n.kind)}" style="margin-bottom:10px">${text[n.kind]}</div>`).join("");
+  return (typeof oeNewHTML === "function" ? oeNewHTML() : "") + (dk.notes || []).filter((n) => text[n.kind]).map((n) => `<div class="note warn small" data-dk-note="${esc(n.kind)}" style="margin-bottom:10px">${text[n.kind]}</div>`).join("");
 }
 
 async function dsLoad() {

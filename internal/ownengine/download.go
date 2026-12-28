@@ -24,8 +24,9 @@ type File struct {
 	Sum  string // sha256
 }
 
-// What the engine is made of. A newer Docker comes with a newer Rıhtım.
-const DockerVersion = "29.10.2"
+// What the engine is made of. A newer Docker comes with a newer Rıhtım, and to an engine that is set up
+// already by an update (update.go). A newer Compose or Buildx: add the sum of the one here to earlier.
+var DockerVersion = "29.10.2"
 
 var (
 	rootFile = File{"alpine-minirootfs-3.25.1-x86_64.tar.gz", "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz",
@@ -46,14 +47,19 @@ func (f File) whole(path string) bool {
 	if st, err := os.Stat(path); err != nil || st.Size() != f.Size {
 		return false
 	}
+	sum, err := sumOf(path)
+	return err == nil && sum == f.Sum
+}
+
+func sumOf(path string) (string, error) {
 	in, err := os.Open(path)
 	if err != nil {
-		return false
+		return "", err
 	}
 	defer in.Close()
 	h := sha256.New()
 	_, err = io.Copy(h, in)
-	return err == nil && hex.EncodeToString(h.Sum(nil)) == f.Sum
+	return hex.EncodeToString(h.Sum(nil)), err
 }
 
 type counter struct {
