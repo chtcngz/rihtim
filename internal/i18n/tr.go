@@ -332,6 +332,13 @@ var tr = map[string]string{
 	"A web UI for Kafka. Topics, messages, consumer groups and schemas.":                     "Kafka için bir web arayüzü. Topic'ler, mesajlar, tüketici grupları ve şemalar.",
 	"Redis's own web UI. Browse and edit keys, run commands, watch memory and slow queries.": "Redis'in kendi web arayüzü. Anahtarlara göz atın ve düzenleyin, komut çalıştırın, belleği ve yavaş sorguları izleyin.",
 
+	// A stop while Docker does not answer. livetask.js knows the first two by their first words.
+	"Docker does not answer, so the stop waits for it. It ends by itself if there is no answer for %s.": "Docker yanıt vermiyor, durdurma onu bekliyor. %s boyunca yanıt gelmezse kendiliğinden biter.",
+	"Docker does not answer, so the stop waits for it. Containers it says nothing about: %s.":           "Docker yanıt vermiyor, durdurma onu bekliyor. Bilgi vermediği konteynerler: %s.",
+	"Docker answers again; the stop goes on.":                                                           "Docker yeniden yanıt veriyor, durdurma sürüyor.",
+	"Docker does not answer: waited %s and ended the stop. Some services may still run.":                "Docker yanıt vermiyor: %s beklendi ve durdurma bitirildi. Bazı servisler hâlâ çalışıyor olabilir.",
+	"Restart Docker, then stop the stack again.":                                                        "Docker'ı yeniden başlatın, sonra yığını yeniden durdurun.",
+
 	// A start that waits for a container.
 	"Waited %s and stopped: %s": "%s beklendi ve başlatma durduruldu: %s",
 	"What depends on it was not started; what runs goes on running. Look at its log, then press Start all again, or stop the stack.": "Ona bağlı servisler başlatılmadı, çalışanlar çalışmaya devam ediyor. Loguna bakın, sonra Tümünü başlat'a yeniden basın ya da yığını durdurun.",
