@@ -373,6 +373,8 @@ func naps(t *testing.T, ok func(want, stdin string, args ...string) string, down
 		}
 		if time.Since(began) > 3*time.Minute {
 			t.Errorf("it is not closed: %+v", Now(ctx))
+			out, _ := cli(t, "", "ps")
+			t.Log(out)
 			return
 		}
 		time.Sleep(time.Second)

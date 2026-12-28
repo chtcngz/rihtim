@@ -106,9 +106,9 @@ func (h *Helper) use(r *http.Request) (done func(), err error) {
 }
 
 // stay is a use of the engine that comes by another way than Docker's address.
-func (h *Helper) stay() {
+func (h *Helper) stay(what string) {
 	h.mu.Lock()
-	h.used = time.Now()
+	h.used, h.status.LastUse = time.Now(), what
 	h.mu.Unlock()
 }
 
@@ -139,7 +139,7 @@ func (h *Helper) nap(ctx context.Context) bool {
 	}
 	for _, c := range list {
 		if c.Labels["rihtim.helper"] != "log-size" { // Rıhtım's own look at the logs, for a moment (internal/docker)
-			h.stay() // the time counts from the end of the last one
+			h.stay("a container runs") // the time counts from the end of the last one
 			return false
 		}
 	}

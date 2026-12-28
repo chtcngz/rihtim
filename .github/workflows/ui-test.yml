@@ -175,6 +175,8 @@ jobs:
         env: {RIHTIM_TEST_OWN_ENGINE: "1", RIHTIM_TEST_IDLE: "30s"}
         run: |
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
+          # The app of the tests before is still open: it would start its services again whenever this engine comes back.
+          powershell -NoProfile -Command "Stop-Process -Name ui-test -Force -ErrorAction SilentlyContinue" || true
           cd src && go test -count=1 -v -timeout 30m -run TestE2EOwnEngine ./internal/ownengine
       - name: The result
         if: always()

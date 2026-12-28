@@ -544,7 +544,7 @@ func (h *Helper) Control(quit func()) http.Handler {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	// Something is being done with it, a new version put in say: it is not closed meanwhile.
-	mux.HandleFunc("POST /stay", func(http.ResponseWriter, *http.Request) { h.stay() })
+	mux.HandleFunc("POST /stay", func(http.ResponseWriter, *http.Request) { h.stay("it is being changed") })
 	mux.HandleFunc("POST /nap", func(w http.ResponseWriter, r *http.Request) {
 		if err := h.chooseNap(r.FormValue("after")); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)

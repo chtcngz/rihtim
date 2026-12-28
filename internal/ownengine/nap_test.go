@@ -83,6 +83,9 @@ func TestNoNapWhileInUse(t *testing.T) {
 		h := napper(t, d, 20*time.Millisecond)
 		eventually(t, "it runs", h.is(agent.Running))
 		awake(t, h)
+		if st := h.Status(); st.LastUse != "a container runs" {
+			t.Errorf("what keeps it open: %+v", st)
+		}
 		d.mu.Lock()
 		d.list = "[]"
 		d.mu.Unlock()
