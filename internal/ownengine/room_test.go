@@ -5,6 +5,8 @@ package ownengine
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -28,7 +30,7 @@ func (d *drive) Room() (int64, int64, error) {
 	return d.free, 5 << 30, nil
 }
 func (d *drive) set(free int64, ro bool) { d.mu.Lock(); defer d.mu.Unlock(); d.free, d.ro = free, ro }
-func (d *drive) Leave(free, _ int64) error {
+func (d *drive) Leave(free, _ int64, _ bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.left = append(d.left, free)
@@ -65,6 +67,22 @@ func TestHelperTellsOfTheRoom(t *testing.T) {
 	if got := kinds(h); got != "started full:disk" {
 		t.Error(got)
 	}
+}
+
+// Docker that could not even start for want of room is started once there is some.
+func TestHelperStartsOnceThereIsRoom(t *testing.T) {
+	d, disk := newDistro(t, `[ -e room ] || { echo it has no words for it; exit 1; }; `+good), &drive{free: 100}
+	d.srv.Disk = disk
+	h := helperWith(t, d, func(h *Helper) { h.Room, h.RoomEvery = disk.Room, time.Millisecond })
+	eventually(t, "it is said why", func() bool {
+		st := h.Status()
+		return st.State == agent.Failed && st.Problem != nil && st.Problem.Code == DiskFull
+	})
+	if err := os.WriteFile(filepath.Join(d.dir, "room"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disk.set(50<<30, false)
+	eventually(t, "it runs", h.is(agent.Running))
 }
 
 // A disk that became read-only: said while Windows' is full, and put right once there is room.

@@ -37,7 +37,11 @@ func (h *Helper) watchRoom(ctx context.Context) {
 		} else {
 			if full := h.Status().Full; !full && f < fullBelow || full && f > roomyAbove {
 				h.update(func(st *Status) { st.Full = !full })
-				if !full {
+				if full { // it may have ended for it
+					if st := h.Status(); st.State == agent.Failed && st.Problem != nil && st.Problem.Code == DiskFull && h.isWanted() {
+						_ = h.ask(ctx, http.MethodPost, "/start", nil)
+					}
+				} else {
 					h.Events.Add("full", &Problem{Code: DiskFull, Text: fmt.Sprintf("%.1f GB is free on the disk", float64(f)/(1<<30))})
 				}
 			}

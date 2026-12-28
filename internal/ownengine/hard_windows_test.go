@@ -3,6 +3,7 @@ package ownengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -317,6 +318,10 @@ func TestHardDisk(t *testing.T) {
 	}
 	h.eventually("it is said", 20*time.Second, func() bool { st := Now(t.Context()); return st.Full && st.State == "running" })
 	h.note("%s", h.ok("run", "--rm", hardAlpine, "df", "-h", "/"))
+	// The engine is stopped and started on a full disk: how else would it be cleaned up.
+	if err := errors.Join(Stop(t.Context()), Start(t.Context(), "t1")); err != nil {
+		t.Error(err)
+	}
 	// Cleaning up in Docker is enough, though Windows has as little as before.
 	h.ok("volume", "rm", "-f", "hard-more")
 	h.eventually("there is room after a clean-up", 30*time.Second, func() bool {
@@ -362,7 +367,12 @@ func TestHardCut(t *testing.T) {
 			time.Sleep(4 * time.Second)
 			return true
 		}, "28.5.2"},
-		{"when it was turned over to one that works", updateTo{last, file}, func() bool { return !h.change().Switched.IsZero() }, last},
+		{"between the note and the deed", updateTo{last, file}, func() bool { return !h.change().Switched.IsZero() }, ""},
+		{"when the new one had just started", updateTo{last, file}, func() bool {
+			at := h.change().Switched
+			e := h.events().Last(1)
+			return !at.IsZero() && len(e) == 1 && e[0].Kind == "started" && e[0].At.After(at)
+		}, last},
 	} {
 		what, _ := json.Marshal(c.to)
 		child := exec.Command(os.Args[0], updateFlag, string(what))
@@ -395,7 +405,13 @@ func TestHardCut(t *testing.T) {
 		DockerVersion, engineFile = c.to.Version, c.to.File
 		err := h.Resume(t.Context())
 		h.note("Rıhtım is opened: %v", err)
+		if c.runs == "" { // either is right, if it is what is said
+			c.runs = VersionsHere().Now
+		}
 		h.as(c.runs)
+		if c.runs == last {
+			break
+		}
 	}
 }
 

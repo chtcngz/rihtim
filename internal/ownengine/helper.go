@@ -346,6 +346,9 @@ func (h *Helper) take(st agent.Status) {
 			rows = st.Crashes[n-1].Lines
 		}
 		p = diagnose(st.Reason, rows)
+		if p.Code == Crashed && h.Status().Full {
+			p.Code = DiskFull
+		}
 	}
 	now := h.Status()
 	h.mu.Lock()

@@ -31,7 +31,11 @@ type Server struct {
 	Logs   []string
 	Disk   Disk
 
-	mu   sync.Mutex
+	mu sync.Mutex
+	// What was said last of the room on Windows.
+	free, file int64
+	told, runs bool
+
 	sess channel.Session
 	net  Network
 
@@ -59,14 +63,20 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		st := s.Engine.Status()
-		st.ReadOnly = s.Disk != nil && s.Disk.ReadOnly()
+		if s.Disk != nil {
+			st.ReadOnly = s.Disk.ReadOnly()
+			_ = s.leaveRoom(false)
+		}
 		tell(w, st)
 	})
 	mux.HandleFunc("POST /room", func(w http.ResponseWriter, r *http.Request) {
 		free, err := strconv.ParseInt(r.FormValue("free"), 10, 64)
 		file, err2 := strconv.ParseInt(r.FormValue("file"), 10, 64)
 		if err = errors.Join(err, err2); err == nil && s.Disk != nil {
-			err = s.Disk.Leave(free, file)
+			s.mu.Lock()
+			s.free, s.file, s.told = free, file, true
+			s.mu.Unlock()
+			err = s.leaveRoom(true)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -90,6 +100,19 @@ func (s *Server) Handler() http.Handler {
 		tell(w, s.check(r.Context(), r.FormValue("host"), r.FormValue("address"), r.FormValue("only") == "direct"))
 	})
 	return mux
+}
+
+// leaveRoom goes by what is known of the room on Windows: when that is new, and when the engine began to
+// run or ended since.
+func (s *Server) leaveRoom(isNew bool) error {
+	runs := s.Engine.Status().State == Running
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.told || !isNew && runs == s.runs {
+		return nil
+	}
+	s.runs = runs
+	return s.Disk.Leave(s.free, s.file, runs)
 }
 
 // logs are the ends of the engine's and the agent's logs, by their names.

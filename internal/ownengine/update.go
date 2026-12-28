@@ -288,6 +288,13 @@ func (i *Installer) turn(ctx context.Context, version string) error {
 	return err
 }
 
+// turned tells whether the link leads to version.
+func (i *Installer) turned(ctx context.Context, version string) (bool, error) {
+	d, link := engineDir(version), agent.EngineLink
+	out, err := i.inside(ctx, nil, "if [ -x "+d+"/dockerd ]; then [ \"$(readlink "+link+")\" = "+d+" ]; else [ ! -e "+link+" ]; fi && echo yes || echo no")
+	return strings.TrimSpace(out) == "yes", err
+}
+
 // change stops the engine, turns it over to another version whose files are there, and tries it.
 func (i *Installer) change(ctx context.Context, from, to string, copy bool) error {
 	out, err := i.Docker(ctx, nil, "ps", "-q", "--no-trunc")
@@ -409,6 +416,15 @@ func (i *Installer) back(ctx context.Context, c *Change, why error) error {
 		if err := i.stop(ctx); err != nil { // it may not have come up at all
 			i.say("%v", err)
 		}
+		if c.Copied { // before the link is turned: Resume goes by it
+			if _, err := os.Stat(i.kept()); err != nil {
+				return err
+			}
+			c.Restoring = true
+			if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
+				return err
+			}
+		}
 		if err := i.turn(ctx, c.From); err != nil {
 			return err
 		}
@@ -454,6 +470,16 @@ func (i *Installer) Resume(ctx context.Context) error {
 	}
 	ctx = context.WithoutCancel(ctx)
 	_ = os.Remove(i.part())
+	// The computer may have gone off between the note and the deed: then the one before ran on.
+	if !c.Switched.IsZero() && !c.Restoring {
+		turned, err := i.turned(ctx, c.To)
+		if err != nil {
+			return err
+		}
+		if !turned {
+			c.Switched = time.Time{}
+		}
+	}
 	if c.Switched.IsZero() {
 		i.say("the update to Docker %s was cut short before anything was changed", c.To)
 		err := errors.Join(i.start(ctx), i.again(ctx, c.Containers))
@@ -584,6 +610,9 @@ func (i *Installer) keep(ctx context.Context, s *Step) error {
 	defer os.Remove(i.part())
 	w := &counted{w: out, tell: func(n int64) { s.Done = min(n, s.Total); i.show() }}
 	err = i.Computer.Read(ctx, w, "-d", Distro, "-u", "root", "-e", "sh", "-c", pack(dockerData))
+	if w.err != nil { // else it is only said that tar could not go on
+		err = w.err
+	}
 	if err == nil {
 		err = out.Sync()
 	}
@@ -599,6 +628,7 @@ type counted struct {
 	n    int64
 	last time.Time
 	tell func(int64)
+	err  error
 }
 
 func (c *counted) Write(p []byte) (int, error) {
@@ -606,6 +636,9 @@ func (c *counted) Write(p []byte) (int, error) {
 	if c.n += int64(n); time.Since(c.last) > 200*time.Millisecond {
 		c.last = time.Now()
 		c.tell(c.n)
+	}
+	if err != nil {
+		c.err = err
 	}
 	return n, err
 }
@@ -618,10 +651,6 @@ func (i *Installer) restore(ctx context.Context, c *Change) error {
 		return err
 	}
 	defer in.Close()
-	c.Restoring = true
-	if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
-		return err
-	}
 	i.say("%s", i.kept())
 	if _, err := i.inside(ctx, in, unpack(dockerData)); err != nil {
 		return err

@@ -100,6 +100,11 @@ func (e *engineFake) sh(in io.Reader, script string) (string, error) {
 		if e.config != nil {
 			return e.config.Error(), errors.New("exit status 1")
 		}
+	case strings.Contains(script, "readlink"):
+		if e.link == v || e.link == "" && !e.folders[v] {
+			return "yes\n", nil
+		}
+		return "no\n", nil
 	case strings.Contains(script, "ln -sfn"):
 		if e.link = ""; e.folders[v] {
 			e.link = v
@@ -414,6 +419,20 @@ func TestResume(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.as(t, e, "29.10.2")
+	})
+	t.Run("noted, and not turned over yet", func(t *testing.T) {
+		b, e := begin(t)
+		noGone(b)
+		change(b, time.Now().Add(-time.Minute))
+		os.WriteFile(b.kept(), []byte("the containers"), 0o600)
+		e.start() // the one before, when the computer came on
+		if err := b.Resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		b.as(t, e, "28.5.2")
+		if _, err := os.Stat(b.kept()); err == nil {
+			t.Error("the copy was left")
+		}
 	})
 	t.Run("while the copy was put back", func(t *testing.T) {
 		b, e := newUpdate(t, "28.5.2", "29.10.2")

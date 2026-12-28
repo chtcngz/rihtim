@@ -38,7 +38,7 @@ func ownDisk(path string) Disk {
 	return d
 }
 
-func (d *ext4) Leave(free, file int64) error {
+func (d *ext4) Leave(free, file int64, runs bool) error {
 	if d.reserved == "" {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (d *ext4) Leave(free, file int64) error {
 	}
 	size := int64(st.Bsize)
 	left := int64(st.Bfree)
-	keep := left - room(free, file, (int64(st.Blocks)-left)*size)/size
+	keep := left - room(free, file, (int64(st.Blocks)-left)*size, runs)/size
 	return os.WriteFile(d.reserved, []byte(strconv.FormatInt(max(keep, d.usual), 10)), 0o644)
 }
 
