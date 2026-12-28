@@ -34,7 +34,7 @@ func TestRoom(t *testing.T) {
 func TestDiskLeavesRoom(t *testing.T) {
 	dir := t.TempDir()
 	img, at := filepath.Join(dir, "img"), filepath.Join(dir, "at")
-	for _, c := range [][]string{{"truncate", "-s", "4G", img}, {"mkfs.ext4", "-q", img}, {"mkdir", at}, {"mount", "-o", "loop", img, at}} {
+	for _, c := range [][]string{{"truncate", "-s", "4G", img}, {"mkfs.ext4", "-q", img}, {"mkdir", at}, {"mount", "-o", "loop,errors=remount-ro", img, at}} {
 		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err != nil {
 			t.Skipf("no file system of its own here: %v %s", err, out)
 		}
@@ -67,11 +67,12 @@ func TestDiskLeavesRoom(t *testing.T) {
 	if err := errors.Join(d.Leave(KeepFree+1000<<20, 0, true), write("much", 300)); err != nil {
 		t.Error("once there is room:", err)
 	}
-	if out, err := exec.Command("mount", "-o", "remount,ro", at).CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
+	// An error of the disk below has the kernel take it away; since Linux 6.15 its flags do not tell.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(d.(*ext4).reserved), "trigger_fs_error"), []byte("made to fail"), 0o200); err != nil {
+		t.Fatal(err)
 	}
 	if !d.ReadOnly() {
-		t.Error("it is not known to be read-only")
+		t.Error("it is not known to be taken away")
 	}
 }
 

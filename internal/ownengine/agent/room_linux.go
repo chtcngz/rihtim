@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,8 +53,11 @@ func (d *ext4) Leave(free, file int64, runs bool) error {
 	return os.WriteFile(d.reserved, []byte(strconv.FormatInt(max(keep, d.usual), 10)), 0o644)
 }
 
+// ReadOnly tries it: since Linux 6.15 a disk that was taken away after an error has no flag that says so.
 func (d *ext4) ReadOnly() bool {
-	const flag = 1 // ST_RDONLY
-	var st syscall.Statfs_t
-	return syscall.Statfs(d.path, &st) == nil && st.Flags&flag != 0
+	f, err := os.OpenFile(filepath.Join(d.path, ".rihtim-writable"), os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		f.Close()
+	}
+	return errors.Is(err, syscall.EROFS)
 }
