@@ -14,6 +14,7 @@ import (
 // An app whose port is not published, on 127.0.0.1 of its container alone.
 const fakeApp = `handle() {
   read -r method path rest
+  while read -r line && [ ${#line} -gt 1 ]; do :; done # what is left unread resets the connection, and the answer with it
   body='{"loggers":{"ROOT":{"configuredLevel":"INFO","effectiveLevel":"INFO"}}}'
   case "$path" in */loggers/ROOT) body='{"configuredLevel":"INFO","effectiveLevel":"INFO"}';; esac
   printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s' "${#body}" "$body"

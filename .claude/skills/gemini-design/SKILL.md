@@ -10,7 +10,7 @@ Gemini criticizes and proposes; you decide, build and check. Limits, to save tok
 
 ## 1. Take the screens
 
-Run the app with sample data, enough to fill the screen (10 or more rows). Everything on it goes to Google: never real data,
+Run the app with sample data, enough to fill the screen (10 or more rows): skill `screenshots`, whose `open()` gives the page for `grab`. Everything on it goes to Google: never real data,
 names or addresses. Keep a "before" picture of each screen at `deviceScaleFactor: 2`, same data and window size as the later "after".
 
 Gemini's page fetches nothing from outside. [draw.cjs](draw.cjs) turns a screen open in Playwright into a short script that draws

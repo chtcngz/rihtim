@@ -144,10 +144,17 @@ test("JSON lines are records of their own", () => {
 });
 ```
 
+## Metinler
+
+Arayüzdeki her metin Türkçe ve İngilizcedir: `__("English {0}", x)` yazılır, Türkçesi `frontend/i18n-tr.js`'e (Go'da `internal/i18n`)
+eklenir. Ayrıntısı [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Skill'ler
 
-Sık yapılan işlerin adımları ve tuzakları `.claude/skills/` altındadır: `ui-test` (gerçek pencerenin ekran testleri), `release`
-(sürüm çıkarma), `problem-report` (sorun raporundan nedeni bulma), `gemini-design` (ekranı Gemini ile tasarlama). Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
+Sık yapılan işlerin adımları ve tuzakları `.claude/skills/` altındadır: `pull-request` (kontrol, PR, birleştirme), `screenshots`
+(ekranın resmi), `ui-test` (gerçek pencerenin Windows ve macOS testleri), `release` (sürüm çıkarma), `problem-report` (sorun
+raporundan nedeni bulma), `gemini-design` (ekranı Gemini ile tasarlama). `pull-request`, `screenshots` ve `gemini-design`
+datacc'de de vardır, ikisi birlikte değişir. Bir adım değişince ya da yeni bir tuzak çıkınca ilgili
 dosya aynı PR'da güncellenir. Depo herkese açıktır: kişisel bilgi, bilgisayar adı ya da şirket adı yazılmaz.
 
 ## Commit ve PR
