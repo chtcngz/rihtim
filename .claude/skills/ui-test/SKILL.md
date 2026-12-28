@@ -107,6 +107,9 @@ gh api repos/chtcngz/rihtim/actions/workflows/ui-test-macos.yml/dispatches -f re
 - Three to ten times slower than Linux. GitHub cancels a job that finds no machine in 15 minutes: "Re-run failed jobs" once.
 - Not while a release is being built: it waits for the same machines. A release does not wait for a trial on a Mac.
 - Never tried there: Docker Desktop on a Mac, Docker on Apple silicon. Say so.
+- Tried so far: `released` passed (v0.53.0); `window` passed but for a service of a turned-off profile, `core` but for datacc's
+  opening. Both are fixed, not yet seen passing on a Mac (no machine came). Take this line out once they pass.
+- The page leaves a service whose profile is off by itself: turn the profile on first.
 - A file filter with two dots (`*.tar.gz`) crashes the app on macOS: dialogs go through `openFileDialog` and `saveFileDialog`.
 
 ## On somebody's own computer
