@@ -83,14 +83,14 @@ const oeChanges = () => !!(OE.setup && OE.setup.kind);
 const oeBusy = () => !!(OE.data && OE.data.busy) || !!OE.asked;
 
 /** Whether the Docker screen tells of Docker's absence itself. */
-const oeTells = () => !!OE.data && (OE.data.offer || OE.data.installed || oeBusy()) && !dsIsRemote();
+const oeTells = () => !!OE.data && (OE.data.offer || OE.data.installed || OE.data.mac || oeBusy()) && !dsIsRemote();
 
 /** What the banner says of a Docker that does not answer: a sentence and the way to that screen, which says the rest. */
 function oeBannerHTML() {
   if (!OE.data) { oeWant(); return null; }
   if (!oeTells()) return null;
   if (state.view === "docker") return "";
-  const text = oeBusy() ? (oeChanges() ? __("Docker is being updated") : __("Docker is being set up")) : OE.data.installed ? __("Docker does not run") : __("There is no Docker on this computer");
+  const text = oeBusy() ? (oeChanges() ? __("Docker is being updated") : __("Docker is being set up")) : OE.data.installed ? __("Docker does not run") : OE.data.mac ? __("No Docker runs on this Mac") : __("There is no Docker on this computer");
   return `${text} <button class="link" data-view="docker">${__("Docker screen")}</button>`;
 }
 
@@ -133,7 +133,25 @@ function oeHTML(error) {
   if (oeBusy() || (OE.setup && OE.setup.problem && !oeChanges())) return oeSetupHTML(d);
   if (d.versions && d.versions.unfinished) return `<div class="card oe" data-oe="unfinished"><h2>${__("Docker's update was cut short")}</h2><p>${__("Rıhtım finishes it, or goes back to the version before.")}</p>${oeChanges() && OE.setup.problem ? `<pre class="selectable">${esc(OE.setup.problem.text)}</pre>` : ""}<div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
   if (d.installed) return oeDownHTML(d);
+  if (d.mac) return oeMacHTML(d, error);
   return d.offer ? oeOfferHTML(d) : "";
+}
+
+// A Mac brings its own Docker: which there are, and where to get one. Rıhtım installs nothing there.
+const OE_MAC = [
+  ["Docker Desktop", "https://docs.docker.com/desktop/setup/install/mac-install/", __("Docker's own app, the usual choice")],
+  ["OrbStack", "https://orbstack.dev/download", __("A lighter app with the same docker command")],
+  ["Colima", "https://github.com/abiosoft/colima", __("Free software, set up and started in the terminal")],
+];
+
+function oeMacHTML(d, error) {
+  const there = d.mac === "stopped";
+  return `<div class="card oe" data-oe="mac"><h2>${there ? __("Docker Desktop is not running") : __("No Docker runs on this Mac")}</h2>
+    <p>${there ? __("Start it, and Rıhtım goes on by itself.") : __("Rıhtım needs one to run containers. Install one of these and open it once; Rıhtım finds it by itself:")}</p>
+    ${there ? `<div class="row"><button class="btn primary" data-oe-start ${ds.task ? "disabled" : ""}>${IC.play}${ds.task ? esc(__(ds.task)) + "…" : __("Start")}</button></div>`
+    : `<ul class="oe-facts">${OE_MAC.map(([name, url, what]) => `<li><button class="link" data-open="${url}">${name}</button> · ${what}</li>`).join("")}</ul>
+    <p class="small dim">${__("If you have one already, start it.")}</p>`}
+    <details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc(error)}</pre></details></div>`;
 }
 
 function oeOfferHTML(d) {

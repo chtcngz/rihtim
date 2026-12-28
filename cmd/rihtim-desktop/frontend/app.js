@@ -368,7 +368,7 @@ function renderSidebar() {
   const svcKbd = $("#service-jump-kbd");
   if (svcKbd) {
     const sk = kmShort("nav.services");
-    svcKbd.textContent = sk || "Ctrl+K";
+    svcKbd.textContent = sk || i18nKeys("Ctrl+K");
     svcKbd.title = `${__("Jump to a service")}${sk ? ` (${sk})` : ""}`;
   }
   renderWorkspaceSwitcher();

@@ -322,12 +322,12 @@ function htSyncSidebar() {
   const kbd = document.getElementById("hostterm-kbd");
   const dot = document.getElementById("hostterm-dot");
   if (!btn) return;
-  const sk = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
+  const sk = typeof kmShort === "function" ? kmShort("view.terminal") : i18nKeys("Ctrl+T");
   const running = HT.sessions.filter((s) => s.status === "open" || s.status === "connecting").length;
   const active = typeof state === "object" && state.view === "terminal";
   btn.classList.toggle("selected", active);
   btn.title = `${__("Workspace terminal")}${sk ? ` (${sk})` : ""}${running ? ` ${__("· {0} active", running)}` : ""}`;
-  if (kbd) kbd.textContent = sk || "Ctrl+T";
+  if (kbd) kbd.textContent = sk || i18nKeys("Ctrl+T");
   if (dot) {
     dot.classList.toggle("hidden", running === 0);
     dot.title = running === 1 ? __("{0} active terminal session", 1) : __("{0} active terminal sessions", running);

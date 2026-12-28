@@ -9,6 +9,7 @@ Writes, next to this script, the SVG sources and every file the platforms take:
   ../winres/icon.png                       256 px: the window's icon on Linux
   ../winres/icon-tray.png                  256 px of the tray's one: its icons, 16 to 64 px
   ../winres/icon.ico                       Windows: the executable's icon (winres.json)
+  ../../../installer/windows/images/*.bmp  the Windows setup's pictures, one for each scale of the screen
 
 The tray's anchor is #6aa6ff and nothing else in it is blue: the tray paints it in the stack's state
 (internal/tray), so that blue is never seen.
@@ -128,6 +129,28 @@ def png8(data):
     return buf.getvalue()
 
 
+def setup_images(folder):
+    # Without transparency, which only newer Inno Setups draw: the logo stands on the wizard's white.
+    os.makedirs(folder, exist_ok=True)
+
+    def logo(px):
+        return Image.open(io.BytesIO(render("icon", px))).convert("RGBA")
+
+    for n in (58, 77, 97, 124, 159):
+        img = Image.new("RGB", (n, n), "#ffffff")
+        img.paste(logo(n), (0, 0), logo(n))
+        img.save(os.path.join(folder, f"logo-{n:03}.bmp"))
+    top, bottom = ((0x1F, 0x23, 0x2D), (0x11, 0x14, 0x1A))  # SQUARE
+    for w, h in ((164, 314), (240, 459), (336, 643), (430, 824)):
+        img = Image.new("RGB", (1, h))
+        for y in range(h):
+            img.putpixel((0, y), tuple(round(a + (b - a) * y / (h - 1)) for a, b in zip(top, bottom)))
+        img = img.resize((w, h))
+        n = round(w * 0.6)
+        img.paste(logo(n), ((w - n) // 2, round(h * 0.38 - n / 2)), logo(n))
+        img.save(os.path.join(folder, f"side-{w}.bmp"))
+
+
 def main():
     for name, kind in KINDS.items():
         with open(os.path.join(HERE, name + ".svg"), "w") as f:
@@ -139,6 +162,7 @@ def main():
     save(png8(render("icon-tray", 256)), os.path.join(WINRES, "icon-tray.png"))
     ico(os.path.join(WINRES, "icon.ico"))
     icns(os.path.join(HERE, "icon.icns"))
+    setup_images(os.path.join(HERE, "..", "..", "..", "installer", "windows", "images"))
 
 
 if __name__ == "__main__":

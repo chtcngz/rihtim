@@ -37,6 +37,9 @@ type OwnEngine struct {
 	Installed bool `json:"installed"`
 	// This computer has no Docker that Rıhtım knows of: setting one up is offered.
 	Offer bool `json:"offer"`
+	// A Mac whose Docker does not answer: "stopped" with Docker Desktop on it, "none" without. The window
+	// tells what to start or install; Rıhtım sets nothing up there.
+	Mac string `json:"mac,omitempty"`
 	// A setup was begun before, and not finished.
 	Begun bool `json:"begun"`
 	// The setup that runs, or the last one of this window.
@@ -60,8 +63,9 @@ type ownSetup struct {
 
 // What is asked of the computer; replaced in tests.
 var ownSystem = struct {
-	windows                   bool
+	windows, mac              bool
 	installed, begun, desktop func() bool
+	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
 	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
 	versions                  func() ownengine.Versions
@@ -73,7 +77,7 @@ var ownSystem = struct {
 	way                       func(context.Context, string) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
-	goruntime.GOOS == "windows", ownengine.Installed, ownengine.Begun, desktop.Installed, ownengine.Now, installOwnEngine,
+	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.CheckNetwork,
 }
@@ -85,6 +89,16 @@ func (a *App) OwnEngine() OwnEngine {
 	a.own.mu.Lock()
 	o := OwnEngine{Setup: a.own.last, Busy: a.own.busy, Version: ownengine.DockerVersion, Events: []ownengine.Event{}}
 	a.own.mu.Unlock()
+	// An address the person gave is of an engine of their own.
+	away := func() bool {
+		return strings.TrimSpace(os.Getenv("DOCKER_HOST")) == "" && !ownSystem.answers(ctx, docker.DefaultManager().Client(docker.ContextLocal))
+	}
+	if ownSystem.mac && away() {
+		o.Mac = "none"
+		if ownSystem.desktop() {
+			o.Mac = "stopped"
+		}
+	}
 	if !ownSystem.windows {
 		return o
 	}
@@ -107,9 +121,7 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	local := docker.DefaultManager().Client(docker.ContextLocal)
-	// An address the person gave is of an engine of their own.
-	o.Offer = strings.TrimSpace(os.Getenv("DOCKER_HOST")) == "" && !ownSystem.desktop() && !answers(ctx, local)
+	o.Offer = !ownSystem.desktop() && away()
 	return o
 }
 

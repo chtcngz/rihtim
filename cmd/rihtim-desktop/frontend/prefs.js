@@ -47,7 +47,7 @@ function pfGeneral() {
   const htStyle = typeof htPrefs === "object" ? htPrefs.style : "warp";
   const htThemes = typeof HT_THEMES !== "undefined" ? HT_THEMES : [];
   const shells = typeof htShells === "function" ? htShells() : [];
-  const termKey = typeof kmShort === "function" ? kmShort("view.terminal") : "Ctrl+T";
+  const termKey = typeof kmShort === "function" ? kmShort("view.terminal") : i18nKeys("Ctrl+T");
   return `<div class="scroll"><div class="pf-cards">
     <div class="pf-card">
       <h2>${__("Language")}</h2>
