@@ -77,6 +77,8 @@ type Versions struct {
 	Back string `json:"back,omitempty"`
 	// To was tried already, and gone back from.
 	Refused *Refusal `json:"refused,omitempty"`
+	// Docker released a newer one than this Rıhtım has: it comes with a newer Rıhtım.
+	Out string `json:"out,omitempty"`
 	// An update was cut short: it is to be finished.
 	Unfinished bool `json:"unfinished,omitempty"`
 }
@@ -93,7 +95,7 @@ func VersionsHere() Versions { return versionsIn(Dir()) }
 
 func versionsIn(dir string) Versions {
 	m := readMarker(filepath.Join(dir, "setup.json"))
-	v := Versions{Now: m.version(), Back: m.Before, Unfinished: m.Change != nil}
+	v := Versions{Now: m.version(), Back: m.Before, Unfinished: m.Change != nil, Out: readNews(dir).out()}
 	if older(v.Now, DockerVersion) {
 		v.To, v.Major = DockerVersion, major(v.Now) != major(DockerVersion)
 		if m.Refused != nil && m.Refused.Version == v.To {
