@@ -43,6 +43,8 @@ node run.mjs --exe /tmp/rdesk --root /tmp/ui --keep --only "<part of the name>"
 - With `--keep` the app stays open. After a change of the frontend, restart the app and the browser; after a change of Go
   code, build again too. Otherwise you test the old one.
 - `--keep` also leaves data behind. When a test fails only on a second run, try it with a new `--root`.
+- On Linux the dev build has two pages, the window of its own and Chromium's: each follows its own log. Its server can also
+  bring `logs:end` before `logs:output`, so the log of a container that ends at once may stay empty there. Neither is a fault.
 - Not real on Linux: the window, the tray, the clipboard, file dialogs. Tests of those are for Windows.
 
 ## 3. Write the test

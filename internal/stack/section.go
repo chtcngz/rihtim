@@ -75,23 +75,9 @@ func (s *Stack) YAML(name string) (ServiceYAML, error) {
 	if err != nil {
 		return ServiceYAML{}, err
 	}
-	out := ServiceYAML{Service: name}
-	for _, sec := range secs {
-		data, err := os.ReadFile(sec.File)
-		if err != nil && !(sec.ID == "rihtim" && errors.Is(err, os.ErrNotExist)) {
-			return out, err
-		}
-		path := strings.Split(sec.Path, ".")
-		sec.Text, err = config.Section(data, path...)
-		if errors.Is(err, config.ErrNoSection) || len(data) == 0 {
-			sec.Missing, err = true, nil
-			sec.Text = path[len(path)-1] + ":\n"
-		}
-		if err != nil {
-			return out, err
-		}
-		sec.File = relOf(c.Root, sec.File)
-		out.Sections = append(out.Sections, sec)
+	out, err := entriesOf(c, name, secs)
+	if err != nil {
+		return out, err
 	}
 	// Written afresh, so it is what the next start uses.
 	if _, err := generate.Write(c, st); err != nil {
@@ -119,6 +105,41 @@ func (s *Stack) YAML(name string) (ServiceYAML, error) {
 			service = c.GatewayName()
 		}
 		out.Compose, _ = config.Section(data, "services", service)
+	}
+	return out, nil
+}
+
+// Entries is YAML without what docker compose gets: files are read, nothing is run.
+func (s *Stack) Entries(name string) (ServiceYAML, error) {
+	c, _, err := s.Load()
+	if err != nil {
+		return ServiceYAML{}, err
+	}
+	secs, err := sections(c, name)
+	if err != nil {
+		return ServiceYAML{}, err
+	}
+	return entriesOf(c, name, secs)
+}
+
+func entriesOf(c *config.Config, name string, secs []YAMLSection) (ServiceYAML, error) {
+	out := ServiceYAML{Service: name}
+	for _, sec := range secs {
+		data, err := os.ReadFile(sec.File)
+		if err != nil && !(sec.ID == "rihtim" && errors.Is(err, os.ErrNotExist)) {
+			return out, err
+		}
+		path := strings.Split(sec.Path, ".")
+		sec.Text, err = config.Section(data, path...)
+		if errors.Is(err, config.ErrNoSection) || len(data) == 0 {
+			sec.Missing, err = true, nil
+			sec.Text = path[len(path)-1] + ":\n"
+		}
+		if err != nil {
+			return out, err
+		}
+		sec.File = relOf(c.Root, sec.File)
+		out.Sections = append(out.Sections, sec)
 	}
 	return out, nil
 }

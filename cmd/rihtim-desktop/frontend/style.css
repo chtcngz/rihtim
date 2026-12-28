@@ -503,7 +503,9 @@ body.sb-resizing, body.sb-resizing * { cursor: col-resize !important; user-selec
 @keyframes rihtim-spin { to { transform: rotate(360deg); } }
 /* Parts still loading: a spinner with what is awaited, and placeholder rows where the services will
    come. The shimmer is one cheap opacity animation (no layout), still for reduced motion. */
-.loading-note { display: flex; align-items: center; gap: 9px; }
+.loading-note { display: flex; align-items: center; gap: 9px; animation: loading-late .15s .2s both; }
+/* What is read in a moment does not flash a note that says it is loading. */
+@keyframes loading-late { from { opacity: 0; } }
 .loading-note .spinner, .loading-label .spinner { color: var(--accent); }
 .loading-label { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: calc(14px * var(--fs)); }
 .skel { display: block; background: rgba(var(--ink), .07); border-radius: 4px; animation: skel-pulse 1.4s ease-in-out infinite; }

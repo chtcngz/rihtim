@@ -20,7 +20,7 @@ const LEVEL_LINES = 20;
 let searches = 0;
 
 // A log of one container; a project's logs together are searched in the loaded lines only.
-const canSearch = (l) => (l.target ? !l.multi : !!l.service);
+const canSearch = (l) => (l.target ? !l.multi : !!l.service && !l.stale);
 const sourceOf = (l) => (l.target ? ["", l.target.id] : [l.service, ""]);
 const oldestAt = (lines) => (lines.find((line) => line.at) || {}).at;
 const newestAt = (lines) => (lines.findLast((line) => line.at) || {}).at;

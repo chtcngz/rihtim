@@ -78,14 +78,23 @@ func (a *App) ReplaceFile(path string) (bool, error) {
 	return true, nil
 }
 
-// ServiceYAML is where the service is written (its compose file's entry, its rihtim.yaml entry)
-// and what docker compose gets for it.
+// ServiceYAML is where the service is written: its compose file's entry, its rihtim.yaml entry.
 func (a *App) ServiceYAML(name string) (stack.ServiceYAML, error) {
 	s, err := a.current()
 	if err != nil {
 		return stack.ServiceYAML{}, err
 	}
-	return s.YAML(name)
+	return s.Entries(name)
+}
+
+// ServiceCompose is what docker compose gets for the service; it runs it, which takes a while.
+func (a *App) ServiceCompose(name string) (string, error) {
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	y, err := s.YAML(name)
+	return y.Compose, err
 }
 
 // CheckServiceYAML tells whether the workspace loads with the entry given (id: compose or rihtim),
