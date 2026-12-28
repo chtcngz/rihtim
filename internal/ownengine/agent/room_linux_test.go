@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,16 @@ func TestRoom(t *testing.T) {
 // A real ext4 in a file, as the engine's is: what goes beyond the room is refused, to root as well, and
 // the disk goes on.
 func TestDiskLeavesRoom(t *testing.T) {
+	t.Run("nothing is kept for root", testRoom)
+	t.Run("on an older Linux", func(t *testing.T) {
+		was := forAll
+		forAll = func(string) error { return syscall.ENOTTY }
+		t.Cleanup(func() { forAll = was })
+		testRoom(t)
+	})
+}
+
+func testRoom(t *testing.T) {
 	dir := t.TempDir()
 	img, at := filepath.Join(dir, "img"), filepath.Join(dir, "at")
 	for _, c := range [][]string{{"truncate", "-s", "4G", img}, {"mkfs.ext4", "-q", img}, {"mkdir", at}, {"mount", "-o", "loop,errors=remount-ro", img, at}} {
@@ -41,6 +52,23 @@ func TestDiskLeavesRoom(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exec.Command("umount", at).Run() })
 	d := ownDisk(at)
+	kept := d.(*ext4).ofRoot > 0
+	t.Log("something is kept for root:", kept)
+	if err := os.Mkdir(filepath.Join(at, "db"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(filepath.Join(at, "db"), 0o777)
+	_ = os.Chmod(dir, 0o755)
+	_ = os.Chmod(filepath.Dir(dir), 0o755)
+	db := func(mb string) error { // as a database does, which is not root
+		c := exec.Command("dd", "if=/dev/zero", "of="+filepath.Join(at, "db", "x"), "bs=1M", "count="+mb)
+		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 70, Gid: 70}}
+		out, err := c.CombinedOutput()
+		if err != nil {
+			err = fmt.Errorf("%w: %s", err, out)
+		}
+		return err
+	}
 	write := func(name string, mb int) error {
 		f, err := os.Create(filepath.Join(at, name))
 		if err != nil {
@@ -57,7 +85,14 @@ func TestDiskLeavesRoom(t *testing.T) {
 	if err := d.Leave(KeepFree+100<<20, 0, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := write("much", 300); !errors.Is(err, syscall.ENOSPC) {
+	if err := db("80"); err != nil {
+		t.Error("80 MB where there is room for 100:", err)
+	}
+	if err := db("300"); err == nil {
+		t.Error("300 MB where there is room for 100")
+	}
+	_ = os.Remove(filepath.Join(at, "db", "x"))
+	if err := write("much", 300); !kept && !errors.Is(err, syscall.ENOSPC) {
 		t.Errorf("300 MB where there is room for 100: %v", err)
 	}
 	if d.ReadOnly() {

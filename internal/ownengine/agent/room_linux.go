@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -8,12 +9,14 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unsafe"
 )
 
 type ext4 struct {
 	path     string
 	reserved string // its file in /sys
 	usual    int64  // what was in it at first
+	ofRoot   int64  // blocks only root may take, on top of those
 }
 
 // ownDisk is the disk path is on. Of ext4 it is known how much is to be left alone, by everybody: beyond
@@ -32,13 +35,56 @@ func ownDisk(path string) Disk {
 	file := filepath.Join("/sys/fs/ext4", filepath.Base(name), "reserved_clusters")
 	if b, err := os.ReadFile(file); err == nil {
 		if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil {
-			d.reserved = file
 			d.usual = min(n, 4096) // an agent before this one may have changed it
+			// The twentieth part of the disk ext4 keeps for root is more than many computers have free: what is
+			// kept here comes on top of it for everybody else, Postgres for one.
+			_ = forAll(path)
+			if d.ofRoot, err = ofRoot("/dev/" + filepath.Base(name)); err == nil {
+				d.reserved = file
+			}
 		}
 	}
 	return d
 }
 
+// forAll has ext4 keep nothing for root, on Linux 6.18 and later.
+var forAll = func(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const (
+		tune     = 0x40e8662e // EXT4_IOC_SET_TUNE_SB_PARAM
+		reserved = 0x20       // EXT4_TUNE_FL_RESERVED_BLOCKS
+	)
+	// struct ext4_tune_sb_params: what to set, and all of it 0.
+	var p [232]byte
+	binary.NativeEndian.PutUint32(p[:], reserved)
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), tune, uintptr(unsafe.Pointer(&p))); e != 0 {
+		return e
+	}
+	return nil
+}
+
+// ofRoot reads from an ext4's superblock how many blocks are kept for root.
+func ofRoot(dev string) (int64, error) {
+	f, err := os.Open(dev)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var sb [1024]byte
+	if _, err := f.ReadAt(sb[:], 1024); err != nil {
+		return 0, err
+	}
+	if binary.LittleEndian.Uint16(sb[0x38:]) != 0xef53 {
+		return 0, errors.New(dev + " is no ext4")
+	}
+	return int64(binary.LittleEndian.Uint32(sb[8:])) | int64(binary.LittleEndian.Uint32(sb[0x154:]))<<32, nil
+}
+
+// Leave goes by those who are not root: where something is kept for root, root can take that too.
 func (d *ext4) Leave(free, file int64, runs bool) error {
 	if d.reserved == "" {
 		return nil
@@ -49,7 +95,7 @@ func (d *ext4) Leave(free, file int64, runs bool) error {
 	}
 	size := int64(st.Bsize)
 	left := int64(st.Bfree)
-	keep := left - room(free, file, (int64(st.Blocks)-left)*size, runs)/size
+	keep := left - room(free, file, (int64(st.Blocks)-left)*size, runs)/size - d.ofRoot
 	return os.WriteFile(d.reserved, []byte(strconv.FormatInt(max(keep, d.usual), 10)), 0o644)
 }
 

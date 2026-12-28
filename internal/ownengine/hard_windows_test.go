@@ -309,6 +309,8 @@ func TestHardDisk(t *testing.T) {
 	fills := []string{"run", "--rm", "-v", "hard-more:/more", hardAlpine, "sh", "-c", "dd if=/dev/urandom of=/more/x bs=1M count=8000 conv=fsync"}
 	room = h.fullDisk(3 << 30)
 	time.Sleep(5 * time.Second)
+	// Databases are not root in their containers, and have the same room.
+	h.ok("run", "--rm", "--user", "70", hardAlpine, "sh", "-c", "uname -r; df -h /tmp; dd if=/dev/urandom of=/tmp/x bs=1M count=500 conv=fsync")
 	out, err := h.docker(5*time.Minute, fills...)
 	h.note("a container wrote more than there is room for: %v", err)
 	if err == nil || !strings.Contains(out, "No space left on device") {
