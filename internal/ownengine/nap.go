@@ -1,0 +1,149 @@
+package ownengine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chtcngz/rihtim/internal/files"
+	"github.com/chtcngz/rihtim/internal/ownengine/agent"
+	"github.com/chtcngz/rihtim/internal/run"
+)
+
+// An engine nobody uses is closed, and its distribution with it: WSL then gives its memory back to
+// Windows. The next request opens it again, and waits for it. It is in use while a container runs or a
+// request is under way; what only looks how things are (run.Look: Rıhtım's own windows, all the time)
+// neither keeps it open nor opens it.
+
+// Asleep is the state of an engine that was closed because nobody used it. Only the helper knows it.
+const Asleep = "asleep"
+
+// napAfter is how long nobody uses it before it is closed, where nothing else was chosen.
+const napAfter = 15 * time.Minute
+
+var errAsleep = errors.New(run.AsleepText)
+
+func looks(r *http.Request) bool { return r.Header.Get(run.LookHeader) != "" }
+
+// use notes a request; done is to be called at its end. An engine that sleeps is opened.
+func (h *Helper) use(r *http.Request) (done func(), err error) {
+	h.mu.Lock()
+	asleep := h.status.State == Asleep
+	if looks(r) {
+		defer h.mu.Unlock()
+		switch {
+		case asleep:
+			return nil, errAsleep
+		case strings.HasSuffix(r.URL.Path, "/events"): // it has no end
+			return func() {}, nil
+		}
+		h.uses++ // not cut short, but no use either
+		return func() { h.mu.Lock(); h.uses--; h.mu.Unlock() }, nil
+	}
+	h.uses++
+	h.used = time.Now()
+	h.mu.Unlock()
+	if asleep {
+		h.Start()
+	}
+	return func() {
+		h.mu.Lock()
+		h.uses--
+		h.used = time.Now()
+		h.mu.Unlock()
+	}, nil
+}
+
+// stay is a use of the engine that comes by another way than Docker's address.
+func (h *Helper) stay() {
+	h.mu.Lock()
+	h.used = time.Now()
+	h.mu.Unlock()
+}
+
+// nap tells whether nobody used the engine for long enough; it is asleep then, and to be closed.
+func (h *Helper) nap(ctx context.Context) bool {
+	unused := func() bool { // h.mu is held
+		return h.napAfter > 0 && h.wanted && h.uses == 0 && h.status.State == agent.Running &&
+			time.Since(h.used) > h.napAfter && time.Since(h.status.Since) > h.napAfter
+	}
+	h.mu.Lock()
+	ok, used := unused(), h.used
+	h.mu.Unlock()
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var list []struct{ Id string }
+	if err := h.proxy.get(ctx, "/containers/json", &list); err != nil {
+		return false
+	}
+	if len(list) > 0 {
+		h.stay() // the time counts from the end of the last one
+		return false
+	}
+	h.mu.Lock()
+	// Somebody may have come meanwhile; whoever comes from here on finds it asleep, and opens it.
+	if !unused() || !h.used.Equal(used) {
+		h.mu.Unlock()
+		return false
+	}
+	h.tell(func(s *Status) { s.State, s.Problem = Asleep, nil })
+	h.mu.Unlock()
+	h.Events.Add("asleep", nil)
+	return true
+}
+
+// napped has end close an engine that nobody used for long enough, and tells whether it did.
+func (h *Helper) napped(ctx context.Context, end func() error) bool {
+	h.closing.Lock()
+	defer h.closing.Unlock()
+	if !h.nap(ctx) {
+		return false
+	}
+	if err := end(); err != nil {
+		note.Warn("the engine was not closed as it should", "err", err)
+	}
+	return true
+}
+
+func (h *Helper) napFile() string { return filepath.Join(h.Dir, "nap-after") }
+
+// readNap gives what was chosen, in minutes; 0 is never.
+func (h *Helper) readNap() time.Duration {
+	if h.NapAfter != nil {
+		return *h.NapAfter
+	}
+	b, err := os.ReadFile(h.napFile())
+	if err != nil {
+		return napAfter
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || n < 0 {
+		return napAfter
+	}
+	return time.Duration(n) * time.Minute
+}
+
+func (h *Helper) chooseNap(minutes string) error {
+	n, err := strconv.Atoi(minutes)
+	if err != nil || n < 0 || n > 7*24*60 {
+		return fmt.Errorf("no such time: %s", minutes)
+	}
+	if err := files.Replace(h.napFile(), []byte(strconv.Itoa(n)+"\n"), 0o600); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.napAfter = time.Duration(n) * time.Minute
+	h.used = time.Now()
+	h.tell(func(s *Status) { s.NapAfter = n })
+	h.mu.Unlock()
+	return nil
+}

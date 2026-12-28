@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 const (
@@ -192,6 +194,7 @@ func (sc *StatsCollector) SetEnricher(fn EnrichFunc) {
 
 // Start runs the collection loop until ctx is cancelled or Stop is called.
 func (sc *StatsCollector) Start(ctx context.Context) {
+	ctx = run.Look(ctx)
 	go sc.watchEvents(ctx)
 	sc.collectOnce(ctx)
 	ticker := time.NewTicker(sc.interval)
@@ -248,9 +251,9 @@ func (sc *StatsCollector) watchEvents(ctx context.Context) {
 		sc.mu.Lock()
 		sc.evCancel = cancel
 		sc.mu.Unlock()
-		opened := sc.streamEvents(evCtx)
+		opened, err := sc.streamEvents(evCtx)
 		cancel()
-		if opened {
+		if opened || run.Asleep(err) { // it may be opened any moment
 			backoff = time.Second
 		}
 		select {
@@ -260,21 +263,21 @@ func (sc *StatsCollector) watchEvents(ctx context.Context) {
 			return
 		case <-time.After(backoff):
 		}
-		if !opened && backoff < 30*time.Second {
+		if !opened && !run.Asleep(err) && backoff < 30*time.Second {
 			backoff *= 2
 		}
 	}
 }
 
 // streamEvents reads one event stream until it ends; opened reports whether the engine answered.
-func (sc *StatsCollector) streamEvents(ctx context.Context) (opened bool) {
+func (sc *StatsCollector) streamEvents(ctx context.Context) (opened bool, err error) {
 	cl := sc.mgr.ActiveClient()
 	if cl == nil {
-		return false
+		return false, nil
 	}
 	rc, err := cl.EventsStream(ctx, map[string][]string{"type": {"container"}, "event": containerEvents})
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer rc.Close()
 	go func() {
@@ -305,7 +308,7 @@ func (sc *StatsCollector) streamEvents(ctx context.Context) (opened bool) {
 		default:
 		}
 	}
-	return true
+	return true, nil
 }
 
 // SetIdle pauses the expensive part of collection (per-container stats, sizes) while nothing shows

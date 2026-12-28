@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,5 +36,32 @@ func TestWithDockerPinsTheLocalEngine(t *testing.T) {
 	t.Cleanup(func() { SetExtraEnv(nil) })
 	if slices.Contains(Command(WithDocker(context.Background(), nil), "docker", "ps").Env, "DOCKER_HOST=tcp://remote:2375") {
 		t.Error("the command went to the active context")
+	}
+}
+
+func TestLook(t *testing.T) {
+	const key = "DOCKER_CUSTOM_HEADERS"
+	header := func(ctx context.Context) string {
+		for _, kv := range Command(ctx, "docker", "ps").Env {
+			if v, ok := strings.CutPrefix(kv, key+"="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	t.Setenv(key, "")
+	if got := header(t.Context()); got != "" {
+		t.Errorf("a command of the person's: %q", got)
+	}
+	ctx := Look(WithDocker(t.Context(), []string{"DOCKER_HOST=x"}))
+	if got := header(ctx); got != "X-Rihtim-Look=1" {
+		t.Errorf("%q", got)
+	}
+	if env := Command(ctx, "docker", "ps").Env; !slices.Contains(env, "DOCKER_HOST=x") {
+		t.Error("the engine it is for is gone")
+	}
+	t.Setenv(key, "a=b")
+	if got := header(ctx); got != "a=b,X-Rihtim-Look=1" {
+		t.Errorf("the person's own headers: %q", got)
 	}
 }

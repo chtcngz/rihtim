@@ -15,11 +15,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/mem"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/chtcngz/rihtim/internal/ownengine/agent"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // The helper of these tests is this program, as the app's is the app.
@@ -314,6 +319,8 @@ func TestE2EOwnEngine(t *testing.T) {
 		t.Error(err)
 	}
 	took("set up once more")
+	naps(t, ok, append(project, "down"))
+	took("closed and opened again")
 	version("t1")
 	if err := Remove(ctx); err != nil {
 		t.Fatal(err)
@@ -335,6 +342,60 @@ func TestE2EOwnEngine(t *testing.T) {
 		k.Close()
 	}
 	took("removed")
+}
+
+// naps has the engine closed for want of use, and opened by a docker command: what the computer gets
+// back, and how long that command waits.
+func naps(t *testing.T, ok func(want, stdin string, args ...string) string, down []string) {
+	ctx := t.Context()
+	vm := func() int { // MB of WSL's virtual machine
+		out, _ := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command",
+			"[int]((Get-Process vmmem*,vmwp -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum/1MB)").Output()
+		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+		return n
+	}
+	free := func() uint64 { m, _ := mem.VirtualMemory(); return m.Available >> 20 }
+	if err := SetNap(ctx, 1); err != nil {
+		t.Error(err)
+		return
+	}
+	time.Sleep(70 * time.Second)
+	if st := Now(ctx); st.State != agent.Running {
+		t.Errorf("a container runs, and it is %s", st.State)
+	}
+	ok("", "", down...)
+	before, had := vm(), free()
+	began := time.Now()
+	for Now(ctx).State != Asleep {
+		if time.Since(began) > 3*time.Minute {
+			t.Errorf("it is not closed: %+v", Now(ctx))
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	t.Logf("closed %s after the last use", time.Since(began).Round(time.Second))
+	time.Sleep(90 * time.Second) // WSL ends its machine a minute after the last distribution
+	if out, _ := runWSL(ctx, nil, "--list", "--running", "--quiet"); strings.Contains(out, Distro) {
+		t.Error("its distribution still runs:", out)
+	}
+	t.Logf("WSL's memory: %d MB, now %d MB; free: %d MB, now %d MB", before, vm(), had, free())
+	t.Setenv("DOCKER_CUSTOM_HEADERS", run.LookHeader+"=1")
+	if out, err := cli(t, "", "ps"); err == nil || !strings.Contains(out, "asleep") || Now(ctx).State != Asleep {
+		t.Errorf("one that only looks: %v %s", err, out)
+	}
+	os.Unsetenv("DOCKER_CUSTOM_HEADERS")
+	began = time.Now()
+	ok(DockerVersion, "", "version", "--format", "{{.Server.Version}}")
+	t.Logf("the first docker command, WSL's machine closed too: %s", time.Since(began).Round(100*time.Millisecond))
+	for began = time.Now(); Now(ctx).State != Asleep && time.Since(began) < 3*time.Minute; {
+		time.Sleep(200 * time.Millisecond)
+	}
+	began = time.Now()
+	ok("hello", "", append([]string{"run", "--rm"}, "mirror.gcr.io/library/alpine:3", "echo", "hello")...)
+	t.Logf("docker run while it was just being closed: %s", time.Since(began).Round(100*time.Millisecond))
+	if err := SetNap(ctx, 15); err != nil {
+		t.Error(err)
+	}
 }
 
 // brokenEngine is a Docker whose dockerd says it is version and does not start; on its way it does what

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -93,6 +94,11 @@ func Helping(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return Ask(ctx, http.MethodGet, "/status", nil) == nil
+}
+
+// SetNap chooses after how many minutes without use the engine is closed; 0: never.
+func SetNap(ctx context.Context, minutes int) error {
+	return Ask(ctx, http.MethodPost, "/nap?after="+strconv.Itoa(minutes), nil)
 }
 
 // Network tells how the engine reaches the world.

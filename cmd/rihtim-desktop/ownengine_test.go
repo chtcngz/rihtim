@@ -159,6 +159,11 @@ func TestOwnEngineNetwork(t *testing.T) {
 	if k, err := a.CheckOwnEngineNetwork("r.example"); err != nil || k.Code != ownengine.NetworkOffline {
 		t.Error(k, err)
 	}
+	ownSystem.nap = func(_ context.Context, n int) error { asked = append(asked, fmt.Sprint(n)); return nil }
+	if err := a.OwnEngineNap(60); err != nil || asked[2] != "60" {
+		t.Error(asked, err)
+	}
+	asked = asked[:2]
 	if len(asked) != 2 || asked[0] != "windows" || asked[1] != "r.example" {
 		t.Error(asked)
 	}

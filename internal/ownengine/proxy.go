@@ -24,6 +24,9 @@ type Proxy struct {
 	Dial func() (net.Conn, error)
 	// Wait returns once the engine can be asked; the error tells why it cannot.
 	Wait func(ctx context.Context) error
+	// Use is told of every request before that, and what it gives is called at the request's end. An error
+	// refuses it. May be nil.
+	Use func(r *http.Request) (done func(), err error)
 	// Owner tells which program of Windows holds a port ("" when none does, or the engine itself).
 	Owner func(port int) string
 
@@ -82,6 +85,14 @@ func refuse(w http.ResponseWriter, code int, message string) {
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Use != nil {
+		done, err := p.Use(r)
+		if err != nil {
+			refuse(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		defer done()
+	}
 	if err := p.Wait(r.Context()); err != nil {
 		refuse(w, http.StatusServiceUnavailable, err.Error())
 		return

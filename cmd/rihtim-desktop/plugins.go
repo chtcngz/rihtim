@@ -8,6 +8,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/plugins"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // Extensions: the catalog's services every workspace can use (AKHQ, RedisInsight…), run in the
@@ -156,7 +157,7 @@ func (a *App) followExtensions() {
 	}()
 
 	ws := a.extWorkspace()
-	why := a.plugins.Pending(a.ctx, ws)
+	why := a.plugins.Pending(run.Look(a.ctx), ws)
 	if why == "" {
 		return
 	}

@@ -21,7 +21,7 @@ import (
 
 // Status is the engine as the helper sees it.
 type Status struct {
-	State string    `json:"state"` // starting | running | stopped | failed
+	State string    `json:"state"` // starting | running | stopped | failed | asleep
 	Since time.Time `json:"since"`
 	// Why it does not run; while it starts, why it went away.
 	Problem *Problem `json:"problem,omitempty"`
@@ -32,6 +32,8 @@ type Status struct {
 	Usual bool `json:"usual"`
 	// There is so little room on the disk that the engine is not let write anymore.
 	Full bool `json:"full,omitempty"`
+	// After how many minutes without use it is closed; 0: never.
+	NapAfter int `json:"napAfter"`
 }
 
 // Channel is one wsl.exe that speaks to the agent.
@@ -69,27 +71,36 @@ type Helper struct {
 	// distributions run.
 	Anew func(ctx context.Context) error
 
+	// NapAfter takes the place of what the person chose, for tests.
+	NapAfter *time.Duration
+
 	way   *way
 	proxy *Proxy
 	ports *ports
 
-	mu      sync.Mutex
-	status  Status
-	sess    channel.Session
-	wanted  bool
-	stops   int            // how often it was asked to stop
-	looking sync.WaitGroup // what watches the network; it may still be asking Windows as its connection ends
-	since   time.Time      // of the agent's status taken last
-	changed chan struct{}  // closed, and made anew, at every change of status
-	wake    chan struct{}
+	closing  sync.Mutex // held while the engine is stopped and its distribution ended
+	mu       sync.Mutex
+	status   Status
+	sess     channel.Session
+	wanted   bool
+	stops    int            // how often it was asked to stop
+	looking  sync.WaitGroup // what watches the network; it may still be asking Windows as its connection ends
+	since    time.Time      // of the agent's status taken last
+	uses     int            // requests under way
+	used     time.Time      // when it was used last
+	napAfter time.Duration  // how long it is left open without use; 0: always
+	changed  chan struct{}  // closed, and made anew, at every change of status
+	wake     chan struct{}
 }
 
 func (h *Helper) setUp() {
 	h.wanted, h.changed, h.wake = true, make(chan struct{}), make(chan struct{}, 1)
-	h.status = Status{State: agent.Starting, Since: time.Now(), App: h.App, PID: os.Getpid()}
+	h.used, h.napAfter = time.Now(), h.readNap()
+	h.status = Status{State: agent.Starting, Since: time.Now(), App: h.App, PID: os.Getpid(), NapAfter: int(h.napAfter / time.Minute)}
 	dial := func() (net.Conn, error) { return h.session().Dial(channel.Docker, 0) }
 	h.way = newWay(h.Net, h.Dir)
 	h.proxy = NewProxy(dial, h.up, h.Owner)
+	h.proxy.Use = h.use
 	h.ports = &ports{proxy: h.proxy, busy: h.Busy, grace: 2 * time.Second,
 		dial: func(n int) (net.Conn, error) { return h.session().Dial(channel.Port, n) }}
 }
@@ -109,6 +120,11 @@ func (h *Helper) Status() Status {
 func (h *Helper) update(do func(*Status)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.tell(do)
+}
+
+// tell is update where h.mu is held.
+func (h *Helper) tell(do func(*Status)) {
 	before := h.status.State
 	do(&h.status)
 	if h.status.State != before {
@@ -136,6 +152,8 @@ func (h *Helper) up(ctx context.Context) error {
 			return nil
 		case agent.Stopped:
 			return errors.New("Rıhtım's Docker engine is stopped")
+		case Asleep:
+			return errAsleep
 		case agent.Failed:
 			return fmt.Errorf("Rıhtım's Docker engine does not run: %w", s.Problem)
 		}
@@ -176,7 +194,7 @@ func (h *Helper) isWanted() bool {
 func (h *Helper) Run(ctx context.Context) {
 	failed := 0
 	for ctx.Err() == nil {
-		if !h.isWanted() {
+		if !h.isWanted() || h.Status().State == Asleep {
 			select {
 			case <-ctx.Done():
 				return
@@ -189,6 +207,9 @@ func (h *Helper) Run(ctx context.Context) {
 		p := h.hold(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		if p == nil { // closed for want of use, and maybe asked for since
+			continue
 		}
 		if !h.isWanted() || h.stopped() != stops { // asked for, and maybe wanted again since
 			continue
@@ -220,7 +241,8 @@ func (h *Helper) Run(ctx context.Context) {
 	}
 }
 
-// hold keeps one connection to the agent for as long as it lasts, and tells how it ended.
+// hold keeps one connection to the agent for as long as it lasts, and tells how it ended; nil: it was
+// closed because nobody used it.
 func (h *Helper) hold(ctx context.Context) *Problem {
 	c, err := h.Connect(ctx)
 	if err != nil {
@@ -295,6 +317,14 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		if st.State == agent.Running && !watching {
 			watching = true
 			go h.ports.watch(ctx)
+		}
+		if h.napped(ctx, func() error {
+			err := h.ask(ctx, http.MethodPost, "/stop", nil)
+			sess.Close()
+			c.Close()
+			return errors.Join(err, h.End(ctx))
+		}) {
+			return nil
 		}
 		every := h.Tick
 		if st.State == agent.Running {
@@ -458,7 +488,8 @@ func (h *Helper) fromContainer(k channel.Kind, port int, c net.Conn) {
 
 // Start has the engine run; it returns at once.
 func (h *Helper) Start() {
-	switch h.Status().State {
+	was := h.Status().State
+	switch was {
 	case agent.Running, agent.Starting:
 		if h.isWanted() {
 			return
@@ -466,6 +497,9 @@ func (h *Helper) Start() {
 	}
 	h.set(agent.Starting, nil)
 	h.want(true)
+	if was == Asleep { // it is closed to the end first, and comes up with its distribution
+		return
+	}
 	// Given up while the distribution goes on: the agent is still there.
 	go func() { _ = h.ask(context.Background(), http.MethodPost, "/start", nil) }()
 }
@@ -473,6 +507,8 @@ func (h *Helper) Start() {
 // Stop ends the engine and its distribution, and returns once they have.
 func (h *Helper) Stop(ctx context.Context) error {
 	h.want(false)
+	h.closing.Lock() // it may just be closed for want of use
+	defer h.closing.Unlock()
 	var err error
 	if s := h.session(); s.Session != nil && !s.IsClosed() {
 		err = h.ask(ctx, http.MethodPost, "/stop", nil)
@@ -501,6 +537,13 @@ func (h *Helper) Control(quit func()) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(v)
 	}
+	// Something is being done with it, a new version put in say: it is not closed meanwhile.
+	mux.HandleFunc("POST /stay", func(http.ResponseWriter, *http.Request) { h.stay() })
+	mux.HandleFunc("POST /nap", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.chooseNap(r.FormValue("after")); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+	})
 	mux.HandleFunc("GET /network", func(w http.ResponseWriter, r *http.Request) { tell(w, h.networkState(r.Context())) })
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
 		var logs map[string]string

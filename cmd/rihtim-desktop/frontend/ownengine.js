@@ -59,7 +59,7 @@ const OE_WHY = {
 const OE_EVENTS = {
   started: __("Started"), stopped: __("Stopped by you"), crashed: __("Docker ended and was started again"),
   lost: __("The connection to it was lost"), failed: __("It did not start"),
-  updated: __("Another version of Docker"), full: __("The disk was almost full"), back: __("The new version did not work, and the one before is back"),
+  asleep: __("Closed, as nobody used it"), updated: __("Another version of Docker"), full: __("The disk was almost full"), back: __("The new version did not work, and the one before is back"),
 };
 
 // How the engine reaches the network, and why so.
@@ -78,6 +78,11 @@ const OE_NET = {
   names: [__("Docker cannot find this name."), __("Windows finds it. Choose \"Always through Windows\" and check again.")],
   engine: [__("Windows reaches this address and Docker does not."), __("Choose \"Always through Windows\" and check again.")],
 };
+
+// After how many minutes without use it is closed; 0: never.
+const OE_NAPS = { 15: __("After 15 minutes without use"), 60: __("After an hour without use"), 0: __("Never") };
+/** An answer of the engine that was closed because nobody used it: no fault. */
+const oeAsleep = (e) => /engine is asleep|motoru uykuda/.test(e || "");
 
 const oeWhy = (p) => OE_WHY[p && p.code] || OE_WHY.crash;
 const oeChanges = () => !!(OE.setup && OE.setup.kind);
@@ -201,6 +206,9 @@ function oeDownHTML(d) {
   if (s.state === "running" || s.state === "starting") {
     return `<div class="card oe" data-oe="starting"><h2>${__("Docker is starting")}</h2>${s.problem ? `<p>${__("It went away and is being brought back.")} ${oeWhy(s.problem)[0]}</p>` : `<p>${__("This takes a few seconds.")}</p>`}</div>`;
   }
+  if (s.state === "asleep") return `<div class="card oe" data-oe="asleep"><h2>${__("Docker is asleep")}</h2>
+    <p>${__("Nobody used it for a while, so it was closed and its memory given back to Windows. It opens by itself with the next docker command, or when you start something in Rıhtım.")}</p>
+    <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Open it now")}</button></div></div>`;
   if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>`;
   return `<div class="card oe" data-oe="stopped"><h2>${__("Docker is stopped")}</h2>
     <p>${__("Your containers, images and volumes are kept.")}</p>
@@ -304,13 +312,21 @@ async function oeCheck() {
   oePaint();
 }
 
+function oeNapHTML() {
+  const { pid, napAfter: after } = OE.data.status || {};
+  if (!pid) return ""; // no helper answers
+  const known = OE_NAPS[after] ? OE_NAPS : { [after]: __("After {0} minutes without use", after), ...OE_NAPS };
+  return `<div class="row"><label class="oe-net">${__("Close it to free memory")} <select id="oe-nap">${Object.keys(known).map(Number).sort((a, b) => (a || Infinity) - (b || Infinity)).map((n) => `<option value="${n}" ${n === after ? "selected" : ""}>${known[n]}</option>`).join("")}</select></label></div>
+    <p class="small dim">${__("Only while no container runs. The next docker command opens it again, which takes a few seconds.")}</p>`;
+}
+
 // Its card in the settings, where it is the engine Rıhtım uses.
 function oeSettingsHTML() {
   if (!OE.data) { oeWant(); return ""; }
   if (Date.now() - OE.at > 2 * OE_EVERY) oeWant(); // what happened since it was read
   return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
     <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
-    ${oeVersionHTML()}${oeOutHTML()}${oeEventsHTML(OE.data)}
+    ${oeVersionHTML()}${oeOutHTML()}${oeNapHTML()}${oeEventsHTML(OE.data)}
     <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeNetworkHTML()}`;
 }
 
@@ -340,8 +356,8 @@ document.addEventListener("click", async (ev) => {
 document.addEventListener("input", (ev) => { if (ev.target.id === "oe-host") OE.host = ev.target.value; });
 document.addEventListener("keydown", (ev) => { if (ev.target.id === "oe-host" && ev.key === "Enter") oeCheck(); });
 document.addEventListener("change", async (ev) => {
-  if (ev.target.id !== "oe-ways") return;
-  try { await api().OwnEngineWay(ev.target.value); } catch (e) { toast(__("The setting was not changed"), String(e), "error"); }
+  if (ev.target.id !== "oe-ways" && ev.target.id !== "oe-nap") return;
+  try { await (ev.target.id === "oe-nap" ? api().OwnEngineNap(Number(ev.target.value)) : api().OwnEngineWay(ev.target.value)); } catch (e) { toast(__("The setting was not changed"), String(e), "error"); }
   ev.target.blur();
   return oeLoad();
 });

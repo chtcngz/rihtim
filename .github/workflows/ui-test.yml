@@ -164,7 +164,7 @@ jobs:
             wsl) tests ${CATEGORIES:+--category "$CATEGORIES"} ;;
             none)
               bad=0; export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
-              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1
+              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1; tests --category own --only "own engine, it closes" || bad=1
               # A project on it: the core, and what stops and starts any engine.
               tests --category core || bad=1; tests --category docker --only "engine, Docker Desktop's or another" || bad=1
               tests --category own --only "own engine, at the end" || bad=1; exit $bad ;;

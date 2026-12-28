@@ -12,6 +12,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // Local domains: the proxy that gives every running container a name under .localhost
@@ -75,7 +76,7 @@ func (a *App) startDomains() DomainsInfo {
 // collector's last read (every few seconds, stats and all) may be from before it.
 func (a *App) freshDomains(ctx context.Context) []docker.Domain {
 	snap := a.collector.Latest()
-	cs, err := docker.Containers(ctx)
+	cs, err := docker.Containers(run.Look(ctx))
 	if err != nil {
 		return snap.Domains
 	}

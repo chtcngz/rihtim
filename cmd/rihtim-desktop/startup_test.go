@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -77,5 +78,30 @@ func TestStatusJoinsTheWatchersRead(t *testing.T) {
 	services, err, ok := r.join(context.Background(), "/w")
 	if !ok || err != nil || len(services) != 1 || services[0].Name != "api" {
 		t.Fatalf("join = %v, %v, %v", services, err, ok)
+	}
+}
+
+// Whoever opens Rıhtım opens the engine that sleeps; what the window asks later only looks, and an engine
+// that sleeps then is no fault.
+func TestDockerCheckOfAnEngineThatSleeps(t *testing.T) {
+	old := checkDocker
+	defer func() { checkDocker = old }()
+	var looked []bool
+	checkDocker = func(ctx context.Context) error {
+		looked = append(looked, run.Looks(ctx))
+		if run.Looks(ctx) {
+			return errors.New("docker version: Error response from daemon: " + run.AsleepText)
+		}
+		return nil
+	}
+	var d dockerCheck
+	for range 2 {
+		if err := d.check(t.Context()); err != nil {
+			t.Error(err)
+		}
+		d.at = d.at.Add(-time.Minute)
+	}
+	if len(looked) != 2 || looked[0] || !looked[1] {
+		t.Error("only looked:", looked)
 	}
 }
