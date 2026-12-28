@@ -1751,8 +1751,7 @@ async function renderEnv(body, s) {
     <h2>${__("On your machine <span class=\"hint\">Run {0} from your IDE with these{1}; the gateway{2} and the switch stops its container.</span>", esc(s.label), host.localPort ? `${__(", on port {0}", host.localPort)}` : "", host.route ? ` ${__("sends {0} to it", esc(host.route))}` : __(" prefers it"))}</h2>
     ${host.vars && host.vars.length ? `
       <div class="row" style="margin-bottom:10px">
-        <button class="btn" data-copy="dotenv">${__("Copy as .env")}</button>
-        <button class="btn" data-copy="intellij" title="${__("Paste into IntelliJ's run configuration: Environment variables")}">${__("Copy for IntelliJ")}</button>
+        ${envCopyHTML(host.vars.length, "data-copy")}
         <button class="btn" data-save-env>${__("Save as…")}</button>
         <span class="small" style="color:var(--faint)">${__("Also in <span class=\"selectable\">{0}</span> (EnvFile, VS Code)", esc(host.file))}</span>
       </div>
@@ -3946,8 +3945,7 @@ document.addEventListener("click", async (ev) => {
   }
 
   if (d.copy) {
-    await call("CopyText", d.copy === "intellij" ? state.env.host.intellij : state.env.host.dotenv);
-    return toast(__("Copied"), d.copy === "intellij" ? __("Paste it into the run configuration's Environment variables.") : __("As KEY=value lines."));
+    return copyEnv(state.env.host, d.copy).catch((e) => toast(__("Could not copy"), String(e), "error"));
   }
   if ("saveEnv" in d) return call("SaveText", `${name}.env`, state.env.host.dotenv + "\n");
   if ("envReset" in d) {

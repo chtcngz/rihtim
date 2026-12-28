@@ -537,11 +537,11 @@ func printEnv(s *stack.Stack, name string, intellij bool) error {
 		return err
 	}
 	if intellij {
-		fmt.Println(stack.FormatEnv(env, ";"))
+		fmt.Println(stack.FormatIntelliJ(env))
 		return nil
 	}
 	fmt.Printf("Environment for %s on your machine (also in %s, which IntelliJ's EnvFile and VS Code load):\n\n", svc.Name, path)
-	fmt.Println(stack.FormatEnv(env, "\n"))
+	fmt.Println(stack.FormatDotenv(env))
 	if svc.LocalPort != 0 {
 		fmt.Printf("\nRun it on port %d", svc.LocalPort)
 		if svc.Route != "" {

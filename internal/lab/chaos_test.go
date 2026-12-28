@@ -26,7 +26,7 @@ func chaosWorkspace(t *testing.T, port string) Workspace {
 		{Name: "own", Env: config.Pairs{{Key: "DB_URL", Value: "postgres://db:5432/x"}}, HostEnv: config.Pairs{{Key: "DB_URL", Value: "postgres://mine/x"}}},
 		{Name: "many", Env: config.Pairs{{Key: "HOSTS", Value: "db:5432,cache:6379"}}},
 		{Name: "bare", Env: config.Pairs{{Key: "DB_HOST", Value: "db"}}},
-		{Name: "lines", Env: config.Pairs{{Key: "DB_URL", Value: "postgres://db:5432/x"}, {Key: "KEY", Value: "a\nb"}}},
+		{Name: "lines", Env: config.Pairs{{Key: "DB_URL", Value: "postgres://db:5432/x"}, {Key: "KEY", Value: "a\rb"}}},
 	}}
 	return Workspace{Config: c, StateDir: t.TempDir()}
 }

@@ -67,7 +67,7 @@ func clientEnvironment(c *config.Config, st state.State, client, target string, 
 // writeClientEnv writes env for the IDE to start the client with. It holds what the service's
 // own .rihtim/env file does.
 func writeClientEnv(stateDir, client string, env config.Pairs) (string, error) {
-	text := stack.FormatEnv(env, "\n") + "\n"
+	text := stack.FormatDotenv(env) + "\n"
 	if read, err := config.ParseDotenvPairs(strings.NewReader(text)); err != nil || !slices.Equal(read, env) {
 		return "", errors.New(i18n.F("The environment of %s cannot be written as an env file: a value has several lines or quotes", client))
 	}

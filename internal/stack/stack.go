@@ -1208,16 +1208,41 @@ func (s *Stack) WriteHostEnvFile(name string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	return path, os.WriteFile(path, []byte(FormatEnv(env, "\n")+"\n"), 0o600)
+	return path, os.WriteFile(path, []byte(FormatDotenv(env)+"\n"), 0o600)
 }
 
-// FormatEnv joins KEY=value pairs: "\n" for a .env file, ";" for IntelliJ's environment field.
-func FormatEnv(env config.Pairs, sep string) string {
+// FormatDotenv writes env as a .env file's lines. A value the readers would not take as it is (a #
+// begins a comment for some, blanks around it are cut) is quoted: in single quotes, which every reader
+// takes literally, unless it has one itself or several lines.
+func FormatDotenv(env config.Pairs) string {
 	lines := make([]string, len(env))
 	for i, p := range env {
-		lines[i] = p.Key + "=" + p.Value
+		v := p.Value
+		switch {
+		case !strings.ContainsAny(v, "#\r\n") && strings.TrimSpace(v) == v && (v == "" || !strings.ContainsRune("'\"`", rune(v[0]))):
+		case !strings.ContainsAny(v, "'\r\n"):
+			v = "'" + v + "'"
+		default:
+			v = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "", "\n", `\n`).Replace(v) + `"`
+		}
+		lines[i] = p.Key + "=" + v
 	}
-	return strings.Join(lines, sep)
+	return strings.Join(lines, "\n")
+}
+
+// FormatIntelliJ writes env for the Environment variables field of IntelliJ's run configurations:
+// KEY=value;KEY=value. A value that would end early there is in double quotes, as IntelliJ writes it
+// itself since 2025.3.
+func FormatIntelliJ(env config.Pairs) string {
+	pairs := make([]string, len(env))
+	for i, p := range env {
+		v := p.Value
+		if strings.ContainsAny(v, ";\n") || strings.HasPrefix(v, `"`) {
+			v = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+		}
+		pairs[i] = p.Key + "=" + v
+	}
+	return strings.Join(pairs, ";")
 }
 
 // --- logs ----------------------------------------------------------------------------------------

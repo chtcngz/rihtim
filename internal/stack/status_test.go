@@ -2,7 +2,9 @@ package stack
 
 import (
 	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/config"
@@ -60,10 +62,28 @@ func TestListening(t *testing.T) {
 	}
 }
 
-func TestFormatEnv(t *testing.T) {
-	env := config.Pairs{{Key: "A", Value: "1"}, {Key: "B", Value: "x=y"}}
-	if got := FormatEnv(env, ";"); got != "A=1;B=x=y" {
-		t.Errorf("got %q", got)
+func TestFormatDotenv(t *testing.T) {
+	for value, want := range map[string]string{
+		"": "", "x=y": "x=y", "a;b": "a;b", `C:\src`: `C:\src`, `say "hi"`: `say "hi"`,
+		// dotenv (Vite, Node) takes a # anywhere for a comment.
+		"pass#1": `'pass#1'`, " a ": `' a '`, `"q"`: `'"q"'`,
+		"it's #1": `"it's #1"`, "a\nb": `"a\nb"`, `\'#"`: `"\\'#\""`,
+	} {
+		env := config.Pairs{{Key: "A", Value: value}, {Key: "B", Value: "1"}}
+		got := FormatDotenv(env)
+		if got != "A="+want+"\nB=1" {
+			t.Errorf("%q: got %s", value, got)
+		}
+		if read, err := config.ParseDotenvPairs(strings.NewReader(got)); err != nil || !slices.Equal(read, env) {
+			t.Errorf("%q is read back as %q, %v", value, read, err)
+		}
+	}
+}
+
+func TestFormatIntelliJ(t *testing.T) {
+	env := config.Pairs{{Key: "A", Value: "1"}, {Key: "B", Value: "x=y"}, {Key: "C", Value: `p;w"\`}, {Key: "D", Value: `"q"`}, {Key: "E", Value: `C:\src "x"`}}
+	if got := FormatIntelliJ(env); got != `A=1;B=x=y;C="p;w\"\\";D="\"q\"";E=C:\src "x"` {
+		t.Errorf("got %s", got)
 	}
 }
 

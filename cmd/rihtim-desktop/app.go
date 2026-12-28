@@ -1249,8 +1249,8 @@ func (a *App) HostEnv(name string) (HostEnv, error) {
 		return HostEnv{}, err
 	}
 	out := HostEnv{
-		Dotenv:    stack.FormatEnv(env, "\n"),
-		IntelliJ:  stack.FormatEnv(env, ";"),
+		Dotenv:    stack.FormatDotenv(env),
+		IntelliJ:  stack.FormatIntelliJ(env),
 		LocalPort: svc.LocalPort,
 		Route:     svc.Route,
 		File:      file,
