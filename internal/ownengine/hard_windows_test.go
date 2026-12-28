@@ -289,6 +289,7 @@ func TestHardDisk(t *testing.T) {
 		t.Errorf("%+v", problemOf(err))
 	}
 	room()
+	h.eventually("the engine knows it", 20*time.Second, func() bool { return !Now(t.Context()).Full })
 	h.as("28.5.2")
 
 	did = when(func() bool { return h.change().Restoring }, func() { time.Sleep(3 * time.Second); room = h.fullDisk(0) })
@@ -317,7 +318,7 @@ func TestHardDisk(t *testing.T) {
 		t.Error("another container:", out, err)
 	}
 	h.eventually("it is said", 20*time.Second, func() bool { st := Now(t.Context()); return st.Full && st.State == "running" })
-	h.note("%s", h.ok("run", "--rm", hardAlpine, "df", "-h", "/"))
+	h.note("%s", h.ok("exec", "hard-plain", "df", "-h", "/"))
 	// The engine is stopped and started on a full disk: how else would it be cleaned up.
 	if err := errors.Join(Stop(t.Context()), Start(t.Context(), "t1")); err != nil {
 		t.Error(err)

@@ -6,7 +6,8 @@ const KeepFree = 1 << 30
 // Disk is the file system the engine is on; nil where it is not looked after.
 type Disk interface {
 	// Leave has it take no more than there is room for on Windows: free is what is free there, file the
-	// size of the file this disk is in. runs tells whether the engine does.
+	// size of the file this disk is in. runs tells whether the engine does,
+	// and has for a while.
 	Leave(free, file int64, runs bool) error
 	ReadOnly() bool
 }
@@ -15,7 +16,7 @@ type Disk interface {
 const spare = 128 << 20
 
 // room is how much more may be written, in bytes: what Windows has, and what the file has within it
-// since something was deleted. Not all of that can be used again. An engine that does not run yet may
+// since something was deleted. Not all of that can be used again. An engine that only starts may
 // take what is kept from the containers.
 func room(free, file, used int64, runs bool) int64 {
 	if !runs {

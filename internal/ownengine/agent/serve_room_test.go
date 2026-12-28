@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 )
 
 type toldDisk struct{ runs []bool }
@@ -25,19 +26,24 @@ func TestRoomGoesByWhetherTheEngineRuns(t *testing.T) {
 			t.Fatal(path, w.Code, w.Body)
 		}
 	}
-	is := func(s string) {
+	is := func(s string, since time.Duration) {
 		e.mu.Lock()
-		e.status.State = s
+		e.status.State, e.status.Since = s, time.Now().Add(-since)
 		e.mu.Unlock()
 	}
-	is(Running)
+	is(Running, time.Hour)
 	ask(http.MethodGet, "/status") // nothing is known of Windows yet
 	ask(http.MethodPost, "/room?free=5&file=7")
 	ask(http.MethodGet, "/status")
-	is(Starting)
+	is(Starting, 0)
 	ask(http.MethodGet, "/status")
 	ask(http.MethodGet, "/status")
-	is(Running)
+	is(Running, time.Second) // its containers start now
+	ask(http.MethodGet, "/status")
+	if want := []bool{true, false}; !slices.Equal(disk.runs, want) {
+		t.Errorf("%v, want %v", disk.runs, want)
+	}
+	is(Running, time.Hour)
 	ask(http.MethodGet, "/status")
 	if want := []bool{true, false, true}; !slices.Equal(disk.runs, want) {
 		t.Errorf("%v, want %v", disk.runs, want)

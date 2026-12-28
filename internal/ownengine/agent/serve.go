@@ -102,10 +102,14 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
+// startsWithin is what the containers that ran have to start in, once the engine runs.
+const startsWithin = time.Minute
+
 // leaveRoom goes by what is known of the room on Windows: when that is new, and when the engine began to
-// run or ended since.
+// run or ended since. Those containers that come with the engine have a while to start too.
 func (s *Server) leaveRoom(isNew bool) error {
-	runs := s.Engine.Status().State == Running
+	st := s.Engine.Status()
+	runs := st.State == Running && time.Since(st.Since) > startsWithin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.told || !isNew && runs == s.runs {
