@@ -76,6 +76,9 @@ type ServiceStatus struct {
 	Unreachable bool   `json:"unreachable"`
 	Route       string `json:"route"`
 	URL         string `json:"url"`
+	// Route is of its own Traefik routers (firma.com), which the switch carries: not a path of
+	// rihtim's routes.
+	OwnRouters bool `json:"ownRouters,omitempty"`
 	// The service that gets the route instead of this one, when several have the same.
 	RouteTo string `json:"routeTo"`
 	// Built from a repository: what it is to be built from, and what its image was built from.
@@ -128,6 +131,7 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 		plan, _ = generate.PlanTraefik(c)
 	}
 	owners := generate.RouteOwners(c, st)
+	carried, _ := generate.CarriedRouters(c, st)
 	for i, svc := range c.Services {
 		out = append(out, ServiceStatus{
 			Name:         svc.Name,
@@ -153,6 +157,9 @@ func (s *Stack) Status(ctx context.Context) ([]ServiceStatus, error) {
 			out[i].RouteTo = to
 		} else if svc.Route != "" {
 			out[i].URL = generate.RouteURL(c, plan, svc)
+		} else if carried[svc.Name] {
+			out[i].Route, out[i].OwnRouters = svc.Routers.Route, true
+			out[i].URL = generate.RoutersURL(c, plan, svc.Routers)
 		}
 		if svc.Build != nil {
 			out[i].Repo = svc.Build.Repo

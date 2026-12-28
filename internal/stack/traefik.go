@@ -89,6 +89,14 @@ func traefikFiles(c *config.Config, st state.State, info *TraefikInfo) {
 		}
 		info.Routes = append(info.Routes, r)
 	}
+	carried, _ := generate.CarriedRouters(c, st)
+	for _, s := range c.Services {
+		if !carried[s.Name] {
+			continue
+		}
+		r := RouteInfo{Service: s.Name, Route: s.Routers.Route, EntryPoints: s.Routers.EntryPoints, TLS: s.Routers.TLS, URL: generate.RoutersURL(c, plan, s.Routers)}
+		info.Routes = append(info.Routes, r)
+	}
 	if plan.UserDynamic == "" {
 		return
 	}

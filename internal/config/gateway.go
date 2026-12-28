@@ -213,19 +213,47 @@ func (c *Config) gatewayFromModel(name string, raw map[string]any, published map
 	return nil
 }
 
-// webEntryPoints are the gateway's entry points on :80, which a router must be on to become a
-// route; "web" (which rihtim adds) when it has none.
-func (c *Config) webEntryPoints() map[string]bool {
-	out := map[string]bool{}
+// gatewayStatic is Traefik's static configuration as the project and rihtim.yaml give it.
+func (c *Config) gatewayStatic() map[string]any {
 	static := map[string]any{}
 	if c.Gateway.StaticFile != "" {
 		if data, err := os.ReadFile(c.Abs(c.Gateway.StaticFile)); err == nil {
 			_ = yaml.Unmarshal(data, &static)
 		}
 	}
+	if static == nil {
+		static = map[string]any{}
+	}
+	// The providers of both: which containers Traefik takes may be said in either.
 	for k, v := range c.Gateway.Static {
+		if strings.EqualFold(k, "providers") {
+			both := map[string]any{}
+			for p, x := range mapOf(getCI(static, "providers")) {
+				both[strings.ToLower(p)] = x
+			}
+			for p, x := range mapOf(v) {
+				p = strings.ToLower(p)
+				one := map[string]any{}
+				for f, y := range mapOf(both[p]) {
+					one[strings.ToLower(f)] = y
+				}
+				for f, y := range mapOf(x) {
+					one[strings.ToLower(f)] = y
+				}
+				both[p] = one
+			}
+			k, v = "providers", both
+		}
 		static[k] = v
 	}
+	return static
+}
+
+// webEntryPoints are the gateway's entry points on :80, which a router must be on to become a
+// route; "web" (which rihtim adds) when it has none.
+func (c *Config) webEntryPoints() map[string]bool {
+	out := map[string]bool{}
+	static := c.gatewayStatic()
 	for name, ep := range mapOf(getCI(static, "entryPoints")) {
 		addr := strings.SplitN(str(getCI(mapOf(ep), "address")), "/", 2)[0]
 		if strings.HasSuffix(addr, ":80") {

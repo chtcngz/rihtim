@@ -738,7 +738,7 @@ function serviceHeader(s) {
       <h1>${esc(s.label)}</h1>${s.label !== s.name ? `<span class="full-name">${esc(s.name)}</span>` : ""}
       <span class="pill ${w}"><span class="dot ${w}"></span>${esc(w === "starting" ? __("Starting") : WHERE[s.where] || s.where)}</span>
       <span class="spacer"></span>
-      ${s.url ? `<button class="link mono small" data-open="${esc(s.url)}">${esc(s.url)} ${IC.external}</button><button class="btn small-btn ghost" data-trace-url="${esc(s.url)}" title="${__("Follow a request through the route and its middlewares: the path the service gets")}">${__("Trace route")}</button>` : ""}
+      ${s.url ? `<button class="link mono small" data-open="${esc(s.url)}">${esc(s.url)} ${IC.external}</button>${s.ownRouters ? "" : `<button class="btn small-btn ghost" data-trace-url="${esc(s.url)}" title="${__("Follow a request through the route and its middlewares: the path the service gets")}">${__("Trace route")}</button>`}` : ""}
       ${s.gateway && state.workspace && state.workspace.dashboardUrl ? `<button class="link" data-open="${esc(state.workspace.dashboardUrl)}">${__("Traefik dashboard")} ${IC.external}</button>` : ""}
     </div>
     <div class="facts">
@@ -2880,7 +2880,7 @@ function traefikHTML(s) {
         <td>${(r.entryPoints || []).map((e) => `<span class="tag">${esc(e)}</span>`).join("")}${r.tls ? `<span class="tag on">${__("TLS")}</span>` : ""}</td>
         <td class="mono small">${esc(chain.join(" → "))}</td>
         <td>${target(x)}${x.localPort ? ` <span class="small dim">${__("IDE port {0}", x.localPort)}</span>` : ""}</td>
-        <td>${x.url ? `<button class="link" data-open="${esc(x.url)}">${esc(x.url)} ↗</button> <button class="link small" data-trace-url="${esc(x.url)}">${__("trace")}</button>` : ""}</td></tr>`;
+        <td>${x.url ? `<button class="link" data-open="${esc(x.url)}">${esc(x.url)} ↗</button>${x.ownRouters ? "" : ` <button class="link small" data-trace-url="${esc(x.url)}">${__("trace")}</button>`}` : ""}</td></tr>`;
       }).join("")}</table>`
       : `<div class="note">${__("No service has a route. Give one <span class=\"mono\">route: /api</span> and <span class=\"mono\">port</span> in its YAML tab.")}</div>`}
     ${mws.length ? `<h2>${__("Middlewares <span class=\"hint\">What each does to a request; from the project's dynamic files{0}</span>", info.api ? __(" and the running Traefik") : "")}</h2>

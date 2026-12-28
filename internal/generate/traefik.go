@@ -286,6 +286,43 @@ func RouteURL(c *config.Config, plan TraefikPlan, s *config.Service) string {
 	return fmt.Sprintf("%s://localhost:%d%s", scheme, port, path)
 }
 
+// RoutersURL is where a service whose own routers the switch carries is reached from the
+// developer's browser, by the host of its rule. "" when its rule names neither host nor path, or
+// its entry point is not published.
+func RoutersURL(c *config.Config, plan TraefikPlan, r *config.Routers) string {
+	if r.Host == "" && r.Path == "" {
+		return ""
+	}
+	eps := childMap(plan.Static, "entryPoints")
+	name := plan.EntryPoint
+	if len(r.EntryPoints) > 0 {
+		name = r.EntryPoints[0]
+	} else if r.TLS {
+		// On every entry point: the browser takes the one on :443.
+		for n := range eps {
+			if addr, _ := getCI(mapOf(eps[n]), "address").(string); addressPort(addr) == "443" {
+				name = n
+			}
+		}
+	}
+	port := EntryPointPort(c, plan, name)
+	if port == 0 {
+		return ""
+	}
+	scheme, usual := "http", 80
+	if r.TLS || getCI(mapOf(getCI(mapOf(getCI(eps, name)), "http")), "tls") != nil {
+		scheme, usual = "https", 443
+	}
+	host := r.Host
+	if host == "" {
+		host = "localhost"
+	}
+	if port != usual {
+		host = fmt.Sprintf("%s:%d", host, port)
+	}
+	return scheme + "://" + host + r.Path + "/"
+}
+
 // EntryPointPort is the host port an entry point of the gateway is published on; 0 if none.
 func EntryPointPort(c *config.Config, plan TraefikPlan, name string) int {
 	if name == plan.EntryPoint {

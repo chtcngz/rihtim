@@ -202,6 +202,9 @@ type Service struct {
 	// its router, taken off its container while rihtim's route stands in for them.
 	File        string   `yaml:"-"`
 	RouteLabels []string `yaml:"-"`
+	// Its Traefik routers when they are not a route of rihtim's (Route is "" then): the switch
+	// carries them while the service has a port on the developer's machine.
+	Routers *Routers `yaml:"-"`
 }
 
 // Router is the Traefik router of a service's route, as the project's router was: rihtim keeps its

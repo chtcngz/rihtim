@@ -59,6 +59,8 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 
 	services := map[string]any{}
 	var switched []string
+	carried, conflicts := CarriedRouters(c, st)
+	warnings = append(warnings, conflicts...)
 	for _, s := range c.Services {
 		if !enabled[s.Name] {
 			services[s.Name] = off()
@@ -95,12 +97,16 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 				warnings = append(warnings, i18n.F("%s: depends on %s, which is off; started without it", s.Name, strings.Join(dropped, ", ")))
 			}
 		}
-		if len(s.RouteLabels) > 0 {
+		drop := s.RouteLabels
+		if carried[s.Name] {
+			drop = s.Routers.Drop
+		}
+		if len(drop) > 0 {
 			labels := map[string]any{}
 			for k, v := range mapOf(s.Compose["labels"]) {
 				labels[k] = v
 			}
-			for _, k := range s.RouteLabels {
+			for _, k := range drop {
 				delete(labels, k)
 			}
 			o["labels"] = override(labels)
@@ -177,6 +183,24 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			switchEnv["GATEWAY_USER_DYNAMIC"] = switchUserDynamic
 		}
 	}
+	labels := map[string]string{"dev.config": switchHash}
+	if c.Gateway.Kind == config.Traefik {
+		var list []string
+		for _, s := range c.Services {
+			if carried[s.Name] {
+				list = append(list, fmt.Sprintf("%s,http://%s:%d,%d", s.Name, s.Name, s.Port, s.LocalPort))
+				for k, v := range s.Routers.Labels {
+					labels[k] = v
+				}
+			}
+		}
+		if len(list) > 0 {
+			switchEnv["GATEWAY_SERVICES"] = strings.Join(list, " ")
+			labels["traefik.enable"] = "true"
+			// Traefik passes over a container without a service of a known port; nothing leads to it.
+			labels["traefik.http.services.rihtim-switch.loadbalancer.server.port"] = "1"
+		}
+	}
 	services[c.SwitchName()] = map[string]any{
 		"image":       c.Switch.Image,
 		"restart":     "unless-stopped",
@@ -184,7 +208,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		"extra_hosts": []string{hostGateway},
 		"volumes":     escapeDollars(switchVolumes),
 		"environment": escapeDollars(switchEnv),
-		"labels":      map[string]string{"dev.config": switchHash},
+		"labels":      escapeDollars(labels),
 	}
 	// The gateway and the switch reach every service: they join each network of the project.
 	if len(c.Networks) > 0 {

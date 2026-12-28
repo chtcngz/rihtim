@@ -30,6 +30,7 @@ services:
     build: {repo: ../backoffice, context: app, ref: develop}
 ```
 
+- **Services opened by a host name:** A service whose Traefik labels are more than one plain `PathPrefix` rule (`Host(...)`, several routers, middlewares of its own labels) needs no `route`: give it a `local_port` and `switch: true`, and its routers lead to your machine while it runs there. A Vite dev server also has to allow the name (`server.allowedHosts`).
 - **Profiles:** Standard Compose `profiles` are toggled from the sidebar or via `rihtim profile on|off <profile>` (a service's own enable/disable toggle takes precedence; `COMPOSE_PROFILES` is ignored).
 - **Groups:** Automatically inferred from Compose files (`core` for the main file, filename for included files).
 - **Variable expansion:** Supports `${VAR}`, `${VAR:-default}`, and `$$` (resolved from environment, then `.env`).
