@@ -1,4 +1,5 @@
 // datacc's image inside Rıhtım: versions, updates, a broker by its address. Nothing is pulled or removed here.
+import { seed } from "./kafka-nats.mjs";
 const tool = async (S) => { await S.nav("tools"); await S.p.locator('[data-tl-tool="images"]').click(); await S.until("the image is listed", async () => /datacc \| for Kafka/.test(await S.txt())); };
 const dialog = (S) => S.p.evaluate(() => [...document.querySelectorAll("dialog[open],.xp-kafka-settings,.xp-nats-settings,[role=dialog]")].filter((e) => e.getClientRects().length).map((e) => e.innerText).join("\n"));
 const shut = async (S) => { await S.p.evaluate(() => { for (const p of panelList()) panelClose(p.id); }); await S.sleep(400); S.f = null; };
@@ -19,7 +20,7 @@ export default [
     await S.datacc("redis"); await S.nav("docker"); await (await menu()).locator("[data-panel-close-all]").click(); await S.until("none is left", async () => !await S.p.locator("iframe.xp-frame").count(), 8); S.must(!await S.p.locator("[data-panels]:visible").count(), "the button stays with nothing open");
     for (const s of ["db", "redis"]) S.same(S.docker("inspect", S.ctn(s), "--format", "{{.State.Status}}"), "running", s + ":"); } },
   { name: "search: a Redis key and a Kafka topic are found from PostgreSQL's screen, and opened", limit: 150, after: shut, async run(S) {
-    S.redis("set", "ara:musteri:42", "selam-ara"); for (const s of ["redis", "kafka", "nats"]) await S.datacc(s); S.f = null; const f = await S.datacc("db");
+    seed(S); S.redis("set", "ara:musteri:42", "selam-ara"); for (const s of ["redis", "kafka", "nats"]) await S.datacc(s); S.f = null; const f = await S.datacc("db");
     const open = async (q) => { await f.locator('button[title^="Search Everywhere"]:visible').first().click(); await S.sleep(300); await S.p.keyboard.press("Control+a"); await S.p.keyboard.insertText(q); return f.locator(".search-everywhere"); };
     const box = await open("ara:musteri"); await S.until("the key", async () => /ara:musteri:42/.test(await box.innerText()), 12); await S.layout("search-keys", null, { frame: f }); await box.getByRole("option").filter({ hasText: "ara:musteri:42" }).first().click(); await S.until("it is opened", async () => (await f.locator("textarea:visible").evaluateAll((a) => a.map((x) => x.value))).includes("selam-ara"), 10); S.redis("del", "ara:musteri:42");
     const more = await open("t-siparis"); await S.until("the topic", async () => /t-siparis/.test(await more.locator("[role=listbox]").innerText()), 12); await S.shot("search-topic"); await S.p.keyboard.press("Escape"); } },
