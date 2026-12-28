@@ -40,6 +40,9 @@ Rıhtım carries the newest **published** datacc inside, taken while it is built
 go run ./tools/dataccimage      # "datacc X.Y.Z (linux/amd64) from …"
 ```
 
+For some minutes after a datacc release its exe files are missing: `ui-test` then fails at "The programs" with
+"no assets to download". Run it again once the release has them.
+
 Skip this part when datacc has nothing new.
 
 ## 3. Rıhtım

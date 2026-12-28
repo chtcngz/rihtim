@@ -114,14 +114,20 @@ test("it is read again only while it collects and is looked at", async () => {
 });
 
 test("turned on, cleared and copied", async () => {
+  let broken = false;
   const view = { on: true, pages: 1, problems: [problem()] };
-  const p = page({ FrontendCollect: async (_r, _n, on) => ({ ...view, on }), FrontendClear: async () => ({ ...view, problems: [] }) });
+  const p = page({ FrontendCollect: async (_r, _n, on) => ({ ...view, on }), FrontendClear: async () => ({ ...view, problems: [] }), FrontendHide: async (t) => { if (broken) throw new Error("no stand-ins"); return `hidden ${t}`; } });
   p.feOf("shop").app = app;
   await p.press({ fe: "start" });
   assert.equal(p.calls[0], "FrontendCollect /w shop true");
   assert.equal(p.feOf("shop").starting, false);
   await p.press({ feCopy: "1" });
-  assert.match(p.calls[1], /^CopyText Code error: TypeError: x/);
+  assert.match(p.calls[1], /^FrontendHide Code error: TypeError: x/);
+  assert.match(p.calls[2], /^CopyText hidden Code error: TypeError: x/);
+  broken = true; // nothing is copied as it is
+  await p.press({ feCopy: "1" });
+  assert.match(p.calls.at(-1), /^toast Could not do that/);
+  assert.equal(p.calls.filter((c) => c.startsWith("CopyText")).length, 1);
   await p.press({ feMore: "1" });
   assert.equal(p.FE.open[1], true);
   await p.press({ fe: "clear" });

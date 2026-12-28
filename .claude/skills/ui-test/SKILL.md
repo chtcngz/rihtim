@@ -55,6 +55,7 @@ Follow "Adding a test" in the README. What goes wrong most:
 - **See it fail once**, against the version before the change or with the checked thing broken. A test that never failed proves nothing.
 - **`known`** is for a fault that is real and not fixed yet, with what it is. Never use it, or a longer `limit`, to get a run green.
 - `after` puts back what the test changed; the next one runs in the same app.
+- Real key presses on Windows: `SendKeys` does not bring Alt keys to WebView2. `keybd_event` does, after a real click in the page.
 - A file dialog on Windows does not open at all when its default folder does not exist: the app must go through `dialogFolder`.
   A test never sends keys to a dialog; `S.windows("choose", path)` works it.
 

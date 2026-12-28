@@ -307,13 +307,15 @@ func (a *App) frontendBuilt(root, name string) func(context.Context) string {
 }
 
 // FrontendHide is a text without what belongs to somebody, to be given to an AI: addresses, keys,
-// names, and the words the person wants left out as well.
+// names, and the words the person wants left out as well; nil: those they named before.
 func (a *App) FrontendHide(text string, words []string) (string, error) {
 	names := a.diag.names
 	if names == nil {
 		return "", errors.New("the text cannot be made anonymous now")
 	}
-	a.hideWords(words)
+	if words != nil {
+		a.hideWords(words)
+	}
 	return codeDots.Replace(names.Text(codeLine.ReplaceAllStringFunc(text, keepMembers))), nil
 }
 
