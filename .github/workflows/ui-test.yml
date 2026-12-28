@@ -34,9 +34,9 @@ jobs:
           Stop-Service docker -Force; Set-Service docker -StartupType Disabled
           Get-Command docker, docker-compose -All -ErrorAction SilentlyContinue | ForEach-Object { Rename-Item $_.Source ($_.Source + '.off') -ErrorAction Continue }
           foreach ($d in "$env:ProgramFiles\Docker", "$env:ProgramData\docker\cli-plugins", "$HOME\.docker") { if (Test-Path $d) { Rename-Item $d ($d + '.off') } }
-          # Room for 20 GB twice: what this machine brings and nothing here uses.
-          foreach ($d in 'C:\Android', "${env:ProgramFiles(x86)}\Android", "$env:ProgramFiles\dotnet", 'C:\ghcup', 'C:\Miniconda', 'C:\Julia', "$env:AGENT_TOOLSDIRECTORY\CodeQL", 'C:\rtools45', 'C:\msys64', 'C:\Strawberry', "$env:ProgramFiles\Microsoft Visual Studio", "${env:ProgramFiles(x86)}\Windows Kits") { if (Test-Path $d) { cmd /c rd /s /q $d } }
           Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name) used $([int]($_.Used / 1GB)) GB, free $([int]($_.Free / 1GB)) GB" }
+          # The engine goes to the drive that has room for 20 GB twice.
+          New-Item -ItemType Directory -Force D:\Local | Out-Null; "LOCALAPPDATA=D:\Local" >> $env:GITHUB_ENV
           exit 0
       - name: The tests
         shell: bash
