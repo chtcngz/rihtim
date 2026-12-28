@@ -19,6 +19,7 @@ const (
 	NoVirtualization = "virtualization" // turned off in the computer's firmware
 	NoWSL            = "wsl"            // not installed, or not whole
 	NeedsRestart     = "restart"        // Windows has to be started again to finish WSL
+	WSLHeld          = "wsl-held"       // WSL has to be ended for the engine's disk, and others use it
 	WSLStopped       = "wsl-stopped"    // something else shut WSL down
 	NoDistro         = "distro"         // the engine's distribution is not there
 	DiskFull         = "disk"
@@ -31,7 +32,7 @@ const (
 // lasting ones do not go by trying again.
 func lasting(code string) bool {
 	switch code {
-	case NoVirtualization, NoWSL, NeedsRestart, NoDistro:
+	case NoVirtualization, NoWSL, NeedsRestart, NoDistro, WSLHeld:
 		return true
 	}
 	return false
@@ -45,7 +46,7 @@ var signs = []struct {
 	{NeedsRestart, []string{"ERROR_SUCCESS_REBOOT_REQUIRED", "0x80070bc2", "HCS_E_SERVICE_NOT_AVAILABLE", "0x80370114"}},
 	{NoWSL, []string{"WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "WSL_E_WSL_MOUNT_NOT_SUPPORTED", "REGDB_E_CLASSNOTREG", "0x80040154", "0x8007019e", "executable file not found", "wsl.exe --install"}},
 	{NoDistro, []string{"WSL_E_DISTRO_NOT_FOUND"}},
-	{DiskFull, []string{"no space left on device", "ERROR_DISK_FULL", "0x80070070", "not enough space on the disk"}},
+	{DiskFull, []string{"no space left on device", "ERROR_DISK_FULL", "0x80070070", "not enough space on the disk", "read-only file system"}},
 	{BadConfig, []string{"unable to configure the Docker daemon with file"}},
 	{NoMemory, []string{"cannot allocate memory", "out of memory", "0x800705aa", "0x8007000e"}},
 	{NoNetwork, []string{"no such host", "network is unreachable", "i/o timeout", "TLS handshake timeout", "temporary error (try again later)", "connection refused", "proxyconnect"}},

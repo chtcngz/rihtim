@@ -18,6 +18,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/ownengine/agent"
+	"github.com/chtcngz/rihtim/internal/ownengine/channel"
 )
 
 // Distro is the engine's WSL distribution.
@@ -123,13 +124,19 @@ func readMarker(path string) (m marker) {
 	return m
 }
 
-func (i *Installer) mark(do func(*marker)) {
+// mark writes down how far it is. What cannot be undone waits for it: on a full disk it fails, and
+// nobody would know how to go on after the computer went off.
+func (i *Installer) mark(do func(*marker)) error {
 	m := readMarker(i.marker())
 	do(&m)
-	if data, err := json.Marshal(m); err == nil {
-		_ = files.Replace(i.marker(), data, 0o600)
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
 	}
+	return replaceFile(i.marker(), data, 0o600)
 }
+
+var replaceFile = files.Replace
 
 func (i *Installer) disk() string  { return filepath.Join(i.Dir, "disk") }
 func (i *Installer) cache() string { return filepath.Join(i.Dir, "download") }
@@ -155,7 +162,9 @@ func (i *Installer) Run(ctx context.Context) error {
 	}); err != nil {
 		return i.failed(err)
 	}
-	i.mark(func(m *marker) { m.Done, m.WSL = time.Now(), time.Time{} })
+	if err := i.mark(func(m *marker) { m.Done, m.WSL = time.Now(), time.Time{} }); err != nil {
+		return i.failed(err)
+	}
 	_ = os.RemoveAll(i.cache())
 	return nil
 }
@@ -242,7 +251,7 @@ func (i *Installer) wsl(ctx context.Context, _ *Step) error {
 	if err := i.Computer.Elevated(ctx, args...); err != nil {
 		return err
 	}
-	i.mark(func(m *marker) { m.WSL = time.Now() })
+	_ = i.mark(func(m *marker) { m.WSL = time.Now() })
 	if !i.works(ctx) {
 		return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
 	}
@@ -384,8 +393,7 @@ func (i *Installer) importDistro(ctx context.Context) error {
 		return p
 	}
 	i.imported = true
-	i.mark(func(m *marker) { m.Docker, m.Before, m.Change, m.Refused = DockerVersion, "", nil, nil })
-	return nil
+	return i.mark(func(m *marker) { m.Docker, m.Before, m.Change, m.Refused = DockerVersion, "", nil, nil })
 }
 
 func (i *Installer) command(_ context.Context, _ *Step) error {
@@ -415,6 +423,9 @@ func (i *Installer) engine(ctx context.Context, _ *Step) error {
 	}
 	return WaitRunning(ctx, i.Computer.Ask)
 }
+
+// wentWell tells whether a command run by the agent said so itself.
+func wentWell(said string) bool { return strings.HasSuffix(strings.TrimSpace(said), channel.Ended) }
 
 // WaitRunning waits for the engine; one that gave up is not waited for.
 func WaitRunning(ctx context.Context, ask func(ctx context.Context, method, path string, into any) error) error {

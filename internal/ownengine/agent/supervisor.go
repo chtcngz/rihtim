@@ -35,6 +35,8 @@ type Status struct {
 	// Why it does not run, or why it ended last.
 	Reason  string  `json:"reason,omitempty"`
 	Crashes []Crash `json:"crashes,omitempty"`
+	// Its disk could not be written, and Linux lets nobody write to it from then on.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 const (

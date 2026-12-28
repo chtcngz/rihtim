@@ -5,16 +5,49 @@ on:
   workflow_dispatch:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
-      categories: {description: "Categories, comma separated (empty: all)", default: ""}
+      categories: {description: "Categories, comma separated (empty: all; own-hard: Rıhtım's own engine under hard conditions, hours)", default: ""}
+      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle"]'}
 permissions: {contents: read}
-concurrency: {group: "ui-test-${{ github.ref }}", cancel-in-progress: true}
+concurrency: {group: "ui-test-${{ github.ref }}-${{ inputs.parts }}", cancel-in-progress: true}
 env:
   REF: ${{ inputs.ref || 'main' }}
   CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
+  # Much data, a full disk, an update cut short, hours of nobody using it (internal/ownengine/hard_windows_test.go).
+  hard:
+    name: own engine, ${{ matrix.part }}
+    if: inputs.categories == 'own-hard'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix: {part: "${{ fromJSON(inputs.parts) }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.REF }}"}
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - name: A Windows without Docker
+        shell: pwsh
+        run: |
+          Stop-Service docker -Force; Set-Service docker -StartupType Disabled
+          Get-Command docker, docker-compose -All -ErrorAction SilentlyContinue | ForEach-Object { Rename-Item $_.Source ($_.Source + '.off') -ErrorAction Continue }
+          foreach ($d in "$env:ProgramFiles\Docker", "$env:ProgramData\docker\cli-plugins", "$HOME\.docker") { if (Test-Path $d) { Rename-Item $d ($d + '.off') } }
+          Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name) used $([int]($_.Used / 1GB)) GB, free $([int]($_.Free / 1GB)) GB" }
+          # The engine goes to the drive that has room for 20 GB twice.
+          New-Item -ItemType Directory -Force D:\Local | Out-Null; "LOCALAPPDATA=D:\Local" >> $env:GITHUB_ENV
+          exit 0
+      - name: The tests
+        shell: bash
+        env: {RIHTIM_TEST_OWN_ENGINE: "1", RIHTIM_TEST_IDLE: "160m"}
+        run: |
+          export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
+          go run ./tools/engineagent
+          go test -count=1 -v -timeout 345m -run 'TestHard${{ matrix.part }}$' ./internal/ownengine
   windows:
     name: ${{ matrix.engine }}
+    if: inputs.categories != 'own-hard'
     runs-on: windows-2025
     timeout-minutes: 90
     strategy:

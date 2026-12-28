@@ -32,6 +32,13 @@ func TestMain(m *testing.M) {
 		}
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == updateFlag {
+		if err := updateChild(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	os.Exit(m.Run())
 }
 
@@ -357,9 +364,6 @@ func TestE2EOwnEngineUpdate(t *testing.T) {
 	ctx := t.Context()
 	last, file := DockerVersion, engineFile
 	t.Cleanup(func() { DockerVersion, engineFile = last, file })
-	static := func(v string, size int64, sum string) File {
-		return File{Name: "docker-" + v + ".tgz", URL: "https://download.docker.com/linux/static/stable/x86_64/docker-" + v + ".tgz", Size: size, Sum: sum}
-	}
 	appVersion(t, "t1")
 	t.Cleanup(func() {
 		if err := Remove(context.WithoutCancel(ctx)); err != nil {
@@ -367,7 +371,7 @@ func TestE2EOwnEngineUpdate(t *testing.T) {
 		}
 	})
 	i := installer(t)
-	DockerVersion, engineFile = "28.5.2", static("28.5.2", 81477327, "ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d")
+	DockerVersion, engineFile = "28.5.2", docker28
 	if err := i.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +447,7 @@ func TestE2EOwnEngineUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i.mark(func(m *marker) {
+	_ = i.mark(func(m *marker) {
 		m.Change = &Change{From: "29.10.1", To: last, Switched: time.Now(), Containers: strings.Fields(ran)}
 	})
 	if err := errors.Join(i.turn(ctx, last), i.stop(ctx)); err != nil {

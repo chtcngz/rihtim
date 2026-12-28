@@ -277,3 +277,32 @@ func TestWatchDocker(t *testing.T) {
 		t.Error("asked elsewhere than on Windows")
 	}
 }
+
+func TestWatchRoom(t *testing.T) {
+	ownComputer(t)
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	var told []string
+	eventsEmit = func(_ context.Context, name string, data ...any) {
+		if n, ok := data[0].(map[string]string); ok && name == "notice" {
+			told = append(told, n["title"])
+		}
+	}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), "events", true))
+	a := &App{ctx: ctx}
+	looks := []bool{false, true, true, false, true}
+	n := 0
+	ownSystem.installed = func() bool { return true }
+	ownSystem.status = func(context.Context) ownengine.Status {
+		if n++; n >= len(looks) {
+			cancel()
+		}
+		return ownengine.Status{State: "running", Full: looks[min(n, len(looks))-1]}
+	}
+	a.watchRoom(ctx, time.Millisecond)
+	if len(told) != 2 || told[0] != "The disk is almost full" {
+		t.Error(told)
+	}
+	ownSystem.windows = false
+	a.watchRoom(t.Context(), time.Hour) // returns
+}

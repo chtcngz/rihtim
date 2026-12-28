@@ -45,6 +45,7 @@ const OE_WHY = {
   "wsl-stopped": [__("WSL was shut down by another program or by Windows."), __("Nothing was lost. The containers that start by themselves come back with it."), "start"],
   distro: [__("The Linux Docker ran in is no longer on this computer."), __("It was removed outside Rıhtım, with the images, containers and volumes in it. Set it up again to go on with an empty one."), "setup"],
   disk: [__("The disk is full."), __("Make room on the disk, then start it again."), "start"],
+  "wsl-held": [__("Docker's disk got full, and WSL has to be closed once to give it back."), __("Other Linux distributions run in WSL; they are named below. Save your work in them and close them, then start Docker again: Rıhtım does the rest."), "start"],
   config: [__("Docker does not accept its daemon.json."), __("Correct it in Settings; the file as it was before the last change is in the backups."), "settings"],
   memory: [__("There was not enough memory."), __("Close some programs, or give WSL more memory in Settings."), "start"],
   network: [__("The internet could not be reached."), __("Check the connection. Behind a company's proxy or VPN, the addresses below have to be allowed."), "again"],
@@ -58,7 +59,7 @@ const OE_WHY = {
 const OE_EVENTS = {
   started: __("Started"), stopped: __("Stopped by you"), crashed: __("Docker ended and was started again"),
   lost: __("The connection to it was lost"), failed: __("It did not start"),
-  updated: __("Another version of Docker"), back: __("The new version did not work, and the one before is back"),
+  updated: __("Another version of Docker"), full: __("The disk was almost full"), back: __("The new version did not work, and the one before is back"),
 };
 
 // How the engine reaches the network, and why so.
@@ -236,10 +237,15 @@ function oeOutHTML() {
   return out && !oeBusy() ? `<p class="small" data-oe-out>${__("Docker {0} is out. It comes to this engine with a newer version of Rıhtım, once it has been tried.", esc(out))} ${oeNotes(out)} · <button class="link small" data-open="https://github.com/chtcngz/rihtim/releases">${__("Rıhtım's versions")}</button></p>` : "";
 }
 
-/** On the Docker screen: a newer version nobody tried yet. */
+/** On the Docker screen: a disk without room, and a newer version nobody tried yet. */
 function oeNewHTML() {
   if (!OE.data) { oeWant(); return ""; }
-  const v = OE.data.versions;
+  const v = OE.data.versions, st = OE.data.status;
+  const full = st && st.full && !dsIsRemote() ? `<div class="note warn small" data-oe-full style="margin-bottom:10px"><b>${__("The disk is almost full.")}</b> ${__("Docker writes nothing more until there is room again: what a container writes fails with \"no space left on device\". Make room on the disk Docker is on, or clean up here.")}</div>` : "";
+  return full + oeReadyHTML(v);
+}
+
+function oeReadyHTML(v) {
   return v && v.to && !v.refused && !oeBusy() && !dsIsRemote() && dk.tab !== "settings" ? `<div class="note info small" data-oe-new style="margin-bottom:10px">${__("Docker {0} is ready for Rıhtım's engine.", esc(v.to))} <button class="link small" data-dk-tab="settings">${__("Settings")}</button></div>` : "";
 }
 

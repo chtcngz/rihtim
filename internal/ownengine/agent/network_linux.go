@@ -215,5 +215,9 @@ func byWindows(args []string) error {
 		cmd.Env = append(cmd.Env, "SSL_CERT_FILE="+everyRoot, "SSL_CA_CERT_FILE="+everyRoot)
 	}
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr // the output is the channel's
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, channel.Ended)
+	return nil
 }

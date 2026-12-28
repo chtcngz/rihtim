@@ -30,6 +30,8 @@ type Status struct {
 	PID int    `json:"pid"`
 	// The engine also answers at Docker's usual address, which every tool on Windows knows.
 	Usual bool `json:"usual"`
+	// There is so little room on the disk that the engine is not let write anymore.
+	Full bool `json:"full,omitempty"`
 }
 
 // Channel is one wsl.exe that speaks to the agent.
@@ -59,6 +61,13 @@ type Helper struct {
 	// Net is Windows' network; Dir is where what is known of it is kept.
 	Net Net
 	Dir string
+	// Room tells what is free on Windows' disk and how large the file is the engine's disk is in, in bytes.
+	Room func() (free, file int64, err error)
+	// RoomEvery is how often it is looked at.
+	RoomEvery time.Duration
+	// Anew has WSL let go of the engine's disk, which needs all of WSL to end: it refuses where other
+	// distributions run.
+	Anew func(ctx context.Context) error
 
 	way   *way
 	proxy *Proxy
@@ -184,6 +193,11 @@ func (h *Helper) Run(ctx context.Context) {
 		if !h.isWanted() || h.stopped() != stops { // asked for, and maybe wanted again since
 			continue
 		}
+		if torn(p) {
+			if err := h.Anew(ctx); err != nil {
+				p = &Problem{Code: WSLHeld, Text: err.Error()}
+			}
+		}
 		if time.Since(began) > time.Minute {
 			failed = 0
 		}
@@ -245,6 +259,7 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		if !reached {
 			reached = true
 			h.looking.Go(func() { h.watchNetwork(ctx) })
+			h.looking.Go(func() { h.watchRoom(ctx) })
 			if n := len(st.Crashes); n > 0 { // of the time before this helper
 				crashes = st.Crashes[n-1].At
 			}
@@ -258,6 +273,23 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 				crashes = x.At
 				h.Events.Add("crashed", diagnose(x.Reason, x.Lines))
 			}
+		}
+		if st.ReadOnly && h.isWanted() {
+			if h.roomy() {
+				_ = h.ask(ctx, http.MethodPost, "/stop", nil)
+				sess.Close()
+				c.Close()
+				_ = h.End(ctx)
+				return readOnly()
+			}
+			if now := h.Status(); now.State != agent.Failed {
+				h.set(agent.Failed, readOnly())
+				h.Events.Add("failed", readOnly())
+			}
+			if h.pause(ctx, sess, h.Tick*10) {
+				break
+			}
+			continue
 		}
 		h.take(st)
 		if st.State == agent.Running && !watching {
@@ -314,6 +346,9 @@ func (h *Helper) take(st agent.Status) {
 			rows = st.Crashes[n-1].Lines
 		}
 		p = diagnose(st.Reason, rows)
+		if p.Code == Crashed && h.Status().Full {
+			p.Code = DiskFull
+		}
 	}
 	now := h.Status()
 	h.mu.Lock()

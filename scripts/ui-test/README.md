@@ -32,6 +32,9 @@ On GitHub: Actions > ui-test > Run workflow (`.github/workflows/ui-test.yml`), f
   `--own-engine`: on GitHub's machine or an engine of your own, never on a computer somebody works on.
 - SKIP: the screen is locked, and Windows then gives no clipboard. Unlock it and run those again.
 - `lib.mjs`: the helpers (`S.open`, `S.datacc`, `S.sql`, `S.windows`…). `windows/`: native dialogs and the clipboard.
+- `own-hard` is no category of the window: it has Rıhtım's own engine (`internal/ownengine/hard_windows_test.go`) under hard
+  conditions on GitHub's Windows: 20 GB of data, a full disk, updates cut short, hours of nothing to do. Never part of
+  "all"; see the skill `ui-test`.
 - `impact.test.mjs`: `node --test impact.test.mjs`.
 
 Results: `out/report.html` (to read), `out/results.json` and `out/shots/FAIL-*.png` under the root folder
