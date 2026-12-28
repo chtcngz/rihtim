@@ -69,7 +69,22 @@ func (c *Container) keep(h *helper) {
 
 func (c *Container) Close() { c.keep(nil) }
 
+// patience is how long the first helper gets, which takes about a second: Docker behind WSL's relay loses a
+// container's output at times, and who waits for that one waits for nothing. The second gets all of ctx.
+var patience = 8 * time.Second
+
 func (c *Container) Dial(ctx context.Context, port int) (net.Conn, error) {
+	first, cancel := context.WithTimeout(ctx, patience)
+	conn, err := c.dial(first, port)
+	late := first.Err() != nil
+	cancel()
+	if err != nil && late && ctx.Err() == nil {
+		return c.dial(ctx, port)
+	}
+	return conn, err
+}
+
+func (c *Container) dial(ctx context.Context, port int) (net.Conn, error) {
 	c.mu.Lock()
 	h := c.spare
 	c.spare = nil

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -161,11 +162,11 @@ func Disks(ctx context.Context) []Disk {
 	if err != nil {
 		return nil
 	}
-	system := systemMount()
+	system := systemMount(runtime.GOOS)
 	seen := map[string]bool{}
 	var out []Disk
 	for _, p := range parts {
-		if seen[p.Mountpoint] || skipFS(p) {
+		if seen[p.Mountpoint] || skipFS(runtime.GOOS, p) {
 			continue
 		}
 		seen[p.Mountpoint] = true
@@ -187,27 +188,30 @@ func Disks(ctx context.Context) []Disk {
 	return out
 }
 
-func skipFS(p disk.PartitionStat) bool {
-	if runtime.GOOS == "windows" {
+func skipFS(goos string, p disk.PartitionStat) bool {
+	switch goos {
+	case "windows":
 		return p.Fstype == "" || strings.Contains(strings.ToLower(strings.Join(p.Opts, ",")), "cdrom")
+	case "darwin":
+		// Beside the disk itself macOS lists the parts it is made of, which all tell the same free space, and its
+		// own small images. Those, like a mounted .dmg, are read-only and always full.
+		if p.Mountpoint != "/" && (strings.HasPrefix(p.Mountpoint, "/System/") || slices.Contains(p.Opts, "ro")) {
+			return true
+		}
 	}
 	switch p.Fstype {
 	case "tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "autofs", "devfs", "nullfs":
 		return true
 	}
-	return strings.HasPrefix(p.Mountpoint, "/System/Volumes/") && p.Mountpoint != "/System/Volumes/Data" ||
-		strings.HasPrefix(p.Mountpoint, "/snap/") || strings.HasPrefix(p.Mountpoint, "/boot")
+	return strings.HasPrefix(p.Mountpoint, "/snap/") || strings.HasPrefix(p.Mountpoint, "/boot")
 }
 
-func systemMount() string {
-	if runtime.GOOS == "windows" {
+func systemMount(goos string) string {
+	if goos == "windows" {
 		if d := os.Getenv("SystemDrive"); d != "" {
 			return d
 		}
 		return "C:"
-	}
-	if runtime.GOOS == "darwin" {
-		return "/System/Volumes/Data"
 	}
 	return "/"
 }
