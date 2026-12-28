@@ -447,7 +447,7 @@ func TestE2EOwnEngineUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i.mark(func(m *marker) {
+	_ = i.mark(func(m *marker) {
 		m.Change = &Change{From: "29.10.1", To: last, Switched: time.Now(), Containers: strings.Fields(ran)}
 	})
 	if err := errors.Join(i.turn(ctx, last), i.stop(ctx)); err != nil {

@@ -127,7 +127,7 @@ func newUpdate(t *testing.T, first, to string) (*bench, *engineFake) {
 	if err := os.WriteFile(e.disk(), []byte("the containers"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.mark(func(m *marker) { m.Done, m.Docker = time.Now(), first })
+	_ = b.mark(func(m *marker) { m.Done, m.Docker = time.Now(), first })
 	e.start()
 	e.up = []string{"web", "db"}
 	docker := b.Docker
@@ -182,7 +182,7 @@ func (b *bench) as(t *testing.T, e *engineFake, version string) marker {
 
 func TestUpdate(t *testing.T) {
 	b, e := newUpdate(t, "29.10.2", "29.11.0")
-	b.mark(func(m *marker) { m.Docker = "" }) // set up by the first release that had an engine
+	_ = b.mark(func(m *marker) { m.Docker = "" }) // set up by the first release that had an engine
 	if v := versionsIn(b.Dir); v != (Versions{Now: "29.10.2", To: "29.11.0"}) {
 		t.Errorf("%+v", v)
 	}
@@ -374,7 +374,7 @@ func (b *bench) version28(t *testing.T, e *engineFake) marker {
 // Rıhtım was closed, or the computer went off, at each point an update can be at.
 func TestResume(t *testing.T) {
 	change := func(b *bench, switched time.Time) {
-		b.mark(func(m *marker) {
+		_ = b.mark(func(m *marker) {
 			m.Change = &Change{From: "28.5.2", To: "29.10.2", Switched: switched, Copied: !switched.IsZero(), Containers: []string{"web", "db", "gone"}}
 		})
 	}
@@ -476,4 +476,72 @@ func TestUpdateOfThePlugins(t *testing.T) {
 	if string(c) != "compose" || string(x) != "mine" {
 		t.Errorf("%s %s", c, x)
 	}
+}
+
+// A disk that is full does not even take down how far an update is: then nothing is begun, and nothing
+// is wiped that could not be gone on with.
+func TestUpdateThatCannotBeWrittenDown(t *testing.T) {
+	was := replaceFile
+	t.Cleanup(func() { replaceFile = was })
+	full := errors.New("write setup.json: There is not enough space on the disk.")
+	for _, c := range []struct {
+		what    string
+		to      string
+		refuses func(m string) bool
+		bad     bool
+	}{
+		{"at the start", "29.11.0", func(m string) bool { return strings.Contains(m, `"change"`) }, false},
+		{"after the copy", "30.0.0", func(m string) bool { return strings.Contains(m, `"copied"`) }, false},
+		{"when it is turned over", "29.11.0", func(m string) bool { return strings.Contains(m, `"switched"`) }, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			b, e := newUpdate(t, "29.10.2", c.to)
+			replaceFile = func(path string, data []byte, perm os.FileMode) error {
+				if c.refuses(string(data)) {
+					return full
+				}
+				return was(path, data, perm)
+			}
+			err := b.Update(t.Context())
+			if err == nil || problemOf(err).Code != DiskFull {
+				t.Errorf("%v", err)
+			}
+			if e.running != "29.10.2" || !slices.Contains(e.up, "web") {
+				t.Errorf("%q runs with %v", e.running, e.up)
+			}
+			if m := readMarker(b.marker()); m.version() != "29.10.2" || m.Change != nil {
+				t.Errorf("%+v", m)
+			}
+			if data, _ := os.ReadFile(e.disk()); string(data) != "the containers" {
+				t.Errorf("the data: %q", data)
+			}
+		})
+	}
+	t.Run("before the copy is put back", func(t *testing.T) {
+		b, e := newUpdate(t, "29.10.2", "30.0.0")
+		e.bad["30.0.0"], e.spoils = errors.New("made to fail"), "30.0.0"
+		replaceFile = func(path string, data []byte, perm os.FileMode) error {
+			if strings.Contains(string(data), `"restoring"`) {
+				return full
+			}
+			return was(path, data, perm)
+		}
+		if err := b.Update(t.Context()); err == nil {
+			t.Error("it worked")
+		}
+		if slices.Contains(e.scripts, unpack(dockerData)) {
+			t.Error("the data was wiped, and nobody would know it")
+		}
+		if data, _ := os.ReadFile(b.kept()); string(data) != "the containers" {
+			t.Errorf("the copy: %q", data)
+		}
+		replaceFile = was // there is room again, and Rıhtım is opened
+		if err := b.Resume(t.Context()); err == nil {
+			t.Error("the update is not told to have failed")
+		}
+		if data, _ := os.ReadFile(e.disk()); string(data) != "the containers" {
+			t.Errorf("the data: %q", data)
+		}
+		b.as(t, e, "29.10.2")
+	})
 }

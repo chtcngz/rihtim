@@ -295,19 +295,26 @@ func (i *Installer) change(ctx context.Context, from, to string, copy bool) erro
 		return i.failed(fmt.Errorf("the running containers could not be listed, nothing was changed: %w", err))
 	}
 	c := &Change{From: from, To: to, Containers: strings.Fields(out)}
-	i.mark(func(m *marker) { m.Change = c })
+	if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
+		return i.failed(fmt.Errorf("the update could not be written down, nothing was changed: %w", err))
+	}
 	// Once it is asked to stop it is seen through, even when the task is cancelled; only the copy, which
 	// may take long, can be.
 	asked, ctx := ctx, context.WithoutCancel(ctx)
 	if copy {
-		if err := i.steps(asked, []step{{StepKeep, i.keep}}); err != nil {
+		if err := i.steps(asked, []step{{StepKeep, func(ctx context.Context, s *Step) error {
+			if err := i.keep(ctx, s); err != nil {
+				return err
+			}
+			c.Copied = true
+			return i.mark(func(m *marker) { m.Change = c })
+		}}}); err != nil {
 			i.say("%v", err)
+			_ = os.Remove(i.kept())
 			err = errors.Join(err, i.start(ctx), i.again(ctx, c.Containers))
-			i.mark(func(m *marker) { m.Change = nil })
+			_ = i.mark(func(m *marker) { m.Change = nil })
 			return i.failed(err)
 		}
-		c.Copied = true
-		i.mark(func(m *marker) { m.Change = c })
 	}
 	return i.finish(ctx, c, []step{
 		{StepSwitch, func(ctx context.Context, _ *Step) error {
@@ -315,7 +322,9 @@ func (i *Installer) change(ctx context.Context, from, to string, copy bool) erro
 				return err
 			}
 			c.Switched = time.Now()
-			i.mark(func(m *marker) { m.Change = c })
+			if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
+				return err
+			}
 			if err := i.turn(ctx, to); err != nil {
 				return err
 			}
@@ -338,7 +347,7 @@ func (i *Installer) finish(ctx context.Context, c *Change, list []step, mayResto
 		return nil
 	}
 	if c.Copied && !mayRestore {
-		i.mark(func(m *marker) { m.Docker, m.Before, m.Change = c.To, "", nil })
+		_ = i.mark(func(m *marker) { m.Docker, m.Before, m.Change = c.To, "", nil })
 		p := problemOf(why)
 		return i.failed(&Problem{Code: p.Code, Text: p.Text + "\nDocker's data as it was before the update: " + i.kept(), Rows: p.Rows})
 	}
@@ -347,10 +356,7 @@ func (i *Installer) finish(ctx context.Context, c *Change, list []step, mayResto
 
 func (i *Installer) done(ctx context.Context, c *Change) {
 	i.plugins()
-	if c.Copied {
-		_ = os.Remove(i.kept())
-	}
-	i.mark(func(m *marker) {
+	err := i.mark(func(m *marker) {
 		if i.setup.Kind == KindBack {
 			m.Refused, m.Before = &Refusal{Version: c.From, At: time.Now()}, ""
 		} else if m.Refused = nil; major(c.From) == major(c.To) {
@@ -360,6 +366,13 @@ func (i *Installer) done(ctx context.Context, c *Change) {
 		}
 		m.Docker, m.Change = c.To, nil
 	})
+	if err != nil { // it runs; what is left to do is done when Rıhtım is opened next
+		i.say("%v", err)
+		return
+	}
+	if c.Copied {
+		_ = os.Remove(i.kept())
+	}
 	i.events().Add("updated", &Problem{Text: c.From + " → " + c.To})
 	keep := engineDir(c.From) + "|" + engineDir(c.To)
 	_, _ = i.inside(ctx, nil, "for d in "+agent.Engines+"/docker-*; do case $d in "+keep+") ;; *) rm -rf $d ;; esac; done")
@@ -418,7 +431,7 @@ func (i *Installer) back(ctx context.Context, c *Change, why error) error {
 	if err := i.again(ctx, c.Containers); err != nil {
 		i.say("%v", err)
 	}
-	i.mark(func(m *marker) {
+	_ = i.mark(func(m *marker) {
 		m.Change = nil
 		if i.setup.Kind != KindBack {
 			m.Refused = &Refusal{Version: c.To, At: time.Now(), Problem: p}
@@ -447,7 +460,7 @@ func (i *Installer) Resume(ctx context.Context) error {
 		if c.Copied {
 			_ = os.Remove(i.kept())
 		}
-		i.mark(func(m *marker) { m.Change = nil })
+		_ = i.mark(func(m *marker) { m.Change = nil })
 		return err
 	}
 	// Cut short while the copy was put back.
@@ -606,14 +619,18 @@ func (i *Installer) restore(ctx context.Context, c *Change) error {
 	}
 	defer in.Close()
 	c.Restoring = true
-	i.mark(func(m *marker) { m.Change = c })
+	if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
+		return err
+	}
 	i.say("%s", i.kept())
 	if _, err := i.inside(ctx, in, unpack(dockerData)); err != nil {
 		return err
 	}
 	// From here on it is an engine that only has to be started.
 	c.Copied, c.Restoring, c.Switched = false, false, time.Time{}
-	i.mark(func(m *marker) { m.Change = c })
+	if err := i.mark(func(m *marker) { m.Change = c }); err != nil {
+		return err
+	}
 	in.Close()
 	_ = os.Remove(i.kept())
 	return nil

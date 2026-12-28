@@ -89,7 +89,7 @@ func newHard(t *testing.T, version string, file File) *hard {
 			for _, e := range History(30) {
 				t.Logf("event %s %s %+v", e.At.Format(time.TimeOnly), e.Kind, e.Problem)
 			}
-			out, _ := runWSL(context.Background(), nil, "-d", Distro, "-u", "root", "-e", "sh", "-c", "tail -n 40 /var/log/dockerd.log /var/log/rihtim-agent.log; dmesg | tail -n 40; df -h /; mount | grep ' / '")
+			out, _ := runWSL(context.Background(), nil, "-d", Distro, "-u", "root", "-e", "sh", "-c", "grep -v level=info /var/log/dockerd.log | tail -n 20; cat /var/log/rihtim-agent.log; dmesg | grep -vE 'veth|docker0' | tail -n 25; df -h /; mount | grep ' / '")
 			t.Log(out)
 		}
 		if err := Remove(context.Background()); err != nil {
@@ -143,10 +143,10 @@ const listing = `cd /data && { find . -exec stat -c '%n %u:%g %a %h %s %F' {} + 
 func (h *hard) fill(gb, files int) {
 	h.Helper()
 	h.ok("run", "--rm", "-v", "hard-data:/data", hardAlpine, "sh", "-ec", fmt.Sprintf(`
-		head -c %dG /dev/urandom >/data/big; truncate -s 5G /data/sparse
+		dd if=/dev/urandom of=/data/big bs=1M count=%d 2>/dev/null; dd if=/dev/zero of=/data/sparse bs=1M count=0 seek=5000 2>/dev/null
 		mkdir /data/many; cd /data/many
 		awk 'BEGIN{for(i=0;i<%d;i++){d=int(i/1000); if(i%%1000==0) system("mkdir " d); f=d "/" i; print "file " i >f; close(f)}}'
-		ln 0/1 linked; ln -s /nowhere dangling; mkfifo pipe; chown -R 999:998 0; chmod 600 0/2; touch "Şeyd'in dosyası"; sync`, gb, files))
+		ln 0/1 linked; ln -s /nowhere dangling; mkfifo pipe; chown -R 999:998 0; chmod 600 0/2; touch "müşteri dosyası"; sync`, gb<<10, files))
 	h.ok("run", "-d", "--name", "hard-web", "--restart", "unless-stopped", hardAlpine, "sleep", "1000000")
 	h.ok("run", "-d", "--name", "hard-plain", hardAlpine, "sleep", "1000000")
 	h.ok("exec", "hard-plain", "sh", "-c", "echo mine >/written")
