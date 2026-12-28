@@ -57,11 +57,16 @@ jobs:
           go run ./tools/relayimage; go run ./tools/engineagent; go run ./tools/dataccimage
           (cd scripts/ui-test && npm install --no-audit --no-fund && npx playwright-core install chromium)
           echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; echo "DOCKER_HOST=$(docker context inspect colima -f '{{.Endpoints.docker.Host}}')" >> "$GITHUB_ENV"
+      # The first start on these machines takes longer than the tests wait for one.
+      - name: The sample project runs
+        if: matrix.job != 'released'
+        run: |
+          node --input-type=module -e 'import {driver} from "./scripts/ui-test/lib.mjs"; const S=driver({root:process.env.HOME+"/t/ui",name:"rihtim-ui"}); await S.setup(); if(process.argv[1]==="window")S.pages();' '${{ matrix.job }}'
+          cd ~/t/ui/project; [ '${{ matrix.job }}' != window ] || export COMPOSE_PROFILES=arayuz
+          docker compose -p rihtim-ui up -d --no-build 2>&1 | tail -5; docker compose -p rihtim-ui ps -a --format '{{.Service}} {{.Status}}'
       - name: The window
         if: matrix.job == 'window'
         run: |
-          node --input-type=module -e 'import {driver} from "./scripts/ui-test/lib.mjs"; const S=driver({root:process.env.HOME+"/t/ui",name:"rihtim-ui"}); await S.setup(); S.pages();'
-          (cd ~/t/ui/project && COMPOSE_PROFILES=arayuz docker compose -p rihtim-ui up -d --no-build 2>&1 | tail -5) || true
           node scripts/ui-test/macos-window.mjs ~/t/ui out
       - name: The tests
         if: matrix.job != 'window' && matrix.job != 'released'
@@ -71,7 +76,7 @@ jobs:
           node scripts/ui-test/run.mjs --exe ~/t/rdesk --cli ~/t/rihtim --root ~/t/ui --name rihtim-ui --keep --own-engine --category '${{ matrix.job }}'
       - name: The result
         if: always()
-        run: cp ~/t/ui/out/report.html ~/t/ui/out/app.log ~/t/ui/out/shots/FAIL-*.png out/ 2>/dev/null || true
+        run: cp ~/t/ui/out/report.html ~/t/ui/out/app.log ~/t/ui/out/shots/FAIL-*.png out/ 2>/dev/null || true; tail -n 15 out/app.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "ui-test-macos-${{ matrix.job }}", path: out, retention-days: 14}
