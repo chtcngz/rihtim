@@ -115,7 +115,12 @@ func (h *Helper) stay() {
 // nap tells whether nobody used the engine for long enough; it is asleep then, and to be closed.
 func (h *Helper) nap(ctx context.Context) bool {
 	unused := func() bool { // h.mu is held
-		return h.napAfter > 0 && h.wanted && len(h.uses) == 0 && h.status.State == agent.Running &&
+		for u := range h.uses {
+			if !u.looks {
+				return false
+			}
+		}
+		return h.napAfter > 0 && h.wanted && h.status.State == agent.Running &&
 			time.Since(h.used) > h.napAfter && time.Since(h.status.Since) > h.napAfter
 	}
 	h.mu.Lock()
@@ -126,25 +131,40 @@ func (h *Helper) nap(ctx context.Context) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var list []struct{ Id string }
+	var list []struct {
+		Labels map[string]string
+	}
 	if err := h.proxy.get(ctx, "/containers/json", &list); err != nil {
 		return false
 	}
-	if len(list) > 0 {
-		h.stay() // the time counts from the end of the last one
-		return false
+	for _, c := range list {
+		if c.Labels["rihtim.helper"] != "log-size" { // Rıhtım's own look at the logs, for a moment (internal/docker)
+			h.stay() // the time counts from the end of the last one
+			return false
+		}
 	}
-	h.mu.Lock()
-	// Somebody may have come meanwhile; whoever comes from here on finds it asleep, and opens it.
-	if !unused() || !h.used.Equal(used) {
+	// What looks comes every few seconds, as this does: a moment without any is waited for, or the two
+	// could go on meeting for ever.
+	for end := time.Now().Add(lull); ; time.Sleep(10 * time.Millisecond) {
+		h.mu.Lock()
+		// Somebody may have come meanwhile; whoever comes from here on finds it asleep, and opens it.
+		if !unused() || !h.used.Equal(used) || len(h.uses) > 0 && time.Now().After(end) {
+			h.mu.Unlock()
+			return false
+		}
+		if len(h.uses) == 0 {
+			break
+		}
 		h.mu.Unlock()
-		return false
 	}
 	h.tell(func(s *Status) { s.State, s.Problem = Asleep, nil })
 	h.mu.Unlock()
 	h.Events.Add("asleep", nil)
 	return true
 }
+
+// lull is how long a moment without anybody who looks is waited for.
+const lull = 2 * time.Second
 
 // napped has end close an engine that nobody used for long enough, and tells whether it did.
 func (h *Helper) napped(ctx context.Context, end func() error) bool {

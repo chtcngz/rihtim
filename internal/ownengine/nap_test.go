@@ -112,6 +112,35 @@ func TestNoNapWhileInUse(t *testing.T) {
 			return h.Status().State == Asleep
 		})
 	})
+	t.Run("looked at almost without a break", func(t *testing.T) {
+		h := napper(t, newDistro(t, good), 60*time.Millisecond)
+		look := httptest.NewRequest(http.MethodGet, "/info", nil)
+		look.Header.Set(run.LookHeader, "1")
+		stop := make(chan bool)
+		defer close(stop)
+		go func() {
+			for { // 15 ms of each half second are free: longer than what is waited between two looks for it
+				done, err := h.use(look)
+				if err != nil {
+					return
+				}
+				select {
+				case <-stop:
+				case <-time.After(485 * time.Millisecond):
+				}
+				done()
+				time.Sleep(15 * time.Millisecond)
+			}
+		}()
+		began := time.Now()
+		eventually(t, "it sleeps", h.is(Asleep))
+		t.Log(time.Since(began))
+	})
+	t.Run("a look at the logs' sizes", func(t *testing.T) {
+		d := newDistro(t, good)
+		d.list = `[{"Id":"x","Labels":{"rihtim.helper":"log-size"}}]`
+		eventually(t, "it sleeps", napper(t, d, 20*time.Millisecond).is(Asleep))
+	})
 	t.Run("never", func(t *testing.T) {
 		h := napper(t, newDistro(t, good), 0)
 		eventually(t, "it runs", h.is(agent.Running))

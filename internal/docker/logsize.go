@@ -83,7 +83,7 @@ func (c *Client) LogSizesViaHelper(ctx context.Context, paths []string) (map[str
 		return nil, fmt.Errorf("log size helper: %w", err)
 	}
 	defer func() {
-		rctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if c.DoJSON(rctx, "DELETE", "/containers/"+created.ID+"?force=1&v=1", nil, nil) != nil {
 			c.helperSwept.Store(false) // the engine stopped meanwhile: the next read removes it
