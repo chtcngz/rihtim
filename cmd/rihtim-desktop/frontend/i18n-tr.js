@@ -610,6 +610,7 @@ const I18N_TR = {
   "Contexts": "Bağlamlar",
   "Cooldown": "Bekleme süresi",
   "Copied": "Kopyalandı",
+  "Copied, with stand-ins for names and addresses": "Kopyalandı; adların ve adreslerin yerine takma adlar kondu",
   "Copy": "Kopyala",
   "Copy O, OU, C, ST and L from the root certificate": "O, OU, C, ST ve L alanlarını kök sertifikadan kopyala",
   "Copy another file over this one": "Bunun üzerine başka bir dosya kopyala",

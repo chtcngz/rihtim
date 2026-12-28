@@ -99,6 +99,12 @@ export default [
     S.must(!/bereket|ali@|10\.20\.30\.40/.test(await text()), await text()); S.must((await text()).includes(word) && /urun\.ad/.test(await text()), await text());
     await S.p.locator("#fe-ai-words").fill(word); await S.p.locator("#fe-ai-words").press("Tab"); await S.until("the word is gone", async () => { const t = await text(); return t && !t.includes(word); }, 5);
     await S.p.locator('.fe-ai [data-ai="copy"]').click(); await S.until("it is closed", async () => !await S.p.locator(".fe-ai").count(), 5);
+    // One finding's own Copy: the same, with the word named above.
+    await S.p.evaluate(() => { const a = api(); window.wasCopy = a.CopyText; a.CopyText = async (t) => { window.copied = t; }; });
+    try {
+      await S.p.locator(".fe-problem", { hasText: word }).last().locator("[data-fe-copy]").click(); const one = await S.until("the copy", () => S.p.evaluate(() => window.copied), 5);
+      S.must(!/bereket|ali@|10\.20\.30\.40/.test(one) && !one.includes(word), one);
+    } finally { await S.p.evaluate(() => { api().CopyText = window.wasCopy; }); }
   }),
   t("another build: its numbers stand beside the one before, and what is over is marked", async (S) => {
     const p = await watch(S, "magaza"), c = S.ctn("magaza"), image = S.docker("inspect", "-f", "{{.Config.Image}}", c), was = S.docker("inspect", "-f", "{{.Image}}", c);

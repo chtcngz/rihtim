@@ -261,4 +261,8 @@ func TestTheTextForAnAIHasNobodysNames(t *testing.T) {
 	if err != nil || strings.Contains(got, "firma") || !strings.Contains(got, "name: item.ad, no: u.no }") || !strings.Contains(got, "{{ u.ad }} <a :id=\"u.no\">") {
 		t.Error(got, err)
 	}
+	// One finding's Copy names no words: those kept go on.
+	if got, err = a.FrontendHide("order of Bereket", nil); err != nil || strings.Contains(got, "ereket") || len(a.settings.HiddenWords) != 1 {
+		t.Error(got, err, a.settings.HiddenWords)
+	}
 }

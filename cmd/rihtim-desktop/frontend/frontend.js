@@ -326,7 +326,10 @@ document.addEventListener("click", async (ev) => {
   } else if (d.feCopy) {
     const p = a.view.problems.find((x) => String(x.id) === d.feCopy);
     if (!p) return;
-    await api().CopyText(feText(p));
-    toast(__("Copied"));
+    // It is often pasted to an AI: without the stand-ins nothing is copied.
+    try {
+      await api().CopyText(await api().FrontendHide(feText(p), null));
+      toast(__("Copied, with stand-ins for names and addresses"));
+    } catch (e) { toast(__("Could not do that"), String(e), "error"); }
   }
 });

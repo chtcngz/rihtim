@@ -145,7 +145,7 @@ A request to another service of the workspace names the service that answers it;
 
 The table at the top has what opening the page takes: until it is seen, until it is loaded, its requests, their size and how long it was frozen. Build the service again and open the page, and the numbers of both builds stand side by side; findings that did not come again are marked. The numbers are kept while the page is watched.
 
-**Text for an AI…** makes one text of the open list. Domains, addresses, e-mails, keys and names Rıhtım knows are replaced by stand-ins, the same one always for the same thing. You see the text, can leave out more words and change it, before you copy it. Rıhtım sends nothing. **Copy** on a single finding copies it as it is.
+**Text for an AI…** makes one text of the open list. Domains, addresses, e-mails, keys and names Rıhtım knows are replaced by stand-ins, the same one always for the same thing. You see the text, can leave out more words and change it, before you copy it. Rıhtım sends nothing. **Copy** on a single finding puts in the same stand-ins, and leaves out the words you named before.
 
 **Checks** looks at how the page was built and is served, without turning anything on. It reads the page and its scripts from the service and tells:
 
