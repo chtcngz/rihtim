@@ -497,20 +497,6 @@ func (computer) Ask(ctx context.Context, method, path string, into any) error {
 	return Ask(ctx, method, path, into)
 }
 
-// openAlone opens a file that nothing has open for writing, and nothing can until it is closed: WSL
-// cannot start the distribution from a disk that is being copied.
-func openAlone(path string) (*os.File, error) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, err
-	}
-	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_SEQUENTIAL_SCAN, 0)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(h), path), nil
-}
-
 // Remove takes the engine off the computer, with every image, container and volume in it. WSL and its
 // other distributions stay.
 func Remove(ctx context.Context) error {

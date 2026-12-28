@@ -104,6 +104,8 @@ func (f *fake) WSL(_ context.Context, stdin io.Reader, args ...string) (string, 
 			f.t.Error(err)
 		}
 		f.distros[args[1]] = data
+	case "--export", "--unregister", "--import-in-place":
+		return "", f.engine.wsl(args)
 	}
 	return "", nil
 }

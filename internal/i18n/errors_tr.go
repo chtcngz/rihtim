@@ -652,7 +652,6 @@ var trErrors = map[string]string{
 	"the update was cut short":                                                   "güncelleme yarıda kaldı",
 	"Docker %s runs instead of %s":                                               "%[2]s yerine Docker %[1]s çalışıyor",
 	"the container %s ran before and does not start: %w":                         "%s konteyneri önceden çalışıyordu, şimdi başlamıyor: %w",
-	"the copy of the engine's disk is not whole: %d of %d bytes":                 "motorun diskinin kopyası eksik: %[2]d bayttan %[1]d bayt",
 	"WSL is installed, and works after Windows is started again":                 "WSL kuruldu, Windows yeniden başlatılınca çalışacak",
 	"WSL ended the engine's distribution":                                        "WSL, motorun Linux'unu kapattı",
 	"WSL ended the engine's distribution: %s":                                    "WSL, motorun Linux'unu kapattı: %s",

@@ -105,7 +105,8 @@ func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 func (i *Installer) image() string { return filepath.Join(i.disk(), "ext4.vhdx") }
 
 // kept is the copy of the disk; it has this name only when it is whole.
-func (i *Installer) kept() string { return i.image() + ".before" }
+func (i *Installer) kept() string { return filepath.Join(i.Dir, "before", "ext4.vhdx") }
+func (i *Installer) part() string { return filepath.Join(i.Dir, "before", "part.vhdx") }
 
 type step struct {
 	id string
@@ -383,7 +384,7 @@ func (i *Installer) back(ctx context.Context, c *Change, why error) error {
 			i.say("%v", err)
 		}
 		if c.Copied {
-			if err := i.restore(); err != nil {
+			if err := i.restore(ctx); err != nil {
 				return err
 			}
 		}
@@ -423,7 +424,7 @@ func (i *Installer) Resume(ctx context.Context) error {
 		i.setup.Kind = KindBack
 	}
 	ctx = context.WithoutCancel(ctx)
-	_ = os.Remove(i.kept() + ".part")
+	_ = os.Remove(i.part())
 	if c.Switched.IsZero() {
 		i.say("the update to Docker %s was cut short before anything was changed", c.To)
 		err := errors.Join(i.start(ctx), i.again(ctx, c.Containers))
@@ -434,7 +435,7 @@ func (i *Installer) Resume(ctx context.Context) error {
 		return err
 	}
 	// Cut short while the copy of the disk was put back.
-	if _, err := os.Stat(i.image()); c.Copied && os.IsNotExist(err) {
+	if c.Copied && !i.there(ctx) {
 		return i.back(ctx, c, errors.New("the update was cut short"))
 	}
 	used := false
@@ -517,19 +518,8 @@ func (i *Installer) again(ctx context.Context, ids []string) error {
 
 var retryStart = 2 * time.Second
 
-// letGo is how long Windows may hold the disk after the distribution ended.
-var letGo = time.Minute
-
-func soon(do func() error) error {
-	for end := time.Now().Add(letGo); ; time.Sleep(250 * time.Millisecond) {
-		err := do()
-		if err == nil || os.IsNotExist(err) || time.Now().After(end) {
-			return err
-		}
-	}
-}
-
-// keep stops the engine and copies its disk. Nothing can write to it meanwhile: it is held open so.
+// keep stops the engine and has WSL copy its disk. WSL holds the disk for as long as any distribution
+// runs, so nobody else can read it, and nothing starts the engine meanwhile.
 func (i *Installer) keep(ctx context.Context, s *Step) error {
 	if err := i.stop(context.WithoutCancel(ctx)); err != nil {
 		return err
@@ -537,67 +527,60 @@ func (i *Installer) keep(ctx context.Context, s *Step) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var in *os.File
-	if err := soon(func() (err error) { in, err = openAlone(i.image()); return }); err != nil {
+	if st, err := os.Stat(i.image()); err == nil {
+		s.Total = st.Size()
+	}
+	if err := os.MkdirAll(filepath.Dir(i.part()), 0o755); err != nil {
 		return err
 	}
-	defer in.Close()
-	st, err := in.Stat()
-	if err != nil {
-		return err
-	}
-	s.Total = st.Size()
-	i.say("%s (%d MB)", i.kept(), s.Total>>20)
-	part := i.kept() + ".part"
-	out, err := os.Create(part)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(part)
-	shown := time.Now()
-	b := make([]byte, 4<<20)
-	for err == nil {
-		if err = ctx.Err(); err != nil {
-			break
-		}
-		var n int
-		if n, err = in.Read(b); n > 0 {
-			if _, e := out.Write(b[:n]); e != nil {
-				err = e
+	_ = os.Remove(i.part())
+	i.say("wsl --export %s %s (%d MB)", Distro, i.part(), s.Total>>20)
+	done := make(chan error, 1)
+	go func() {
+		_, err := i.Computer.WSL(ctx, nil, "--export", Distro, i.part(), "--vhd")
+		done <- err
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err == nil {
+				err = os.Rename(i.part(), i.kept())
 			}
-			if s.Done += int64(n); time.Since(shown) > 200*time.Millisecond {
-				shown = time.Now()
+			if err != nil {
+				_ = os.Remove(i.part())
+			}
+			return err
+		case <-time.After(300 * time.Millisecond):
+			if st, err := os.Stat(i.part()); err == nil {
+				s.Done = min(st.Size(), s.Total)
 				i.show()
 			}
 		}
 	}
-	if err == io.EOF {
-		err = out.Sync()
-	}
-	if err = errors.Join(err, out.Close()); err != nil {
-		return err
-	}
-	if s.Done != s.Total {
-		return fmt.Errorf("the copy of the engine's disk is not whole: %d of %d bytes", s.Done, s.Total)
-	}
-	return os.Rename(part, i.kept())
 }
 
-// restore puts the copy of the disk back, where there is one. At every moment one of the two is there.
-func (i *Installer) restore() error {
-	if _, err := os.Stat(i.kept()); err != nil {
-		return nil
-	}
-	bad := i.image() + ".failed"
-	if _, err := os.Stat(i.image()); err == nil {
-		_ = os.Remove(bad)
-		if err := soon(func() error { return os.Rename(i.image(), bad) }); err != nil {
+// restore puts the copy of the disk back in the place of the one that the new version changed. The
+// distribution is taken away for it, which lets go of its disk and deletes it, and made of the copy
+// again; cut short at any point it can be done once more.
+func (i *Installer) restore(ctx context.Context) error {
+	if _, err := os.Stat(i.kept()); err == nil {
+		if i.there(ctx) {
+			i.say("wsl --unregister %s", Distro)
+			if _, err := i.Computer.WSL(ctx, nil, "--unregister", Distro); err != nil {
+				return err
+			}
+		}
+		if err := os.MkdirAll(i.disk(), 0o755); err != nil {
+			return err
+		}
+		if err := os.Rename(i.kept(), i.image()); err != nil {
 			return err
 		}
 	}
-	if err := soon(func() error { return os.Rename(i.kept(), i.image()) }); err != nil {
-		return err
+	if i.there(ctx) {
+		return nil
 	}
-	_ = os.Remove(bad)
-	return nil
+	i.say("wsl --import-in-place %s %s", Distro, i.image())
+	_, err := i.Computer.WSL(ctx, nil, "--import-in-place", Distro, i.image())
+	return err
 }

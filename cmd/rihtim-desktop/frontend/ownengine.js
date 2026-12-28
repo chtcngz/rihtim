@@ -228,6 +228,7 @@ async function oeUpdate(back) {
     { ok: back ? __("Go back") : __("Update") }))) return;
   OE.asked = true;
   OE.setup = { kind: back ? "back" : "update", to: back ? v.back : v.to, steps: [] };
+  document.activeElement?.blur?.(); // the question gave the focus back to the button, and a card with it is not drawn again
   oePaint();
   try { await (back ? api().OwnEngineBack() : api().UpdateOwnEngine()); } catch (e) { toast(__("Could not start"), String(e), "error"); }
   OE.asked = false;

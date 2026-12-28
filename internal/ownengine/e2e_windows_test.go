@@ -228,6 +228,12 @@ func TestE2EOwnEngine(t *testing.T) {
 		out, _ := cli(t, "", "inspect", "-f", "{{json .State}} {{json .HostConfig.RestartPolicy}}", "ownengine-web-1")
 		t.Log(out)
 	}
+	for range 20 { // the helper looks every 5 s while the engine runs
+		if since("crashed") {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 	if !since("crashed") {
 		t.Errorf("the crash is not kept: %+v", History(9))
 	}
@@ -401,6 +407,9 @@ func TestE2EOwnEngineUpdate(t *testing.T) {
 		}
 		if list, _ := os.ReadDir(i.disk()); len(list) != 1 {
 			t.Error("left on the disk:", list)
+		}
+		if list, _ := os.ReadDir(filepath.Join(i.Dir, "before")); len(list) != 0 {
+			t.Error("a copy was left:", list)
 		}
 	}
 	update := func(version string, f File, works bool) {

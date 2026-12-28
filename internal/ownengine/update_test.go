@@ -29,11 +29,40 @@ type engineFake struct {
 	up      []string
 	config  error // what a new dockerd says of daemon.json
 	scripts []string
+	full    error         // the copy cannot be made
+	slow    time.Duration // how long it takes
 }
 
 func (e *engineFake) disk() string { return e.b.image() }
 
+// wsl does what is asked with the disk, as wsl.exe does.
+func (e *engineFake) wsl(args []string) error {
+	e.stop()
+	there := e.b.pc.distros
+	_, is := there[Distro]
+	switch {
+	case args[0] == "--import-in-place" && !is:
+		there[Distro] = nil
+		_, err := os.Stat(args[2])
+		return err
+	case args[0] == "--export" && is && args[3] == "--vhd" && e.full == nil:
+		data, err := os.ReadFile(e.disk())
+		time.Sleep(e.slow)
+		return errors.Join(err, os.WriteFile(args[2], data, 0o600))
+	case args[0] == "--export" && e.full != nil:
+		_ = os.WriteFile(args[2], []byte("the co"), 0o600)
+		return e.full
+	case args[0] == "--unregister" && is:
+		delete(there, Distro)
+		return os.Remove(e.disk())
+	}
+	return errors.New("wsl does not do that now: " + strings.Join(args, " "))
+}
+
 func (e *engineFake) start() {
+	if _, is := e.b.pc.distros[Distro]; !is {
+		return
+	}
 	v := e.link
 	if v == "" {
 		v = e.first
@@ -92,11 +121,12 @@ func (e *engineFake) sh(_ io.Reader, script string) (string, error) {
 
 func newUpdate(t *testing.T, first, to string) (*bench, *engineFake) {
 	b := newBench(t)
-	was, pause, held := DockerVersion, retryStart, letGo
-	DockerVersion, retryStart, letGo = to, 0, 0
-	t.Cleanup(func() { DockerVersion, retryStart, letGo = was, pause, held })
+	was, pause := DockerVersion, retryStart
+	DockerVersion, retryStart = to, 0
+	t.Cleanup(func() { DockerVersion, retryStart = was, pause })
 	e := &engineFake{b: b, first: first, folders: map[string]bool{}, bad: map[string]error{}, stuck: map[string]bool{}}
 	b.pc.engine = e
+	b.pc.distros[Distro] = nil
 	if err := os.MkdirAll(b.disk(), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +176,9 @@ func (b *bench) as(t *testing.T, e *engineFake, version string) marker {
 		t.Errorf("%+v", m)
 	}
 	list, _ := os.ReadDir(b.disk())
-	if len(list) != 1 {
-		t.Error("left on the disk:", list)
+	copies, _ := os.ReadDir(filepath.Dir(b.kept()))
+	if len(list) != 1 || len(copies) != 0 {
+		t.Error("left on the disk:", list, copies)
 	}
 	if _, err := os.Stat(b.cache()); err == nil {
 		t.Error("the downloads were left")
@@ -263,6 +294,7 @@ func TestUpdateToAMajorVersion(t *testing.T) {
 func TestUpdateLeavesAnOldCopy(t *testing.T) {
 	b, e := newUpdate(t, "29.10.2", "29.11.0")
 	e.bad["29.11.0"] = errors.New("broken")
+	os.MkdirAll(filepath.Dir(b.kept()), 0o755)
 	os.WriteFile(b.kept(), []byte("last year"), 0o600)
 	if err := b.Update(t.Context()); err == nil {
 		t.Fatal("it does not start")
@@ -312,9 +344,38 @@ func TestUpdateIsCancelledDuringTheCopy(t *testing.T) {
 	if e.running != "28.5.2" || !slices.Equal(e.up, []string{"web", "db"}) || versionsIn(b.Dir).Unfinished {
 		t.Errorf("%+v", e)
 	}
-	if list, _ := os.ReadDir(b.disk()); len(list) != 1 {
-		t.Error(list)
+}
+
+// Where the copy cannot be made nothing is changed.
+func TestUpdateWithoutACopy(t *testing.T) {
+	b, e := newUpdate(t, "28.5.2", "29.10.2")
+	e.full = errors.New("There is not enough space on the disk.")
+	e.slow = 0
+	problem(t, b.Update(t.Context()), DiskFull)
+	m := b.version28(t, e)
+	if m.Refused != nil {
+		t.Errorf("%+v", m)
 	}
+	e.full, e.slow = nil, 700*time.Millisecond // long enough for it to be shown how far it is
+	if err := b.Update(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range b.setup.Steps {
+		if s.ID == StepKeep && (s.Total != int64(len("the containers")) || s.State != "done") {
+			t.Errorf("%+v", s)
+		}
+	}
+}
+
+func (b *bench) version28(t *testing.T, e *engineFake) marker {
+	t.Helper()
+	if copies, _ := os.ReadDir(filepath.Dir(b.kept())); len(copies) != 0 {
+		t.Error("left:", copies)
+	}
+	if e.running != "28.5.2" || !slices.Equal(e.up, []string{"web", "db"}) || versionsIn(b.Dir).Unfinished {
+		t.Errorf("%+v", e)
+	}
+	return readMarker(b.marker())
 }
 
 // Rıhtım was closed, or the computer went off, at each point an update can be at.
@@ -328,6 +389,7 @@ func TestResume(t *testing.T) {
 		b, e := newUpdate(t, "28.5.2", "29.10.2")
 		e.stop()
 		e.folders["29.10.2"] = true
+		os.MkdirAll(filepath.Dir(b.kept()), 0o755)
 		return b, e
 	}
 	noGone := func(b *bench) {
@@ -343,7 +405,7 @@ func TestResume(t *testing.T) {
 		b, e := begin(t)
 		noGone(b)
 		change(b, time.Time{})
-		os.WriteFile(b.kept()+".part", []byte("the con"), 0o600)
+		os.WriteFile(b.part(), []byte("the con"), 0o600)
 		if err := b.Resume(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -360,17 +422,25 @@ func TestResume(t *testing.T) {
 		}
 		b.as(t, e, "29.10.2")
 	})
-	t.Run("while the copy was put back", func(t *testing.T) {
-		b, e := begin(t)
-		noGone(b)
-		change(b, time.Now())
-		e.link = "29.10.2"
-		os.Rename(e.disk(), b.kept())
-		if err := b.Resume(t.Context()); err == nil {
-			t.Fatal("it went back")
-		}
-		b.as(t, e, "28.5.2")
-	})
+	for name, renamed := range map[string]bool{"while the copy was put back": false, "just before it was registered": true} {
+		t.Run(name, func(t *testing.T) {
+			b, e := begin(t)
+			noGone(b)
+			change(b, time.Now())
+			e.link = "29.10.2"
+			delete(b.pc.distros, Distro)
+			if !renamed {
+				os.Rename(e.disk(), b.kept())
+			}
+			if err := b.Resume(t.Context()); err == nil {
+				t.Fatal("it went back")
+			}
+			b.as(t, e, "28.5.2")
+			if data, _ := os.ReadFile(e.disk()); string(data) != "the containers" {
+				t.Errorf("%q", data)
+			}
+		})
+	}
 	t.Run("used since, and broken now", func(t *testing.T) {
 		b, e := begin(t)
 		change(b, time.Now().Add(-time.Hour))

@@ -220,8 +220,14 @@ test("a newer Docker is offered, and put in only after the question", async () =
   assert.match(c.question, /Update Docker to 29\.10\.2\?.*disk is copied first/s);
   assert.deepEqual(c.asked, []);
   c.yes = true;
+  // The question gives the focus back to the button; the steps are drawn all the same.
+  const button = { blur: () => { c.document.activeElement = null; } };
+  let drawn = 0;
+  c.document.activeElement = button;
+  c.dk.tab = "settings"; c.paintSettings = () => { drawn++; }; c.$ = (s) => (s === "#dk-inner" ? { contains: (x) => x === button } : null);
   await click(c, "oeUpdate");
   assert.deepEqual(c.asked, ["update"]);
+  assert.ok(drawn > 0, "the steps are not drawn");
 });
 
 test("an update shows its steps in the settings while Docker runs, and everywhere once it is stopped", async () => {
