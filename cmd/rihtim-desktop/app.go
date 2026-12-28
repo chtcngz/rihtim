@@ -1552,6 +1552,18 @@ func (a *App) StopLogs(id string) {
 	}
 }
 
+// PageLeaves ends what the window's page reads all the time: the page is about to be loaded again,
+// and the new one names its logs afresh. Without it each change of the language left one more
+// docker logs running, read by nobody.
+func (a *App) PageLeaves() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, cancel := range a.logs {
+		cancel()
+		delete(a.logs, id)
+	}
+}
+
 // LogTail is the end of a service's log, up to count lines: of one that failed to start.
 func (a *App) LogTail(name string, count int) ([]string, error) {
 	s, err := a.current()

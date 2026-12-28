@@ -40,3 +40,22 @@ test("__ fills the arguments in the language picked", () => {
   assert.equal(tr.__("No such text {0}", 1), "No such text 1");
   assert.equal(tr.__("{0} of {1} up", 3, 5), "5 içinden 3 ayakta");
 });
+
+test("another language ends the logs this page follows before it loads again", async () => {
+  const { runInNewContext } = require("node:vm");
+  const src = readFileSync(path.join(dir, "i18n.js"), "utf8").split("if (typeof module")[0];
+  const pick = async (App) => {
+    const calls = [];
+    let loaded;
+    const done = new Promise((r) => { loaded = r; });
+    const window = { go: { main: { App: App(calls) } } };
+    runInNewContext(`${src}\ni18nSetLang("tr");`, { window, location: { reload: () => { calls.push("reload"); loaded(); } } });
+    await done;
+    return calls;
+  };
+  const app = (calls) => ({ SetLanguage: async (l) => { calls.push(l); }, PageLeaves: async () => { calls.push("leaves"); } });
+  assert.deepEqual(await pick(app), ["tr", "leaves", "reload"]);
+  // One that fails does not keep the language from changing.
+  const failing = (calls) => ({ ...app(calls), PageLeaves: async () => { throw new Error("x"); } });
+  assert.deepEqual(await pick(failing), ["tr", "reload"]);
+});

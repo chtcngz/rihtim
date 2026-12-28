@@ -31,13 +31,23 @@ function __(s, ...args) {
 // i18nSetLang has the backend keep the choice (for the tray's menu and the system notifications too)
 // and loads the page again in it.
 function i18nSetLang(lang) {
-  i18nTellBackend(lang).finally(() => location.reload());
+  i18nTellBackend(lang).then(i18nPageLeaves).finally(() => location.reload());
+}
+
+// The logs this page follows end with it (PageLeaves, app.go).
+function i18nPageLeaves() {
+  return i18nAsk((b) => b.PageLeaves && b.PageLeaves());
 }
 
 function i18nTellBackend(lang) {
+  return i18nAsk((b) => b.SetLanguage && b.SetLanguage(lang));
+}
+
+// A backend that is missing or fails does not keep the page from going on.
+function i18nAsk(ask) {
   try {
     const b = window.go && window.go.main && window.go.main.App;
-    if (b && b.SetLanguage) return Promise.resolve(b.SetLanguage(lang)).catch(() => {});
+    if (b) return Promise.resolve(ask(b)).catch(() => {});
   } catch (e) { /* the backend keeps its own */ }
   return Promise.resolve();
 }
