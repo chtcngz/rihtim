@@ -49,6 +49,17 @@ export default [
     await S.until("the server's own sum", async () => { const n = total(S); return new RegExp(`\\b${n} / 100 connections open`).test(await say(S)); }, 12);
     const rows = await S.p.locator(".pm-row.c2:not(.h)").allInnerTexts(); S.must(rows.some((r) => /^api\s+5\s+–\s+5\s/.test(r)) && rows.some((r) => /^yazar\s+2\s+–\s+2\s/.test(r)), rows.join(" ;; "));
   }, after: gone },
+  { name: "services: a click on a column puts the largest first, another click puts them back", async run(S) {
+    client(S, "six", "yazar", idle(6)); client(S, "two", "api", idle(2)); await S.until("eight are open", () => count(S) === 8); await screen(S); await S.until("yazar has 6", async () => (await row(S, "yazar"))[3] === "6", 12);
+    const names = () => S.p.locator("[data-pm-row]").evaluateAll((l) => l.map((e) => e.dataset.pmRow)), was = (await names()).join();
+    await S.p.locator('[data-pm-sort="connections"]').click(); S.same((await names()).slice(0, 2).join(), "yazar,api", "the most connections first");
+    await S.p.locator('[data-pm-sort="connections"]').click(); S.same((await names()).join(), was, "the usual order");
+  }, after: async (S) => { await S.p.evaluate(() => { PM.sort = ""; }); gone(S); } },
+  { name: "connections: the bar has a part for each thing they do", async run(S) {
+    client(S, "three", "api", idle(3)); client(S, "left", "api", `(echo "begin; select 1;"; sleep 900) | psql -Xq`); await S.until("four are open", () => count(S) === 4); await screen(S, "connections");
+    const parts = () => S.p.locator(".pm-row.c2").filter({ hasText: /^api/ }).locator(".pm-parts i").evaluateAll((l) => l.map((e) => e.className + e.title.split(": ")[1]).join());
+    await S.until("three idle, one left open", async () => await parts() === "idle3,left1", 20);
+  }, after: gone },
   { name: "connections: a warning before they run out, and none after", limit: 90, async run(S) {
     await full(S); await screen(S); await S.until("the warning", async () => /running out: \d\d \/ 100\. api opened the most, 82 of them idle/.test(await line(S)), 15);
     await S.p.locator(".pm-watch button").click(); S.must(/8\d\s*\/ 100/.test(await say(S)), "Show opens the connections"); gone(S);

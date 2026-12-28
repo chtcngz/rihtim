@@ -8,7 +8,7 @@ const { hasBrowser, runPage } = require("./browser-page.cjs");
 
 const read = (name) => readFileSync(require.resolve("../frontend/" + name), "utf8");
 const src = read("perf.js");
-const NAMES = "PM, pmTime, pmPercent, pmMemory, pmQuery, pmUses, pmCount, pmLongest, pmTree, pmAlert, pmWatchLine, pmHTML, pmServiceHTML, pmFact, pmPause, pmWatch, pmRead, pmLeave, pmTaskDone, pmDetailHTML, pmAsk";
+const NAMES = "PM, pmTime, pmPercent, pmMemory, pmQuery, pmUses, pmCount, pmLongest, pmTree, pmAlert, pmWatchLine, pmHTML, pmServiceHTML, pmFact, pmPause, pmWatch, pmRead, pmLeave, pmTaskDone, pmDetailHTML, pmAsk, pmSample, pmSorted, pmTopRows";
 
 function page(app = {}, LANG = "en") {
   const calls = [];
@@ -63,6 +63,68 @@ test("a service's connections are summed over its servers, and its longest opera
   assert.match(p.pmFact({ name: "orders" }), /<b>7<\/b>/);
   assert.equal(p.pmFact({ name: "db" }), "", "no connection, nothing in the head");
   assert.match(p.pmHTML(), /data-pm-row="orders"[^]*1\.3%[^]*210 MB[^]*>7<span/);
+});
+
+test("the bars under CPU and memory: a quiet service has a short one, nothing used has none", () => {
+  const p = page(), share = (name) => [...p.pmHTML().match(new RegExp(`data-pm-row="${name}"[^]*?</div>`))[0].matchAll(/--p:([\d.]+)%/g)].map((m) => +m[1]);
+  p.PM.view = view([]);
+  p.state.stats = { orders: { cpu: "0.50%", memory: "25.6MiB" }, reports: { cpu: "0.00%", memory: "128MiB" } };
+  assert.deepEqual(share("orders"), [0, 10], "too short to be seen");
+  assert.deepEqual(share("reports"), [0, 50]);
+  p.state.stats.db = { cpu: "200.00%", memory: "1GiB" };
+  assert.deepEqual(share("db"), [100, 100]);
+  assert.deepEqual(share("reports"), [0, 12.5]);
+});
+
+test("a click on a column puts the largest first; the rows stay while the mouse is on them", () => {
+  const p = page(), names = () => Array.from(p.pmHTML().matchAll(/data-pm-row="(\w+)"/g), (m) => m[1]).join();
+  p.PM.view = view([BLOCKED]);
+  p.state.stats = { orders: { cpu: "1%", memory: "900KiB" }, reports: { cpu: "7%", memory: "1MiB" }, db: { cpu: "3%", memory: "2GiB" } };
+  assert.equal(names(), "orders,reports,db");
+  p.PM.sort = "cpu"; assert.equal(names(), "reports,db,orders");
+  p.state.stats.orders.cpu = "50%";
+  p.$ = () => ({}); assert.equal(names(), "reports,db,orders", "the mouse is on a row");
+  p.$ = () => null; assert.equal(names(), "orders,reports,db");
+  p.PM.order = []; p.PM.sort = "memory"; assert.equal(names(), "db,reports,orders");
+  p.PM.sort = "longest"; assert.equal(names(), "orders,reports,db");
+});
+
+test("the two services the line above names are marked in the table", () => {
+  const p = page(), told = () => Array.from(p.pmHTML().matchAll(/pm-row c1 told" data-pm-row="(\w+)"/g), (m) => m[1]).join();
+  p.PM.view = view([BLOCKED]); assert.equal(told(), "orders,reports");
+  p.PM.view = view([]); assert.equal(told(), "");
+});
+
+test("a service's connections are drawn by what they do", () => {
+  const p = page();
+  p.PM.tab = "connections";
+  p.PM.view = view([server({ total: 12, groups: [group("orders", { total: 10, active: 2, idle: 5, tx: 3, left: 1 }), group("reports", { total: 2, idle: 2 })] })]);
+  const parts = Array.from(p.pmHTML().matchAll(/class="pm-parts".*?<\/span>/g), (m) => Array.from(m[0].matchAll(/class="(\w+)" style="width:(\d+)%/g), (x) => x[1] + x[2]).join());
+  assert.deepEqual(parts, ["run20,idle50,open20,left10", "idle20"]);
+  assert.match(p.pmHTML(), /class="pm-bar"><i class="run" style="width:2%"[^>]*><\/i><i class="idle" style="width:7%"/, "all of them, of the 100 there may be");
+  assert.match(p.pmHTML(), /<b class="">12</);
+  p.PM.view.servers[0].total = 85;
+  assert.match(p.pmHTML(), /<b class="w">85</, "nearly full");
+});
+
+test("the queries' part of the whole time", () => {
+  const html = page().pmTopRows([{ query: "a", calls: 1, mean: 1, total: 75 }, { query: "b", calls: 1, mean: 1, total: 25 }], false);
+  assert.match(html, /75% of the time[^]*width:75%[^]*25% of the time[^]*width:25%/);
+  assert.doesNotMatch(page().pmTopRows([{ query: "a", calls: 1, mean: 0, total: 0 }], false), /NaN/);
+});
+
+test("the line of the last readings: at most 30, none for a service that is gone", () => {
+  const p = page(), orders = p.svc("orders");
+  p.PM.view = view([]);
+  p.pmSample({ orders: { cpu: "1%", memory: "1MiB" }, db: { cpu: "1%", memory: "1MiB" } });
+  assert.doesNotMatch(p.pmServiceHTML(orders), /pm-line/, "one reading is no line");
+  for (let i = 0; i < 40; i++) p.pmSample({ orders: { cpu: i + "%", memory: "1MiB" } });
+  assert.equal(p.PM.past.orders.cpu.length, 30);
+  assert.equal(p.PM.past.db, undefined);
+  assert.equal(p.pmServiceHTML(orders).match(/<polyline/g).length, 2);
+  p.state.workspace.root = "/other";
+  p.pmSample({});
+  assert.deepEqual(Object.keys(p.PM.past), []);
 });
 
 test("the one that waits comes under the one it waits for, a circle ends", () => {

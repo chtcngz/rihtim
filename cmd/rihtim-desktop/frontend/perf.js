@@ -3,7 +3,7 @@
 // while it is looked at, and nothing of it is kept.
 
 // view: the last answer; top: by server and service, the queries that took the most time.
-const PM = { root: "", tab: "services", sub: "now", server: "", view: null, error: "", values: false, top: {}, reading: false, took: 0, timer: 0, op: null, dialog: null };
+const PM = { root: "", tab: "services", sub: "now", server: "", view: null, error: "", values: false, top: {}, reading: false, took: 0, timer: 0, op: null, dialog: null, sort: "", order: [], past: {} };
 
 const PM_EVERY = 2000;
 // Beside the page of a service only its connections are shown, so it is asked for less often.
@@ -16,8 +16,20 @@ const pmLooked = () => pmScreen() || pmOnTab();
 
 function pmRoot() {
   const root = (state.workspace && !state.workspace.error && state.workspace.root) || "";
-  if (PM.root !== root) Object.assign(PM, { root, server: "", view: null, error: "", values: false, top: {} });
+  if (PM.root !== root) Object.assign(PM, { root, server: "", view: null, error: "", values: false, top: {}, order: [], past: {} });
   return root;
+}
+
+// The last CPU and memory shares of each service, kept only while the app is open: the lines in its tab.
+const PM_PAST = 30;
+function pmSample(stats) {
+  if (!pmRoot()) return;
+  for (const name of Object.keys(PM.past)) if (!stats[name]) delete PM.past[name];
+  for (const [name, st] of Object.entries(stats)) {
+    const past = PM.past[name] || (PM.past[name] = { cpu: [], memory: [] });
+    past.cpu = [...past.cpu, parseFloat(st.cpu) || 0].slice(-PM_PAST);
+    past.memory = [...past.memory, pmBytes(st.memory)].slice(-PM_PAST);
+  }
 }
 
 // --- reading -----------------------------------------------------------------------------------------
@@ -132,6 +144,7 @@ function pmTime(ms, whole) {
 
 const pmPercent = (text) => { const n = parseFloat(text); return !isFinite(n) ? text : LANG === "tr" ? `%${pmNum(n, 1)}` : `${pmNum(n, 1)}%`; };
 const pmMemory = (text) => String(text).replace(/^([\d.]+)([KMG])iB$/, (_, n, u) => `${pmNum(n, n < 10 ? 1 : 0)} ${u}B`);
+const pmBytes = (text) => { const m = /^([\d.]+)([KMGT]?)i?B$/.exec(text || ""); return m ? m[1] * 1024 ** " KMGT".indexOf(m[2] || " ") : 0; };
 const pmList = (names) => names.length < 2 ? names.join("") : __("{0} and {1}", names.slice(0, -1).join(", "), names[names.length - 1]);
 const pmLabel = (name) => { const s = name && svc(name); return s ? s.label : name || __("This computer"); };
 
@@ -182,7 +195,7 @@ function pmOpHTML(x, solo) {
   if (!x) return `<span class="f">${solo ? __("Nothing runs now.") : "–"}</span>`;
   const { server, op } = x, waits = solo && op.state === "left" ? pmWaiters(server, op) : [];
   const note = waits.length ? __("left open, {0} waits", pmList([...new Set(waits.map((w) => pmLabel(w.who)))])) : op.state === "left" ? __("left open") : op.state === "waiting" ? __("waits") : "";
-  return `<button class="pm-op" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}" title="${__("Show the operation")}"><b class="${pmBad(op) ? "w" : ""}">${pmTime(op.ms)}</b><code>${note ? `<i>${esc(note)}</i> ` : ""}${pmQuery(op.query)}</code></button>`;
+  return `<button class="pm-op" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}" title="${__("Show the operation")}"><b class="${pmBad(op) ? "w" : ""}">${pmTime(op.ms)}</b>${note ? `<i class="pm-badge">${esc(note)}</i>` : ""}<code>${pmQuery(op.query)}</code>${PM_GO}</button>`;
 }
 
 const pmWaiters = (server, op) => server.ops.filter((o) => o.by.includes(op.pid));
@@ -193,6 +206,7 @@ function pmAlert() {
   return null;
 }
 
+const PM_GO = `<svg class="pm-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const PM_WARN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 7v3M8 11.8v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const PM_OK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -230,18 +244,49 @@ function pmRequests(name) {
   return r && { rate: r.perMinute < 1 ? __("under 1") : pmNum(r.perMinute), mean: pmTime(r.meanMs) };
 }
 
+// What the bars under CPU and memory are held against: a quiet computer has no full bars.
+// A shorter line than 4 pixels looks like a fault of the drawing.
+const PM_SEEN = 0.06, PM_CPU = 25, PM_MEMORY = 256 * 1024 ** 2;
+const PM_SORTS = {
+  cpu: (name) => parseFloat((state.stats[name] || {}).cpu) || 0,
+  memory: (name) => pmBytes((state.stats[name] || {}).memory),
+  connections: (name) => pmCount(name),
+  longest: (name) => (pmLongest(name) || { op: { ms: 0 } }).op.ms,
+  requests: (name) => ((PM.view && PM.view.requests[name]) || { perMinute: 0 }).perMinute,
+  mean: (name) => ((PM.view && PM.view.requests[name]) || { meanMs: 0 }).meanMs,
+};
+
+// pmSorted has the largest first. The rows keep their places while the mouse is over them.
+function pmSorted(list) {
+  const by = PM_SORTS[PM.sort], at = (s) => { const i = PM.order.indexOf(s.name); return i < 0 ? PM.order.length : i; };
+  if (!by) return list;
+  if (PM.order.length && $("#pm .pm-row.c1[data-pm-row]:hover")) return [...list].sort((a, b) => at(a) - at(b));
+  const value = new Map(list.map((s) => [s, by(s.name)]));
+  const sorted = [...list].sort((a, b) => value.get(b) - value.get(a));
+  PM.order = sorted.map((s) => s.name);
+  return sorted;
+}
+
+const pmSortHead = (key, text) => `<button class="pm-sort ${PM.sort === key ? "on" : ""}" data-pm-sort="${key}" aria-pressed="${PM.sort === key}" title="${PM.sort === key ? __("Back to the usual order") : __("Largest first")}">${text}</button>`;
+
+function pmUsage(text, share, none) {
+  return `<span class="r pm-use ${none ? "f" : ""}" style="--p:${none || share < PM_SEEN ? 0 : Math.min(100, 100 * share).toFixed(1)}%">${text}</span>`;
+}
+
 function pmServicesHTML() {
-  const list = state.services.filter((s) => s.where !== "off" && s.enabled !== false && (s.gateway || !s.generated)), most = Math.max(1, ...list.map((s) => pmCount(s.name)));
-  const rows = list.map((s) => {
+  const services = state.services.filter((s) => s.where !== "off" && s.enabled !== false && (s.gateway || !s.generated)), most = Math.max(1, ...services.map((s) => pmCount(s.name)));
+  const cpu = Math.max(PM_CPU, ...services.map((s) => PM_SORTS.cpu(s.name))), memory = Math.max(PM_MEMORY, ...services.map((s) => PM_SORTS.memory(s.name)));
+  const a = PM.view && !PM.error ? pmAlert() : null, told = a ? [a.who, a.other] : [];
+  const rows = pmSorted(services).map((s) => {
     const st = state.stats[s.name], n = pmCount(s.name), r = pmRequests(s.name);
-    return `<div class="pm-row c1" data-pm-row="${esc(s.name)}"><span class="pm-n"><span class="dot ${displayWhere(s)}"></span><button class="link pm-name" data-pm-service="${esc(s.name)}" title="${esc(s.name)}">${esc(s.label)}</button>${s.where === "host" ? `<span class="pm-ide">IDE</span>` : ""}</span>
-      ${pmCell(st ? esc(pmPercent(st.cpu)) : "–")}${pmCell(st ? esc(pmMemory(st.memory)) : "–")}
+    return `<div class="pm-row c1 ${told.includes(s.name) ? "told" : ""}" data-pm-row="${esc(s.name)}"><span class="pm-n"><span class="dot ${displayWhere(s)}"></span><button class="link pm-name" data-pm-service="${esc(s.name)}" title="${esc(s.name)}">${esc(s.label)}</button>${s.where === "host" ? `<span class="pm-ide">IDE</span>` : ""}</span>
+      ${st ? pmUsage(esc(pmPercent(st.cpu)), PM_SORTS.cpu(s.name) / cpu, PM_SORTS.cpu(s.name) < 0.05) : pmCell("–")}${st ? pmUsage(esc(pmMemory(st.memory)), PM_SORTS.memory(s.name) / memory) : pmCell("–")}
       ${pmCell(n ? `${n}<span class="pm-mini"><i style="width:${(100 * n) / most}%"></i></span>` : "–")}
       ${pmOpHTML(pmLongest(s.name))}
       ${r ? `<button class="link r" data-pm-studio title="${__("Open {0}", "Traefik Studio")}">${r.rate}</button>${pmCell(r.mean)}` : pmCell("–") + pmCell("–")}</div>`;
   }).join("");
   const off = PM.view && PM.view.traffic === "off";
-  return pmHead("c1", [[__("Service")], ["CPU", "r"], [__("Memory"), "r"], [pmTwo(__("Database connections"), __("Conn.")), "r"], [__("Longest operation")], [pmTwo(__("Requests / min"), __("Req/min")), "r"], [pmTwo(__("Average time"), __("Avg.")), "r"]])
+  return pmHead("c1", [[__("Service")], [pmSortHead("cpu", "CPU"), "r"], [pmSortHead("memory", __("Memory")), "r"], [pmSortHead("connections", pmTwo(__("Database connections"), __("Conn."))), "r"], [pmSortHead("longest", __("Longest operation"))], [pmSortHead("requests", pmTwo(__("Requests / min"), __("Req/min"))), "r"], [pmSortHead("mean", pmTwo(__("Average time"), __("Avg."))), "r"]])
     + rows + `<div class="pm-foot"><span>${__("Read every 2 seconds while this screen is open. Nothing is stored.")}${off ? " " + __("Requests are counted where Traefik Studio logs them.") : ""}</span>${off ? `<button class="link" data-pm-studio>${__("Open {0}", "Traefik Studio")}</button>` : ""}</div>`;
 }
 
@@ -255,17 +300,24 @@ function pmTopBar(server, seg = "") {
 const pmBroken = (server) => `<div class="note error">${esc(server.error)}</div>`;
 const pmLimited = (server) => server.limited ? `<div class="pm-foot"><span>${__("The login found for this server sees only its own connections, so the others are not here.")}</span></div>` : "";
 
+// A service's connections by what they do, in the order of the columns beside.
+const PM_PARTS = [["run", __("Running"), (g) => g.active], ["idle", __("Idle"), (g) => g.idle], ["open", __("Open transactions"), (g) => g.tx - g.left], ["left", __("Left open"), (g) => g.left]];
+const pmPieces = (g, most) => PM_PARTS.map(([cls, name, of]) => of(g) > 0 ? `<i class="${cls}" style="width:${(100 * of(g)) / most}%" title="${name}: ${of(g)}"></i>` : "").join("");
+const pmParts = (g, most) => `<span class="pm-parts" aria-hidden="true">${pmPieces(g, most)}</span>`;
+
 function pmConnectionsHTML() {
   const server = pmServer();
   if (!server) return pmNone();
   if (server.error) return pmTopBar(server) + pmBroken(server);
   const n = (v, bad) => pmCell(v ? pmNum(v) : "–", bad ? "w" : "");
-  return pmTopBar(server) + `<div class="pm-sum"><b>${server.total}</b><span class="d">${__("/ {0} connections open", server.max)}</span></div>
-    <div class="pm-bar ${server.total * 100 >= server.max * 80 ? "hot" : ""}">${server.groups.map((g) => `<i style="width:${(100 * g.total) / server.max}%" title="${esc(pmLabel(g.name))}: ${g.total}"></i>`).join("")}</div>`
-    + pmHead("c2", [[__("Service")], [__("Total"), "r"], [__("Running"), "r"], [__("Idle"), "r"], [pmTwo(__("Open transactions"), __("Open tx.")), "r"], [pmTwo(__("Longest operation"), __("Longest")), "r"]])
+  const most = Math.max(1, ...server.groups.map((g) => g.total)), sum = { active: 0, idle: 0, tx: 0, left: 0 };
+  for (const g of server.groups) for (const k in sum) sum[k] += g[k];
+  return pmTopBar(server) + `<div class="pm-sum"><b class="${server.total * 100 >= server.max * 80 ? "w" : ""}">${server.total}</b><span class="d">${__("/ {0} connections open", server.max)}</span><span class="pm-keys">${PM_PARTS.map(([cls, name]) => `<span class="pm-key ${cls}">${name}</span>`).join("")}</span></div>
+    <div class="pm-bar">${pmPieces(sum, server.max)}</div>`
+    + pmHead("c2", [[__("Service")], [""], [__("Total"), "r"], [__("Running"), "r"], [__("Idle"), "r"], [pmTwo(__("Open transactions"), __("Open tx.")), "r"], [pmTwo(__("Longest operation"), __("Longest")), "r"]])
     + server.groups.map((g) => {
       const op = pmOp(server, g.longest);
-      return `<div class="pm-row c2">${pmWho(g, server)}${n(g.total)}${n(g.active)}${n(g.idle)}${n(g.tx, g.left)}${op ? `<button class="link r ${pmBad(op) ? "w" : ""}" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}">${pmTime(op.ms)}</button>` : pmCell("–")}</div>`;
+      return `<div class="pm-row c2">${pmWho(g, server)}${pmParts(g, most)}${n(g.total)}${n(g.active)}${n(g.idle)}${n(g.tx, g.left)}${op ? `<button class="link r ${pmBad(op) ? "w" : ""}" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}">${pmTime(op.ms)}</button>` : pmCell("–")}</div>`;
     }).join("") + (server.groups.length ? "" : `<div class="pm-row"><span class="f">${__("No connection is open.")}</span></div>`) + pmLimited(server);
 }
 
@@ -283,9 +335,9 @@ function pmQueriesHTML() {
   const rows = pmTree(server).map(([op, deep]) => {
     const by = op.by.map((pid) => pmOp(server, pid)).filter(Boolean);
     const note = op.state === "waiting" ? by.length ? __("waits for {0}", pmList([...new Set(by.map((o) => pmLabel(o.who)))])) : __("waits for a lock") : op.state === "left" ? __("transaction left open") : op.state === "open" ? __("in a transaction") : "";
-    return `<button class="pm-row c3" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}"><span>${esc(pmLabel(op.who))}</span>${pmCell(pmTime(op.ms), pmBad(op) ? "w" : "")}<code>${deep ? `<span class="pm-tree">↳</span>` : ""}${pmQuery(op.query)}</code><span class="d">${esc(note)}</span></button>`;
+    return `<button class="pm-row c3" data-pm-op="${op.pid}" data-pm-server="${esc(server.id)}"><span>${esc(pmLabel(op.who))}</span>${pmCell(pmTime(op.ms), pmBad(op) ? "w" : "")}<code>${deep ? `<span class="pm-tree">↳</span>` : ""}${pmQuery(op.query)}</code><span class="d">${note && pmBad(op) ? `<i class="pm-badge">${esc(note)}</i>` : esc(note)}</span>${PM_GO}</button>`;
   }).join("");
-  return bar + pmHead("c3", [[__("Service")], [__("Duration"), "r"], [__("Query")], [""]]) + (rows || `<div class="pm-row"><span class="f">${__("Nothing runs now.")}</span></div>`) + `<div class="pm-foot">${pmValuesFoot()}</div>` + pmLimited(server);
+  return bar + pmHead("c3", [[__("Service")], [__("Duration"), "r"], [__("Query")], [""], [""]]) + (rows || `<div class="pm-row"><span class="f">${__("Nothing runs now.")}</span></div>`) + `<div class="pm-foot">${pmValuesFoot()}</div>` + pmLimited(server);
 }
 
 // The operations with each that waits under the one it waits for.
@@ -307,9 +359,10 @@ const pmSince = (iso) => {
 };
 
 function pmTopRows(rows, whose) {
-  const cls = whose ? "c4" : "c5";
+  const cls = whose ? "c4" : "c5", all = rows.reduce((n, r) => n + r.total, 0) || 1;
+  const share = (r) => `<span class="r pm-share" title="${__("{0} of the time of the queries listed here", pmPercent(String((100 * r.total) / all)))}"><span class="pm-mini"><i style="width:${(100 * r.total) / all}%"></i></span>${pmTime(r.total, true)}</span>`;
   return pmHead(cls, [[__("Query")], ...(whose ? [[__("Service")]] : []), [__("Times run"), "r"], [__("Average"), "r"], [__("Total time"), "r"]])
-    + (rows.map((r) => `<button class="pm-row ${cls}" data-pm-text="${esc(r.query)}" title="${__("Show the query")}"><code>${esc(r.query.replace(/\s+/g, " "))}</code>${whose ? r.service ? `<span>${esc(pmLabel(r.service))}</span>` : `<span class="f">${__("not known")}</span>` : ""}${pmCell(pmNum(r.calls))}${pmCell(pmTime(r.mean))}${pmCell(pmTime(r.total, true))}</button>`).join("")
+    + (rows.map((r) => `<button class="pm-row ${cls}" data-pm-text="${esc(r.query)}" title="${__("Show the query")}"><code>${esc(r.query.replace(/\s+/g, " "))}</code>${whose ? r.service ? `<span>${esc(pmLabel(r.service))}</span>` : `<span class="f">${__("not known")}</span>` : ""}${pmCell(pmNum(r.calls))}${pmCell(pmTime(r.mean))}${share(r)}</button>`).join("")
       || `<div class="pm-row"><span class="f">${__("No query was counted yet.")}</span></div>`);
 }
 
@@ -340,14 +393,21 @@ function pmFact(s) {
   return n ? `<span>${__("Database connections")} <button class="link" data-tab="perf"><b>${n}</b></button></span>` : "";
 }
 
+// pmLine draws the last readings from right to left, against the same measure as the bars of the table.
+function pmLine(values, least) {
+  if (values.length < 2) return "";
+  const top = Math.max(least, ...values), x = (i) => (63 - ((values.length - 1 - i) * 62) / (PM_PAST - 1)).toFixed(1), y = (v) => (22 - (20 * v) / top).toFixed(1);
+  return `<svg class="pm-line" viewBox="0 0 64 24" role="img" aria-label="${__("The last {0} readings", values.length)}"><title>${__("The last {0} readings", values.length)}</title><polyline points="${values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}"/></svg>`;
+}
+
 function pmServiceHTML(s) {
-  const tile = (name, value, small = "") => `<div><span>${name}</span><b>${value}</b><small>${small}</small></div>`;
+  const tile = (name, value, small = "", line = "") => `<div><span>${name}</span><b>${value}${line}</b><small>${small}</small></div>`, past = PM.past[s.name];
   const st = state.stats[s.name], uses = pmUses(s.name), sum = (k) => uses.reduce((n, x) => n + x.group[k], 0), r = pmRequests(s.name), v = PM.view, own = pmServers().find((x) => x.service === s.name);
   const parts = [[sum("active"), __("{0} running", sum("active"))], [sum("idle"), __("{0} idle", sum("idle"))], [sum("tx") - sum("left"), __("{0} in a transaction", sum("tx") - sum("left"))], [sum("left"), `<span class="w">${__("{0} left open", sum("left"))}</span>`]].filter((x) => x[0]).map((x) => x[1]).join(" · ");
   const studio = `<button class="link" data-pm-studio>Traefik Studio</button>`;
   const connections = own && !own.error ? tile(__("Database connections"), own.total, `${__("of {0} open", own.max)} · <button class="link" data-pm-go="connections" data-pm-pick="${esc(own.id)}">${__("Whose")}</button>`)
     : tile(__("Database connections"), uses.length ? sum("total") : "–", parts || (v ? __("none open to a PostgreSQL here") : ""));
-  return pmWatchError() + `<div class="pm-tiles">${tile("CPU", st ? esc(pmPercent(st.cpu)) : "–")}${tile(__("Memory"), st ? esc(pmMemory(st.memory)) : "–")}${connections}
+  return pmWatchError() + `<div class="pm-tiles">${tile("CPU", st ? esc(pmPercent(st.cpu)) : "–", "", st && past ? pmLine(past.cpu, PM_CPU) : "")}${tile(__("Memory"), st ? esc(pmMemory(st.memory)) : "–", "", st && past ? pmLine(past.memory, PM_MEMORY) : "")}${connections}
     ${tile(__("Requests / min"), r ? r.rate : "–", r ? `${__("{0} on average", r.mean)} · ${studio}` : !v || !v.traffic ? "" : v.traffic === "off" ? `${__("not logged")} · ${studio}` : __("none in the last minute"))}</div>`
     + (own ? `<div class="pm-foot"><button class="link" data-pm-go="queries" data-pm-pick="${esc(own.id)}">${__("The queries of every service on it")}</button></div>` : uses.length ? `<h3>${__("Running now")}</h3><div class="pm-solo">${pmOpHTML(pmLongest(s.name), true)}</div>` + uses.map((x) => pmOwnTop(s, x.server, uses.length > 1)).join("") : "");
 }
@@ -448,6 +508,7 @@ if (typeof document !== "undefined") {
     const d = { ...el.dataset };
     if (d.pmPick) PM.server = d.pmPick;
     if (d.pmTab) { PM.tab = d.pmTab; return pmPaint(); }
+    if (d.pmSort) { Object.assign(PM, { sort: PM.sort === d.pmSort ? "" : d.pmSort, order: [] }); return pmPaint(); }
     if (d.pmSub) { PM.sub = d.pmSub; return pmPaint(); }
     if (d.pmGo) {
       Object.assign(PM, d.pmGo === "top" ? { tab: "queries", sub: "top" } : { tab: d.pmGo });
