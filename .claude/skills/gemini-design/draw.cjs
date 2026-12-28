@@ -6,10 +6,14 @@
 //   const { grab, script } = require("<repository>/.claude/skills/gemini-design/draw.cjs");
 //   fs.writeFileSync("/tmp/draw.js", script([await grab(page, "table"), await grab(page, "redis")]));
 //
-// or, for pages that need no clicks: node draw.cjs /tmp/draw.js name=http://127.0.0.1:9100/ ...
+// grab(page, name, { only: ".content" }) draws one part of the window, and script(screens, { again: true })
+// leaves out the drawing code when the same tab of Gemini has run a script before: both save tokens.
+// Not drawn: gradients, outer shadows, ::before and ::after.
+//
+// Or, for pages that need no clicks: node draw.cjs /tmp/draw.js name=http://127.0.0.1:9100/ ...
 
 // Runs in the page (and in each of its frames): what is visible, with its place and color.
-function collect(maxText) {
+function collect({ maxText, only }) {
   const out = { rects: [], texts: [], icons: [] };
   const color = (c) => {
     const m = (c.match(/[\d.]+/g) || []).map(Number);
@@ -37,12 +41,19 @@ function collect(maxText) {
     return "";
   };
   if (window === top) out.rects.push([0, 0, innerWidth, innerHeight, 0, ground(document.body) || ground(document.documentElement) || "ffffff", ""]);
+  const parts = only ? [...document.querySelectorAll(only)] : null;
   for (const el of document.querySelectorAll("body *")) {
+    if (parts && !parts.some((p) => p.contains(el))) continue;
     if (el.parentElement?.closest("svg") || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const s = getComputedStyle(el), whole = el.getBoundingClientRect(), box = clip(el.parentElement || el, whole);
     if (!box) continue;
-    if (el.tagName.toLowerCase() === "svg" || el.tagName === "IMG") {
+    if (el.tagName.toLowerCase() === "svg" || el.tagName === "IMG" || (s.maskImage || "none") !== "none") {
       out.icons.push([box[0], box[1], box[2], box[3], color(s.color)]);
+      continue;
+    }
+    if (el.tagName === "METER" || el.tagName === "PROGRESS") {
+      const low = el.min || 0, part = Math.min(1, Math.max(0, (el.value - low) / (el.max - low)));
+      out.rects.push([...box, 3, "", "888888"], [box[0], box[1], Math.round(box[2] * part), box[3], 3, "888888", ""]);
       continue;
     }
     const back = ground(el), width = (side) => parseFloat(s[`border${side}Width`]) > 0;
@@ -50,6 +61,12 @@ function collect(maxText) {
     const fill = back !== behind(el) ? back : "";
     if (fill || border) out.rects.push([...box, Math.min(14, parseInt(s.borderRadius) || 0), fill, border]);
     if (!border && width("Bottom") && box[2] > 40) out.rects.push([box[0], box[1] + box[3] - 1, box[2], 1, 0, color(s.borderBottomColor), ""]);
+    // A line drawn as a shadow inside the box (an open tab, a chosen row): "rgb(…) 3px 0px 0px 0px inset".
+    const [, ink, dx, dy] = s.boxShadow.match(/^((?:rgba?|color)\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px 0px 0px inset$/) || [];
+    if (ink && color(ink) && !(+dx && +dy) && (+dx || +dy)) {
+      const [x, y, w, h] = box, wide = Math.abs(dx), high = Math.abs(dy);
+      out.rects.push(+dx ? [dx > 0 ? x : x + w - wide, y, wide, h, 0, color(ink), ""] : [x, dy > 0 ? y : y + h - high, w, high, 0, color(ink), ""]);
+    }
     // What a clipping parent cuts off ends in "…", as on the screen.
     const shown = (text, part = 1) => {
       text = text.replace(/\s+/g, " ").trim();
@@ -90,18 +107,20 @@ function collect(maxText) {
   return out;
 }
 
-async function grab(page, name, { maxText = 60 } = {}) {
+async function grab(page, name, { maxText = 120, only = "" } = {}) {
   const size = page.viewportSize(), all = { rects: [], texts: [], icons: [] };
   for (const frame of page.frames()) {
-    let dx = 0, dy = 0;
+    let dx = 0, dy = 0, part = only;
     if (frame !== page.mainFrame()) {
       const holder = await frame.frameElement().catch(() => null);
       const box = holder && (await holder.isVisible()) && (await holder.boundingBox());
       if (!box) continue;
-      [dx, dy] = [Math.round(box.x), Math.round(box.y)];
+      // A frame is drawn whole when it is in the chosen part.
+      if (only && !(await holder.evaluate((el, sel) => !!el.closest(sel), only).catch(() => false))) continue;
+      [dx, dy, part] = [Math.round(box.x), Math.round(box.y), ""];
     }
-    const part = await frame.evaluate(collect, maxText).catch(() => null);
-    for (const kind of part ? Object.keys(all) : []) for (const e of part[kind]) all[kind].push([e[0] + dx, e[1] + dy, ...e.slice(2)]);
+    const got = await frame.evaluate(collect, { maxText, only: part }).catch(() => null);
+    for (const kind of got ? Object.keys(all) : []) for (const e of got[kind]) all[kind].push([e[0] + dx, e[1] + dy, ...e.slice(2)]);
   }
   return pack(name, size, all);
 }
@@ -161,7 +180,8 @@ async function paste(screens) {
   return document.querySelectorAll("uploader-file-preview").length + " of " + screens.length;
 }
 
-const script = (screens) => `await (${paste.toString().replace(/\n\s*/g, "\n")})(${JSON.stringify(screens)})`;
+const script = (screens, { again = false } = {}) =>
+  `${again ? "" : `window.drawScreens = ${paste.toString().replace(/\n\s*/g, "\n")};\n`}await window.drawScreens(${JSON.stringify(screens)})`;
 
 module.exports = { collect, grab, pack, script };
 
