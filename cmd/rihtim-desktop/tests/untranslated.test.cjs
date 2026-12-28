@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const dir = join(__dirname, "../frontend");
 
 // Names, examples and units: the same in every language.
-const SAME = new Set(["main", "Dockerfile", "Aa", "bridge", "my-backups", "KiB/s", "Traefik Studio", "Docker Desktop", "localhost",
+const SAME = new Set(["main", "IntelliJ", "Dockerfile", "Aa", "bridge", "my-backups", "KiB/s", "Traefik Studio", "Docker Desktop", "localhost",
   "auth@file audit@docker", "api-dev", "X-Debug", "rihtim/prod", "postgres:16", "docker.io"]);
 const example = (s) => SAME.has(s) || /^(https?:\/\/\S+(, )?)+$/.test(s) || /^[\w.-]+\.[\w.-]+(:\d+)?(\/\S*)?$/.test(s);
 
