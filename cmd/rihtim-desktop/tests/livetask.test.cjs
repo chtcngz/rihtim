@@ -422,3 +422,23 @@ test("a task says which workspace it is of, one of the engine none", () => {
   assert.equal(L.liveWhere({ ...t, root: "" }), "");
   assert.doesNotMatch(L.liveHTML({ ...t, root: "" }, view(m), m), /lt-where/);
 });
+
+test("a stop says that Docker does not answer, until it does", () => {
+  for (const [silent, again] of [
+    ["Docker does not answer, so the stop waits for it. It ends by itself if there is no answer for 2 min.", "Docker answers again; the stop goes on."],
+    ["Docker yanıt vermiyor, durdurma onu bekliyor. 2 dk boyunca yanıt gelmezse kendiliğinden biter.", "Docker yeniden yanıt veriyor, durdurma sürüyor."],
+  ]) {
+    const m = L.liveNew("Stop the stack"), stop = { title: "Stop the stack" };
+    L.liveFeed(m, "warning: api: depends on db, which is off; started without it\n", 1);
+    assert.equal(view(m, stop).big, "Working…");
+    L.liveFeed(m, silent + "\n", 2);
+    const v = view(m, stop);
+    assert.equal(v.big, "Docker does not answer");
+    assert.equal(v.tone, "slow");
+    assert.match(v.sub, /restart Docker/);
+    L.liveFeed(m, again + "\n", 3);
+    assert.equal(view(m, stop).big, "Working…");
+    L.liveFeed(m, silent + "\n" + steps("shop-db-1 Stopping"), 4);
+    assert.equal(view(m, stop).big, "Stopping the services");
+  }
+});

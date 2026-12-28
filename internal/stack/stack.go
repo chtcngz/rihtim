@@ -243,13 +243,6 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 && args[0] == "down" {
-		// An extension (AKHQ) on the project's networks would keep docker from removing them; it
-		// joins them again when the workspace starts.
-		if nets := docker.DetachPlugins(ctx, plugins.ProjectNetworks(c)); len(nets) > 0 {
-			fmt.Fprintf(out, "Extensions taken off %s, so the stack can remove it\n", strings.Join(nets, ", "))
-		}
-	}
 	if len(args) > 0 && (args[0] == "up" || args[0] == "start" || args[0] == "restart") {
 		dropStandins(ctx, c, args[1:])
 	}
@@ -272,6 +265,18 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	}
 	if len(args) > 0 && args[0] == "build" {
 		return building(ctx, out, func(out io.Writer) error { return once(ctx, out, nil) })
+	}
+	if len(args) > 0 && (args[0] == "down" || args[0] == "stop" || args[0] == "rm") {
+		return withAttention(ctx, out, c.Project, func(ctx context.Context, out io.Writer) error {
+			if args[0] == "down" {
+				// An extension (AKHQ) on the project's networks would keep docker from removing them; it
+				// joins them again when the workspace starts.
+				if nets := docker.DetachPlugins(ctx, plugins.ProjectNetworks(c)); len(nets) > 0 {
+					fmt.Fprintf(out, "Extensions taken off %s, so the stack can remove it\n", strings.Join(nets, ", "))
+				}
+			}
+			return once(ctx, out, nil)
+		})
 	}
 	return once(ctx, out, nil)
 }

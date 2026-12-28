@@ -23,6 +23,7 @@ function liveNew(title) {
     builds: new Map(),   // service -> {name, k: wait | run | done | error, text, step, of, from, to, tail}
     steps: {},           // BuildKit's step number -> {name, text, exporting, tail}
     rows: new Map(),     // service -> {name, k: docker compose's last word, from, to, text}
+    silent: false,       // the engine does not answer, and a stop waits for it
     watching: false,     // docker compose watches the source files
     ready: {},           // service -> ms it took to be ready, for the next time
   };
@@ -78,6 +79,8 @@ function liveFeed(m, text, now, names) {
     const line = raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r$/, "");
     if (!line.trim()) continue;
     m.lines++;
+    // The stop's own words while the engine is silent (internal/stack/silent.go); any other line ends it.
+    m.silent = /^Docker (does not answer|yanıt vermiyor), /.test(line);
     let x;
     if (/^\s*(?:\S\s+)?Watch enabled\b/.test(line)) m.watching = true;
     if ((x = LIVE_STEP.exec(line))) liveContainer(m, liveService(m, x[1], names), x[1], x[2], x[3], now);
@@ -407,6 +410,11 @@ function liveView(m, t, o) {
         v.big = __("Waiting for {0} to be ready", names(on));
         if (held.length) v.sub = __("Services that start after it: {0}.", names(held));
       } else v.big = busy.some((r) => m.rows.get(r.service).k === "Starting") || act.done ? __("Starting the services") : __("Preparing the services");
+    }
+    if (m.silent) {
+      v.tone = "slow";
+      v.big = __("Docker does not answer");
+      v.sub = __("The stop waits for it. If it stays so, press Cancel and restart Docker.");
     }
     if (v.line) v.line += ": " + v.big;
     return v;

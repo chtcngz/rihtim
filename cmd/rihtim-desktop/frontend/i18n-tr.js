@@ -2996,6 +2996,7 @@ const I18N_TR = {
   "Search images": "İmaj ara",
   "Open a compose project…": "Compose projesi aç…",
   "Docker does not answer": "Docker yanıt vermiyor",
+  "The stop waits for it. If it stays so, press Cancel and restart Docker.": "Durdurma onu bekliyor. Böyle kalırsa İptal'e basıp Docker'ı yeniden başlatın.",
   "{0}/{1} containers running": "{0}/{1} konteyner çalışıyor",
   "no containers": "konteyner yok",
   "Containers show here as soon as there are any.": "Konteynerler oluştukça burada görünür.",
