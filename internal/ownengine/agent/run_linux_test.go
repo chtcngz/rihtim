@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,5 +53,28 @@ func TestEndContainers(t *testing.T) {
 			t.Error("it goes on: ", script)
 			_ = c.Process.Kill()
 		}
+	}
+}
+
+// A version that came by an update runs with its own containerd and runc; without one, the first does.
+func TestEngineAt(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "docker")
+	if p, env := engineAt(link); p != "dockerd" || len(env) != len(os.Environ()) {
+		t.Error(p)
+	}
+	v := filepath.Join(dir, "docker-30.0.0")
+	if err := errors.Join(os.Mkdir(v, 0o755), os.Symlink(v, link)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := engineAt(link); p != "dockerd" {
+		t.Error("a folder without a dockerd is used:", p)
+	}
+	if err := os.WriteFile(filepath.Join(v, "dockerd"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, env := engineAt(link)
+	if p != filepath.Join(v, "dockerd") || !strings.HasPrefix(env[len(env)-1], "PATH="+v+":") {
+		t.Error(p, env[len(env)-1])
 	}
 }

@@ -53,7 +53,7 @@ grep -n '^=====' <file>        # the sections and their lines
 | `docker` | Calls to the engine that failed or were slow (`internal/docker/log.go`) |
 | `run` | Commands such as `docker compose` (`internal/run`) |
 | `window`, `wails` | Errors of the page (`cmd/rihtim-desktop/frontend`), and of the window |
-| `engine` | Rıhtım's own engine (`internal/ownengine`) |
+| `engine` | Rıhtım's own engine (`internal/ownengine`); its `setup.json` has the Docker version, an update cut short (`change`) and the last one that failed with why (`refused`) |
 | `engine-network` | How that engine reaches the network: `way`, `byWindows`, `why` (proxy, vpn, blocked), each step of a check (`internal/ownengine/way.go`) |
 | `command` | The `rihtim` command |
 

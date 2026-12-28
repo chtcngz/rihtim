@@ -34,6 +34,9 @@ type Step struct {
 
 // Setup is how far it is.
 type Setup struct {
+	// "" for the first one; KindUpdate and KindBack for a change of the version, to To.
+	Kind    string   `json:"kind,omitempty"`
+	To      string   `json:"to,omitempty"`
 	Steps   []Step   `json:"steps"`
 	Problem *Problem `json:"problem,omitempty"`
 }
@@ -98,6 +101,14 @@ type marker struct {
 	WSL time.Time `json:"wsl,omitzero"`
 	// When it was finished.
 	Done time.Time `json:"done,omitzero"`
+
+	// Docker's version; "" is firstDocker.
+	Docker string `json:"docker,omitempty"`
+	// The one before it, whose files are still there.
+	Before string `json:"before,omitempty"`
+	// A change of the version under way.
+	Change  *Change  `json:"change,omitempty"`
+	Refused *Refusal `json:"refused,omitempty"`
 }
 
 func (i *Installer) marker() string { return filepath.Join(i.Dir, "setup.json") }
@@ -131,39 +142,15 @@ func (i *Installer) show() {
 
 // Run does what is left of the setup.
 func (i *Installer) Run(ctx context.Context) error {
-	steps := []struct {
-		id string
-		do func(context.Context, *Step) error
-	}{
-		{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}, {StepDistro, i.distro},
-		{StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
-	}
 	i.setup = Setup{}
-	for _, s := range steps {
-		i.setup.Steps = append(i.setup.Steps, Step{ID: s.id, State: "todo"})
-	}
 	if err := os.MkdirAll(i.Dir, 0o755); err != nil {
 		return err
 	}
-	for n, s := range steps {
-		step := &i.setup.Steps[n]
-		step.State = "doing"
-		i.show()
-		if err := s.do(ctx, step); err != nil {
-			if ctx.Err() != nil {
-				err = ctx.Err()
-			}
-			step.State = "failed"
-			var p *Problem
-			if !errors.As(err, &p) {
-				p = diagnose(err.Error(), nil)
-			}
-			i.setup.Problem = p
-			i.show()
-			return p
-		}
-		step.State = "done"
-		i.show()
+	if err := i.steps(ctx, []step{
+		{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}, {StepDistro, i.distro},
+		{StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
+	}); err != nil {
+		return i.failed(err)
 	}
 	i.mark(func(m *marker) { m.Done, m.WSL = time.Now(), time.Time{} })
 	_ = os.RemoveAll(i.cache())
@@ -285,10 +272,14 @@ func (i *Installer) wanted() []File {
 
 func (i *Installer) download(ctx context.Context, s *Step) error {
 	i.imported = i.there(ctx)
+	return i.bring(ctx, s, i.wanted())
+}
+
+// bring downloads the files that are not there yet.
+func (i *Installer) bring(ctx context.Context, s *Step, list []File) error {
 	if err := os.MkdirAll(i.cache(), 0o755); err != nil {
 		return err
 	}
-	list := i.wanted()
 	for _, f := range list {
 		s.Total += f.Size
 	}
@@ -390,6 +381,7 @@ func (i *Installer) importDistro(ctx context.Context) error {
 		return p
 	}
 	i.imported = true
+	i.mark(func(m *marker) { m.Docker, m.Before, m.Change, m.Refused = DockerVersion, "", nil, nil })
 	return nil
 }
 

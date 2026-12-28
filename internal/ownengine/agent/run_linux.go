@@ -147,12 +147,29 @@ func prepare() {
 }
 
 func (s *Server) dockerd() *exec.Cmd {
-	cmd := exec.Command("dockerd", "--host", "unix://"+dockerSocket, "--host-gateway-ip", channel.HostIP)
+	program, env := engineAt(EngineLink)
+	cmd := exec.Command(program, "--host", "unix://"+dockerSocket, "--host-gateway-ip", channel.HostIP)
+	cmd.Env = env
 	if s.gate { // a proxy named in daemon.json goes before it
-		cmd.Env = append(os.Environ(), "HTTP_PROXY="+webProxy, "HTTPS_PROXY="+webProxy, "NO_PROXY=localhost,127.0.0.0/8,::1")
+		cmd.Env = append(cmd.Env, "HTTP_PROXY="+webProxy, "HTTPS_PROXY="+webProxy, "NO_PROXY=localhost,127.0.0.0/8,::1")
 	}
 	s.rootsUsed()
 	return cmd
+}
+
+// engineAt is the dockerd link leads to, and an environment in which it finds the containerd and the
+// runc it came with.
+func engineAt(link string) (string, []string) {
+	env := os.Environ()
+	dir, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return "dockerd", env
+	}
+	program := filepath.Join(dir, "dockerd")
+	if st, err := os.Stat(program); err != nil || st.Mode()&0o111 == 0 {
+		return "dockerd", env
+	}
+	return program, append(env, "PATH="+dir+":"+os.Getenv("PATH"))
 }
 
 // endContainers ends the containers that outlived a crashed dockerd. A new one would do it, but then

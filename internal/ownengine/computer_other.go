@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 )
 
 var errWindows = errors.New("Rıhtım's own engine is for Windows")
@@ -24,3 +25,5 @@ func NewComputer(string) Computer          { return nil }
 func UsePath()                             {}
 
 var systemProxy = http.ProxyFromEnvironment
+
+func openAlone(path string) (*os.File, error) { return os.Open(path) }

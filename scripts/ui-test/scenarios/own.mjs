@@ -1,7 +1,7 @@
 // Rıhtım's own Docker engine on a Windows without Docker: offered, set up, stopped, broken, brought back and removed, all from
 // the window. It installs and changes WSL, so it runs only with --own-engine, on GitHub's machine: never on a computer somebody
 // works on. The first test begins with no Docker; "own engine, at the end" takes it away again.
-import { spawnSync } from "node:child_process"; import { existsSync } from "node:fs"; import path from "node:path";
+import { spawnSync } from "node:child_process"; import { existsSync, readFileSync, writeFileSync } from "node:fs"; import path from "node:path";
 const wsl = (...a) => { const r = spawnSync("wsl", a, { encoding: "utf8", windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } }); return ((r.stdout || "") + (r.stderr || "")).trim(); };
 const up = (S) => /^\d+\./.test(S.docker("version", "--format", "{{.Server.Version}}"));
 const dir = () => path.join(process.env.LOCALAPPDATA || "", "Rihtim", "engine");
@@ -40,6 +40,16 @@ export default [
     await S.p.locator("#oe-host:visible").fill("no-such-name.example"); S.same(await check(), "offline", "an address that is none:"); await S.shot("own-network-offline"); await S.p.locator("#oe-host:visible").fill(""); await choose("auto"); await S.until("its own way", async () => await way() === "direct", 30); }),
   t("WSL is shut down by something else: it comes back by itself, and what happened is kept", async (S) => {
     wsl("--shutdown"); await S.sleep(1500); await S.until("it is back", () => up(S), 90); await settings(S); await S.until("what happened", async () => /WSL was shut down by another program/.test(await S.txt("[data-oe=settings]")), 20); await S.shot("own-events"); }),
+  // The version written down is made an older one: what runs is then offered as the newer, and there is none to go back to.
+  t("an update is offered, made only after the question, and one that does not work leaves Docker as it was", async (S) => {
+    const file = path.join(dir(), "setup.json"), was = JSON.parse(readFileSync(file, "utf8")), now = S.docker("version", "--format", "{{.Server.Version}}").trim(), older = now.replace(/\d+$/, (n) => n - 1);
+    writeFileSync(file, JSON.stringify({ ...was, docker: older })); S.docker("run", "-d", "--name", "own-keeps", "mirror.gcr.io/library/busybox:1.37.0", "sleep", "100000");
+    await S.nav("docker"); await S.rowTab('data-dk-tab="overview"'); await S.p.evaluate(() => oeLoad()); await S.until("it is told on the Docker screen", () => S.p.locator("[data-oe-new]:visible").count(), 20); await S.shot("own-new");
+    await settings(S); await S.until("the offer", () => S.p.locator('[data-oe-version="offer"]:visible').count(), 20); await S.layout("own-update"); await S.shot("own-update"); await S.p.locator("[data-oe-update]:visible").click(); await S.p.locator("[data-cf=no]:visible").click(); await S.sleep(600); S.must(!JSON.parse(readFileSync(file, "utf8")).change && up(S), "it was begun after Cancel");
+    await S.p.locator("[data-oe-update]:visible").click(); await S.p.locator("[data-cf=yes]:visible").click(); await S.until("the steps", () => S.p.locator('[data-oe-step="download"]:visible').count(), 20); await S.layout("own-updating"); await S.shot("own-updating"); await over(S, "it is updated");
+    S.same(S.docker("version", "--format", "{{.Server.Version}}").trim(), now, "the version:"); S.same(S.docker("inspect", "-f", "{{.State.Running}}", "own-keeps").trim(), "true", "the container that ran runs:"); await settings(S); await S.until("the way back", () => S.p.locator("[data-oe-back]:visible").count(), 20); await S.shot("own-updated");
+    await S.p.locator("[data-oe-back]:visible").click(); await S.p.locator("[data-cf=yes]:visible").click(); await S.sleep(1000); await over(S, "it tried"); await settings(S); await S.until("it is told that it stayed", () => S.p.locator('[data-oe-version="stayed"]:visible').count(), 20); await S.shot("own-stayed");
+    S.must(up(S), "Docker does not run"); S.same(S.docker("inspect", "-f", "{{.State.Running}}", "own-keeps").trim(), "true", "the container runs after that too:"); S.docker("rm", "-f", "own-keeps"); }, { limit: 620 }),
   t("at the end: it is removed only after the question, and the offer is back", async (S) => {
     await settings(S); await S.p.locator("[data-oe-remove]:visible").click(); S.must(/Every image, container and volume in it is deleted/.test(await S.txt(".modal-back:visible")), "what goes is not told"); await S.shot("own-remove"); await S.p.locator("[data-cf=no]:visible").click(); await S.sleep(800); S.must(up(S), "it went after Cancel");
     await S.p.locator("[data-oe-remove]:visible").click(); await S.p.locator("[data-cf=yes]:visible").click(); await S.until("it is gone", () => !existsSync(dir()) && !wsl("--list", "--quiet").includes("rihtim-engine"), 90); await S.rowTab('data-dk-tab="overview"'); await S.until("the offer", () => card(S, "offer").isVisible(), 40); }),

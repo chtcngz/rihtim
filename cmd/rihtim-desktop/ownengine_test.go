@@ -23,6 +23,12 @@ func ownComputer(t *testing.T) *bool {
 	ownSystem.windows, ownSystem.installed, ownSystem.begun = true, no, no
 	ownSystem.desktop = func() bool { return docker }
 	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: "stopped"} }
+	ownSystem.versions = func() ownengine.Versions { return ownengine.Versions{Now: "29.10.2"} }
+	ownSystem.launch = func(context.Context, string) error { return nil }
+	ownSystem.change = func(context.Context, bool, func(ownengine.Setup), io.Writer) error {
+		t.Error("it was changed")
+		return nil
+	}
 	ownSystem.install = func(context.Context, func(ownengine.Setup), io.Writer) error { t.Error("it was set up"); return nil }
 	ownSystem.remove = func(context.Context) error { t.Error("it was removed"); return nil }
 	return &docker
@@ -153,6 +159,58 @@ func TestOwnEngineNetwork(t *testing.T) {
 		t.Error(k, err)
 	}
 	if len(asked) != 2 || asked[0] != "windows" || asked[1] != "r.example" {
+		t.Error(asked)
+	}
+}
+
+func TestOwnEngineIsUpdated(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a := NewApp()
+	a.ctx = t.Context()
+	if _, err := a.UpdateOwnEngine(); err == nil {
+		t.Error("there is none to update")
+	}
+	ownSystem.installed = func() bool { return true }
+	v := ownengine.Versions{Now: "28.5.2", To: "29.10.2", Major: true}
+	ownSystem.versions = func() ownengine.Versions { return v }
+	var asked []bool
+	ownSystem.change = func(_ context.Context, back bool, show func(ownengine.Setup), _ io.Writer) error {
+		asked = append(asked, back)
+		p := &ownengine.Problem{Code: ownengine.Crashed, Text: "Rıhtım's Docker engine is stopped"}
+		show(ownengine.Setup{Kind: ownengine.KindUpdate, To: "29.10.2", Problem: p})
+		v.Refused = &ownengine.Refusal{Version: "29.10.2", Problem: p}
+		return p
+	}
+	if o := a.OwnEngine(); o.Version != "28.5.2" || o.Versions.To != "29.10.2" {
+		t.Errorf("%+v", o)
+	}
+	i18n.SetLang("tr")
+	defer i18n.SetLang("en")
+	for _, do := range []func() (string, error){a.UpdateOwnEngine, a.OwnEngineBack} {
+		if _, err := do(); err != nil {
+			t.Fatal(err)
+		}
+		a.working.Wait()
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Error(asked)
+	}
+	o := a.OwnEngine()
+	if o.Busy || o.Setup == nil || o.Setup.Kind != ownengine.KindUpdate || o.Versions.Refused.Problem.Text != "Rıhtım'ın Docker motoru durduruldu" {
+		t.Errorf("%+v %+v", o, o.Versions.Refused)
+	}
+
+	// Cut short, it is finished as Rıhtım opens; otherwise nothing is changed by itself.
+	a.keepOwnEngine(a.ctx)
+	a.working.Wait()
+	if len(asked) != 2 {
+		t.Error("updated without being asked")
+	}
+	v.Unfinished = true
+	a.keepOwnEngine(a.ctx)
+	a.working.Wait()
+	if len(asked) != 3 || asked[2] {
 		t.Error(asked)
 	}
 }

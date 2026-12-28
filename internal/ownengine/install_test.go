@@ -35,15 +35,29 @@ type fake struct {
 	docker  string
 	calls   []string
 	state   Status
+	engine  *engineFake // of the tests of an update
 }
 
 func (f *fake) Check() (int, string, int64, error) { return f.build, f.arch, f.free, nil }
 func (f *fake) Booted() (time.Time, error)         { return f.booted, nil }
 func (f *fake) Command() string                    { return f.docker }
 func (f *fake) AddPath(dir string) error           { f.calls = append(f.calls, "path"); return nil }
-func (f *fake) Launch(context.Context) error       { f.calls = append(f.calls, "launch"); return nil }
-func (f *fake) Ask(_ context.Context, _, _ string, into any) error {
+func (f *fake) Launch(context.Context) error {
+	f.calls = append(f.calls, "launch")
+	if f.engine != nil {
+		f.engine.start()
+	}
+	return nil
+}
+func (f *fake) Ask(_ context.Context, _, path string, into any) error {
+	if path == "/stop" {
+		f.engine.stop()
+		return nil
+	}
 	*into.(*Status) = f.state
+	if f.engine != nil {
+		*into.(*Status) = f.engine.status()
+	}
 	return nil
 }
 
@@ -62,12 +76,16 @@ func (f *fake) ByWindows(_ context.Context, args ...string) error {
 	return nil
 }
 
-func (f *fake) WSL(_ context.Context, _ io.Reader, args ...string) (string, error) {
+func (f *fake) WSL(_ context.Context, stdin io.Reader, args ...string) (string, error) {
 	f.calls = append(f.calls, args[0])
 	if f.version == "" {
 		return "", errors.New(`exec: "wsl.exe": executable file not found in %PATH%`)
 	}
 	switch args[0] {
+	case "-d":
+		if f.engine != nil {
+			return f.engine.sh(stdin, args[len(args)-1])
+		}
 	case "--version":
 		return "WSL sürümü: " + f.version + "\r\nÇekirdek sürümü: 6.6.87.2-1\r\n", nil
 	case "--status":

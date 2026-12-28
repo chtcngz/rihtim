@@ -1,12 +1,17 @@
 package ownengine
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,29 +49,20 @@ func cli(t *testing.T, stdin string, args ...string) (string, error) {
 	return strings.TrimSpace(b.String()), err
 }
 
-// The whole of it on a Windows without Docker: set up, used, broken, replaced and removed. It installs
-// and changes WSL, so only where it is asked for: GitHub's machine.
-func TestE2EOwnEngine(t *testing.T) {
-	if os.Getenv("RIHTIM_TEST_OWN_ENGINE") == "" {
-		t.Skip("sets up a WSL distribution on this computer: RIHTIM_TEST_OWN_ENGINE=1")
-	}
-	if _, err := AgentProgram(); err != nil {
+func appVersion(t *testing.T, v string) {
+	t.Helper()
+	if err := os.MkdirAll(Dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	version := func(v string) {
-		if err := os.MkdirAll(Dir(), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(Dir(), "test-version"), []byte(v), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(Dir(), "test-version"), []byte(v), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	ctx := t.Context()
+}
+
+func installer(t *testing.T) *Installer {
 	home, _ := os.UserHomeDir()
 	begun := time.Now()
-	took := func(what string) { t.Logf("%6.1f s  %s", time.Since(begun).Seconds(), what); begun = time.Now() }
-	version("t1")
-	i := &Installer{Dir: Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: NewComputer("t1"), Log: t.Output(), Show: func(s Setup) {
+	return &Installer{Dir: Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: NewComputer("t1"), Log: t.Output(), Show: func(s Setup) {
 		for _, x := range s.Steps {
 			if x.State == "doing" && (x.Done == 0 || x.Done == x.Total) {
 				t.Logf("%6.1f s  %s", time.Since(begun).Seconds(), x.ID)
@@ -82,6 +78,23 @@ func TestE2EOwnEngine(t *testing.T) {
 		}
 		return b.String(), nil
 	}}
+}
+
+// The whole of it on a Windows without Docker: set up, used, broken, replaced and removed. It installs
+// and changes WSL, so only where it is asked for: GitHub's machine.
+func TestE2EOwnEngine(t *testing.T) {
+	if os.Getenv("RIHTIM_TEST_OWN_ENGINE") == "" {
+		t.Skip("sets up a WSL distribution on this computer: RIHTIM_TEST_OWN_ENGINE=1")
+	}
+	if _, err := AgentProgram(); err != nil {
+		t.Fatal(err)
+	}
+	version := func(v string) { appVersion(t, v) }
+	ctx := t.Context()
+	begun := time.Now()
+	took := func(what string) { t.Logf("%6.1f s  %s", time.Since(begun).Seconds(), what); begun = time.Now() }
+	version("t1")
+	i := installer(t)
 	if err := i.Run(ctx); err != nil {
 		t.Logf("%+v", Now(ctx))
 		for _, e := range History(20) {
@@ -309,4 +322,126 @@ func TestE2EOwnEngine(t *testing.T) {
 		k.Close()
 	}
 	took("removed")
+}
+
+// brokenEngine is a Docker whose dockerd says it is version and does not start; on its way it does what
+// spoil says.
+func brokenEngine(t *testing.T, version, spoil string) File {
+	t.Helper()
+	script := "#!/bin/sh\ncase $1 in\n--version) echo Docker version " + version + ", build broken;;\n--validate) ;;\n*) " + spoil + "; echo failed to start daemon: made to fail >&2; exit 1;;\nesac\n"
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	w := tar.NewWriter(z)
+	_ = w.WriteHeader(&tar.Header{Name: "docker/dockerd", Mode: 0o755, Size: int64(len(script))})
+	_, _ = io.WriteString(w, script)
+	if err := errors.Join(w.Close(), z.Close()); err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(b.Bytes()) }))
+	t.Cleanup(s.Close)
+	return File{Name: "docker-" + version + ".tgz", URL: s.URL, Size: int64(b.Len()), Sum: fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))}
+}
+
+// An engine of last year is taken to this Rıhtım's Docker, with updates on the way that do not work: the
+// containers and what they wrote are there after each.
+func TestE2EOwnEngineUpdate(t *testing.T) {
+	if os.Getenv("RIHTIM_TEST_OWN_ENGINE") == "" {
+		t.Skip("sets up a WSL distribution on this computer: RIHTIM_TEST_OWN_ENGINE=1")
+	}
+	ctx := t.Context()
+	last, file := DockerVersion, engineFile
+	t.Cleanup(func() { DockerVersion, engineFile = last, file })
+	static := func(v string, size int64, sum string) File {
+		return File{Name: "docker-" + v + ".tgz", URL: "https://download.docker.com/linux/static/stable/x86_64/docker-" + v + ".tgz", Size: size, Sum: sum}
+	}
+	appVersion(t, "t1")
+	t.Cleanup(func() {
+		if err := Remove(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	i := installer(t)
+	DockerVersion, engineFile = "28.5.2", static("28.5.2", 81477327, "ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d")
+	if err := i.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const nginx, alpine = "mirror.gcr.io/library/nginx:alpine", "mirror.gcr.io/library/alpine:3"
+	ok := func(want string, args ...string) {
+		t.Helper()
+		if out, err := cli(t, "", args...); err != nil || !strings.Contains(out, want) {
+			t.Fatalf("docker %s: %v\n%s\nwant %q", strings.Join(args, " "), err, out, want)
+		}
+	}
+	ok("", "run", "-d", "--name", "up-web", "--restart", "unless-stopped", "-p", "18090:80", nginx)
+	ok("", "run", "-d", "--name", "up-plain", "-v", "up-data:/data", alpine, "sh", "-c", "[ -e /data/x ] || echo from-28 >/data/x; exec sleep 100000")
+	ok("", "create", "--name", "up-off", alpine, "true")
+	// What has to be so after every change, whether it worked or not.
+	as := func(version string) {
+		t.Helper()
+		ok(version, "version", "--format", "{{.Server.Version}}")
+		for _, c := range []string{"up-web", "up-plain"} {
+			ok("true", "inspect", "-f", "{{.State.Running}}", c)
+		}
+		ok("created", "inspect", "-f", "{{.State.Status}}", "up-off")
+		ok("from-28", "exec", "up-plain", "cat", "/data/x")
+		var r *http.Response
+		var err error
+		for range 40 {
+			if r, err = http.Get("http://127.0.0.1:18090/"); err == nil {
+				r.Body.Close()
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if err != nil {
+			t.Error("the port:", err)
+		}
+		if v := VersionsHere(); v.Now != version || v.Unfinished {
+			t.Errorf("%+v", v)
+		}
+		if list, _ := os.ReadDir(i.disk()); len(list) != 1 {
+			t.Error("left on the disk:", list)
+		}
+	}
+	update := func(version string, f File, works bool) {
+		t.Helper()
+		begun := time.Now()
+		DockerVersion, engineFile = version, f
+		err := i.Update(ctx)
+		t.Logf("%6.1f s  the update to %s: %v", time.Since(begun).Seconds(), version, err)
+		if works != (err == nil) {
+			t.Fatalf("%v %+v %+v", err, VersionsHere(), Now(ctx))
+		}
+	}
+	as("28.5.2")
+	update("29.99.0", brokenEngine(t, "29.99.0", "rm -rf /var/lib/docker/volumes /var/lib/docker/containers"), false)
+	as("28.5.2")
+	if r := VersionsHere().Refused; r == nil || !strings.Contains(fmt.Sprintf("%+v", r.Problem), "made to fail") {
+		t.Errorf("%+v", r)
+	}
+	update("29.10.1", static("29.10.1", 78759647, "061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"), true)
+	as("29.10.1")
+	update("29.99.1", brokenEngine(t, "29.99.1", "true"), false)
+	as("29.10.1")
+	update(last, file, true)
+	as(last)
+	if err := i.Back(ctx); err != nil {
+		t.Fatal(err)
+	}
+	as("29.10.1")
+	// The computer goes off just after it was turned over: it is finished by the next start of Rıhtım.
+	ran, err := i.Docker(ctx, nil, "ps", "-q", "--no-trunc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i.mark(func(m *marker) {
+		m.Change = &Change{From: "29.10.1", To: last, Switched: time.Now(), Containers: strings.Fields(ran)}
+	})
+	if err := errors.Join(i.turn(ctx, last), i.stop(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	as(last)
 }

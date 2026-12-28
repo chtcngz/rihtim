@@ -14,13 +14,13 @@ function page(data) {
     __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
     bytes: (n) => n + " B", meter: (a, b) => `<i class="meter">${a}/${b}</i>`, loadingNote: (t) => t, IC: { play: "" }, $: () => null,
     state: { view: "docker" }, dk: { tab: "overview" }, ds: { task: "" }, dsIsRemote: () => !!c.remote, dsRun: async (title, start) => { asked.push(title); await start(); },
-    paintDocker: () => painted.push(1), paintSettings() {}, setBanner() {}, toast: (...a) => asked.push(["toast", ...a]), dkLoadInfo: async () => {}, askConfirm: async () => c.yes,
+    paintDocker: () => painted.push(1), paintSettings() {}, setBanner() {}, toast: (...a) => asked.push(["toast", ...a]), dkLoadInfo: async () => {}, askConfirm: async (title, text) => { c.question = title + " " + text; return c.yes; },
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
@@ -206,4 +206,67 @@ test("a check of the network shows at once that it runs, in place of the one bef
   found({ ...old, code: "offline", host: "x.example" });
   await done;
   assert.match(shown.at(-1), /data-oe-check-code="offline"/);
+});
+
+test("a newer Docker is offered, and put in only after the question", async () => {
+  const c = page({ ...base, version: "28.5.2", installed: true, status: { state: "running" }, versions: { now: "28.5.2", to: "29.10.2", major: true } });
+  await c.oeLoad();
+  assert.match(c.oeNewHTML(), /Docker 29\.10\.2 is ready/);
+  const html = c.oeSettingsHTML();
+  assert.match(html, /data-oe-version="offer".*release-notes\/29\/.*data-oe-update/s);
+  assert.doesNotMatch(html, /data-oe-back/);
+  c.yes = false;
+  await click(c, "oeUpdate");
+  assert.match(c.question, /Update Docker to 29\.10\.2\?.*disk is copied first/s);
+  assert.deepEqual(c.asked, []);
+  c.yes = true;
+  await click(c, "oeUpdate");
+  assert.deepEqual(c.asked, ["update"]);
+});
+
+test("an update shows its steps in the settings while Docker runs, and everywhere once it is stopped", async () => {
+  const c = page({ ...base, installed: true, busy: true, status: { state: "running" }, versions: { now: "28.5.2", to: "29.10.2" } });
+  await c.oeLoad();
+  c.listeners["engine:setup"]({ kind: "update", to: "29.10.2", steps: [{ id: "place", state: "done" }, { id: "keep", state: "doing", done: 3, total: 8 }] });
+  assert.equal(c.oeHTML(""), "", "the containers stay on the screen");
+  for (const html of [c.oeHTML("no answer"), c.oeSettingsHTML()]) assert.match(html, /being updated to 29\.10\.2.*beside the old one.*Copy the engine's disk.*3\/8/s);
+  c.state.view = "services";
+  assert.match(c.oeBannerHTML(), /Docker is being updated/);
+});
+
+test("a version that did not work is told with why, and is not offered on the Docker screen again", async () => {
+  const versions = { now: "29.10.2", to: "29.11.0", back: "29.10.1", refused: { version: "29.11.0", problem: { code: "crash", text: "no such <device>" } } };
+  const c = page({ ...base, installed: true, status: { state: "running" }, versions });
+  await c.oeLoad();
+  assert.equal(c.oeNewHTML(), "");
+  assert.match(c.oeSettingsHTML(), /29\.11\.0 did not work here, so 29\.10\.2 is back.*no such &lt;device>.*Try 29\.11\.0 again.*Go back to 29\.10\.1/s);
+  c.yes = true;
+  await click(c, "oeBack");
+  assert.match(c.question, /Go back to Docker 29\.10\.1/);
+  assert.deepEqual(c.asked, ["back"]);
+  // The person went back: it is offered as before.
+  c.data = { ...c.data, versions: { ...versions, refused: { version: "29.11.0" } } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-version="offer"/);
+  // Not even begun.
+  c.data = { ...c.data, setup: { kind: "update", to: "29.11.0", steps: [], problem: { code: "disk", text: "1 GB" } } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /was not begun, nothing was changed.*The disk is full/s);
+  c.data = { ...c.data, versions: { now: "29.11.0", back: "29.10.2" }, setup: { kind: "back", steps: [], problem: { code: "crash", text: "it stayed" } } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-version="stayed".*it stayed.*data-oe-back/s);
+});
+
+test("an update that was cut short is finished without a question", async () => {
+  const c = page({ ...base, installed: true, status: { state: "stopped" }, versions: { now: "28.5.2", to: "29.10.2", unfinished: true } });
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*data-oe-update/s);
+  await click(c, "oeUpdate");
+  assert.equal(c.question, undefined);
+  assert.deepEqual(c.asked, ["update"]);
+});
+
+test("every step of an update has its words", () => {
+  const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/update.go"), "utf8");
+  for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(c.OE_CHANGE[id], id);
 });

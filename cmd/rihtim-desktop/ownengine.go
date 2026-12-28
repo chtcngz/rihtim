@@ -27,6 +27,8 @@ import (
 const (
 	setUpTask  = "Set up Docker"
 	removeTask = "Remove Rıhtım's Docker engine"
+	updateTask = "Update Rıhtım's Docker engine"
+	backTask   = "Go back to the Docker before"
 )
 
 // OwnEngine is what the window knows of it.
@@ -43,7 +45,9 @@ type OwnEngine struct {
 
 	Status  ownengine.Status  `json:"status"`
 	Events  []ownengine.Event `json:"events"`
-	Version string            `json:"version"` // Docker's
+	Version string            `json:"version"` // Docker's: the one that is set up, or would be
+	// The newer version there is for it, the one before it, and one that did not work.
+	Versions *ownengine.Versions `json:"versions,omitempty"`
 	// How it reaches the world; nil while it does not run.
 	Network *ownengine.NetworkState `json:"network,omitempty"`
 }
@@ -60,12 +64,16 @@ var ownSystem = struct {
 	installed, begun, desktop func() bool
 	status                    func(context.Context) ownengine.Status
 	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
+	versions                  func() ownengine.Versions
+	change                    func(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error
+	launch                    func(ctx context.Context, app string) error
 	remove                    func(context.Context) error
 	network                   func(context.Context) (ownengine.NetworkState, error)
 	way                       func(context.Context, string) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
-	goruntime.GOOS == "windows", ownengine.Installed, ownengine.Begun, desktop.Installed, ownengine.Now, installOwnEngine, ownengine.Remove,
+	goruntime.GOOS == "windows", ownengine.Installed, ownengine.Begun, desktop.Installed, ownengine.Now, installOwnEngine,
+	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.CheckNetwork,
 }
 
@@ -80,6 +88,11 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	if o.Installed = ownSystem.installed(); o.Installed {
+		v := ownSystem.versions()
+		if v.Refused != nil {
+			v.Refused.Problem = inWords(v.Refused.Problem)
+		}
+		o.Version, o.Versions = v.Now, &v
 		o.Status, o.Events = ownSystem.status(ctx), ownengine.History(20)
 		o.Status.Problem = inWords(o.Status.Problem)
 		for i := range o.Events {
@@ -122,7 +135,28 @@ func (a *App) SetUpOwnEngine() (string, error) {
 	if ownSystem.desktop() {
 		return "", errors.New("Docker Desktop is on this computer: Rıhtım works with it")
 	}
-	return a.startTask(setUpTask, engineTask, true, func(ctx context.Context, out *eventWriter) error {
+	return a.ownTask(setUpTask, ownSystem.install)
+}
+
+// UpdateOwnEngine takes it to the Docker this Rıhtım has, or finishes a change that was cut short, as a
+// task. Where that does not work the one before is back.
+func (a *App) UpdateOwnEngine() (string, error) { return a.changeOwn(updateTask, false) }
+
+// OwnEngineBack takes it to the Docker before.
+func (a *App) OwnEngineBack() (string, error) { return a.changeOwn(backTask, true) }
+
+func (a *App) changeOwn(title string, back bool) (string, error) {
+	if !ownSystem.windows || !ownSystem.installed() {
+		return "", errors.New("Rıhtım's own engine is not on this computer")
+	}
+	return a.ownTask(title, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		return ownSystem.change(ctx, back, show, log)
+	})
+}
+
+// ownTask runs do as a task whose steps the window shows.
+func (a *App) ownTask(title string, do func(context.Context, func(ownengine.Setup), io.Writer) error) (string, error) {
+	return a.startTask(title, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		show := func(s ownengine.Setup) {
 			s.Problem = inWords(s.Problem)
 			a.own.mu.Lock()
@@ -132,24 +166,43 @@ func (a *App) SetUpOwnEngine() (string, error) {
 		}
 		busy := func(on bool) { a.own.mu.Lock(); a.own.busy = on; a.own.mu.Unlock() }
 		busy(true)
-		err := ownSystem.install(ctx, show, out)
+		err := do(ctx, show, out)
 		busy(false)
 		if err == nil {
 			a.own.mu.Lock()
 			a.own.last = nil
 			a.own.mu.Unlock()
-			a.watcher.poke()
 		}
+		a.watcher.poke()
 		return err
 	})
 }
 
 func installOwnEngine(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
-	home, err := os.UserHomeDir()
+	i, err := ownInstaller(show, log)
 	if err != nil {
 		return err
 	}
-	i := &ownengine.Installer{
+	return i.Run(ctx)
+}
+
+func changeOwnEngine(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error {
+	i, err := ownInstaller(show, log)
+	if err != nil {
+		return err
+	}
+	if back {
+		return i.Back(ctx)
+	}
+	return i.Update(ctx)
+}
+
+func ownInstaller(show func(ownengine.Setup), log io.Writer) (*ownengine.Installer, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return &ownengine.Installer{
 		Dir: ownengine.Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: ownengine.NewComputer(version), Show: show, Log: log,
 		Docker: func(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
 			cmd := run.Command(run.WithDocker(ctx, []string{"DOCKER_HOST=" + ownengine.Host}), "docker", args...)
@@ -162,8 +215,7 @@ func installOwnEngine(ctx context.Context, show func(ownengine.Setup), log io.Wr
 			// What a container wrote is on either.
 			return out.String(), nil
 		},
-	}
-	return i.Run(ctx)
+	}, nil
 }
 
 // RemoveOwnEngine takes it off the computer with everything in it, as a task.
@@ -192,12 +244,18 @@ func (a *App) CheckOwnEngineNetwork(host string) (ownengine.NetworkCheck, error)
 	return ownSystem.check(ctx, host)
 }
 
-// keepOwnEngine has the engine's helper run where the engine is set up, and be of this version.
+// keepOwnEngine has the engine's helper run where the engine is set up, and be of this version; a change
+// of the engine's own version that was cut short is finished.
 func (a *App) keepOwnEngine(ctx context.Context) {
-	if goruntime.GOOS != "windows" || !ownengine.Installed() {
+	if !ownSystem.windows || !ownSystem.installed() {
 		return
 	}
-	if err := ownengine.Launch(ctx, version); err != nil {
+	if err := ownSystem.launch(ctx, version); err != nil {
 		runtime.LogWarningf(ctx, "Rıhtım's Docker engine: %v", err)
+	}
+	if ownSystem.versions().Unfinished {
+		if _, err := a.UpdateOwnEngine(); err != nil {
+			runtime.LogWarningf(ctx, "Rıhtım's Docker engine: %v", err)
+		}
 	}
 }
