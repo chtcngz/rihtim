@@ -787,7 +787,7 @@ pre.output { margin: 0; color: var(--pre-text); padding: 12px 14px; background: 
 .welcome p { color: var(--muted); }
 
 /* --- banner and toasts ------------------------------------------------------------------------ */
-.banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 720px; padding: 10px 16px; border-radius: var(--radius); background: var(--banner-bg); border: 1px solid rgba(255, 107, 107, .5); color: var(--err-text); box-shadow: var(--shadow); }
+.banner { position: fixed; top: 48px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 720px; padding: 10px 16px; border-radius: var(--radius); background: var(--banner-bg); border: 1px solid rgba(255, 107, 107, .5); color: var(--err-text); box-shadow: var(--shadow); }
 .banner:not(.hidden) { display: flex; align-items: flex-start; gap: 12px; }
 .banner-text { flex: 1; overflow-wrap: anywhere; }
 .banner-close { min-width: 24px; min-height: 24px; background: none; border: 0; color: inherit; font-size: calc(18px * var(--fs)); line-height: 1; padding: 0 2px; cursor: pointer; opacity: .7; }
