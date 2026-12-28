@@ -137,7 +137,8 @@ func RunHelper(app string, desktop func() bool) error {
 		},
 		Owner: owner, Busy: busy,
 		Pauses: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second},
-		Tick:   500 * time.Millisecond, Net: windowsNet(), Dir: Dir()}
+		Tick:   500 * time.Millisecond, Net: windowsNet(), Dir: Dir(),
+		Room: diskRoom, RoomEvery: 2 * time.Second, Anew: endWSL}
 	h.setUp()
 	own, err := listen(Pipe)
 	if err != nil {
@@ -149,6 +150,46 @@ func RunHelper(app string, desktop func() bool) error {
 	go http.Serve(control, h.Control(cancel))
 	h.Run(ctx)
 	return nil
+}
+
+// diskRoom looks at the drive the engine's disk is on.
+func diskRoom() (free, file int64, err error) {
+	f, err := os.Open(filepath.Join(Dir(), "disk", "ext4.vhdx"))
+	if err == nil { // by its handle: a folder's list has the size of when it was opened
+		st, e := f.Stat()
+		f.Close()
+		if err = e; err == nil {
+			file = st.Size()
+		}
+	} else if st, e := os.Stat(filepath.Join(Dir(), "disk", "ext4.vhdx")); e == nil {
+		file, err = st.Size(), nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	free, err = driveFree()
+	return free, file, err
+}
+
+func driveFree() (int64, error) {
+	var n uint64
+	p, err := windows.UTF16PtrFromString(filepath.VolumeName(Dir()) + `\\`)
+	if err == nil {
+		err = windows.GetDiskFreeSpaceEx(p, &n, nil, nil)
+	}
+	return int64(n), err
+}
+
+// endWSL ends WSL as a whole, where nobody else uses it.
+func endWSL(ctx context.Context) error {
+	out, err := runWSL(ctx, nil, "--list", "--running", "--quiet")
+	if err == nil {
+		if others := running(out); len(others) > 0 {
+			return fmt.Errorf("WSL has to be ended once to give the engine its disk back, and it is in use: %s", strings.Join(others, ", "))
+		}
+	} // it is an error for it that none runs
+	_, err = runWSL(ctx, nil, "--shutdown")
+	return err
 }
 
 // usual holds Docker's usual address while it is nobody else's.
@@ -333,19 +374,14 @@ func NewComputer(app string) Computer { return computer{app} }
 
 func (computer) Check() (build int, arch string, free int64, err error) {
 	v := windows.RtlGetVersion()
-	var n uint64
-	dir := filepath.VolumeName(Dir()) + `\`
-	p, err := windows.UTF16PtrFromString(dir)
-	if err == nil {
-		err = windows.GetDiskFreeSpaceEx(p, &n, nil, nil)
-	}
+	free, err = driveFree()
 	arch = goruntime.GOARCH
 	// An x64 program also runs on ARM.
 	var its, machine uint16
 	if windows.IsWow64Process2(windows.CurrentProcess(), &its, &machine) == nil && machine == 0xAA64 {
 		arch = "arm64"
 	}
-	return int(v.BuildNumber), arch, int64(n), err
+	return int(v.BuildNumber), arch, free, err
 }
 
 func (computer) WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error) {

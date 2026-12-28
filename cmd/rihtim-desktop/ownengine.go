@@ -279,6 +279,27 @@ func (a *App) keepOwnEngine(ctx context.Context) {
 	}
 }
 
+// watchRoom tells when the engine's disk gets full, and when Windows' is full and the engine stands still.
+func (a *App) watchRoom(ctx context.Context, every time.Duration) {
+	if !ownSystem.windows {
+		return
+	}
+	for full := false; ; {
+		if ownSystem.installed() {
+			st := ownSystem.status(ctx)
+			if st.Full && !full {
+				a.notify("docker-full", i18n.T("The disk is almost full"), i18n.T("Docker writes nothing more until there is room again. Make room on the disk, or clean up in Docker."))
+			}
+			full = st.Full
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
 // watchDocker tells of a new Docker for the engine: its site is asked at most once a day, and again
 // within the hour where it did not answer.
 func (a *App) watchDocker(ctx context.Context, first, every time.Duration) {

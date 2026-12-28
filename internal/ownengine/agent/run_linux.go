@@ -112,7 +112,7 @@ func serve() error {
 		return err
 	}
 	prepare()
-	s := &Server{Socket: dockerSocket, Logs: []string{Log, Log + ".1", ownLog, ownLog + ".1"}}
+	s := &Server{Socket: dockerSocket, Logs: []string{Log, Log + ".1", ownLog, ownLog + ".1"}, Disk: ownDisk("/")}
 	s.Engine = &Supervisor{
 		Command: s.dockerd, Log: Log, Ready: answers, Clean: func() { endContainers("/proc", 10*time.Second) },
 		Pauses:  []time.Duration{time.Second, 3 * time.Second, 10 * time.Second, 30 * time.Second},

@@ -233,6 +233,17 @@ func (h *hard) fullDisk(leave int64) (again func()) {
 	}
 }
 
+func (h *hard) eventually(what string, limit time.Duration, is func() bool) {
+	h.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(time.Second) {
+		if is() {
+			h.note("%s", what)
+			return
+		}
+	}
+	h.Errorf("not: %s; %+v", what, Now(context.Background()))
+}
+
 // when does something once a condition of an update under way holds.
 func when(is func() bool, do func()) (did chan bool) {
 	did = make(chan bool, 1)
@@ -292,47 +303,37 @@ func TestHardDisk(t *testing.T) {
 	}
 	h.as("28.5.2")
 
-	room = h.fullDisk(1 << 30)
-	out, err := h.docker(5*time.Minute, "run", "--rm", "-v", "hard-more:/more", hardAlpine, "sh", "-c", "dd if=/dev/urandom of=/more/x bs=1M count=8000 conv=fsync")
-	h.note("a container wrote more than there is room for: %v %s", err, out)
-	for range 6 {
-		out, err := h.docker(20*time.Second, "ps", "--format", "{{.Names}} {{.Status}}")
-		h.note("docker ps: %q %v; %+v", out, err, Now(t.Context()))
-		time.Sleep(10 * time.Second)
+	// Three times what there is room for: it is refused as on any disk, and nothing else is hurt.
+	fills := []string{"run", "--rm", "-v", "hard-more:/more", hardAlpine, "sh", "-c", "dd if=/dev/urandom of=/more/x bs=1M count=8000 conv=fsync"}
+	room = h.fullDisk(3 << 30)
+	time.Sleep(5 * time.Second)
+	out, err := h.docker(5*time.Minute, fills...)
+	h.note("a container wrote more than there is room for: %v", err)
+	if err == nil || !strings.Contains(out, "No space left on device") {
+		t.Errorf("%s", out)
 	}
-	if st := Now(t.Context()); st.Problem == nil || st.Problem.Code != DiskFull {
-		t.Errorf("nobody is told that the disk is full: %+v", st)
+	if out, err := h.docker(time.Minute, "exec", "hard-plain", "cat", "/written"); err != nil {
+		t.Error("another container:", out, err)
 	}
+	h.eventually("it is said", 20*time.Second, func() bool { st := Now(t.Context()); return st.Full && st.State == "running" })
+	h.note("%s", h.ok("run", "--rm", hardAlpine, "df", "-h", "/"))
+	// Cleaning up in Docker is enough, though Windows has as little as before.
+	h.ok("volume", "rm", "-f", "hard-more")
+	h.eventually("there is room after a clean-up", 30*time.Second, func() bool {
+		_, err := h.docker(time.Minute, "run", "--rm", hardAlpine, "sh", "-c", "dd if=/dev/urandom of=/x bs=1M count=800 conv=fsync")
+		return err == nil
+	})
 	room()
-	began := time.Now()
-	for {
-		out, err := h.docker(20*time.Second, "run", "--rm", "-v", "hard-more:/more", hardAlpine, "sh", "-c", "rm -f /more/x; echo a >/more/y && cat /more/y")
-		if err == nil && strings.HasSuffix(out, "a") {
-			h.note("it writes again after %s", time.Since(began).Round(time.Second))
-			break
-		}
-		if time.Since(began) > 4*time.Minute {
-			t.Errorf("it does not come back by itself: %v %+v", err, Now(t.Context()))
-			_ = Stop(t.Context())
-			look := func(what string) {
-				out, err := runWSL(t.Context(), nil, "-d", Distro, "-u", "root", "-e", "sh", "-c", "mount | grep ' / '; dmesg | tail -n 15")
-				h.note("%s: %v %s", what, err, out)
-			}
-			look("ended")
-			time.Sleep(100 * time.Second)
-			look("after 100 s of nothing")
-			_, _ = runWSL(t.Context(), nil, "--shutdown")
-			look("WSL shut down")
-			if err := Stop(t.Context()); err != nil {
-				t.Error(err)
-			}
-			if err := Start(t.Context(), "t1"); err != nil {
-				t.Error(err)
-			}
-			break
-		}
-		time.Sleep(3 * time.Second)
-	}
+	h.eventually("it is not full anymore", 20*time.Second, func() bool { return !Now(t.Context()).Full })
+
+	// Another program takes the rest of it all at once.
+	go func() { _, _ = h.docker(3*time.Minute, fills...) }()
+	time.Sleep(6 * time.Second)
+	room = h.fullDisk(0)
+	h.eventually("the disk is lost, and it is said", 3*time.Minute, func() bool { st := Now(t.Context()); return st.Problem != nil && st.Problem.Code == DiskFull })
+	h.note("%+v %+v", Now(t.Context()), Now(t.Context()).Problem)
+	room()
+	h.eventually("it comes back by itself", 3*time.Minute, func() bool { return Now(t.Context()).State == "running" })
 	if _, err := h.docker(time.Minute, "start", "hard-plain"); err != nil {
 		t.Error(err)
 	}

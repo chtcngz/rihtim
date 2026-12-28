@@ -322,3 +322,17 @@ test("a Docker that is out and not in this Rıhtım yet is told in the settings,
   await c.oeLoad();
   assert.doesNotMatch(c.oeSettingsHTML(), /data-oe-out/);
 });
+
+test("a disk without room is told of on the Docker screen, with what follows from it", async () => {
+  const running = { ...base, installed: true, versions: { now: "29.10.2" } };
+  let c = page({ ...running, status: { state: "running", full: true } });
+  await c.oeLoad();
+  assert.match(c.oeNewHTML(), /data-oe-full.*almost full.*no space left on device/s);
+  c = page({ ...running, status: { state: "running" } });
+  await c.oeLoad();
+  assert.equal(c.oeNewHTML(), "");
+  // One that WSL has to be ended for, which others use.
+  c = page({ ...running, status: { state: "failed", problem: { code: "wsl-held", text: "it is in use: Ubuntu" } } });
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /WSL has to be closed once.*data-oe-start.*Ubuntu/s);
+});

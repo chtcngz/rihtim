@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ type Server struct {
 	Engine *Supervisor
 	Socket string // the engine's
 	Logs   []string
+	Disk   Disk
 
 	mu   sync.Mutex
 	sess channel.Session
@@ -56,7 +58,19 @@ type Network struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
-		tell(w, s.Engine.Status())
+		st := s.Engine.Status()
+		st.ReadOnly = s.Disk != nil && s.Disk.ReadOnly()
+		tell(w, st)
+	})
+	mux.HandleFunc("POST /room", func(w http.ResponseWriter, r *http.Request) {
+		free, err := strconv.ParseInt(r.FormValue("free"), 10, 64)
+		file, err2 := strconv.ParseInt(r.FormValue("file"), 10, 64)
+		if err = errors.Join(err, err2); err == nil && s.Disk != nil {
+			err = s.Disk.Leave(free, file)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	})
 	mux.HandleFunc("POST /start", func(http.ResponseWriter, *http.Request) { s.Engine.Start() })
 	mux.HandleFunc("POST /stop", func(http.ResponseWriter, *http.Request) { s.Engine.Stop() })
