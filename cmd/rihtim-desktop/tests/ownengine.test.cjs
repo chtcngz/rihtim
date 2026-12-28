@@ -289,3 +289,15 @@ test("how the last change went does not stand before what is so now", async () =
   await c.oeLoad();
   assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*it stayed/s);
 });
+
+test("a Docker that is out and not in this Rıhtım yet is told in the settings, with no button to update", async () => {
+  const c = page({ ...base, installed: true, status: { state: "running" }, versions: { now: "29.10.2", out: "29.11.0" } });
+  await c.oeLoad();
+  const html = c.oeSettingsHTML();
+  assert.match(html, /data-oe-out>Docker 29\.11\.0 is out.*with a newer version of Rıhtım.*release-notes\/29\/.*rihtim\/releases/s);
+  assert.doesNotMatch(html, /data-oe-update/);
+  assert.equal(c.oeNewHTML(), "", "nothing can be done about it there");
+  c.data = { ...c.data, versions: { now: "29.10.2" } };
+  await c.oeLoad();
+  assert.doesNotMatch(c.oeSettingsHTML(), /data-oe-out/);
+});

@@ -212,6 +212,12 @@ function oeVersionHTML() {
     <div class="row"><button class="btn ${bad ? "" : "primary"}" data-oe-update ${off}>${bad ? __("Try {0} again…", esc(v.to)) : __("Update to {0}…", esc(v.to))}</button>${back}</div></div>`;
 }
 
+/** Docker released one this Rıhtım does not have yet. */
+function oeOutHTML() {
+  const out = OE.data.versions && OE.data.versions.out;
+  return out && !oeBusy() ? `<p class="small" data-oe-out>${__("Docker {0} is out. It comes to this engine with a newer version of Rıhtım, once it has been tried.", esc(out))} ${oeNotes(out)} · <button class="link small" data-open="https://github.com/chtcngz/rihtim/releases">${__("Rıhtım's versions")}</button></p>` : "";
+}
+
 /** On the Docker screen: a newer version nobody tried yet. */
 function oeNewHTML() {
   if (!OE.data) { oeWant(); return ""; }
@@ -280,7 +286,7 @@ function oeSettingsHTML() {
   if (Date.now() - OE.at > 2 * OE_EVERY) oeWant(); // what happened since it was read
   return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
     <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
-    ${oeVersionHTML()}${oeEventsHTML(OE.data)}
+    ${oeVersionHTML()}${oeOutHTML()}${oeEventsHTML(OE.data)}
     <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeNetworkHTML()}`;
 }
 
