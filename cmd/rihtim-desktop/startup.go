@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -37,8 +38,14 @@ func (d *dockerCheck) check(ctx context.Context) error {
 	if d.busy == nil {
 		done := make(chan struct{})
 		d.busy = done
+		if !d.at.IsZero() { // the first one is of somebody who opens Rıhtım; the others only look
+			ctx = run.Look(ctx)
+		}
 		go func() {
 			err := checkDocker(ctx)
+			if run.Asleep(err) {
+				err = nil // it opens when it is needed
+			}
 			d.mu.Lock()
 			d.err, d.at, d.busy = err, time.Now(), nil
 			d.mu.Unlock()

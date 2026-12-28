@@ -18,9 +18,9 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
@@ -335,4 +335,34 @@ test("a disk without room is told of on the Docker screen, with what follows fro
   c = page({ ...running, status: { state: "failed", problem: { code: "wsl-held", text: "it is in use: Ubuntu" } } });
   await c.oeLoad();
   assert.match(c.oeHTML("no answer"), /WSL has to be closed once.*data-oe-start.*Ubuntu/s);
+});
+
+test("one that was closed for want of use is asleep, not broken, and opens by a button too", async () => {
+  const c = page({ ...base, installed: true, status: { state: "asleep", pid: 7, napAfter: 15 }, events: [{ at: 1, kind: "asleep" }] });
+  await c.oeLoad();
+  const html = c.oeHTML("Rıhtım's Docker engine is asleep");
+  assert.match(html, /data-oe="asleep".*Docker is asleep.*opens by itself.*data-oe-start/s);
+  assert.doesNotMatch(html, /does not run|is stopped/);
+  assert.match(c.oeSettingsHTML(), /Closed, as nobody used it/);
+  assert.ok(c.oeAsleep("Error response from daemon: Rıhtım's Docker engine is asleep"));
+  assert.ok(c.oeAsleep("Rıhtım'ın Docker motoru uykuda"));
+  assert.ok(!c.oeAsleep("Rıhtım's Docker engine is stopped") && !c.oeAsleep(""));
+});
+
+test("when it closes is chosen in the settings", async () => {
+  const c = page({ ...base, installed: true, status: { state: "running", pid: 7, napAfter: 60 } });
+  await c.oeLoad();
+  const options = () => [...c.oeSettingsHTML().matchAll(/<option value="(\d+)" (selected)?>/g)].map((m) => m[1] + (m[2] ? "*" : "")).join(" ");
+  assert.equal(options(), "15 60* 0");
+  c.data = { ...c.data, status: { state: "running", pid: 7, napAfter: 0 } };
+  await c.oeLoad();
+  assert.equal(options(), "15 60 0*");
+  c.data = { ...c.data, status: { state: "running", pid: 7, napAfter: 5 } };
+  await c.oeLoad();
+  assert.equal(options(), "5* 15 60 0", "one that was set by hand");
+  c.data = { ...c.data, status: { state: "stopped", pid: 0 } };
+  await c.oeLoad();
+  assert.equal(options(), "", "no helper answers");
+  await c.listeners.change({ target: { id: "oe-nap", value: "60", blur() {} } });
+  assert.ok(c.asked.includes("nap 60"));
 });

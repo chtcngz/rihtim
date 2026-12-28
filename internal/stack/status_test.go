@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"context"
+	"errors"
 	"net"
 	"slices"
 	"strconv"
@@ -8,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 func TestWhere(t *testing.T) {
@@ -143,5 +146,26 @@ func TestServes(t *testing.T) {
 		if got := serves(t.Context(), c, x.svc, x.container); got != x.want {
 			t.Errorf("serves(%s, %s) = %v", x.svc.Name, x.container, got)
 		}
+	}
+}
+
+// An engine that sleeps (Rıhtım's own) says so itself: asking it once more why would open it.
+func TestDockerProblemOfAnEngineThatSleeps(t *testing.T) {
+	old := engineAnswers
+	t.Cleanup(func() { engineAnswers = old })
+	asked := 0
+	engineAnswers = func(ctx context.Context) error {
+		asked++
+		if !run.Looks(ctx) {
+			t.Error("what only looked asks as somebody who uses it")
+		}
+		return errors.New("no")
+	}
+	ctx := run.Look(t.Context())
+	if err := dockerProblem(ctx, errors.New("docker ps: "+run.AsleepText)); !run.Asleep(err) || asked != 0 {
+		t.Errorf("%v, asked %d times", err, asked)
+	}
+	if err := dockerProblem(ctx, errors.New("other")); err == nil || asked != 1 {
+		t.Errorf("%v, asked %d times", err, asked)
 	}
 }

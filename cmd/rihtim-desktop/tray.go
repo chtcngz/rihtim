@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/tray"
 	"github.com/chtcngz/rihtim/internal/workspaces"
@@ -107,6 +109,9 @@ func (a *App) trayDocker(snap docker.Snapshot) {
 	name := ""
 	if snap.ContextID != "" && snap.ContextID != docker.ContextLocal {
 		name = snap.ContextName
+	}
+	if strings.Contains(snap.Error, run.AsleepText) { // nothing runs, and that is no fault
+		snap.Error = ""
 	}
 	f := &a.tray.feed
 	f.mu.Lock()

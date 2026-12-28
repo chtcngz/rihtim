@@ -9,12 +9,13 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/host"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // HostSnapshot is this computer's CPU, memory, disks, network and (with processes) the processes
 // using the most memory.
 func (a *App) HostSnapshot(processes bool) (host.Snapshot, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(run.Look(a.ctx), 15*time.Second)
 	defer cancel()
 	s, err := host.Take(ctx, processes)
 	host.MarkDockerData(s.Disks, dockerDataRoot(ctx))
@@ -31,13 +32,13 @@ type DiskHealth struct {
 }
 
 func (a *App) DiskHealth() DiskHealth {
-	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(run.Look(a.ctx), time.Minute)
 	defer cancel()
 	h := DiskHealth{Disks: host.Disks(ctx)}
 	h.Docker = host.DockerImages(h.Disks)
 	host.MarkDockerData(h.Disks, dockerDataRoot(ctx))
 	usage, err := docker.DiskUsage(ctx)
-	if err != nil {
+	if err != nil && !run.Asleep(err) {
 		h.DockerError = i18n.Error(err.Error())
 	}
 	h.DockerUsage = usage

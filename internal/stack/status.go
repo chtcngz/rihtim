@@ -320,7 +320,10 @@ func dockerProblem(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return errors.New("Docker is slow to answer (busy, starting, or waking from Resource Saver): the services' state shown is from before")
 	}
-	check, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if run.Asleep(err) {
+		return err
+	}
+	check, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if derr := CheckDocker(check); derr != nil {
 		return derr

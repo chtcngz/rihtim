@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,24 @@ func PinDocker(ctx context.Context) context.Context {
 	return WithDocker(ctx, activeEnv())
 }
 
+// LookHeader is on the requests of what only looks how things are, see Look.
+const LookHeader = "X-Rihtim-Look"
+
+type lookKey struct{}
+
+// Look marks ctx as one of something that only looks how things are, again and again, for a window to
+// show it. Rıhtım's own engine is not kept open for its requests, and not opened (ownengine).
+func Look(ctx context.Context) context.Context { return context.WithValue(ctx, lookKey{}, true) }
+
+// Looks tells whether ctx is Look's.
+func Looks(ctx context.Context) bool { return ctx.Value(lookKey{}) != nil }
+
+// AsleepText is what Rıhtım's own engine says to those while it is closed.
+const AsleepText = "Rıhtım's Docker engine is asleep"
+
+// Asleep tells whether err is that answer, by the docker command or the engine itself.
+func Asleep(err error) bool { return err != nil && strings.Contains(err.Error(), AsleepText) }
+
 func mergeEnv(base, extra []string) []string {
 	overrides := map[string]string{}
 	order := make([]string, 0, len(extra))
@@ -114,7 +133,16 @@ func mergeEnv(base, extra []string) []string {
 func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if name == "docker" {
-		if extra := extraEnv(ctx); len(extra) > 0 {
+		extra := extraEnv(ctx)
+		if Looks(ctx) {
+			const key = "DOCKER_CUSTOM_HEADERS" // of the docker command, since 27.1
+			own := LookHeader + "=1"
+			if was := os.Getenv(key); was != "" {
+				own = was + "," + own
+			}
+			extra = append(slices.Clone(extra), key+"="+own)
+		}
+		if len(extra) > 0 {
 			cmd.Env = mergeEnv(os.Environ(), extra)
 		}
 	}

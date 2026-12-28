@@ -440,6 +440,8 @@ func WaitRunning(ctx context.Context, ask func(ctx context.Context, method, path
 			last = err
 		case st.State == agent.Running:
 			return nil
+		case st.State == Asleep:
+			last = ask(ctx, http.MethodPost, "/start", nil)
 		case st.State == agent.Failed && st.Problem != nil:
 			return st.Problem
 		default:

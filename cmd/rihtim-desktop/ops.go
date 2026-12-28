@@ -18,6 +18,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/guardrails"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // Contexts, live collector snapshots, guardrails, volume backups, audit log, and quick links.
@@ -330,7 +331,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 				})
 			}
 		}
-		ctx, cancel := context.WithTimeout(a.ctx, 4*time.Second)
+		ctx, cancel := context.WithTimeout(run.Look(a.ctx), 4*time.Second)
 		ti, err := s.Traefik(ctx)
 		cancel()
 		if err == nil {
@@ -356,7 +357,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 	snap := a.collector.Latest()
 	containers := snap.Containers
 	if len(containers) == 0 {
-		ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(run.Look(a.ctx), 5*time.Second)
 		if cs, err := docker.Containers(ctx); err == nil {
 			containers = cs
 		}

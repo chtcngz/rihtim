@@ -18,6 +18,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 const recommendedDaemonSnippet = `{
@@ -612,7 +613,7 @@ func (m *Manager) runEventListenerLoop(ctx context.Context) {
 			}
 		}()
 
-		err := m.streamEventsOnce(evCtx)
+		err := m.streamEventsOnce(run.Look(evCtx))
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -630,7 +631,7 @@ func (m *Manager) runEventListenerLoop(ctx context.Context) {
 		case <-m.evResetCh:
 			backoff = 2 * time.Second
 		case <-time.After(backoff):
-			if backoff < 30*time.Second {
+			if backoff < 30*time.Second && !run.Asleep(err) { // that one may be opened any moment
 				backoff *= 2
 			}
 		}

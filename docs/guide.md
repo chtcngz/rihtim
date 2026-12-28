@@ -238,7 +238,7 @@ Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where
 
 Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.
 
-- A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed. `docker`, Compose and Buildx work in every terminal opened afterwards.
+- A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed, and is closed while nobody uses it (below). `docker`, Compose and Buildx work in every terminal opened afterwards.
 - When the engine does not run, the Docker screen says why in one sentence (disk full, port taken, WSL closed, a mistake in `daemon.json`…), with the engine's own words and the last events below.
 - Published ports are open on this computer only, not on the network. A container whose port a Windows program holds is refused, with that program's name.
 - `host.docker.internal` also reaches programs that listen on `127.0.0.1` alone.
@@ -246,6 +246,7 @@ Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one u
   - A proxy that asks for a user name and password is not signed in to by itself: set `HTTPS_PROXY` (`http://name:password@proxy:port`) for your Windows user.
   - Programs inside a container have their own list of certificates: behind a proxy that opens HTTPS, add your company's certificate to the image.
   - Through Windows go TCP and UDP over IPv4, not `ping`, and not containers with `network_mode: host`.
+- **It closes when nobody uses it.** After 15 minutes with no container running and no Docker command, the engine is closed and its memory goes back to Windows. The next `docker` command, or anything started in Rıhtım, opens it again and waits for it, a few seconds. Rıhtım's own windows do not keep it open. *Settings → Close it to free memory* has an hour and never as well.
 - **Updates.** Rıhtım looks once a day on Docker's download site for a new version and tells you when there is one. It comes with a newer Rıhtım, and is put in only when you say so, in Docker Settings. The new version is downloaded and checked while the old one runs; then Docker stops, changes over, is tried, and the containers that ran are started again. If any of that fails, the version before comes back by itself and the settings tell why. Before a new main version (28 → 29) Docker's data is copied, which needs as much free space as the data takes. **Go back** returns to the version before, except across main versions. Closing Rıhtım or a power cut in the middle is no harm: it is finished when Rıhtım is opened next.
 - **A full disk.** Rıhtım leaves 1 GB of the drive Docker is on free. Beyond that a container's write fails with "no space left on device", as on any disk, the other containers go on, and Rıhtım tells you. If another program fills the drive to the last byte, Docker stops with the reason and comes back by itself once there is room; only when other Linux distributions run in WSL does it ask you to close them first.
 - Docker Settings removes it again. Its images, containers and volumes go with it.

@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -57,5 +60,41 @@ func TestAServiceAFailureNamesIsToldOnce(t *testing.T) {
 				t.Fatalf("notices %d, waiting %d", notices, len(w.waiting))
 			}
 		})
+	}
+}
+
+// Rıhtım's own engine closed itself while the workspace was looked at: that is no outage to tell of, and
+// what looks does not open it again. A workspace that is only just opened does.
+func TestWatcherLetsTheEngineSleep(t *testing.T) {
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	faults := 0
+	eventsEmit = func(_ context.Context, name string, _ ...any) {
+		if name == "status:error" {
+			faults++
+		}
+	}
+	a := stopStartApp(t)
+	a.ctx = context.WithValue(context.Background(), "events", true) //nolint:staticcheck // Wails' own key
+	w := newWatcher(a)
+	var looked []bool
+	asleep := false
+	w.status = func(ctx context.Context, _ *stack.Stack) ([]stack.ServiceStatus, error) {
+		looked = append(looked, run.Looks(ctx))
+		if asleep {
+			return nil, errors.New("Error response from daemon: " + run.AsleepText)
+		}
+		return []stack.ServiceStatus{{Name: "web"}}, nil
+	}
+	w.tick()
+	asleep = true
+	for range 3 {
+		w.tick()
+	}
+	if want := []bool{false, true, true, true}; !slices.Equal(looked, want) {
+		t.Errorf("only looked: %v, want %v", looked, want)
+	}
+	if faults != 0 || w.failed != 0 || w.last["web"].Name == "" {
+		t.Errorf("%d faults told, %d failed, last %v", faults, w.failed, w.last)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/perf"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -292,5 +294,31 @@ func TestE2EPerf(t *testing.T) {
 	}
 	if _, err := a.PerfTop(s.Root, "gone", ""); err == nil {
 		t.Error("a server that is not there is read")
+	}
+}
+
+// The window reads this all the time: it only looks, and an engine that sleeps has no server that runs.
+func TestPerfReadOfAnEngineThatSleeps(t *testing.T) {
+	uses := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(run.LookHeader) == "" {
+			uses++
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprintf(w, `{"message":%q}`, run.AsleepText)
+	}))
+	t.Cleanup(srv.Close)
+	mgr := docker.NewContextManager(filepath.Join(t.TempDir(), "contexts.json"))
+	c, err := mgr.Upsert(docker.DockerContext{Name: "fake", Host: "tcp://" + strings.TrimPrefix(srv.URL, "http://"), Type: docker.ContextTCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Switch(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	a, root := perfWorkspace(t, "project: shop\nservices:\n  db: {image: \"postgres:17\"}\n")
+	a.contexts = mgr
+	if v, err := a.PerfRead(root, false); err != nil || len(v.Servers) != 0 || uses != 0 {
+		t.Errorf("%+v %v, %d uses", v, err, uses)
 	}
 }

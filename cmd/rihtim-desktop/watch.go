@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -18,8 +19,10 @@ import (
 type watcher struct {
 	app   *App
 	pokes chan struct{}
-	of    string // the workspace last and beforeOutage are of
-	last  map[string]stack.ServiceStatus
+	// How a stack's services are read; replaced in tests.
+	status func(context.Context, *stack.Stack) ([]stack.ServiceStatus, error)
+	of     string // the workspace last and beforeOutage are of
+	last   map[string]stack.ServiceStatus
 	// Status reads that failed in a row: one is Docker busy for a moment, not worth a banner.
 	failed int
 	// What ran in Docker when its status reads started failing (Docker Desktop restarting, after a
@@ -54,7 +57,8 @@ const factsEvery = 10 * time.Second
 const awayEvery = 6 * time.Second
 
 func newWatcher(a *App) *watcher {
-	return &watcher{app: a, pokes: make(chan struct{}, 1)}
+	return &watcher{app: a, pokes: make(chan struct{}, 1),
+		status: func(ctx context.Context, s *stack.Stack) ([]stack.ServiceStatus, error) { return s.Status(ctx) }}
 }
 
 // poke asks for a status now, after an operation.
@@ -106,7 +110,13 @@ func (w *watcher) tick() {
 	}
 	ctx, cancel := context.WithTimeout(w.app.ctx, 15*time.Second)
 	defer cancel()
-	services, err := w.app.statuses.read(s.Root, func() ([]stack.ServiceStatus, error) { return s.Status(ctx) })
+	if w.last != nil || w.failed > 0 { // the first read is a workspace being opened, the others only look
+		ctx = run.Look(ctx)
+	}
+	services, err := w.app.statuses.read(s.Root, func() ([]stack.ServiceStatus, error) { return w.status(ctx, s) })
+	if run.Asleep(err) {
+		return // nothing runs, as it was seen last
+	}
 	if err != nil {
 		if w.failed == 0 && w.last != nil {
 			w.beforeOutage = w.last

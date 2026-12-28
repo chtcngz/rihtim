@@ -16,6 +16,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/pull"
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // The service explorers (internal/explorer): a PostgreSQL, a Redis, a Kafka or a NATS in datacc, in a
@@ -71,7 +72,7 @@ func (a *App) watchDatacc(ctx context.Context, m *explorer.Manager, first, every
 			return
 		case <-time.After(wait):
 		}
-		if news, ok := m.AutoUpdate(ctx); ok {
+		if news, ok := m.AutoUpdate(run.Look(ctx)); ok {
 			a.tellDatacc(ctx, news)
 		}
 	}

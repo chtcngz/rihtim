@@ -126,6 +126,7 @@ func (i *Installer) steps(ctx context.Context, list []step) error {
 		x := &i.setup.Steps[first+n]
 		x.State = "doing"
 		i.show()
+		_ = i.Computer.Ask(ctx, http.MethodPost, "/stay", nil) // where it runs already
 		if err := s.do(ctx, x); err != nil {
 			if ctx.Err() != nil {
 				err = ctx.Err()
@@ -214,7 +215,13 @@ func (i *Installer) ours(f File) bool {
 
 func (i *Installer) room(ctx context.Context, major bool) error {
 	var st Status
-	if err := i.Computer.Ask(ctx, http.MethodGet, "/status", &st); err != nil || st.State != agent.Running {
+	err := i.Computer.Ask(ctx, http.MethodGet, "/status", &st)
+	if err == nil && st.State == Asleep {
+		if err = WaitRunning(ctx, i.Computer.Ask); err == nil {
+			st.State = agent.Running
+		}
+	}
+	if err != nil || st.State != agent.Running {
 		return errors.New("Rıhtım's Docker engine has to run to be updated: start it first")
 	}
 	_, _, free, err := i.Computer.Check()

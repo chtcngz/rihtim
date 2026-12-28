@@ -110,7 +110,7 @@ func helperIn(t *testing.T, d *distro, n Net) *Helper {
 func helperWith(t *testing.T, d *distro, do func(*Helper)) *Helper {
 	n := Net{Resolver: phonebook{}, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("offline") }}
 	h := &Helper{App: "v1", Net: n, Dir: d.dir, Events: &Events{Path: filepath.Join(d.dir, "events")}, Connect: d.connect,
-		End:   func(context.Context) error { d.ended++; return nil },
+		End:   func(context.Context) error { d.mu.Lock(); defer d.mu.Unlock(); d.ended++; return nil },
 		Owner: func(int) string { return "" }, Busy: func(int) bool { return false },
 		Pauses: []time.Duration{time.Millisecond, time.Millisecond}, Tick: 5 * time.Millisecond}
 	do(h)

@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chtcngz/rihtim/internal/run"
 )
 
 // recorder is a fake engine that notes every request ("METHOD path?query") and answers with h.
@@ -207,7 +209,7 @@ func TestEventsDropInspectAndBringPassForward(t *testing.T) {
 	sc := NewStatsCollector(DefaultManager(), time.Hour)
 	sc.inspectCache["c1"] = cachedInspect{at: time.Now()}
 	sc.inspectCache["c2"] = cachedInspect{at: time.Now()}
-	if !sc.streamEvents(context.Background()) {
+	if opened, _ := sc.streamEvents(context.Background()); !opened {
 		t.Fatal("stream not opened")
 	}
 	if _, ok := sc.inspectCache["c1"]; ok {
@@ -332,5 +334,47 @@ func TestFollowedLogsListOnlyTheirContainers(t *testing.T) {
 	}
 	if f.count("GET /containers/json?all=1&filters=%7B%22name") != 1 {
 		t.Fatalf("name list not filtered: %v", f.reqs)
+	}
+}
+
+// What the collector asks says that it only looks; what is asked for somebody does not.
+func TestCollectorOnlyLooks(t *testing.T) {
+	var mu sync.Mutex
+	looks, uses := 0, 0
+	f := &recorder{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get(run.LookHeader) == "" {
+			uses++
+			return
+		}
+		looks++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"message":"`+run.AsleepText+`"}`)
+	}}
+	useEngine(t, f)
+	sc := NewStatsCollector(DefaultManager(), time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go sc.Start(ctx)
+	for range 100 {
+		if sc.Latest().Error != "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !run.Asleep(errors.New(sc.Latest().Error)) {
+		t.Errorf("the snapshot says %q", sc.Latest().Error)
+	}
+	mu.Lock()
+	if looks == 0 || uses != 0 {
+		t.Errorf("%d looks, %d uses", looks, uses)
+	}
+	mu.Unlock()
+	_, _ = Containers(t.Context())
+	mu.Lock()
+	defer mu.Unlock()
+	if uses == 0 {
+		t.Error("a list somebody asked for only looks")
 	}
 }

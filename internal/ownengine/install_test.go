@@ -53,6 +53,9 @@ func (f *fake) Launch(context.Context) error {
 	return nil
 }
 func (f *fake) Ask(_ context.Context, _, path string, into any) error {
+	if path == "/stay" {
+		return nil
+	}
 	if path == "/stop" {
 		f.engine.stop()
 		return nil

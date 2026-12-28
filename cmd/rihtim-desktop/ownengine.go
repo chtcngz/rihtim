@@ -75,11 +75,12 @@ var ownSystem = struct {
 	remove                    func(context.Context) error
 	network                   func(context.Context) (ownengine.NetworkState, error)
 	way                       func(context.Context, string) error
+	nap                       func(context.Context, int) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
 	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
-	ownengine.Network, ownengine.SetWay, ownengine.CheckNetwork,
+	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
 }
 
 // OwnEngine tells of it. It asks no engine and starts nothing: the window asks while Docker is away.
@@ -254,6 +255,13 @@ func (a *App) OwnEngineWay(way string) error {
 	ctx, cancel := a.withTimeout(10 * time.Second)
 	defer cancel()
 	return ownSystem.way(ctx, way)
+}
+
+// OwnEngineNap chooses after how many minutes without use the engine is closed; 0: never.
+func (a *App) OwnEngineNap(minutes int) error {
+	ctx, cancel := a.withTimeout(10 * time.Second)
+	defer cancel()
+	return ownSystem.nap(ctx, minutes)
 }
 
 // CheckOwnEngineNetwork looks at a registry ("" for Docker Hub) from Windows and from the engine.
