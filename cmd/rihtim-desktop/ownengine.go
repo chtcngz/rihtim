@@ -226,7 +226,13 @@ func (a *App) RemoveOwnEngine() (string, error) {
 	return a.startTask(removeTask, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		fmt.Fprintln(out, "wsl --unregister "+ownengine.Distro)
 		defer a.watcher.poke()
-		return ownSystem.remove(ctx)
+		err := ownSystem.remove(ctx)
+		if err == nil { // what the last change of it came to is of no use anymore
+			a.own.mu.Lock()
+			a.own.last = nil
+			a.own.mu.Unlock()
+		}
+		return err
 	})
 }
 

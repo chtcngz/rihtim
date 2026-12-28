@@ -59,6 +59,8 @@ type Computer interface {
 	Check() (build int, arch string, free int64, err error)
 	// WSL runs wsl.exe.
 	WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error)
+	// Read runs wsl.exe and writes what it says to out, byte by byte.
+	Read(ctx context.Context, out io.Writer, args ...string) error
 	// ByWindows runs a command in the distribution; its web requests go by way of this program, through
 	// whatever proxy Windows has.
 	ByWindows(ctx context.Context, args ...string) error
@@ -93,6 +95,7 @@ type Installer struct {
 	setup Setup
 	// The distribution is there.
 	imported bool
+	data     int64 // Docker's, in bytes, as an update found it
 }
 
 // marker is what is kept between attempts.

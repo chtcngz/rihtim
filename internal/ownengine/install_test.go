@@ -40,8 +40,11 @@ type fake struct {
 
 func (f *fake) Check() (int, string, int64, error) { return f.build, f.arch, f.free, nil }
 func (f *fake) Booted() (time.Time, error)         { return f.booted, nil }
-func (f *fake) Command() string                    { return f.docker }
-func (f *fake) AddPath(dir string) error           { f.calls = append(f.calls, "path"); return nil }
+func (f *fake) Read(_ context.Context, out io.Writer, args ...string) error {
+	return f.engine.read(out, args[len(args)-1])
+}
+func (f *fake) Command() string          { return f.docker }
+func (f *fake) AddPath(dir string) error { f.calls = append(f.calls, "path"); return nil }
 func (f *fake) Launch(context.Context) error {
 	f.calls = append(f.calls, "launch")
 	if f.engine != nil {
@@ -104,8 +107,6 @@ func (f *fake) WSL(_ context.Context, stdin io.Reader, args ...string) (string, 
 			f.t.Error(err)
 		}
 		f.distros[args[1]] = data
-	case "--export", "--unregister", "--import-in-place":
-		return "", f.engine.wsl(args)
 	}
 	return "", nil
 }

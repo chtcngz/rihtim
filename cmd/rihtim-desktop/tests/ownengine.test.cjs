@@ -217,7 +217,7 @@ test("a newer Docker is offered, and put in only after the question", async () =
   assert.doesNotMatch(html, /data-oe-back/);
   c.yes = false;
   await click(c, "oeUpdate");
-  assert.match(c.question, /Update Docker to 29\.10\.2\?.*disk is copied first/s);
+  assert.match(c.question, /Update Docker to 29\.10\.2\?.*data is copied first/s);
   assert.deepEqual(c.asked, []);
   c.yes = true;
   // The question gives the focus back to the button; the steps are drawn all the same.
@@ -235,7 +235,7 @@ test("an update shows its steps in the settings while Docker runs, and everywher
   await c.oeLoad();
   c.listeners["engine:setup"]({ kind: "update", to: "29.10.2", steps: [{ id: "place", state: "done" }, { id: "keep", state: "doing", done: 3, total: 8 }] });
   assert.equal(c.oeHTML(""), "", "the containers stay on the screen");
-  for (const html of [c.oeHTML("no answer"), c.oeSettingsHTML()]) assert.match(html, /being updated to 29\.10\.2.*beside the old one.*Copy the engine's disk.*3\/8/s);
+  for (const html of [c.oeHTML("no answer"), c.oeSettingsHTML()]) assert.match(html, /being updated to 29\.10\.2.*beside the old one.*Copy Docker's data.*3\/8/s);
   c.state.view = "services";
   assert.match(c.oeBannerHTML(), /Docker is being updated/);
 });
@@ -275,4 +275,17 @@ test("an update that was cut short is finished without a question", async () => 
 test("every step of an update has its words", () => {
   const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/update.go"), "utf8");
   for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(c.OE_CHANGE[id], id);
+});
+
+test("how the last change went does not stand before what is so now", async () => {
+  const setup = { kind: "back", steps: [], problem: { code: "crash", text: "it stayed" } };
+  const c = page({ ...base, offer: true, setup });
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="offer"/, "it was removed since");
+  c.data = { ...base, installed: true, status: { state: "stopped" }, versions: { now: "29.10.2" }, setup };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="stopped"/);
+  c.data = { ...c.data, versions: { now: "29.10.2", unfinished: true } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*it stayed/s);
 });

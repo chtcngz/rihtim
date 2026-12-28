@@ -30,7 +30,7 @@ const OE_CHANGE = {
   computer: [__("Look at this computer"), __("Whether the engine runs, and free disk space")],
   download: [__("Download Docker"), __("Docker's own files, each checked to be the right one")],
   place: [__("Put the new version beside the old one"), __("Docker still runs. The new version is asked whether it accepts your daemon.json")],
-  keep: [__("Copy the engine's disk"), __("Docker is stopped from here on. Images, containers and volumes are copied, to go back to if anything fails")],
+  keep: [__("Copy Docker's data"), __("Docker is stopped from here on. Images, containers and volumes are copied, to go back to if anything fails")],
   switch: [__("Change over"), __("Docker is stopped and started with the other version")],
   try: [__("Try it"), __("A container, a folder of Windows and a port")],
   again: [__("Start your containers"), __("Those that ran before")],
@@ -130,8 +130,8 @@ function oeHTML(error) {
   oeWant();
   const d = OE.data;
   if (!d) return "";
-  if (oeBusy() || (OE.setup && OE.setup.problem)) return oeSetupHTML(d);
-  if (d.versions && d.versions.unfinished) return `<div class="card oe" data-oe="unfinished"><h2>${__("Docker's update was cut short")}</h2><p>${__("Rıhtım finishes it, or goes back to the version before.")}</p><div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
+  if (oeBusy() || (OE.setup && OE.setup.problem && !oeChanges())) return oeSetupHTML(d);
+  if (d.versions && d.versions.unfinished) return `<div class="card oe" data-oe="unfinished"><h2>${__("Docker's update was cut short")}</h2><p>${__("Rıhtım finishes it, or goes back to the version before.")}</p>${oeChanges() && OE.setup.problem ? `<pre class="selectable">${esc(OE.setup.problem.text)}</pre>` : ""}<div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
   if (d.installed) return oeDownHTML(d);
   return d.offer ? oeOfferHTML(d) : "";
 }
@@ -167,7 +167,7 @@ function oeSetupHTML(d) {
 // A problem's sentence, its way out and, folded, what was said word for word.
 function oeProblemHTML(p, setup) {
   const [what, how, act] = oeWhy(p);
-  const button = setup && oeChanges() ? `<button class="btn primary" data-oe-update>${__("Try again")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>` : !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
+  const button = !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
     : setup || act === "setup" ? `<button class="btn primary" data-oe-setup>${setup ? __("Try again") : __("Set up again")}</button>`
       : `<button class="btn primary" data-oe-start>${__("Start it again")}</button>`;
   const said = [p.text, ...(p.rows || [])].filter(Boolean).join("\n");
@@ -224,7 +224,7 @@ async function oeUpdate(back) {
   if (oeBusy()) return;
   // One that was cut short only has to be finished.
   if (!v.unfinished && !(await askConfirm(back ? __("Go back to Docker {0}?", v.back) : __("Update Docker to {0}?", v.to),
-    `${__("Docker stops, and with it every container. Those that run now are started again afterwards. Images, containers and volumes stay.")}${!back && v.major ? "\n\n" + __("This is a new main version, so the engine's disk is copied first: it takes a few minutes more, and as much free space as the engine uses.") : ""}`,
+    `${__("Docker stops, and with it every container. Those that run now are started again afterwards. Images, containers and volumes stay.")}${!back && v.major ? "\n\n" + __("This is a new main version, so Docker's data is copied first: it takes a few minutes more, and as much free space as the data takes.") : ""}`,
     { ok: back ? __("Go back") : __("Update") }))) return;
   OE.asked = true;
   OE.setup = { kind: back ? "back" : "update", to: back ? v.back : v.to, steps: [] };

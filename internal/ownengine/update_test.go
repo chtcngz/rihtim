@@ -29,40 +29,26 @@ type engineFake struct {
 	up      []string
 	config  error // what a new dockerd says of daemon.json
 	scripts []string
-	full    error         // the copy cannot be made
-	slow    time.Duration // how long it takes
+	full    error // the copy cannot be made
+	torn    error // or not be put back
 }
 
-func (e *engineFake) disk() string { return e.b.image() }
+func (e *engineFake) disk() string { return filepath.Join(e.b.disk(), "ext4.vhdx") }
 
-// wsl does what is asked with the disk, as wsl.exe does.
-func (e *engineFake) wsl(args []string) error {
-	e.stop()
-	there := e.b.pc.distros
-	_, is := there[Distro]
-	switch {
-	case args[0] == "--import-in-place" && !is:
-		there[Distro] = nil
-		_, err := os.Stat(args[2])
-		return err
-	case args[0] == "--export" && is && args[3] == "--vhd" && e.full == nil:
-		data, err := os.ReadFile(e.disk())
-		time.Sleep(e.slow)
-		return errors.Join(err, os.WriteFile(args[2], data, 0o600))
-	case args[0] == "--export" && e.full != nil:
-		_ = os.WriteFile(args[2], []byte("the co"), 0o600)
-		return e.full
-	case args[0] == "--unregister" && is:
-		delete(there, Distro)
-		return os.Remove(e.disk())
+func (e *engineFake) read(out io.Writer, script string) error {
+	if e.running != "" || script != pack(dockerData) {
+		return errors.New("not now: " + script)
 	}
-	return errors.New("wsl does not do that now: " + strings.Join(args, " "))
+	if e.full != nil {
+		_, _ = io.WriteString(out, "the co")
+		return e.full
+	}
+	data, err := os.ReadFile(e.disk())
+	_, wrote := out.Write(data)
+	return errors.Join(err, wrote)
 }
 
 func (e *engineFake) start() {
-	if _, is := e.b.pc.distros[Distro]; !is {
-		return
-	}
 	v := e.link
 	if v == "" {
 		v = e.first
@@ -91,13 +77,22 @@ func (e *engineFake) status() Status {
 
 var folder = regexp.MustCompile(`docker-([\d.]+)`)
 
-func (e *engineFake) sh(_ io.Reader, script string) (string, error) {
+func (e *engineFake) sh(in io.Reader, script string) (string, error) {
 	e.scripts = append(e.scripts, script)
 	v := ""
 	if m := folder.FindStringSubmatch(script); m != nil {
 		v = strings.TrimSuffix(m[1], ".")
 	}
 	switch {
+	case script == unpack(dockerData):
+		if e.torn != nil {
+			_ = os.WriteFile(e.disk(), []byte("half"), 0o600)
+			return "", e.torn
+		}
+		data, err := io.ReadAll(in)
+		return "", errors.Join(err, os.WriteFile(e.disk(), data, 0o600))
+	case strings.HasPrefix(script, "du "):
+		return "3\t/var/lib/docker\n", nil
 	case strings.Contains(script, "tar -xzf"):
 		e.folders[v] = true
 		return "Docker version " + v + ", build x\n", nil
@@ -126,7 +121,6 @@ func newUpdate(t *testing.T, first, to string) (*bench, *engineFake) {
 	t.Cleanup(func() { DockerVersion, retryStart = was, pause })
 	e := &engineFake{b: b, first: first, folders: map[string]bool{}, bad: map[string]error{}, stuck: map[string]bool{}}
 	b.pc.engine = e
-	b.pc.distros[Distro] = nil
 	if err := os.MkdirAll(b.disk(), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -350,18 +344,17 @@ func TestUpdateIsCancelledDuringTheCopy(t *testing.T) {
 func TestUpdateWithoutACopy(t *testing.T) {
 	b, e := newUpdate(t, "28.5.2", "29.10.2")
 	e.full = errors.New("There is not enough space on the disk.")
-	e.slow = 0
 	problem(t, b.Update(t.Context()), DiskFull)
 	m := b.version28(t, e)
 	if m.Refused != nil {
 		t.Errorf("%+v", m)
 	}
-	e.full, e.slow = nil, 700*time.Millisecond // long enough for it to be shown how far it is
+	e.full = nil
 	if err := b.Update(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range b.setup.Steps {
-		if s.ID == StepKeep && (s.Total != int64(len("the containers")) || s.State != "done") {
+		if s.ID == StepKeep && (s.Total != 3<<10 || s.Done != int64(len("the containers")) || s.State != "done") {
 			t.Errorf("%+v", s)
 		}
 	}
@@ -422,25 +415,27 @@ func TestResume(t *testing.T) {
 		}
 		b.as(t, e, "29.10.2")
 	})
-	for name, renamed := range map[string]bool{"while the copy was put back": false, "just before it was registered": true} {
-		t.Run(name, func(t *testing.T) {
-			b, e := begin(t)
-			noGone(b)
-			change(b, time.Now())
-			e.link = "29.10.2"
-			delete(b.pc.distros, Distro)
-			if !renamed {
-				os.Rename(e.disk(), b.kept())
-			}
-			if err := b.Resume(t.Context()); err == nil {
-				t.Fatal("it went back")
-			}
-			b.as(t, e, "28.5.2")
-			if data, _ := os.ReadFile(e.disk()); string(data) != "the containers" {
-				t.Errorf("%q", data)
-			}
-		})
-	}
+	t.Run("while the copy was put back", func(t *testing.T) {
+		b, e := newUpdate(t, "28.5.2", "29.10.2")
+		e.spoils, e.bad["29.10.2"], e.torn = "29.10.2", errors.New("cannot read its data"), errors.New("the power went")
+		if err := b.Update(t.Context()); err == nil || !versionsIn(b.Dir).Unfinished {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(b.kept()); string(data) != "the containers" {
+			t.Fatalf("the copy is gone: %q", data)
+		}
+		e.torn = nil
+		// Not even an engine that runs now takes the place of the copy.
+		delete(e.bad, "29.10.2")
+		e.stop()
+		if err := b.Resume(t.Context()); err == nil {
+			t.Fatal("it went back")
+		}
+		b.as(t, e, "28.5.2")
+		if data, _ := os.ReadFile(e.disk()); string(data) != "the containers" {
+			t.Errorf("%q", data)
+		}
+	})
 	t.Run("used since, and broken now", func(t *testing.T) {
 		b, e := begin(t)
 		change(b, time.Now().Add(-time.Hour))

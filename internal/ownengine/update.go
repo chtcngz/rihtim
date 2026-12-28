@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,12 +20,12 @@ import (
 // says so. Its files are put beside the old ones and looked at while the old engine still runs; then
 // the engine is stopped, a link is turned over and the new one is tried. Where it does not run, or a
 // container that ran does not start on it, the link is turned back. Between two major versions the
-// data may change its form, so the whole disk is copied first and that copy is what is gone back to.
+// data may change its form, so all of it is copied first and that copy is what is gone back to.
 
 // The steps of an update beside StepComputer, StepDownload and StepTry.
 const (
 	StepPlace  = "place"  // the new files beside the old ones, and whether they take daemon.json
-	StepKeep   = "keep"   // the copy of the disk, before a major version
+	StepKeep   = "keep"   // the copy of the data, before a major version
 	StepSwitch = "switch" // stopped, turned over, started
 	StepAgain  = "again"  // the containers that ran
 	StepBack   = "back"   // something failed: the version before is back
@@ -39,7 +40,7 @@ const (
 const (
 	// firstDocker is the version of an engine set up before its version was written down.
 	firstDocker = "29.10.2"
-	// updateFree is what an update needs on the disk beside a copy of the engine's.
+	// updateFree is what an update needs on the disk beside a copy of the data.
 	updateFree = 2 << 30
 )
 
@@ -49,8 +50,10 @@ type Change struct {
 	To   string `json:"to"`
 	// When the link was turned over; before that the old engine is what runs.
 	Switched time.Time `json:"switched,omitzero"`
-	// The disk was copied first: what is gone back to. A copy without this is of another time.
+	// The data was copied first: what is gone back to. A copy without this is of another time.
 	Copied bool `json:"copied,omitempty"`
+	// The copy is being put back: what is there is neither the one nor the other.
+	Restoring bool `json:"restoring,omitempty"`
 	// The containers that ran.
 	Containers []string `json:"containers,omitempty"`
 }
@@ -102,11 +105,9 @@ func versionsIn(dir string) Versions {
 
 func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 
-func (i *Installer) image() string { return filepath.Join(i.disk(), "ext4.vhdx") }
-
-// kept is the copy of the disk; it has this name only when it is whole.
-func (i *Installer) kept() string { return filepath.Join(i.Dir, "before", "ext4.vhdx") }
-func (i *Installer) part() string { return filepath.Join(i.Dir, "before", "part.vhdx") }
+// kept is the copy of Docker's data; it has this name only when it is whole.
+func (i *Installer) kept() string { return filepath.Join(i.Dir, "before", "docker.tar") }
+func (i *Installer) part() string { return filepath.Join(i.Dir, "before", "docker.tar.part") }
 
 type step struct {
 	id string
@@ -220,11 +221,21 @@ func (i *Installer) room(ctx context.Context, major bool) error {
 	}
 	needs := int64(updateFree)
 	if major {
-		disk, err := os.Stat(i.image())
+		// Its own tar; by Windows, as the setup does.
+		if err := i.Computer.ByWindows(ctx, "sh", "-c", "tar --version 2>/dev/null | grep -q GNU || apk add --no-cache tar"); err != nil {
+			return err
+		}
+		out, err := i.inside(ctx, nil, "du -skx "+dockerData)
 		if err != nil {
 			return err
 		}
-		needs += disk.Size()
+		size, _, _ := strings.Cut(strings.TrimSpace(out), "\t")
+		kb, err := strconv.ParseInt(size, 10, 64)
+		if err != nil {
+			return err
+		}
+		i.data = kb << 10
+		needs += i.data
 	}
 	if free < needs {
 		return &Problem{Code: DiskFull, Text: fmt.Sprintf("%.1f GB is free on the disk, and the update needs %.1f GB", float64(free)/(1<<30), float64(needs)/(1<<30))}
@@ -317,7 +328,7 @@ func (i *Installer) change(ctx context.Context, from, to string, copy bool) erro
 }
 
 // finish does the steps and writes the new version down, or goes back. mayRestore false: the new
-// engine was used meanwhile, and the copy of the disk would take what was done since away.
+// engine was used meanwhile, and the copy of the data would take what was done since away.
 func (i *Installer) finish(ctx context.Context, c *Change, list []step, mayRestore bool) error {
 	why := i.steps(ctx, list)
 	if why == nil {
@@ -327,7 +338,7 @@ func (i *Installer) finish(ctx context.Context, c *Change, list []step, mayResto
 	if c.Copied && !mayRestore {
 		i.mark(func(m *marker) { m.Docker, m.Before, m.Change = c.To, "", nil })
 		p := problemOf(why)
-		return i.failed(&Problem{Code: p.Code, Text: p.Text + "\nThe engine's disk as it was before the update: " + i.kept(), Rows: p.Rows})
+		return i.failed(&Problem{Code: p.Code, Text: p.Text + "\nDocker's data as it was before the update: " + i.kept(), Rows: p.Rows})
 	}
 	return i.back(ctx, c, why)
 }
@@ -383,13 +394,16 @@ func (i *Installer) back(ctx context.Context, c *Change, why error) error {
 		if err := i.stop(ctx); err != nil { // it may not have come up at all
 			i.say("%v", err)
 		}
-		if c.Copied {
-			if err := i.restore(ctx); err != nil {
-				return err
-			}
-		}
 		if err := i.turn(ctx, c.From); err != nil {
 			return err
+		}
+		if c.Copied {
+			if err := i.restore(ctx, c); err != nil {
+				return err
+			}
+			if err := i.stop(ctx); err != nil { // so that it starts as after any stop
+				i.say("%v", err)
+			}
 		}
 		if err := i.start(ctx); err != nil {
 			return err
@@ -434,8 +448,8 @@ func (i *Installer) Resume(ctx context.Context) error {
 		i.mark(func(m *marker) { m.Change = nil })
 		return err
 	}
-	// Cut short while the copy of the disk was put back.
-	if c.Copied && !i.there(ctx) {
+	// Cut short while the copy was put back.
+	if c.Restoring {
 		return i.back(ctx, c, errors.New("the update was cut short"))
 	}
 	used := false
@@ -518,8 +532,24 @@ func (i *Installer) again(ctx context.Context, ids []string) error {
 
 var retryStart = 2 * time.Second
 
-// keep stops the engine and has WSL copy its disk. WSL holds the disk for as long as any distribution
-// runs, so nobody else can read it, and nothing starts the engine meanwhile.
+// dockerData is where Docker keeps everything of its own in the distribution.
+const dockerData = "/var/lib/docker"
+
+// pack writes a folder to stdout and unpack puts one back in the place of what is there. GNU's tar,
+// since Docker's layers are made of attributes, device files and links that Alpine's leaves out.
+func pack(dir string) string {
+	return "exec tar -C " + dir + " --one-file-system --numeric-owner --acls --xattrs --xattrs-include='*' --sparse -cf - ."
+}
+
+// With --absolute-names a link to an absolute path is made at once, not as a file that is to be replaced
+// at the end, which does not happen on every disk.
+func unpack(dir string) string {
+	return "set -e; mkdir -p " + dir + "; find " + dir + " -xdev -mindepth 1 -delete; " +
+		"tar -C " + dir + " --numeric-owner --same-owner --acls --xattrs --xattrs-include='*' --absolute-names -xpf -; sync"
+}
+
+// keep stops the engine and copies its data to Windows. It is read from inside: WSL holds the disk
+// itself for as long as any distribution runs, and lets nobody else read it.
 func (i *Installer) keep(ctx context.Context, s *Step) error {
 	if err := i.stop(context.WithoutCancel(ctx)); err != nil {
 		return err
@@ -527,60 +557,62 @@ func (i *Installer) keep(ctx context.Context, s *Step) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if st, err := os.Stat(i.image()); err == nil {
-		s.Total = st.Size()
-	}
 	if err := os.MkdirAll(filepath.Dir(i.part()), 0o755); err != nil {
 		return err
 	}
-	_ = os.Remove(i.part())
-	i.say("wsl --export %s %s (%d MB)", Distro, i.part(), s.Total>>20)
-	done := make(chan error, 1)
-	go func() {
-		_, err := i.Computer.WSL(ctx, nil, "--export", Distro, i.part(), "--vhd")
-		done <- err
-	}()
-	for {
-		select {
-		case err := <-done:
-			if err == nil {
-				err = os.Rename(i.part(), i.kept())
-			}
-			if err != nil {
-				_ = os.Remove(i.part())
-			}
-			return err
-		case <-time.After(300 * time.Millisecond):
-			if st, err := os.Stat(i.part()); err == nil {
-				s.Done = min(st.Size(), s.Total)
-				i.show()
-			}
-		}
+	s.Total = i.data
+	i.say("%s (%d MB)", i.kept(), s.Total>>20)
+	out, err := os.Create(i.part())
+	if err != nil {
+		return err
 	}
+	defer os.Remove(i.part())
+	w := &counted{w: out, tell: func(n int64) { s.Done = min(n, s.Total); i.show() }}
+	err = i.Computer.Read(ctx, w, "-d", Distro, "-u", "root", "-e", "sh", "-c", pack(dockerData))
+	if err == nil {
+		err = out.Sync()
+	}
+	if err = errors.Join(err, out.Close()); err != nil {
+		return err
+	}
+	return os.Rename(i.part(), i.kept())
 }
 
-// restore puts the copy of the disk back in the place of the one that the new version changed. The
-// distribution is taken away for it, which lets go of its disk and deletes it, and made of the copy
-// again; cut short at any point it can be done once more.
-func (i *Installer) restore(ctx context.Context) error {
-	if _, err := os.Stat(i.kept()); err == nil {
-		if i.there(ctx) {
-			i.say("wsl --unregister %s", Distro)
-			if _, err := i.Computer.WSL(ctx, nil, "--unregister", Distro); err != nil {
-				return err
-			}
-		}
-		if err := os.MkdirAll(i.disk(), 0o755); err != nil {
-			return err
-		}
-		if err := os.Rename(i.kept(), i.image()); err != nil {
-			return err
-		}
+// counted tells now and then how much was written.
+type counted struct {
+	w    io.Writer
+	n    int64
+	last time.Time
+	tell func(int64)
+}
+
+func (c *counted) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	if c.n += int64(n); time.Since(c.last) > 200*time.Millisecond {
+		c.last = time.Now()
+		c.tell(c.n)
 	}
-	if i.there(ctx) {
-		return nil
+	return n, err
+}
+
+// restore puts the copy of the data back, in the place of what the new version made of it. Cut short, it
+// is done once more.
+func (i *Installer) restore(ctx context.Context, c *Change) error {
+	in, err := os.Open(i.kept())
+	if err != nil {
+		return err
 	}
-	i.say("wsl --import-in-place %s %s", Distro, i.image())
-	_, err := i.Computer.WSL(ctx, nil, "--import-in-place", Distro, i.image())
-	return err
+	defer in.Close()
+	c.Restoring = true
+	i.mark(func(m *marker) { m.Change = c })
+	i.say("%s", i.kept())
+	if _, err := i.inside(ctx, in, unpack(dockerData)); err != nil {
+		return err
+	}
+	// From here on it is an engine that only has to be started.
+	c.Copied, c.Restoring, c.Switched = false, false, time.Time{}
+	i.mark(func(m *marker) { m.Change = c })
+	in.Close()
+	_ = os.Remove(i.kept())
+	return nil
 }
