@@ -18,6 +18,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/ownengine/agent"
+	"github.com/chtcngz/rihtim/internal/ownengine/channel"
 )
 
 // Distro is the engine's WSL distribution.
@@ -422,6 +423,9 @@ func (i *Installer) engine(ctx context.Context, _ *Step) error {
 	}
 	return WaitRunning(ctx, i.Computer.Ask)
 }
+
+// wentWell tells whether a command run by the agent said so itself.
+func wentWell(said string) bool { return strings.HasSuffix(strings.TrimSpace(said), channel.Ended) }
 
 // WaitRunning waits for the engine; one that gave up is not waited for.
 func WaitRunning(ctx context.Context, ask func(ctx context.Context, method, path string, into any) error) error {

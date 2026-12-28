@@ -20,6 +20,10 @@ import (
 // have it written in them.
 const HostIP = "192.168.65.254"
 
+// Ended is the last a command of the setup says when it went well. wsl.exe tells of a failure that was
+// none when something was still on its way to a program that had just ended.
+const Ended = "rihtim-agent: it went well"
+
 // Kind is what a connection is for, told in its first three bytes: the kind and a port.
 type Kind byte
 

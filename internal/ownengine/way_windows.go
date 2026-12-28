@@ -394,7 +394,7 @@ func (computer) ByWindows(ctx context.Context, args ...string) error {
 			web.Serve(c)
 		})
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := cmd.Wait(); err != nil && !wentWell(said.String()) {
 		return run.Error("wsl", args, err, said.String())
 	}
 	return nil

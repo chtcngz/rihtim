@@ -63,7 +63,6 @@ type hard struct {
 	*testing.T
 	*Installer
 	begun time.Time
-	sum   string
 }
 
 func newHard(t *testing.T, version string, file File) *hard {
@@ -137,7 +136,8 @@ func (h *hard) ok(args ...string) string {
 }
 
 // Names, owners, rights, links and sizes of every file, and what is in them.
-const listing = `cd /data && { find . -exec stat -c '%n %u:%g %a %h %s %F' {} + | sort; find . -type f | sort | xargs -n 200 sha256sum; } | sha256sum`
+// A folder's own size is how it grew, not what is in it.
+const listing = `cd /data && { find . ! -type d -exec stat -c '%n %u:%g %a %h %s %F' {} + | sort; find . -type d -exec stat -c '%n %u:%g %a %h %F' {} + | sort; find . -type f -print0 | sort -z | xargs -0 -n 200 sha256sum; } >/list/now; cp -n /list/now /list/first; diff /list/first /list/now | head -20`
 
 // fill makes a volume with gb of what does not compress and files small ones, and two containers.
 func (h *hard) fill(gb, files int) {
@@ -150,8 +150,16 @@ func (h *hard) fill(gb, files int) {
 	h.ok("run", "-d", "--name", "hard-web", "--restart", "unless-stopped", hardAlpine, "sleep", "1000000")
 	h.ok("run", "-d", "--name", "hard-plain", hardAlpine, "sleep", "1000000")
 	h.ok("exec", "hard-plain", "sh", "-c", "echo mine >/written")
-	h.sum = h.ok("run", "--rm", "-v", "hard-data:/data", hardAlpine, "sh", "-c", listing)
+	h.data()
 	h.note("%d GB and %d files are there", gb, files)
+}
+
+// data compares it with what it was the first time.
+func (h *hard) data() {
+	h.Helper()
+	if got := h.ok("run", "--rm", "-v", "hard-data:/data", "-v", "hard-list:/list", hardAlpine, "sh", "-c", listing); got != "" {
+		h.Errorf("the data is another: %s", got)
+	}
 }
 
 // as is what has to be so after everything.
@@ -168,9 +176,7 @@ func (h *hard) as(version string) {
 	if got, err := h.docker(time.Minute, "exec", "hard-plain", "cat", "/written"); got != "mine" {
 		h.Errorf("what a container wrote: %q %v", got, err)
 	}
-	if got := h.ok("run", "--rm", "-v", "hard-data:/data", hardAlpine, "sh", "-c", listing); got != h.sum {
-		h.Errorf("the data is another: %s, was %s", got, h.sum)
-	}
+	h.data()
 	if v := VersionsHere(); v.Now != version || v.Unfinished {
 		h.Errorf("%+v", v)
 	}
@@ -213,9 +219,8 @@ func (h *hard) fullDisk(leave int64) (again func()) {
 		h.Fatal(err)
 	}
 	if n := h.free() - leave; n > 0 {
-		// Truncate takes the room on NTFS at once, without writing it.
-		if err := f.Truncate(n); err != nil {
-			h.Error(err)
+		// Truncate takes the room on NTFS at once, without writing it. Something else may take some too.
+		for ; n > 0 && f.Truncate(n) != nil; n = h.free() - leave - 8<<20 {
 		}
 	}
 	f.Close()
@@ -308,6 +313,16 @@ func TestHardDisk(t *testing.T) {
 		}
 		if time.Since(began) > 4*time.Minute {
 			t.Errorf("it does not come back by itself: %v %+v", err, Now(t.Context()))
+			_ = Stop(t.Context())
+			look := func(what string) {
+				out, err := runWSL(t.Context(), nil, "-d", Distro, "-u", "root", "-e", "sh", "-c", "mount | grep ' / '; dmesg | tail -n 15")
+				h.note("%s: %v %s", what, err, out)
+			}
+			look("ended")
+			time.Sleep(100 * time.Second)
+			look("after 100 s of nothing")
+			_, _ = runWSL(t.Context(), nil, "--shutdown")
+			look("WSL shut down")
 			if err := Stop(t.Context()); err != nil {
 				t.Error(err)
 			}
