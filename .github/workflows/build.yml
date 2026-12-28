@@ -155,6 +155,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: installer/windows/test.ps1 -Setup setup/rihtim-windows-amd64-setup.exe
+      - name: Work the setup's own screens
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: installer/windows/wizard.ps1 -Setup setup/rihtim-windows-amd64-setup.exe
       # Kept for a release, or a run started by hand (Actions → build → Run workflow); a pull
       # request only proves the build, artifact storage being limited.
       - uses: actions/upload-artifact@v4

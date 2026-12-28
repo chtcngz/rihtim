@@ -3,7 +3,7 @@
 ; It installs for the current user only and never asks for administrator rights. A newer setup run over
 ; an installed Rıhtım updates it. Settings and workspaces are not in the program's folder: the portable
 ; version uses the same ones, and uninstalling leaves them. CI installs, updates and uninstalls with it
-; (test.ps1).
+; (test.ps1, wizard.ps1).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
