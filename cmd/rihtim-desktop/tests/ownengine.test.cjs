@@ -289,3 +289,24 @@ test("how the last change went does not stand before what is so now", async () =
   await c.oeLoad();
   assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*it stayed/s);
 });
+
+test("a Mac without Docker is told what to install, and a closed Docker Desktop is started", async () => {
+  const c = page({ ...base, mac: "none" });
+  await c.oeLoad();
+  assert.equal(c.oeHTML(""), "", "Docker answers");
+  const html = c.oeHTML("dial unix <sock>");
+  assert.match(html, /data-oe="mac".*No Docker runs on this Mac.*docs\.docker\.com.*orbstack\.dev.*colima/s);
+  assert.match(html, /<details class="oe-said" ><summary>What it said<\/summary><pre class="selectable">dial unix &lt;sock>/, "the raw words are folded");
+  assert.doesNotMatch(html, /data-oe-start|data-oe-setup/);
+  assert.equal(c.oeTells(), true);
+  c.state.view = "home";
+  assert.match(c.oeBannerHTML(), /No Docker runs on this Mac.*data-view="docker"/);
+
+  c.data = { ...base, mac: "stopped" };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /Docker Desktop is not running.*data-oe-start/s);
+  await click(c, "oeStart");
+  assert.ok(c.asked.includes("start"));
+  c.remote = true;
+  assert.equal(c.oeHTML("no answer"), "", "another computer's Docker");
+});

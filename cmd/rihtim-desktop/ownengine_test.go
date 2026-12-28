@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/ownengine"
 )
@@ -212,5 +213,30 @@ func TestOwnEngineIsUpdated(t *testing.T) {
 	a.working.Wait()
 	if len(asked) != 3 || asked[2] {
 		t.Error(asked)
+	}
+}
+
+// A Mac is offered no setup; the window is told whether Docker Desktop is only closed.
+func TestMacWithoutDocker(t *testing.T) {
+	for _, tc := range []struct {
+		desktop bool
+		host    string
+		want    string
+	}{{false, "", "none"}, {true, "", "stopped"}, {false, "tcp://127.0.0.1:1", ""}} {
+		desktop := ownComputer(t)
+		*desktop = tc.desktop
+		ownSystem.windows, ownSystem.mac = false, true
+		ownSystem.answers = func(context.Context, *docker.Client) bool { return false }
+		t.Setenv("DOCKER_HOST", tc.host)
+		a := NewApp()
+		a.ctx = t.Context()
+		if o := a.OwnEngine(); o.Mac != tc.want || o.Offer {
+			t.Errorf("Docker Desktop %v, DOCKER_HOST %q: %q, offered %v", tc.desktop, tc.host, o.Mac, o.Offer)
+		}
+		t.Setenv("DOCKER_HOST", "")
+		ownSystem.answers = func(context.Context, *docker.Client) bool { return true }
+		if o := a.OwnEngine(); o.Mac != "" {
+			t.Errorf("Docker answers, and it is told %q", o.Mac)
+		}
 	}
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/binary"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -79,6 +81,31 @@ func TestReleaseFilesTellTheirVersion(t *testing.T) {
 	for _, app := range []string{"rihtim", "rihtim-desktop"} {
 		if !strings.Contains(readText(t, "../"+app+"/winres/winres.json"), `"RT_VERSION"`) {
 			t.Errorf("%s has no version resource", app)
+		}
+	}
+}
+
+// The setup's pictures are Rıhtım's, of the shapes Inno Setup draws them in, for ordinary and sharp screens.
+func TestInstallerShowsTheLogo(t *testing.T) {
+	script := readText(t, "../../installer/windows/rihtim.iss")
+	for directive, shape := range map[string][2]int{`WizardSmallImageFile=images\logo-*.bmp`: {1, 1}, `WizardImageFile=images\side-*.bmp`: {164, 314}} {
+		if !strings.Contains(script, "\n"+directive+"\n") {
+			t.Errorf("the installer lacks %s", directive)
+		}
+		_, pattern, _ := strings.Cut(directive, "=")
+		files, _ := filepath.Glob("../../installer/windows/" + strings.ReplaceAll(pattern, `\`, "/"))
+		if len(files) < 3 {
+			t.Errorf("%s: only %d pictures", pattern, len(files))
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil || len(b) < 54 || string(b[:2]) != "BM" {
+				t.Fatalf("%s is no bitmap: %v", f, err)
+			}
+			w, h := int(binary.LittleEndian.Uint32(b[18:])), int(binary.LittleEndian.Uint32(b[22:]))
+			if d := w*shape[1] - h*shape[0]; d > shape[1] || d < -shape[1] {
+				t.Errorf("%s is %dx%d", f, w, h)
+			}
 		}
 	}
 }

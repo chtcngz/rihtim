@@ -230,6 +230,10 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 
 When a service of the workspace has `develop.watch` in its compose file, the header shows **Watch** (CLI: `rihtim watch [service...]`): Docker Compose carries the changes of the source files into the containers, or rebuilds, as the file says. Activity shows what it does; **Stop watching** ends it.
 
+### A Mac without Docker
+
+Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where none answers, the Docker screen says which to install and where to get it, or starts Docker Desktop if it is only closed.
+
 ### Windows without Docker
 
 Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.

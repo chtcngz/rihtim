@@ -40,6 +40,10 @@ SetupIconFile=..\..\cmd\rihtim-desktop\winres\icon.ico
 UninstallDisplayIcon={app}\rihtim-desktop.exe
 UninstallDisplayName=Rıhtım
 WizardStyle=modern
+; Rıhtım's logo in place of Inno Setup's box: at the top right, and beside the last page. Setup takes the
+; one that fits the screen's scale. Drawn by cmd/rihtim-desktop/icons/make.py.
+WizardSmallImageFile=images\logo-*.bmp
+WizardImageFile=images\side-*.bmp
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir={#Output}
