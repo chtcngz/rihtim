@@ -316,7 +316,7 @@ func TestPerfReadOfAnEngineThatSleeps(t *testing.T) {
 	if _, err := mgr.Switch(c.ID); err != nil {
 		t.Fatal(err)
 	}
-	a, root := perfWorkspace(t, "project: shop\nservices: {}\n")
+	a, root := perfWorkspace(t, "project: shop\nservices:\n  db: {image: \"postgres:17\"}\n")
 	a.contexts = mgr
 	if v, err := a.PerfRead(root, false); err != nil || len(v.Servers) != 0 || uses != 0 {
 		t.Errorf("%+v %v, %d uses", v, err, uses)
