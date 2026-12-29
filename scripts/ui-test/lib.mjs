@@ -66,7 +66,7 @@ export function driver(o = {}) {
   };
   S.attach = async () => {
     S.pid ??= Number(fs.readFileSync(at("out/app.pid"), "utf8"));
-    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port, { timeout: 25000 }).catch((e) => { if (process.platform === "darwin") S.openPage?.(); throw e; }), 40) // on a slow Mac the first Chromium at times never answers;
+    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port, { timeout: 25000 }).catch((e) => { if (process.platform === "darwin" && /Timeout/.test(e.message)) S.openPage?.(); throw e; }), 40) // on a slow Mac the first Chromium at times never answers;
     S.p = await S.until("the page", () => S.browser.contexts()[0]?.pages().find((x) => (linux ? /^http:/ : /wails/).test(x.url())));
     S.p.setDefaultTimeout(6000 * S.slow); S.f = null;
     if (process.platform === "darwin") { // the same keys as a Mac has them
