@@ -1,7 +1,7 @@
 // App settings, language, themes, shortcuts, search, window and tray.
 const set = async (S, t = "general") => { await S.nav("settings"); await S.p.locator(`[data-pf-tab="${t}"]`).click(); await S.sleep(400); };
 const bg = (S) => S.p.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0, 3).reduce((a, b) => a + +b, 0) / 3);
-const keys = (name, press, want) => ({ name: `shortcut ${name}`, async run(S) { await S.nav("config"); await S.p.locator("#main h1, #main h2, .titlebar").first().click({ position: { x: 5, y: 5 } }).catch(() => 0); for (const k of press) await S.p.keyboard.press(k); await S.sleep(700); const r = await S.p.evaluate(want); S.must(r, "nothing opened"); }, async after(S) { await S.p.keyboard.press("Escape"); await S.p.keyboard.press("Escape"); } });
+const keys = (name, press, want) => ({ name: `shortcut ${name}`, async run(S) { await S.nav("config"); await S.p.evaluate(() => document.activeElement?.blur()); for (const k of press) await S.p.keyboard.press(k); await S.sleep(700); const r = await S.p.evaluate(want); S.must(r, "nothing opened"); }, async after(S) { await S.p.keyboard.press("Escape"); await S.p.keyboard.press("Escape"); } });
 const linux = () => process.platform !== "win32" && "the tray icon is only worked on Windows", KEEP = "Keep running when the window closes";
 /** The lines of the tray icon's menu; one can be chosen. */
 const tray = async (S, item) => { const r = await S.windows("tray", item); if (/no menu|no tray icon|not in the menu/.test(r)) throw Error(r); await S.sleep(400); return r.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== "-"); };

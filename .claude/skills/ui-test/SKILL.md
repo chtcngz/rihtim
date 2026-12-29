@@ -55,6 +55,8 @@ Follow "Adding a test" in the README. What goes wrong most:
 - **Layout is part of the test.** Call `S.layout` with no, little and much data. Nothing may cover content, and controls may
   not move with the amount of data.
 - **See it fail once**, against the version before the change or with the checked thing broken. A test that never failed proves nothing.
+- **No click on the bare title bar.** It starts moving the window, and the real mouse never lets go: Windows stays in the
+  move, and a close sent to the window is lost.
 - **`known`** is for a fault that is real and not fixed yet, with what it is. Never use it, or a longer `limit`, to get a run green.
 - `after` puts back what the test changed; the next one runs in the same app.
 - Real key presses on Windows: `SendKeys` does not bring Alt keys to WebView2. `keybd_event` does, after a real click in the page.
