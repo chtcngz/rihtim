@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -55,8 +56,13 @@ func config() *yamux.Config {
 	c.LogOutput = io.Discard
 	// 256 KB by default, which made an image's download through the channel slow.
 	c.MaxStreamWindowSize = 4 << 20
-	// A computer that wakes up needs a moment.
-	c.KeepAliveInterval, c.ConnectionWriteTimeout = 30*time.Second, 30*time.Second
+	// Nothing here ends by the clock. A side that is gone ends the connection below, and one that stands
+	// still, as WSL may when the computer wakes up, goes on later: to cut it ends the distribution with
+	// all containers. The helper decides when that was long enough (Helper.Patience).
+	c.EnableKeepAlive, c.ConnectionWriteTimeout, c.StreamOpenTimeout = false, 30*24*time.Hour, 0
+	// A program may answer long after its input ended: docker run and docker exec end it at once. What is
+	// closed both ways is Conn's to see to.
+	c.StreamCloseTimeout = 0
 	return c
 }
 
@@ -85,7 +91,7 @@ func (s Session) Dial(k Kind, port int) (net.Conn, error) {
 		c.Close()
 		return nil, err
 	}
-	return Conn{c}, nil
+	return newConn(c), nil
 }
 
 // DialHost opens a port of Windows. The helper tells with one byte once it has it (Opened); without
@@ -176,14 +182,40 @@ func Opened(c net.Conn) error {
 }
 
 // Conn's Close ends both directions: yamux's own ends only what is sent.
-type Conn struct{ *yamux.Stream }
+type Conn struct {
+	*yamux.Stream
+	closed  *atomic.Bool
+	reading *sync.RWMutex // held by those who read
+}
+
+func newConn(s *yamux.Stream) Conn { return Conn{s, &atomic.Bool{}, &sync.RWMutex{}} }
+
+func (c Conn) Read(b []byte) (int, error) {
+	c.reading.RLock()
+	defer c.reading.RUnlock()
+	if c.closed.Load() {
+		return 0, net.ErrClosed
+	}
+	return c.Stream.Read(b)
+}
 
 func (c Conn) CloseWrite() error { return c.Stream.Close() }
 
 func (c Conn) Close() error {
+	if c.closed.Swap(true) {
+		return nil
+	}
 	err := c.Stream.Close()
-	// Whoever still reads is let go of; the other side's end frees the stream.
+	// Whoever still reads is let go of.
 	_ = c.Stream.SetDeadline(time.Now())
+	// The other side may not know yet that nobody listens, and a container's output has to go somewhere:
+	// it is taken until that side ends too, which frees the stream.
+	go func() {
+		c.reading.Lock()
+		defer c.reading.Unlock()
+		_ = c.Stream.SetReadDeadline(time.Time{})
+		_, _ = io.Copy(io.Discard, c.Stream)
+	}()
 	return err
 }
 
@@ -202,7 +234,7 @@ func (s Session) Serve(handle func(k Kind, port int, c net.Conn)) error {
 				return
 			}
 			_ = st.SetReadDeadline(time.Time{})
-			handle(Kind(head[0]), int(binary.BigEndian.Uint16(head[1:])), Conn{st})
+			handle(Kind(head[0]), int(binary.BigEndian.Uint16(head[1:])), newConn(st))
 		}()
 	}
 }

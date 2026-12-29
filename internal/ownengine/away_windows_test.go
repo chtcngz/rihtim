@@ -234,8 +234,29 @@ func TestHardSleep(t *testing.T) {
 		t.Logf("%s: %s %+v", time.Since(at).Round(time.Second), st.State, st.Problem)
 	}
 	must(thaw())
-	h.awake("WSL did not answer for 150 s", started)
 	both.Wait()
+	h.awake("WSL did not answer for 150 s", started)
+
+	// docker run and exec end their input at once; what is printed comes much later.
+	at = time.Now()
+	if out, err := h.docker(8*time.Minute, "exec", "clock", "sh", "-c", "sleep 330; echo after-330-s"); err != nil || out != "after-330-s" {
+		t.Errorf("a command that takes 330 s, after %s: %q %v", time.Since(at).Round(time.Second), out, err)
+	}
+
+	// It stands still for good: the helper gives it up and begins anew.
+	must(freeze())
+	at = time.Now()
+	for end := at.Add(12 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+		if st := Now(context.Background()); st.State == agent.Running && time.Since(st.Since) < time.Since(at) {
+			break
+		}
+	}
+	h.note("WSL stood still for good: %s later %+v", time.Since(at).Round(time.Second), Now(context.Background()))
+	h.ok("start", "clock")
+	started = h.ok("inspect", "-f", "{{.State.StartedAt}}", "clock")
+	thaw() // the machine is another one now
+	freeze, thaw = machine(t)
+	h.awake("begun anew", started)
 
 	// It does not come back by itself: Stop and Start are what a person has.
 	must(freeze())
@@ -393,10 +414,13 @@ func TestHardVpn(t *testing.T) {
 	until("the VPN is seen again", func(s NetworkState) bool { return s.Why == forVPN && s.ByWindows })
 	try("a name of the company's", "from-the-company", wget("http://git."+farZone+"/")...)
 	since("off and on")
+	// As with every Docker: the check names it, and the window how to give Docker other addresses.
 	out, err := h.docker(time.Minute, wget("http://172.17.4.9/")...)
-	t.Logf("an address of the company's that Docker's own network has too: %s %v", out, err)
-	h.ok("network", "create", "--subnet", "10.200.0.0/24", "apart")
-	try("the same from another network", "from-the-company", "run", "--rm", "--network", "apart", hardAlpine, "wget", "-T", "15", "-qO-", "http://172.17.4.9/")
+	k, _ = CheckNetwork(ctx, "git."+farZone)
+	t.Logf("an address of the company's that Docker's own network has too: %s %v; %v", out, err, k.Overlaps)
+	if !slices.Contains(k.Overlaps, "172.17.0.0/16 = 172.17.4.0/24") {
+		t.Errorf("the check does not tell of the same addresses: %+v", k)
+	}
 	down()
 	until("its own way again", func(s NetworkState) bool { return !s.ByWindows })
 

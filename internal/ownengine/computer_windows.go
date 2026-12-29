@@ -272,8 +272,7 @@ func (c *wslConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
 func (c *wslConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 func (c *wslConn) Close() error {
 	c.once.Do(func() {
-		c.in.Close()
-		go func() {
+		go func() { // first: closing its input may wait for a write under way, which one that stands still never takes
 			select {
 			case <-c.done:
 			case <-time.After(3 * time.Second):
@@ -281,6 +280,7 @@ func (c *wslConn) Close() error {
 			}
 			c.out.Close()
 		}()
+		c.in.Close()
 	})
 	return nil
 }

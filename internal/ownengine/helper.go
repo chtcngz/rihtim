@@ -63,6 +63,10 @@ type Helper struct {
 	Pauses []time.Duration
 	// Tick is how often the agent is asked while the engine starts, and a tenth of how often when it runs.
 	Tick time.Duration
+	// Patience is how long the engine's side may give no answer before the connection is given up, and all
+	// that runs there with it; one look waits a thirtieth of that. The time a computer sleeps does not
+	// count but for one look. 0: five minutes.
+	Patience time.Duration
 	// Net is Windows' network; Dir is where what is known of it is kept.
 	Net Net
 	Dir string
@@ -273,16 +277,24 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 	reached := false
 	watching := false
 	var crashes time.Time // the last one told
+	unanswered := 0       // looks in a row
 	for {
 		var st agent.Status
 		if err := h.ask(ctx, http.MethodGet, "/status", &st); err != nil {
 			if !sess.IsClosed() && ctx.Err() == nil {
 				// It is still there and did not answer in time: a computer that woke up, or a busy one.
-				if !h.pause(ctx, sess, h.Tick) {
+				if unanswered++; unanswered == 1 {
+					note.Warn("the engine's side does not answer", "err", err)
+				}
+				if unanswered < looksBeforeGivenUp && !h.pause(ctx, sess, h.Tick) {
 					continue
 				}
 			}
 			break
+		}
+		if unanswered > 0 {
+			note.Info("the engine's side answers again", "unanswered", unanswered)
+			unanswered = 0
 		}
 		if !reached {
 			reached = true
@@ -347,6 +359,9 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		said = c.Said()
 	}
 	if reached {
+		if unanswered >= looksBeforeGivenUp {
+			return &Problem{Code: WSLStopped, Text: "WSL gave no answer for " + h.patience().String()}
+		}
 		if said != "" {
 			said = ": " + said
 		}
@@ -356,6 +371,25 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		said = "the engine's distribution did not answer"
 	}
 	return diagnose(said, nil)
+}
+
+const looksBeforeGivenUp = 30
+
+func (h *Helper) patience() time.Duration {
+	if h.Patience == 0 {
+		return 5 * time.Minute
+	}
+	return h.Patience
+}
+
+// answers tells whether the engine's side is there at all, rather than standing still.
+func (h *Helper) answers(ctx context.Context) bool {
+	for range 2 { // the first look may have begun before the computer slept
+		if h.ask(ctx, http.MethodGet, "/status", nil) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // pause waits, and tells whether the connection ended meanwhile.
@@ -419,7 +453,7 @@ func (h *Helper) ask(ctx context.Context, method, path string, into any) error {
 }
 
 func (h *Helper) send(ctx context.Context, method, path string, body []byte, into any) error {
-	limit := 10 * time.Second
+	limit := h.patience() / looksBeforeGivenUp
 	if path == "/stop" {
 		limit = 2 * time.Minute
 	}
@@ -517,7 +551,9 @@ func (h *Helper) Stop(ctx context.Context) error {
 	defer h.closing.Unlock()
 	var err error
 	if s := h.session(); s.Session != nil && !s.IsClosed() {
-		err = h.ask(ctx, http.MethodPost, "/stop", nil)
+		if h.answers(ctx) { // else there is nobody to stop it nicely, and its distribution is ended as it is
+			err = h.ask(ctx, http.MethodPost, "/stop", nil)
+		}
 		s.Close()
 	}
 	err = errors.Join(err, h.End(ctx))
