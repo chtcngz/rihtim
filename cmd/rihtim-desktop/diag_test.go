@@ -118,6 +118,11 @@ func TestMakeReport(t *testing.T) {
 	defer func() { ownSystem = old }()
 	ownSystem.windows = false
 	_, _ = a.startTask("Pull x", "x", false, func(context.Context, *eventWriter) error { return errors.New("no route to 10.9.8.7") })
+	_, _ = a.startTask("Start eczane", "eczane", false, func(_ context.Context, out *eventWriter) error {
+		_, _ = out.Write([]byte("relation randevu does not exist\n"))
+		return errors.New("exit status 1")
+	})
+	_, _ = a.startTask("Pull klinik", "klinik", false, func(context.Context, *eventWriter) error { return nil })
 	a.working.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
@@ -134,7 +139,12 @@ func TestMakeReport(t *testing.T) {
 	if strings.Contains(text, "Yıldız") || strings.Contains(text, "10.9.8.7") {
 		t.Error("a word the person gave, or an address, is in the report")
 	}
-	for _, s := range []string{"===== Connected engine =====", "===== Docker =====", "none is open", "FAILED: no route to ip-private-"} {
+	for _, w := range []string{"eczane", "randevu", "klinik"} { // nobody told of them
+		if strings.Contains(text, w) {
+			t.Errorf("%q is in the report", w)
+		}
+	}
+	for _, s := range []string{"1 ended without an error", " does not exist", "FAILED: exit status 1", "===== Connected engine =====", "===== Docker =====", "none is open", "FAILED: no route to ip-private-"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("%q is missing", s)
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"runtime/pprof"
 	"sort"
@@ -18,7 +19,6 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/anon"
 	"github.com/chtcngz/rihtim/internal/config"
-	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 )
@@ -89,47 +89,85 @@ func said(what, out string, err error) string {
 	return "--- " + what + "\n" + strings.TrimSpace(out) + "\n"
 }
 
-// Docker is the engine the docker commands go to, and its containers. logs: with the last lines of the
-// ones that failed, which are the person's own programs' words.
+// What docker info tells of the engine itself; of the rest (names, labels, registries, plugins) a fault
+// needs nothing.
+var infoRows = regexp.MustCompile(`^\s*(?:Containers|Running|Paused|Stopped|Images|Server Version|Storage Driver|Backing Filesystem|driver-type|Logging Driver|Cgroup Driver|Cgroup Version|Swarm|Default Runtime|Kernel Version|Operating System|OSType|Architecture|CPUs|Total Memory|Live Restore Enabled|Experimental|Firewall Backend): |^(?:WARNING|ERROR)|^errors? `)
+
+// Docker is the engine the docker commands go to, how many containers it has, and those that failed.
+// logs: with the last lines of these, which are the person's own programs' words.
 func Docker(logs bool) Section {
 	return Section{"Docker", func(ctx context.Context, a *anon.Anon) string {
 		var b strings.Builder
 		for _, args := range [][]string{{"version"}, {"compose", "version"}, {"info"}} {
 			out, err := run.Output(ctx, "", "docker", args...)
+			if args[0] == "info" {
+				out = rows(out, infoRows)
+			}
 			b.WriteString(said("docker "+strings.Join(args, " "), keyed(a, out), err))
 			if err != nil && args[0] == "version" {
 				return b.String() // the rest would wait and say the same
 			}
 		}
-		const form = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}"
+		const form = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}"
 		out, err := run.Output(ctx, "", "docker", "ps", "-a", "--no-trunc", "--format", form)
-		rows := strings.Split(strings.TrimSpace(out), "\n")
-		var list []string
-		var bad []string
-		for _, r := range rows {
+		states := map[string]int{}
+		var bad [][]string
+		for _, r := range strings.Split(strings.TrimSpace(out), "\n") {
 			f := strings.Split(r, "\t")
-			if len(f) < 6 {
+			if len(f) < 5 {
 				continue
 			}
 			a.LearnImage(f[2])
 			a.Learn("container", f[1])
-			list = append(list, strings.Join([]string{a.Value("container", f[1]), a.Value("image", f[2]), f[3], f[4], f[5]}, " | "))
-			if !strings.HasPrefix(f[4], "Exited (0)") && f[3] != "running" && f[3] != "created" || strings.Contains(f[4], "unhealthy") {
-				bad = append(bad, f[0])
+			states[f[3]]++
+			if containerFailed(f[3], f[4]) {
+				bad = append(bad, f)
 			}
 		}
-		b.WriteString(said(fmt.Sprintf("containers (%d)", len(list)), strings.Join(list, "\n"), err))
-		const why = "{{.Name}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} policy={{.HostConfig.RestartPolicy.Name}} finished={{.State.FinishedAt}} error={{.State.Error}}"
-		for _, id := range bad[:min(len(bad), 10)] {
-			out, err := run.Output(ctx, "", "docker", "inspect", "-f", why, id)
-			b.WriteString(said("a container that failed", strings.TrimPrefix(out, "/"), err))
+		var counts []string
+		for s, n := range states {
+			counts = append(counts, fmt.Sprintf("%d %s", n, s))
+		}
+		sort.Strings(counts)
+		b.WriteString(said("containers", strings.Join(counts, ", "), err))
+		const why = "exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} policy={{.HostConfig.RestartPolicy.Name}} finished={{.State.FinishedAt}} error={{.State.Error}}"
+		for _, f := range bad[:min(len(bad), 10)] {
+			out, err := run.Output(ctx, "", "docker", "inspect", "-f", why, f[0])
+			b.WriteString(said("a container that failed", strings.Join([]string{a.Value("container", f[1]), a.Value("image", f[2]), f[3], f[4]}, " | ")+"\n"+out, err))
 			if logs {
-				out, said2, err := both(ctx, "docker", "logs", "--tail", "40", id)
-				b.WriteString(said("its last lines", said2+out, err))
+				out, said2, err := both(ctx, "docker", "logs", "--tail", "40", f[0])
+				b.WriteString(said("its last lines", theirs(said2+out), err))
 			}
+		}
+		if n := len(bad) - 10; n > 0 {
+			fmt.Fprintf(&b, "… and %d more that failed\n", n)
 		}
 		return b.String()
 	}}
+}
+
+// containerFailed: ended with an error, restarting, dead, or not healthy.
+func containerFailed(state, status string) bool {
+	return strings.Contains(status, "unhealthy") || state != "running" && state != "created" && state != "paused" && !strings.HasPrefix(status, "Exited (0)")
+}
+
+// theirs marks lines as the words of the person's own program.
+func theirs(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	return Theirs + strings.ReplaceAll(text, "\n", "\n"+Theirs)
+}
+
+func rows(text string, keep *regexp.Regexp) string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if keep.MatchString(l) {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func both(ctx context.Context, name string, args ...string) (string, string, error) {
@@ -151,37 +189,50 @@ func keyed(a *anon.Anon, text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// Workspace is the open workspace: its files, without what is in them that is its owner's.
+// Workspace is what of the open workspace a fault may hang on: whether it can be read, and what Rıhtım
+// warns of. How it is set up is its owner's: neither its files nor its services are told, only how many.
 func Workspace(root string, load func() (*config.Config, error)) Section {
 	return Section{"The workspace", func(_ context.Context, a *anon.Anon) string {
 		if root == "" {
 			return "none is open"
 		}
+		LearnFolder(a, root)
 		c, err := load()
 		var b strings.Builder
 		b.WriteString("in " + a.Value("path", root) + "\n")
-		files := []string{filepath.Join(root, config.FileName), filepath.Join(root, ".env")}
 		if err != nil {
 			fmt.Fprintf(&b, "it cannot be read: %v\n", err)
-			a.LearnFiles(files...)
-		} else {
-			Learn(a, c)
-			files = Files(c)
-			fmt.Fprintf(&b, "%d services, gateway %s\n", len(c.Services), c.Gateway.Kind)
-			for _, w := range append(append([]string{}, c.Warnings...), c.Notes...) {
-				b.WriteString("warning: " + w + "\n")
-			}
-			files = append(files, generate.FilesOf(c.HomeDir()).Override)
+			return b.String()
 		}
-		for _, p := range files {
-			data, err := os.ReadFile(p)
-			if os.IsNotExist(err) {
-				continue
+		Learn(a, c)
+		fmt.Fprintf(&b, "%d services, %d compose files, gateway %s\n", len(c.Services), len(c.ComposeInputs), c.Gateway.Kind)
+		for _, s := range c.Services {
+			for _, f := range s.EnvFiles {
+				if !filepath.IsAbs(f) {
+					f = filepath.Join(c.Root, f)
+				}
+				if _, err := os.Stat(f); os.IsNotExist(err) {
+					fmt.Fprintf(&b, "an env file of %s is not there\n", a.Value("service", s.Name))
+				}
 			}
-			b.WriteString(said(a.Value("path", p), a.Settings(p, string(data)), err))
+		}
+		for _, w := range append(append([]string{}, c.Warnings...), c.Notes...) {
+			b.WriteString("warning: " + w + "\n")
 		}
 		return b.String()
 	}}
+}
+
+// LearnFolder learns what a workspace's files name as they lie there, without reading it as a workspace:
+// one that is not open, or that is broken.
+func LearnFolder(a *anon.Anon, root string) {
+	a.LearnPath(root)
+	files := []string{filepath.Join(root, config.FileName), filepath.Join(root, ".env")}
+	for _, p := range []string{"*compose*.yml", "*compose*.yaml"} {
+		list, _ := filepath.Glob(filepath.Join(root, p))
+		files = append(files, list...)
+	}
+	a.LearnFiles(files...)
 }
 
 // Files are the files that set a workspace up.

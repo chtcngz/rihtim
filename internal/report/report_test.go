@@ -3,8 +3,11 @@ package report
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +66,7 @@ func TestReportIsWholeAndAnonymous(t *testing.T) {
 			t.Errorf("%q is in the report: …%s…", g, text[max(0, i-80):min(len(text), i+80)])
 		}
 	}
-	for _, s := range []string{"\ufeffRıhtım problem report", "Rıhtım 1.2.3", "VPN'inde acilmadi", "1x ERROR", "===== The computer =====", "memory: ", "DB_PASSWORD: [secret-", "SIFRE=(set, 12 characters)",
+	for _, s := range []string{"\ufeffRıhtım problem report", "Rıhtım 1.2.3", "VPN'inde acilmadi", "1x ERROR", "===== The computer =====", "memory: ", "1 services, 1 compose files",
 		"===== Hangs =====\nno answer in 2s", "this part failed: oh", `"code":"dns"`, "failed: half of it", "goroutine profile", "docker: the engine refused"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("%q is missing in the report", s)
@@ -84,7 +87,7 @@ func TestNoWorkspaceAndOneThatIsBroken(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := Workspace(dir, func() (*config.Config, error) { return nil, errors.New("line 3: no") }).Make(context.Background(), a)
-	if !strings.Contains(got, "it cannot be read: line 3: no") || !strings.Contains(got, "project: ") || strings.Contains(got, "gizlisirket") {
+	if !strings.Contains(got, "it cannot be read: line 3: no") || strings.Contains(got, "project: ") || strings.Contains(a.Text("no gizlisirket"), "gizlisirket") {
 		t.Error(got)
 	}
 }
@@ -133,5 +136,150 @@ func TestDistrosAndRows(t *testing.T) {
 	}
 	if got := keyed(a, " Name: vekilsrv\n Kernel Version: 6.6.87\n"); strings.Contains(got, "vekilsrv") || !strings.Contains(got, "Kernel Version: 6.6.87") {
 		t.Error(got)
+	}
+}
+
+// A whole workspace of an invented company, every name of it searched for in the finished report. Half of
+// them nobody tells the report of; the errors have to stay readable all the same.
+func TestNoNameOfAWorkspaceIsInTheReport(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the docker of this test is a shell script")
+	}
+	dir, a := started(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws := filepath.Join(dir, "medilon-hastane")
+	must(os.MkdirAll(filepath.Join(ws, "ayarlar"), 0o755))
+	compose := `name: medilon
+services:
+  poliklinik-randevu:
+    image: harbor.medilon.com.tr/klinik/randevu-api:2.1-yazokulu
+    container_name: medilon_randevu
+    environment:
+      HASTA_KABUL_URL: http://hasta-kabul:8080/kabul/bekleyen
+      RECETE_TOPIC: recete.yazildi
+      DB_PASSWORD: Cokgizli77
+    labels:
+      traefik.http.routers.randevu.rule: PathPrefix(` + "`/poliklinik`" + `)
+    volumes: [lab_sonuclari:/veri/tahlil]
+  user-service: {image: postgres:16}
+  catalog: {image: redis:7}
+  invoice-worker: {image: medilonhub/invoice-worker}
+volumes: {lab_sonuclari: {}}
+networks: {ameliyathane: {}}
+`
+	file := filepath.Join(ws, "docker-compose.yml")
+	must(os.WriteFile(file, []byte(compose), 0o600))
+	must(os.WriteFile(filepath.Join(ws, ".env"), []byte("PROTOKOL_NO=998877665544\nSIGORTA_URL=http://sigorta.medilon.local\n"), 0o600))
+	c := &config.Config{Root: ws, Project: "medilon", ComposeInputs: []string{file},
+		Services: config.Services{{Name: "poliklinik-randevu", Group: "Klinik", EnvFiles: []string{"ayarlar/eczane.env"}}, {Name: "user-service"}, {Name: "catalog"}, {Name: "invoice-worker"}},
+		Warnings: []string{"poliklinik-randevu and hasta-kabul have the same route, /poliklinik: the gateway sends it to the one that is on"}}
+
+	bin := filepath.Join(dir, "bin")
+	must(os.MkdirAll(bin, 0o755))
+	must(os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$1" in
+version) printf 'Client:\n Version: 29.1.3\n Context: medilon-uzak\n';;
+compose) echo 'Docker Compose version v2.40.3';;
+info) printf ' Containers: 3\n Server Version: 29.1.3\n Name: medilonsrv\n Labels:\n  ekip=radyoloji\n Insecure Registries:\n  harbor.medilon.com.tr\nWARNING: No swap limit support\n';;
+ps) printf 'aa\tmedilon_randevu\tharbor.medilon.com.tr/klinik/randevu-api:2.1-yazokulu\texited\tExited (1) 2 minutes ago\n'
+    printf 'bb\tmedilon-user-service-1\tpostgres:16\trunning\tUp 2 hours (unhealthy)\n'
+    printf 'cc\tmedilon-radyoloji-1\tredis:7\trunning\tUp 2 hours\n';;
+inspect) echo 'exit=1 oom=false restarts=4 policy=always finished=2026-12-29T10:00:00Z error=';;
+logs) cat <<'END'
+2026-12-29 10:00:00 ERROR 1 --- [main] tr.com.medilon.randevu.RandevuService : Hasta 12345678901 bulunamadi, police BX-4471
+org.postgresql.util.PSQLException: ERROR: relation "ameliyat_listesi" does not exist
+	at tr.com.medilon.randevu.RandevuRepository.doktoraGore(RandevuRepository.java:88)
+	at org.springframework.boot.SpringApplication.run(SpringApplication.java:12)
+Topic recete.yazildi is not available, GET /api/v1/receteler/77 -> 500
+END
+;;
+esac
+`), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	applog.For("task").Error("failed", "title", "Start invoice-worker", "service", "invoice-worker", "err", "exit status 1",
+		"output", " Container medilon-invoice-worker-1  Starting\nError response from daemon: network medilon_ameliyathane not found\nservice \"catalog\" depends on undefined service \"eczane-stok\": invalid compose project")
+	applog.For("window").Warn("call failed", "what", "SaveServiceNote", "err", "the topic recete.yazildi has no partition 3")
+	path, names, err := Write(context.Background(), Options{Dir: filepath.Join(dir, "out"), LogDir: filepath.Join(dir, "logs"), App: "1.2.3", Clean: a,
+		Note:  "poliklinik-randevu acilmadi",
+		Extra: []Section{Docker(true), Workspace(ws, func() (*config.Config, error) { return c, nil })}})
+	must(err)
+	data, err := os.ReadFile(path)
+	must(err)
+	text := string(data)
+	low := strings.ToLower(text)
+	for _, g := range strings.Fields(`medilon hastane poliklinik randevu klinik yazokulu hasta kabul bekleyen recete yazildi lab_sonuclari sonuclari tahlil user-service catalog invoice
+		ameliyat protokol 998877 sigorta eczane radyoloji ekip 12345678901 police bx-4471 doktor cokgizli harbor.`) {
+		if i := strings.Index(low, g); i >= 0 {
+			t.Errorf("%q is in the report: …%s…", g, text[max(0, i-90):min(len(text), i+90)])
+		}
+	}
+	for _, setup := range []string{"container_name", "environment:", "traefik.http", "DB_PASSWORD", "Insecure Registries", "Labels", ".env"} {
+		if strings.Contains(text, setup) {
+			t.Errorf("how it is set up is told: %q", setup)
+		}
+	}
+	for _, s := range []string{"Error response from daemon: network ", " not found", "depends on undefined service", "invalid compose project", "err=\"exit status 1\"",
+		"org.postgresql.util.PSQLException: ERROR: relation ", "does not exist", "at org.springframework.boot.SpringApplication.run(SpringApplication.java:12)", "exit=1 oom=false restarts=4 policy=always",
+		"1 exited, 2 running", "Exited (1) 2 minutes ago", "postgres:16", "WARNING: No swap limit support", "4 services, 1 compose files", "an env file of service-", "have the same route", "has no partition 3", "Server Version: 29.1.3"} {
+		if !strings.Contains(text, s) {
+			t.Errorf("%q is missing in the report", s)
+		}
+	}
+	// The service that failed is the same one in the log and in Docker's list.
+	mark := regexp.MustCompile(`service=(service-[0-9a-f]{5})`).FindStringSubmatch(text)
+	if mark == nil || strings.Count(text, mark[1]) < 3 || !strings.Contains(names, mark[1]+" = invoice-worker") {
+		t.Errorf("a name cannot be followed: %v", mark)
+	}
+	if e, d := strings.Index(text, "===== Errors and warnings"), strings.Index(text, "===== The computer"); e < 0 || d < e {
+		t.Error("the errors are not first")
+	}
+	if t.Failed() || testing.Verbose() {
+		t.Log(text)
+	}
+}
+
+func TestAroundKeepsWhatLedToAnError(t *testing.T) {
+	var log strings.Builder
+	row := func(level, text string) {
+		fmt.Fprintf(&log, "2026-12-29 10:00:00.000 +03:00 %-5s app: %s\n", level, text)
+	}
+	for i := range 500 {
+		row("INFO", fmt.Sprintf("line %d.", i))
+		if i == 200 {
+			row("ERROR", "broke")
+			log.WriteString("    output:\n    | the reason\n")
+		}
+	}
+	got := Around(log.String())
+	for _, s := range []string{"… 161 lines without an error left out", "line 161.", "line 200.", "    | the reason", "line 205.", "line 350.", "line 499."} {
+		if !strings.Contains(got, s) {
+			t.Errorf("%q is missing", s)
+		}
+	}
+	for _, s := range []string{"line 160.", "line 206.", "line 349."} {
+		if strings.Contains(got, s) {
+			t.Errorf("%q is there", s)
+		}
+	}
+	if Around("") != "" {
+		t.Error("of nothing there is something")
+	}
+}
+
+func TestContainerFailed(t *testing.T) {
+	for _, c := range []struct {
+		state, status string
+		want          bool
+	}{{"running", "Up 2 hours", false}, {"running", "Up 2 hours (unhealthy)", true}, {"exited", "Exited (0) 1 hour ago", false}, {"exited", "Exited (137) 1 hour ago", true},
+		{"created", "Created", false}, {"paused", "Up 1 hour (Paused)", false}, {"restarting", "Restarting (1) 3 seconds ago", true}, {"dead", "Dead", true}} {
+		if got := containerFailed(c.state, c.status); got != c.want {
+			t.Errorf("%s, %s: %v", c.state, c.status, got)
+		}
 	}
 }
