@@ -52,6 +52,7 @@ jobs:
         if: "!startsWith(matrix.job, 'released')"
         with: {node-version: 22}
       - name: Docker (colima)
+        timeout-minutes: 30 # it hangs at times: run it again
         if: "!startsWith(matrix.job, 'released')"
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
