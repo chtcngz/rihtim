@@ -1,5 +1,5 @@
 // What the mascot does: stands and walks on the tops of things, jumps between them, follows the mouse, stretches,
-// gets tired and sleeps, is carried and dropped. It draws itself from its sheet of frames (internal/pet/assets) and
+// jumps up at it, licks its paw, gets tired and sleeps, is carried and dropped. It draws itself from its sheet of frames (internal/pet/assets) and
 // knows nothing of Rıhtım: pet.js tells it what happens there. Everything is in CSS pixels; its place (x, y) is the
 // middle of its feet. It walks past things, but stands only where nothing to read or press is behind it.
 "use strict";
@@ -7,6 +7,8 @@
 (() => {
 const rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.min(max(v, a), b), { abs, max } = Math;
+const ease = (t) => (1 - Math.cos(Math.PI * clamp(t, 0, 1))) / 2, mix = (a, b, t) => a + (b - a) * t;
+const PAD = .3, TOP = .06; // the picture's own room beside and over the mascot, for its tail, of its height
 const STILL = ["idle", "sleep", "curious_watch"]; // pictures nothing moves in but its breath
 
 // petFits: the surfaces wide enough to stand on, with room for it under the window's top
@@ -27,6 +29,46 @@ function petClamp(x, surface, size, feet, margin) {
   return lo > hi ? (surface.x0 + surface.x1) / 2 : clamp(x, lo, hi);
 }
 
+// ---- the tail ----
+// It is drawn apart from the pictures, from one of itself pulled straight, bent anew each time. How it lies with a
+// picture: the direction at five places from the root to the tip, degrees, looking right (0 right, 90 down, 180 left)
+const LIES = {
+  up: [-10, -55, -98, -85, -45], low: [6, 8, 2, -10, -40], walk: [222, 262, 272, 271, 264], round: [262, 268, 270, 274, 282], back: [190, 235, 278, 262, 222],
+  crouch: [165, 175, 183, 192, 215], leap: [150, 162, 178, 192, 208], down: [230, 245, 255, 250, 230],
+};
+// How it swings: seconds of half a swing, how far its tip turns, swings in a row, seconds of rest after them, and by
+// how many seconds the tip is behind the root
+const SWINGS = {
+  calm: { half: [.9, 1.7], far: [16, 36], row: [2, 5], rest: [3, 9], lag: .5 }, walk: { half: [.4, .6], far: [16, 28], row: [9, 9], rest: [0, 0], lag: .3 },
+  watch: { half: [.35, .65], far: [24, 44], row: [3, 7], rest: [.2, 1.2], lag: .22 }, crouch: { half: [.11, .19], far: [12, 26], row: [4, 9], rest: [.05, .3], lag: .12 },
+  air: { half: [.3, .5], far: [4, 10], row: [1, 1], rest: [1, 1], lag: .2 },
+};
+class Tail {
+  constructor() { this.t = 0; this.keys = [{ t: -9, v: 0 }, { t: 0, v: 0 }]; this.flicks = []; this.left = 0; this.side = 1; this.mood = "calm"; this.at = null; }
+  // The swing goes from one end to the next, each at another time and place: no two are alike. Every part of the tail
+  // does what the root did, later and more: that makes the wave
+  swing(t) { const k = this.keys; for (let i = k.length - 1; i > 0; i--) if (t >= k[i - 1].t) return mix(k[i - 1].v, k[i].v, ease((t - k[i - 1].t) / max(.001, k[i].t - k[i - 1].t))); return k[0].v; }
+  flick(t) { let v = 0; for (const f of this.flicks) if (t > f.t && t < f.t + f.d) v += f.v * Math.sin(Math.PI * (t - f.t) / f.d); return v; }
+  tick(dt, lies, mood) {
+    this.t += dt; const m = SWINGS[mood], want = LIES[lies];
+    if (mood !== this.mood) { this.mood = mood; const v = this.swing(this.t); this.keys = this.keys.filter((k) => k.t < this.t); this.keys.push({ t: this.t, v }); this.left = 0; if (mood === "calm") this.keys.push({ t: this.t + .8, v: 0 }); }
+    const other = this.at && (abs(this.at[0]) > 90) !== (abs(want[0]) > 90); // the root is at its other end now: another picture
+    if (!this.at || other) this.at = [...want]; else for (let i = 0; i < 5; i++) { const d = want[i] - this.at[i]; this.at[i] = abs(d) < .3 ? want[i] : this.at[i] + d * Math.min(1, dt * (9 - i)); }
+    this.settled = this.at.every((a, i) => a === want[i]);
+    while (this.keys.at(-1).t <= this.t) {
+      const last = this.keys.at(-1);
+      if (this.left > 0) { this.left--; this.side = -this.side; this.keys.push({ t: last.t + rnd(...m.half), v: this.left ? this.side * rnd(...m.far) : this.side * rnd(0, 4) }); continue; }
+      const rest = rnd(...m.rest); this.left = Math.round(rnd(...m.row)); if (rest > 0) this.keys.push({ t: last.t + rest, v: last.v });
+      if (rest > 2.5) for (let n = pick([0, 1, 1, 2]), at = last.t + rnd(1, rest * .5); n > 0; n--, at += rnd(.3, .5)) this.flicks.push({ t: at, d: rnd(.2, .34), v: pick([-1, 1]) * rnd(24, 46) });
+    }
+    while (this.keys.length > 2 && this.keys[1].t < this.t - 1) this.keys.shift();
+    this.flicks = this.flicks.filter((f) => f.t + f.d > this.t);
+  }
+  still() { const t = this.t, lag = SWINGS[this.mood].lag; return this.settled && !this.flicks.some((f) => t > f.t - .06) && this.keys.every((k, i) => !i || k.t < t - lag || k.v === this.keys[i - 1].v); }
+  // turn: its direction at s, 0 the root and 1 the tip, in radians
+  turn(s) { const i = Math.min(3, Math.floor(s * 4)), lag = SWINGS[this.mood].lag; return (mix(this.at[i], this.at[i + 1], s * 4 - i) + this.swing(this.t - s * lag) * (.15 + .85 * s ** 1.3) + this.flick(this.t) * s ** 4) * Math.PI / 180; }
+}
+
 class Pet {
   // edges(): [{x0, x1, y, el}], the tops of what it may stand on, null while it should stay where it is; edge(el):
   // where that one is now, null when it is gone. free(x0, y0, x1, y1): is there nothing to read or press in that
@@ -35,9 +77,9 @@ class Pet {
     this.edgesOf = edges; this.edgeOf = edge; this.freeOf = free; this.base = base;
     const div = (cls, on) => { const e = document.createElement("div"); e.className = cls; on.append(e); return e; };
     this.el = div("pet", document.body); this.el.setAttribute("aria-hidden", "true");
-    this.pic = div("pet-pic", this.el); this.box = div("pet-hit", this.el);
+    this.pic = document.createElement("canvas"); this.pic.className = "pet-pic"; this.el.append(this.pic); this.g = this.pic.getContext("2d"); this.tail = new Tail(); this.box = div("pet-hit", this.el);
     this.here = false; this.x = this.y = 0; this.dir = 1; this.tilt = 0; this.anim = "idle"; this.at = 0; this.rate = 1; this.run = null; this.runs = [];
-    this.mouse = { x: -1e4, y: -1e4, at: -1e9, speed: 0 }; this.tired = 0; this.nextJump = 6; this.noFollow = 0; this.loop = this.loop.bind(this);
+    this.mouse = { x: -1e4, y: -1e4, at: -1e9, speed: 0 }; this.tired = 0; this.nextJump = 6; this.nextLick = rnd(12, 30); this.sits = "low"; this.noFollow = 0; this.loop = this.loop.bind(this);
     this.set(prefs, mascot);
   }
   // set: other settings, or another mascot, on the same place
@@ -46,13 +88,41 @@ class Pet {
     this.frames = new Map(s.frames.map((f) => [f.id, f])); this.feet = petFeet(s);
     if (this.nextStretch === undefined || this.stretchOf !== p.behaviors.stretch_interval_max_sec) { this.stretchOf = p.behaviors.stretch_interval_max_sec; this.nextStretch = this.between("behaviors", "stretch_interval"); }
     this.nextJump = Math.min(this.nextJump, p.movement.jump_interval_max_sec);
-    const sheet = this.size * (self.devicePixelRatio || 1) > 64 ? mascot.atlas_hd : mascot.atlas_compact, k = s.hitbox;
-    this.rows = s.atlas.rows; Object.assign(this.pic.style, { backgroundImage: `url("${this.base}${sheet}")`, backgroundSize: `400% ${this.rows * 100}%`, opacity: p.opacity });
+    const k = s.hitbox; this.draw(mascot, s); this.pic.style.opacity = p.opacity;
     this.el.style.width = this.el.style.height = this.size + "px"; this.shown = null;
     Object.assign(this.box.style, { left: (1 - k.body_width_ratio) * 50 + "%", width: k.body_width_ratio * 100 + "%", height: k.body_height_ratio * 100 + "%" });
     if (!this.here) return;
     if (was !== this.size && !this.air && !this.held && !this.leaving) { this.scan(); if (!this.runs.includes(this.run) && !this.adopt()) this.fall(); else if (!this.coming()) { this.x = this.hold(this.x); this.think(this.live()); } }
     this.paint(); this.wake();
+  }
+  // draw: its sheet, made as large as it is shown once and not at every picture
+  draw(mascot, s) {
+    const px = Math.round(this.size * (self.devicePixelRatio || 1)), of = mascot.id + px; if (of === this.drawn) return; this.drawn = of; this.px = px;
+    this.pic.width = Math.round(px * (1 + 2 * PAD)); this.pic.height = Math.round(px * (1 + TOP));
+    Object.assign(this.pic.style, { width: (1 + 2 * PAD) * 100 + "%", height: (1 + TOP) * 100 + "%", left: -PAD * 100 + "%", top: -TOP * 100 + "%" });
+    const img = new Image(), canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+    img.onload = () => {
+      if (this.drawn !== of) return; const { cell, columns, rows } = s.atlas, t = s.tail, sheet = canvas(columns * px, rows * px), strip = canvas(Math.round(t.length_ratio * px), Math.round(t.thickness_ratio * px));
+      const g = sheet.getContext("2d"), h = strip.getContext("2d"); g.imageSmoothingQuality = h.imageSmoothingQuality = "high";
+      for (const f of s.frames) g.drawImage(img, f.col * cell, f.row * cell, cell, cell, f.col * px, f.row * px, px, px);
+      h.drawImage(img, t.x, t.y, t.width, t.height, 0, 0, strip.width, strip.height); this.sheet = sheet; this.strip = strip; this.shown = null; if (this.here) this.paint();
+    };
+    img.src = this.base + mascot.atlas;
+  }
+  // The tail first, behind the rest: slices of the straight one, each turned a little more
+  picture(f) {
+    const g = this.g, px = this.px, x0 = PAD * px, y0 = TOP * px; if (!this.sheet) return; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.pic.width, this.pic.height);
+    if (f.tail_root) {
+      const L = this.strip.width, H = this.strip.height, n = max(12, Math.round(L / 3)), w = L / n, floor = f.ground_aligned ? y0 + px - H * .42 : 1e6; let x = x0 + f.tail_root[0] * px, y = Math.min(floor, y0 + f.tail_root[1] * px);
+      for (let i = 0; i < n; i++) { let a = this.tail.turn((i + .5) / n), sin = Math.sin(a); if (y + sin * w > floor) { sin = (floor - y) / w; a = Math.cos(a) < 0 ? Math.PI - Math.asin(sin) : Math.asin(sin); } const cos = Math.cos(a), more = i < n - 1 ? 1.2 : 0; g.setTransform(cos, sin, -sin, cos, x, y); g.drawImage(this.strip, i * w, 0, Math.min(L - i * w, w + more), H, 0, -H / 2, Math.min(L - i * w, w + more), H); x += cos * w; y += sin * w; }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    g.drawImage(this.sheet, f.col * px, f.row * px, px, px, Math.round(x0), Math.round(y0), px, px);
+  }
+  // wag: how the tail lies and swings with what it does now
+  wag(dt) {
+    const a = this.anim, up = this.walking || /^(walk|rise|sit|turn_)/.test(a), front = this.frame().id === "turn_1"; if (!this.frame().tail_root) return;
+    this.tail.tick(dt, front ? "round" : up ? "walk" : a === "curious_watch" ? "back" : a === "jump_air" ? "leap" : a === "fall" ? "down" : /prepare|land/.test(a) ? "crouch" : this.sits, this.air ? "air" : up ? "walk" : a === "pounce_prepare" ? "crouch" : this.following || a === "curious_watch" ? "watch" : "calm");
   }
   end() { this.gone(); this.el.remove(); }
   between(group, name) { const g = this.prefs[group]; return rnd(g[name + "_min_sec"], g[name + "_max_sec"]); }
@@ -120,7 +190,7 @@ class Pet {
     const me = this; this.resting = true; this.think((function* () { me.play("idle"); yield me.secs(1.5); me.play("sleep"); yield me.secs(1); me.frozen = true; yield () => false; })()); this.wake();
   }
   back() { this.after = null; if (!this.here) return; if (this.resting) { this.resting = false; this.think(this.live()); } this.wake(); }
-  think(g) { this.mind = g; this.wait = null; this.following = this.walking = this.busy = this.frozen = this.aside = false; this.rate = 1; this.lift = 0; }
+  think(g) { this.mind = g; this.wait = null; this.following = this.walking = this.busy = this.frozen = this.aside = this.hurry = false; this.rate = 1; this.lift = 0; }
   asleep() { return this.anim === "sleep"; }
   // do: one doing now, then its own life again; false when it cannot
   do(name) {
@@ -131,14 +201,15 @@ class Pet {
 
   // ---- one frame ----
   loop(now) {
-    this.raf = this.nap = 0; if (!this.here) return; const dt = Math.min(.2, (now - this.last) / 1000); this.last = now;
+    this.raf = this.nap = 0; if (!this.here) return; const dt = Math.min(.4, (now - this.last) / 1000); this.last = now;
     this.tick(dt); if (!this.here) return; this.paint(); if (this.frozen) return;
-    if (this.air || this.held || this.walking) this.raf = requestAnimationFrame(this.loop);
-    else this.nap = setTimeout(() => this.loop(performance.now()), 90); // still: a look at its ground ten times a second
+    // Pictures only as often as they are needed: a walk 24 times a second, the tail 15 or 20 times, and sitting still only a look at its ground
+    if (this.air || this.held || this.hurry) this.raf = requestAnimationFrame(this.loop);
+    else this.nap = setTimeout(() => this.loop(performance.now()), this.walking || this.anim === "pounce_prepare" ? 40 : this.asleep() ? 300 : !this.frame().tail_root || this.tail.still() ? 200 : this.tail.mood === "calm" ? 66 : 50);
   }
   tick(dt) {
     const p = this.prefs; for (let left = dt; left > 0; left -= .02) this.step(Math.min(left, .02));
-    if (!this.here) return; this.nextJump -= dt; this.nextStretch -= dt; this.noFollow -= dt;
+    if (!this.here) return; this.wag(dt); this.nextJump -= dt; this.nextStretch -= dt; this.nextLick -= dt; this.noFollow -= dt;
     if (this.air || this.walking) this.tired += dt; else if (this.asleep() && !this.resting) this.tired = 0;
     if (!this.air && !this.held && (this.lookIn = (this.lookIn || 0) - dt) < 0) { this.lookIn = .15; this.look(); this.cover(.15); if (this.anim === "idle" && !this.following && !this.aside && this.work?.()) this.do("curious"); }
     if (this.air || this.held) this.over(!!this.air);
@@ -156,19 +227,19 @@ class Pet {
     if (this.mind && (!this.wait || this.wait(dt))) { const s = this.mind.next(); this.wait = s.value || null; if (s.done && this.here) this.think(this.live()); }
     if (this.after && !this.air && !this.entering) { const f = this.after; this.after = null; f(); }
   }
-  frame() { const a = this.mascot.sprites.animations[this.anim], i = Math.floor(this.at * a.fps); return this.frames.get(a.frames[a.loop || this.anim === "celebrate" ? i % a.frames.length : Math.min(i, a.frames.length - 1)]); }
+  frame() { const a = this.mascot.sprites.animations[this.anim], i = Math.floor(this.at * a.fps + (this.anim === "walk" ? .5 : 0)); return this.frames.get(a.frames[a.loop || this.anim === "celebrate" ? i % a.frames.length : Math.min(i, a.frames.length - 1)]); }
   paint() {
-    const f = this.frame(), s = this.size, x = Math.round(this.x - s / 2), y = Math.round(this.y - s - (this.lift || 0)), still = STILL.includes(this.anim);
+    const f = this.frame(), s = this.size, d = self.devicePixelRatio || 1, x = Math.round((this.x - s / 2) * d) / d, y = Math.round((this.y - s - (this.lift || 0)) * d) / d, still = STILL.includes(this.anim);
     // its breath, in steps and not as an animation of the page's: that would have the whole window drawn 60 times a second for as long as it sits there
     const breath = still && !this.calmPage ? Math.round((1 - Math.cos(this.at / 3.6 * 2 * Math.PI)) * 3) / 6 : 0;
-    const look = `${x},${y},${f.id},${this.dir},${this.tilt.toFixed(1)},${still},${breath}`; if (look === this.shown) return; this.shown = look;
-    this.el.style.transform = `translate(${x}px,${y}px)`; this.pic.style.backgroundPosition = `${f.col / 3 * 100}% ${f.row / (this.rows - 1) * 100}%`;
+    const tail = f.tail_root && this.tail.at ? this.tail.turn(.25).toFixed(2) + this.tail.turn(1).toFixed(2) : "", drawn = f.id + tail; if (drawn !== this.painted || !this.shown) { this.painted = drawn; if (this.tail.at || !f.tail_root) this.picture(f); }
+    const look = `${x},${y},${this.dir},${this.tilt.toFixed(1)},${still},${breath}`; if (look === this.shown) return; this.shown = look; this.el.style.transform = `translate(${x}px,${y}px)`;
     this.pic.style.transform = `rotate(${this.tilt.toFixed(1)}deg) scale(${this.dir}, ${1 + breath * .03})`; this.pic.classList.toggle("still", still); this.onPaint?.(this.x + this.dir * s * .3, y);
   }
 
   // ---- in the air ----
-  jumpTo(x1, to) { // up in an arc and down on to
-    const g = 1000, y0 = this.y, y1 = to.y, d = Math.hypot(x1 - this.x, y1 - y0), top = Math.min(y0, y1) - Math.min(this.prefs.movement.jump_arc_height_px, 12 + d * .28), vy = -Math.sqrt(2 * g * (y0 - top)), T = -vy / g + Math.sqrt(2 * (y1 - top) / g);
+  jumpTo(x1, to, high, g = 1000) { // up in an arc, as high as high, and down on to
+    const y0 = this.y, y1 = to.y, d = Math.hypot(x1 - this.x, y1 - y0), top = high ?? Math.min(y0, y1) - Math.min(this.prefs.movement.jump_arc_height_px, 12 + d * .28), vy = -Math.sqrt(2 * g * (y0 - top)), T = -vy / g + Math.sqrt(2 * (y1 - top) / g);
     this.air = { t: 0, T, x0: this.x, y0, x1, vy, g, to }; this.play("jump_air");
   }
   fall() { // straight down on what is under it, then lands
@@ -179,9 +250,9 @@ class Pet {
   }
   fly(dt) {
     const a = this.air; a.t += dt; if (a.t >= a.T) { this.x = a.x1; this.y = a.to.y; this.run = a.to; this.air = null; this.lookIn = 0; return; }
-    this.x = a.x0 + (a.x1 - a.x0) * a.t / a.T; this.y = a.y0 + a.vy * a.t + a.g * a.t * a.t / 2;
+    this.x = a.x0 + (a.x1 - a.x0) * a.t / a.T; this.y = a.y0 + a.vy * a.t + a.g * a.t * a.t / 2; this.play(a.vy + a.g * a.t < 0 ? "jump_air" : "fall");
   }
-  *landed() { this.play("land"); yield this.secs(.22); this.play("idle"); }
+  *landed() { this.play("land"); yield this.secs(this.mascot.sprites.animations.land.duration_ms / 1000); this.play("idle"); }
 
   // ---- the hand ----
   grab(x, y) { this.resting = false; this.air = null; this.leaving = this.entering = false; this.think((function* () { yield () => false; })()); this.held = { x, y, px: x, v: 0 }; this.play("dragged"); this.swing(0); this.wake(); }
@@ -205,37 +276,58 @@ class Pet {
     this.following = true; const m = this.mouse, s = this.size, v = this.prefs.movement.walk_speed_px_per_sec;
     const lost = () => { const age = performance.now() - m.at; return this.far() > max(320, s * 6.5) || age < 150 && m.speed > 1.7 && this.far() > s * 1.5 || age > 7000; };
     const beside = (run) => { const d = m.x - this.x; return this.spot(abs(m.y - run.y + s / 2) > s ? m.x : abs(d) < s * .85 ? this.x : m.x - Math.sign(d) * s * .85, run, s * 3); };
+    let tries = 0; const over = () => m.y < this.y - s * 1.05, near = (d) => abs(m.x - this.x) < s * d;
     while (!lost()) {
+      if (this.prefs.movement.jump_enabled && over() && !this.runs.some((q) => q !== this.run && abs(m.y - q.y + s / 2) < s * .7 && m.x > q.x0 && m.x < q.x1 && this.leap(this.run, q, m.x))) { // held over it: up at it, as at a toy on a string
+        if (!near(1.5)) { yield* this.walk(() => m.x, { speed: v * 2.4, until: () => lost() || !over() || near(1) }); if (abs(this.hold(m.x) - this.x) > 2 && !near(1.5)) continue; }
+        if (lost()) break; if (!near(.4)) yield* this.turn(m.x - this.x); this.play("curious_watch"); yield this.secs(tries ? rnd(.5, 1.6) : rnd(.25, .45)); if (!over() || lost()) continue;
+        yield* this.pounce(); if (++tries > rnd(3, 6)) { this.following = false; this.noFollow = rnd(9, 14); if (this.prefs.behaviors.stretch_enabled) { yield* this.sit(rnd(.6, 1.2)); yield* this.lick(); } return; } continue;
+      }
       let to = null; if (this.prefs.movement.jump_enabled) { const off = (run) => { const x = beside(run); return x === null ? 1e6 : Math.hypot(x - m.x, run.y - s / 2 - m.y); }; let best = off(this.run) - s * .8; for (const q of this.runs) { const o = off(q); if (o < best && this.leap(this.run, q, m.x)) { best = o; to = q; } } }
       if (to) { const l = this.leap(this.run, to, m.x); yield* this.walk(l.xa, { speed: v * 2.2, until: lost }); if (lost()) break; if (abs(this.x - l.xa) < 2) yield* this.jump(l.xb, to); continue; }
       const x = beside(this.run); if (x === null) break; const by = () => beside(this.run) ?? this.x; // nowhere to stand near the mouse
       if (abs(x - this.x) > s * .25) { yield* this.walk(by, { speed: () => v * clamp(1 + abs(by() - this.x) / s * .6, 1.2, 3), until: () => lost() || abs(m.y - this.y + s / 2) > s * 1.6 }); if (abs(by() - this.x) > s * .25 && !lost()) { yield this.secs(.05); } else this.scan(); continue; }
-      this.face(m.x - this.x); this.play(this.far() < s * 2 ? "curious_watch" : "idle"); this.scan(); yield this.secs(.2);
+      if (!near(.3)) yield* this.turn(m.x - this.x); this.play(this.far() < s * 2 ? "curious_watch" : "idle"); this.scan(); yield this.secs(.2);
     }
     this.following = false; this.noFollow = 2.5; this.play("idle"); yield this.secs(rnd(.8, 1.6));
   }
 
   // ---- small doings; each is a script that hands back what it waits for ----
   secs(s) { return (dt) => (s -= dt) <= 0; }
-  face(d) { if (d) this.dir = d > 0 ? 1 : -1; }
+  // turn: round, by way of the pictures between one side and the other; it never just looks the other way
+  *turn(d) {
+    const to = d > 0 ? 1 : -1, a = this.mascot.sprites.animations; if (!d || to === this.dir) return; const still = !this.walking; this.walking = true;
+    this.play("turn_out"); yield this.secs(a.turn_out.duration_ms / 1000); this.dir = to; this.play("turn_in"); yield this.secs(a.turn_in.duration_ms / 1000); if (still) { this.walking = false; this.play("idle"); }
+  }
   *show(name, s = this.mascot.sprites.animations[name].duration_ms / 1000) { this.play(name); yield this.secs(s); this.play("idle"); }
   *walk(x, { speed, until, off } = {}) {
     const at = typeof x === "function" ? x : () => x, base = this.prefs.movement.walk_speed_px_per_sec, k = this.size / 48, v = typeof speed === "function" ? speed : () => speed || base;
-    if (abs(at() - this.x) < 2) return; const sat = this.anim === "idle" && !this.following && !off; if (sat) { this.play("stand"); yield this.secs(.12); } this.walking = true;
+    const a = this.mascot.sprites.animations, g = a.walk, left = () => (off ? at() : this.hold(at())) - this.x; if (abs(at() - this.x) < 2) return;
+    const sat = this.anim === "idle", end = () => abs(left()) < .01 || !!until?.(); this.walking = true; if (sat && (left() > 0) === (this.dir > 0)) { this.play("rise"); yield this.secs(a.rise.duration_ms / 1000); }
     // The pictures go on with the way it makes, not with the clock: a paw on the ground stays where it is. Hurrying it takes longer steps too
-    const g = this.mascot.sprites.animations.walk; let now = 0;
-    yield (dt) => {
-      const left = (off ? at() : this.hold(at())) - this.x; now += (Math.min(v(), off ? 1e6 : 9 + abs(left) * 4 / k) - now) * Math.min(1, dt * 8); const by = now * k * dt;
-      this.face(left); this.play("walk", 0); this.at += Math.min(by, abs(left)) / (g.stride_ratio * this.size * max(1, now / base) ** .6) * g.frames.length / g.fps;
-      if (abs(left) <= by) { this.x += left; return true; } this.x += Math.sign(left) * by; return !!until?.();
-    };
-    this.walking = false; if (sat && !until) { this.play("stand"); yield this.secs(.12); } this.play("idle");
+    for (let done = false; !done;) {
+      yield* this.turn(left()); let now = 0;
+      yield (dt) => {
+        const far = left(); if (abs(far) > 3 && (far > 0) !== (this.dir > 0)) return true; // the other way now
+        now += (Math.min(v(), off ? 1e6 : 9 + abs(far) * 4 / k) - now) * Math.min(1, dt * 8); const by = now * k * dt;
+        this.hurry = now * k > 130; this.play("walk", 0); this.at += Math.min(by, abs(far)) / (g.stride_ratio * this.size * max(1, now / base) ** .6) * g.frames.length / g.fps;
+        this.x += abs(far) <= by ? far : Math.sign(far) * by; return done = end();
+      };
+      if (end()) done = true;
+    }
+    this.hurry = false; if (sat && !until && !off) { this.play("sit"); yield this.secs(a.sit.duration_ms / 1000); } this.walking = false; this.play("idle");
   }
   *jump(x1, to) {
-    this.face(x1 - this.x); yield this.secs(.15); this.play("jump_prepare"); yield this.secs(.18); this.jumpTo(x1, to); this.nextJump = this.between("movement", "jump_interval"); yield () => !this.air; yield* this.landed();
+    yield* this.turn(x1 - this.x); yield this.secs(.1); this.play("jump_prepare"); yield this.secs(.18); this.jumpTo(x1, to); this.nextJump = this.between("movement", "jump_interval"); yield () => !this.air; yield* this.landed();
+  }
+  // pounce: down on its paws, its behind wiggling, and up at the mouse; it comes down where nothing is behind it
+  *pounce() {
+    const m = this.mouse, s = this.size; this.busy = true; if (!(abs(m.x - this.x) < s * .15)) yield* this.turn(m.x - this.x); this.play("pounce_prepare"); yield this.secs(this.mascot.sprites.animations.pounce_prepare.duration_ms / 1000);
+    const high = max(this.y - max(150, s * 2.4), s * .9, Math.min(this.y - s * .35, m.y + s * .8)), top = clamp(m.x - this.dir * s * .36, this.x - s * 1.6, this.x + s * 1.6); // its paws at the mouse, at the top of the arc
+    this.jumpTo(this.spot(2 * top - this.x, this.run, s * 3) ?? this.hold(2 * top - this.x), this.run, high, 1700); yield () => !this.air; this.busy = false; yield* this.landed();
   }
   *entrance(left) { const r = this.run, s = this.size, to = left ? rnd(s * 1.2, s * 3) : innerWidth - rnd(s * 1.2, s * 3), x = this.spot(to) ?? this.hold(to); yield* this.walk(x, { off: true, speed: this.prefs.movement.walk_speed_px_per_sec * 1.4 }); this.entering = false; if (this.run === r) this.x = this.hold(this.x); yield* this.settle(); yield* this.sit(rnd(2, 4)); }
-  *sit(s) { this.play("idle"); yield this.secs(s); }
+  *sit(s) { this.play("idle"); if (Math.random() < .4) this.sits = pick(["low", "low", "up"]); yield this.secs(s); }
   // settle: it does not stay in front of something: to the nearest place on its ground with nothing behind it, or to
   // another ground, or out of the window when there is no such place
   *settle() {
@@ -249,8 +341,9 @@ class Pet {
     this.aside = false; if (!this.clear(this.x)) { this.after = () => this.leave(false); yield () => false; }
   }
   *stretch() { this.nextStretch = this.between("behaviors", "stretch_interval"); yield* this.show("stretch"); }
+  *lick() { this.nextLick = rnd(35, 90); yield* this.show("lick"); }
   *yawn() { yield* this.show("yawn"); }
-  *sleep() { if (this.prefs.behaviors.yawn_before_sleep) yield* this.yawn(); this.play("sleep"); yield this.secs(this.between("behaviors", "sleep_duration")); this.tired = 0; yield* this.stretch(); }
+  *sleep() { if (this.prefs.behaviors.yawn_before_sleep) yield* this.yawn(); this.play("sleep"); yield this.secs(this.between("behaviors", "sleep_duration")); this.tired = 0; yield* this.stretch(); if (this.prefs.behaviors.stretch_enabled && Math.random() < .6) { yield this.secs(.6); yield* this.lick(); } }
   *pet() { yield* this.show("curious_watch", 1.4); }
   *alarm() { this.busy = true; yield* this.show("alert_error"); this.busy = false; yield* this.sit(2); }
   *cheer() {
@@ -259,7 +352,7 @@ class Pet {
     this.lift = 0; yield* this.sit(2);
   }
   // Something is being built or pulled: it sits and looks there
-  *curious() { this.play("curious_watch"); yield (dt) => { const at = this.work?.(); if (at) this.face(at.x - this.x); return !at; }; }
+  *curious() { let at; while ((at = this.work?.())) { yield* this.turn(at.x - this.x); this.play("curious_watch"); let t = .3; yield (dt) => (t -= dt) <= 0 || !this.work?.(); } this.play("idle"); }
   *stroll() { const d = pick([-1, 1]) * rnd(60, 240), x = this.spot(this.x + d) ?? this.x; yield* this.walk(abs(x - this.x) < 20 ? this.spot(this.x - d) ?? this.x : x); } // at the end it turns
   *hop() { this.scan(); const l = this.runs.filter((q) => this.leap(this.run, q)); if (!l.length) return yield* this.stroll(); const to = pick(l), p = this.leap(this.run, to); yield* this.walk(p.xa); if (this.runs.includes(to) && abs(this.x - p.xa) < 2) yield* this.jump(p.xb, to); }
   // At the end of its ground it mostly turns or sits, sometimes jumps on
@@ -269,6 +362,7 @@ class Pet {
       if (this.work?.()) { yield* this.curious(); continue; }
       if (b.fatigue_enabled && this.tired > b.sleep_after_active_sec) { yield* this.sleep(); continue; }
       if (b.stretch_enabled && this.nextStretch <= 0) { yield* this.stretch(); continue; }
+      if (b.stretch_enabled && this.nextLick <= 0) { yield* this.lick(); continue; }
       if (b.fatigue_enabled && Math.random() < .08) { yield* this.yawn(); continue; }
       const jump = m.jump_enabled && this.nextJump <= 0;
       if (m.wander_enabled) { if (jump && Math.random() < .5) { yield* this.hop(); continue; } yield* this.stroll(); const end = abs(this.hold(-1e6) - this.x) < 3 || abs(this.hold(1e6) - this.x) < 3; if (jump && end && Math.random() < .35) yield* this.hop(); } else if (jump) yield* this.hop();

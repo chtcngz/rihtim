@@ -13,6 +13,7 @@ const pet = path.join(__dirname, "../../../internal/pet");
 const json = (f) => JSON.parse(readFileSync(path.join(pet, f), "utf8"));
 const MASCOTS = json("assets/mascots.json").mascots.map((m) => ({ ...m, sprites: json(m.sprites_manifest) }));
 const SETTINGS = json("testdata/pet_config.example.json");
+SETTINGS.size_px = 48; // the example has the largest; the surfaces below are made for this one
 Object.assign(SETTINGS.movement, { wander_enabled: true, follow_mouse_enabled: true }); // later than the example
 const settings = (...changes) => { const s = structuredClone(SETTINGS); for (const [p, v] of changes) { const at = p.split("."), k = at.pop(); at.reduce((o, n) => o[n], s)[k] = v; } return s; };
 const PLAYFUL = [["movement.min_idle_sec", 1], ["movement.max_idle_sec", 2], ["movement.jump_interval_min_sec", 1], ["movement.jump_interval_max_sec", 3]];
@@ -20,11 +21,12 @@ const PLAYFUL = [["movement.min_idle_sec", 1], ["movement.max_idle_sec", 2], ["m
 const W = 1200, H = 800;
 const SCREEN = [["a", 300, 560, 200], ["b", 570, 700, 201], ["c", 300, 1200, 330], ["d", 0, 260, 480], ["small", 720, 750, 260], ["e", 500, 900, 560]].map(([el, x0, x1, y]) => ({ el, x0, x1, y }));
 
-function element() { return { style: {}, classList: { toggle(name, yes) { this[name] = yes; }, add() {}, remove() {} }, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; } }; }
+function element() { return { style: {}, classList: { toggle(name, yes) { this[name] = yes; }, add() {}, remove() {} }, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; }, getContext() { return this.g ||= { did: [], setTransform(...a) { this.at = a; }, clearRect() { this.did = []; }, drawImage(...a) { this.did.push({ at: this.at, a }); } }; } }; }
 function world({ edges = SCREEN, prefs = settings(), mascot = MASCOTS[0], things = [] } = {}) {
   const w = { t: 1000, edges, things }; // things: what is to be read or pressed, as [x0, y0, x1, y1]
   const ctx = vm.createContext({ console, Math, innerWidth: W, innerHeight: H, performance: { now: () => w.t }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setTimeout: () => 1, clearTimeout() {}, document: { createElement: element, body: element() } });
   ctx.self = ctx;
+  ctx.Image = class { set src(v) { w.src = v; this.onload(); } };
   vm.runInContext(read("pet-brain.js"), ctx);
   w.ctx = ctx;
   const c = w.pet = new ctx.Pet({ edges: () => w.edges && w.edges.map((e) => ({ ...e })), edge: (el) => w.edges ? { ...w.edges.find((e) => e.el === el) || { none: 1 } } : undefined, prefs, mascot,
@@ -86,7 +88,7 @@ test("a jump is an arc not farther than the settings allow, and lands on the oth
 test("walking, a paw on the ground stays where it is, whatever the size and the speed set, and it rises and sits down", () => {
   for (const mascot of MASCOTS) for (const [size, speed] of [[32, 30], [48, 38], [96, 60]]) {
     const w = world({ mascot, prefs: settings(["size_px", size], ["movement.walk_speed_px_per_sec", speed], ["movement.follow_mouse_enabled", false]) }), c = w.on("c"), n = mascot.sprites.animations.walk.frames.length, stride = mascot.sprites.animations.walk.stride_ratio * size, seen = [], shown = new Set();
-    c.think((function* () { yield* c.walk(c.x + size * 3); yield () => false; })());
+    c.dir = 1; c.think((function* () { yield* c.walk(c.x + size * 3); yield () => false; })());
     let x = c.x, far = 0, turns = 0, last = 0;
     w.run(20, () => {
       if (seen.at(-1) !== c.anim) seen.push(c.anim);
@@ -96,8 +98,92 @@ test("walking, a paw on the ground stays where it is, whatever the size and the 
       assert.ok(Math.abs(far / stride * n - turns) < 1.6, `${size} px: ${turns} pictures in ${far} px`);
     });
     assert.equal(shown.size, n, "every picture of the stride is shown");
-    assert.deepEqual(seen, ["stand", "walk", "stand", "idle"]);
+    assert.deepEqual(seen, ["rise", "walk", "sit", "idle"]);
   }
+});
+
+test("it never looks the other way at once: it goes round, by three pictures at least", () => {
+  for (const mascot of MASCOTS) {
+    const w = world({ mascot, prefs: settings(...PLAYFUL, ["size_px", 96]) }), c = w.pet, since = []; let dir = 0, turns = 0;
+    c.come(); dir = c.dir;
+    w.run(500, () => {
+      if (w.t % 9000 < 4000) c.moved(600 + 400 * Math.sin(w.t / 1500), 300 + 150 * Math.sin(w.t / 2300));
+      if (c.dir !== dir) { turns++; assert.equal(since.at(-1), "turn_1", `${since.slice(-3)}: it was not seen from the front`); assert.equal(since.at(-2), "turn_0"); assert.equal(c.frame().id, "turn_0"); }
+      dir = c.dir; if (since.at(-1) !== c.frame().id) since.push(c.frame().id);
+    });
+    assert.ok(turns > 10, `${turns} turns`);
+  }
+});
+
+test("walking, its tail stands up and swings from side to side", () => {
+  const w = world({ prefs: settings(["size_px", 96], ["movement.follow_mouse_enabled", false]) }), c = w.on("c"), tips = [];
+  c.think((function* () { for (;;) { yield* c.walk(c.hold(1e6)); yield* c.walk(c.hold(-1e6)); } })()); w.run(2);
+  w.run(20, () => { if (c.anim !== "walk") return; const s = slices(c); assert.ok(s[0].y - s.at(-1).y > c.strip.width * .75, "it hangs"); tips.push(s.at(-1).x - s[0].x); });
+  assert.ok(Math.max(...tips) - Math.min(...tips) > c.strip.width * .25, `its tip moves ${Math.max(...tips) - Math.min(...tips)} px`);
+});
+
+// Where the tail's slices are, from the root to the tip, in the picture's pixels
+const slices = (c) => c.pic.g.did.filter((d) => d.a[0] === c.strip).map((d) => ({ x: d.at[4], y: d.at[5], turn: Math.atan2(d.at[1], d.at[0]) }));
+
+test("held over it, the mouse is jumped at: on the ground it never moves without walking, and its paws come near the mouse", () => {
+  for (const mascot of MASCOTS) for (const size of [48, 96]) for (const off of [0, 60, -80]) {
+    const w = world({ mascot, prefs: settings(["size_px", size]), edges: [["c", 100, 1100, 600]].map(([el, x0, x1, y]) => ({ el, x0, x1, y })) }), c = w.on("c", true);
+    const mx = c.x + off, my = 600 - size * 2.2; let x = c.x, air = 0, walked = false, jumps = 0, best = 1e9;
+    w.run(9, () => {
+      c.moved(mx + Math.sin(w.t / 400) * 6, my);
+      if (!c.air && !air && c.anim !== "walk" && !walked) assert.ok(Math.abs(c.x - x) < .01, `it slides, ${c.anim}, by ${c.x - x}`);
+      if (c.air && !air) jumps++;
+      if (c.air) best = Math.min(best, Math.hypot(c.x + c.dir * size * .4 - mx, c.y - size * .85 - my));
+      air = c.air; x = c.x; walked = c.anim === "walk";
+    });
+    assert.ok(jumps >= 2, `${size} px, ${off}: ${jumps} jumps in 9 s`);
+    assert.ok(best < size * .55, `${size} px, ${off}: its paws were ${best} px from the mouse`);
+  }
+  const tame = world({ prefs: settings(["movement.jump_enabled", false]) }), t = tame.on("c", true);
+  tame.run(6, () => { t.moved(t.x, 330 - 110); assert.ok(!t.air, "told not to jump"); });
+});
+
+test("after some jumps in vain it has had enough, and licks its paw", () => {
+  const w = world({ edges: [{ el: "c", x0: 100, x1: 1100, y: 600 }] }), c = w.on("c", true), seen = [];
+  assert.ok(w.run(60, () => { c.moved(c.x + Math.sin(w.t / 400) * 6, 500); if (seen.at(-1) !== c.anim) seen.push(c.anim); return c.anim === "lick"; }), seen.join());
+  assert.ok(seen.filter((a) => a === "jump_air").length < 12);
+});
+
+test("now and then it licks its paw and wipes its face, not when that is switched off", () => {
+  const w = world(), c = w.on("c", true), ids = new Set(); let n = 0, was = "";
+  w.run(400, () => { if (c.anim === "lick") { ids.add(c.frame().id); if (was !== "lick") n++; } was = c.anim; });
+  assert.ok(n >= 2 && n < 12, `${n} times in 400 s`);
+  for (const id of ["lick_0", "lick_1", "lick_2", "lick_3", "rub_0", "rub_2"]) assert.ok(ids.has(id), `no ${id}`);
+  const off = world({ prefs: settings(["behaviors.stretch_enabled", false]) }), o = off.on("c", true);
+  off.run(300, () => { assert.notEqual(o.anim, "lick"); });
+});
+
+test("the tail is one piece and swings from its root to its tip, no two swings alike, with rests between", () => {
+  for (const mascot of MASCOTS) {
+    const w = world({ mascot, prefs: settings(["size_px", 96], ["movement.follow_mouse_enabled", false]) }), c = w.on("c"), root = [], tip = [];
+    let still = 0;
+    c.think((function* () { yield* c.sit(1e6); })()); c.sits = "up"; w.run(3);
+    w.run(120, () => {
+      const s = slices(c), step = c.strip.width / s.length;
+      for (let i = 1; i < s.length; i++) { assert.ok(Math.abs(Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y) - step) < .01, "a hole in it"); assert.ok(Math.abs(s[i].turn - s[i - 1].turn) < .5, `a kink of ${s[i].turn - s[i - 1].turn}`); }
+      assert.ok(s.every((q) => q.y <= c.pic.height), "it goes under the ground");
+      root.push(s[0].turn); tip.push(s.at(-1).turn); if (c.tail.still()) still++;
+    });
+    const span = (a) => Math.max(...a) - Math.min(...a), ends = tip.filter((v, i) => i > 1 && (v - tip[i - 1]) * (tip[i - 1] - tip[i - 2]) < 0).map((v) => v.toFixed(2));
+    assert.ok(span(tip) > .6 && span(root) < span(tip) / 2, `root ${span(root)}, tip ${span(tip)}`);
+    assert.ok(new Set(ends).size > ends.length * .6, "always the same swing");
+    assert.ok(still / 7200 > .25 && still / 7200 < .9, `still for ${still / 72} % of the time`);
+  }
+});
+
+test("pictures are asked for only as often as something moves", () => {
+  const w = world(), c = w.on("c"), asks = [];
+  w.ctx.setTimeout = (f, ms) => { asks.push(ms); return 1; };
+  const next = () => { c.raf = c.nap = 0; asks.length = 0; c.last = w.t; w.t += 16; c.loop(w.t); return c.raf ? "every frame" : asks.at(-1); };
+  c.tail.still = () => true; assert.ok(next() >= 200, "sitting still");
+  c.tail.still = () => false; assert.ok(next() >= 40 && next() <= 80, "its tail swings");
+  c.think(c.walk(c.x + 300)); w.run(1); assert.equal(c.anim, "walk"); assert.ok(next() >= 40, "walking");
+  c.jumpTo(c.x + 60, c.run); assert.equal(next(), "every frame");
 });
 
 test("sitting it breathes in a few steps a second, and not at all behind another window", () => {
@@ -282,13 +368,13 @@ test("sent away it goes even when its ground does first", () => {
 
 test("another mascot and another size are there at once, on the same place", () => {
   const w = world(), c = w.on("c"), x = c.x;
-  assert.match(c.pic.style.backgroundImage, /felix\/atlas_64/);
+  assert.equal(w.src, "pet/assets/felix/atlas.webp");
   c.set(settings(["selected_mascot", "kaptan_capa"]), MASCOTS[1]);
-  assert.match(c.pic.style.backgroundImage, /kaptan_capa\/atlas_64/);
+  assert.equal(w.src, "pet/assets/kaptan_capa/atlas.webp");
   assert.deepEqual([c.x, c.y, c.run.el, c.here], [x, 330, "c", true]);
   for (const size of [32, 96, 48]) { c.set(settings(["size_px", size]), MASCOTS[1]); w.run(1); assert.deepEqual([c.y, c.run.el], [330, "c"]); }
   c.set(settings(["size_px", 80]), MASCOTS[1]);
-  assert.match(c.pic.style.backgroundImage, /atlas_128/);
+  assert.equal(c.sheet.width, 80 * MASCOTS[1].sprites.atlas.columns, "its sheet is as large as it is shown");
 });
 
 test("a build is watched for as long as it runs", () => {

@@ -24,7 +24,7 @@ type Config struct {
 // Movement is how it walks and jumps.
 type Movement struct {
 	Wander      bool    `json:"wander_enabled"`
-	WalkSpeed   float64 `json:"walk_speed_px_per_sec"` // at the default size
+	WalkSpeed   float64 `json:"walk_speed_px_per_sec"` // at a size of 48
 	IdleMin     float64 `json:"min_idle_sec"`
 	IdleMax     float64 `json:"max_idle_sec"`
 	Jump        bool    `json:"jump_enabled"`
@@ -76,7 +76,7 @@ type Ground struct {
 func Default() Config {
 	r, _ := load()
 	return Config{
-		Enabled: true, Mascot: r.Default, Size: 48, Opacity: .96, Calmness: "subtle",
+		Enabled: true, Mascot: r.Default, Size: 96, Opacity: .96, Calmness: "subtle",
 		Movement:  Movement{Wander: true, WalkSpeed: 30, IdleMin: 5, IdleMax: 16, Jump: true, JumpMin: 14, JumpMax: 35, JumpReach: 280, JumpArc: 46, FollowMouse: true},
 		Behaviors: Behaviors{Fatigue: true, SleepAfter: 180, SleepMin: 25, SleepMax: 75, Stretch: true, StretchMin: 45, StretchMax: 110, YawnFirst: true},
 		Interact:  Interaction{Drag: true, Gravity: 1450, DoubleClick: true, Reappear: true, ReappearAfter: 10, AlertOpensLog: true},

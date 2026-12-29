@@ -8,9 +8,8 @@
       "subtitle": "Rıhtım Kedisi",
       "description": "Klasik smokin liman kedisi. Sakin, nostaljik ve gözlemci.",
       "sprites_manifest": "assets/felix/sprites.json",
-      "atlas_hd": "assets/felix/atlas_128.png",
-      "atlas_compact": "assets/felix/atlas_64.png",
-      "thumbnail": "assets/felix/frames_128/idle_sit_0.png",
+      "atlas": "assets/felix/atlas.webp",
+      "thumbnail": "assets/felix/thumbnail.webp",
       "en": {
         "subtitle": "The quay's cat",
         "description": "The classic tuxedo cat of the harbor. Calm, nostalgic, watchful."
@@ -22,9 +21,8 @@
       "subtitle": "Denizci Tekir",
       "description": "Kaptan şapkalı ve çapa fularlı turuncu tekir. Meraklı, sıcak ve oyuncu.",
       "sprites_manifest": "assets/kaptan_capa/sprites.json",
-      "atlas_hd": "assets/kaptan_capa/atlas_128.png",
-      "atlas_compact": "assets/kaptan_capa/atlas_64.png",
-      "thumbnail": "assets/kaptan_capa/frames_128/idle_sit_0.png",
+      "atlas": "assets/kaptan_capa/atlas.webp",
+      "thumbnail": "assets/kaptan_capa/thumbnail.webp",
       "en": {
         "subtitle": "Sailor tabby",
         "description": "An orange tabby with a captain's hat and an anchor scarf. Curious, warm, playful."

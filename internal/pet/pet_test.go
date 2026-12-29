@@ -3,15 +3,23 @@ package pet
 import (
 	"bytes"
 	"encoding/json"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
+// webpSize is the size a WebP picture with an alpha channel tells in its first bytes, 0 when it is none.
+func webpSize(b []byte) (int, int) {
+	if len(b) < 30 || !bytes.Equal(b[8:16], []byte("WEBPVP8X")) {
+		return 0, 0
+	}
+	at := func(i int) int { return int(b[i]) | int(b[i+1])<<8 | int(b[i+2])<<16 }
+	return at(24) + 1, at(27) + 1
+}
+
 // Every mascot of the registry has all that the page asks for: pictures of the sizes the manifest tells, and each
-// animation with frames that are there and stand on the ground without a gap.
+// animation with frames that are there.
 func TestMascots(t *testing.T) {
 	if _, err := load(); err != nil {
 		t.Fatal(err)
@@ -22,22 +30,19 @@ func TestMascots(t *testing.T) {
 		if m.Name == "" || m.Subtitle == "" || m.Description == "" || m.En.Subtitle == "" || m.En.Description == "" {
 			t.Errorf("%s: a text is missing: %+v", m.ID, m)
 		}
-		for path, size := range map[string][2]int{m.AtlasHD: {512, 1024}, m.Atlas: {256, 512}, m.Thumbnail: {128, 128}} {
-			data, err := assets.ReadFile(path)
-			if err != nil {
-				t.Error(err)
-				continue
-			}
-			img, err := png.DecodeConfig(bytes.NewReader(data))
-			if err != nil || img.Width != size[0] || img.Height != size[1] {
-				t.Errorf("%s: %dx%d (%v), want %v", path, img.Width, img.Height, err, size)
-			}
-		}
 		var s struct {
+			Atlas struct{ Columns, Rows, Cell int } `json:"atlas"`
+			Tail  struct {
+				X, Y, Width, Height int
+				Length              float64 `json:"length_ratio"`
+				Thick               float64 `json:"thickness_ratio"`
+			} `json:"tail"`
 			Frames []struct {
 				ID     string     `json:"id"`
 				Ground bool       `json:"ground_aligned"`
-				Gap    int        `json:"bottom_gap_px"`
+				Row    int        `json:"row"`
+				Col    int        `json:"col"`
+				Tail   []float64  `json:"tail_root"`
 				Span   [2]float64 `json:"foot_span_x_ratio"`
 			} `json:"frames"`
 			Animations map[string]struct {
@@ -49,22 +54,42 @@ func TestMascots(t *testing.T) {
 		if err := json.Unmarshal(m.Sprites, &s); err != nil {
 			t.Fatal(err)
 		}
-		frames := map[string]bool{}
-		for _, f := range s.Frames {
-			frames[f.ID] = true
-			if f.Ground && f.Gap != 0 || f.Span[0] < 0 || f.Span[1] > 1 || f.Span[0] >= f.Span[1] {
-				t.Errorf("%s/%s: gap %d, feet %v", m.ID, f.ID, f.Gap, f.Span)
+		a, l := s.Atlas, s.Tail
+		for path, size := range map[string][2]int{m.Atlas: {a.Columns * a.Cell, a.Rows * a.Cell}, m.Thumbnail: {128, 128}} {
+			data, err := assets.ReadFile(path)
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			if w, h := webpSize(data); w != size[0] || h != size[1] {
+				t.Errorf("%s: %dx%d, want %v", path, w, h, size)
 			}
 		}
-		for _, name := range []string{"idle", "walk", "stand", "jump_prepare", "jump_air", "fall", "land", "dragged", "stretch", "yawn", "sleep", "alert_error", "celebrate", "curious_watch", "dismiss_wave"} {
-			a := s.Animations[name]
-			if len(a.Frames) == 0 || a.FPS <= 0 {
+		if l.Width <= 0 || l.Height <= 0 || l.X+l.Width > a.Columns*a.Cell || l.Y+l.Height > a.Rows*a.Cell || l.Length <= 0 || l.Thick <= 0 {
+			t.Errorf("%s: its tail is not in its sheet: %+v", m.ID, l)
+		}
+		frames, tails := map[string]bool{}, map[string]bool{}
+		for _, f := range s.Frames {
+			frames[f.ID] = true
+			tails[f.ID] = len(f.Tail) == 2
+			if f.Row >= a.Rows || f.Col >= a.Columns || f.Span[0] < 0 || f.Span[1] > 1 || f.Span[0] >= f.Span[1] {
+				t.Errorf("%s/%s: row %d, column %d, feet %v", m.ID, f.ID, f.Row, f.Col, f.Span)
+			}
+		}
+		for _, name := range []string{"idle", "walk", "rise", "sit", "turn_out", "turn_in", "jump_prepare", "pounce_prepare", "lick", "jump_air", "fall", "land", "dragged", "stretch", "yawn", "sleep", "alert_error", "celebrate", "curious_watch", "dismiss_wave"} {
+			an := s.Animations[name]
+			if len(an.Frames) == 0 || an.FPS <= 0 {
 				t.Errorf("%s: no animation %s", m.ID, name)
 			}
-			for _, f := range a.Frames {
+			for _, f := range an.Frames {
 				if !frames[f] {
 					t.Errorf("%s: %s has no frame %s", m.ID, name, f)
 				}
+			}
+		}
+		for _, id := range []string{"idle_sit_0", "walk_0", "stand_0", "turn_0", "turn_1", "crouch_0", "leap_up_0", "leap_down_0", "lick_0", "curious_watch_0"} {
+			if !tails[id] {
+				t.Errorf("%s: %s does not tell where its tail begins", m.ID, id)
 			}
 		}
 		if w := s.Animations["walk"]; w.Stride <= 0 || len(w.Frames) < 12 {
@@ -92,8 +117,8 @@ func TestHandler(t *testing.T) {
 		t.Errorf("the page gets %+v", r)
 	}
 	for _, m := range r.Mascots {
-		for _, p := range []string{m.Atlas, m.AtlasHD, m.Thumbnail} {
-			if w := get("/pet/" + p); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
+		for _, p := range []string{m.Atlas, m.Thumbnail} {
+			if w := get("/pet/" + p); w.Code != 200 || w.Header().Get("Content-Type") != "image/webp" {
 				t.Errorf("%s: %d %s", p, w.Code, w.Header().Get("Content-Type"))
 			}
 		}

@@ -232,7 +232,7 @@ function petCardHTML() {
     ${row(__("Jumps"), __("From one button or card to another, this often"), `<div class="row">${range("movement", "jump_interval", 1, 3600, "movement.jump_enabled")}${check("movement.jump_enabled")}</div>`)}
     ${row(__("Follows the mouse"), __("When the mouse comes near; it gives up when the mouse hurries away"), check("movement.follow_mouse_enabled"))}
     ${row(__("Gets tired and sleeps"), __("After walking for a while, for this long"), `<div class="row">${range("behaviors", "sleep_duration", 5, 3600, "behaviors.fatigue_enabled")}${check("behaviors.fatigue_enabled")}</div>`)}
-    ${row(__("Stretches"), __("Now and then, while it rests"), check("behaviors.stretch_enabled"))}
+    ${row(__("Stretches and licks its paw"), __("Now and then, while it rests"), check("behaviors.stretch_enabled"))}
     ${row(__("Minds the containers"), __("Startled when one crashes, glad when one starts, watches builds and downloads"), check("reactions.enabled"))}
     ${row(__("Double-click sends it away"), __("It waves and walks out of the window"), check("interaction.double_click_to_hide"))}
     ${row(__("Comes back by itself"), __("Once you have done nothing in the window for this long"), `<div class="row"><label class="pet-num">${number("interaction.reappear_after_idle_sec", 3, 3600, "interaction.reappear_on_idle_enabled")} ${__("s")}</label>${check("interaction.reappear_on_idle_enabled")}</div>`)}

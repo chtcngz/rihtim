@@ -3678,7 +3678,7 @@ const I18N_TR = {
   "When the mouse comes near; it gives up when the mouse hurries away": "Fare yaklaşınca başlar, fare hızla uzaklaşınca bırakır",
   "Gets tired and sleeps": "Yorulup uyur",
   "After walking for a while, for this long": "Bir süre yürüdükten sonra, bu kadar",
-  "Stretches": "Gerinir",
+  "Stretches and licks its paw": "Gerinir, patisini yalar",
   "Now and then, while it rests": "Dinlenirken ara sıra",
   "Minds the containers": "Konteynerleri izler",
   "Startled when one crashes, glad when one starts, watches builds and downloads": "Biri çökünce irkilir, biri başlayınca sevinir, derlemeleri ve indirmeleri izler",

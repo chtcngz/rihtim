@@ -29,10 +29,10 @@ type Mascot struct {
 		Description string `json:"description"`
 	} `json:"en"`
 	Manifest  string `json:"sprites_manifest"`
-	AtlasHD   string `json:"atlas_hd"`
-	Atlas     string `json:"atlas_compact"`
+	Atlas     string `json:"atlas"`
 	Thumbnail string `json:"thumbnail"`
-	// Sprites is the manifest itself: the frames, which part of each the feet are on, and the animations.
+	// Sprites is the manifest itself: the frames, which part of each the feet are on, where its tail (drawn apart,
+	// so that it can swing) begins, and the animations.
 	Sprites json.RawMessage `json:"sprites,omitempty"`
 }
 

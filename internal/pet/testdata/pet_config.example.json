@@ -6,7 +6,7 @@
     "kaptan_capa"
   ],
   "mode": "ui_overlay",
-  "size_px": 48,
+  "size_px": 96,
   "opacity": 0.96,
   "calmness": "subtle",
   "movement": {
