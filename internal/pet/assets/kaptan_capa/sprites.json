@@ -28,11 +28,11 @@
    "col": 0,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2969,
-    0.7344
+    0.2656,
+    0.7031
    ],
    "tail_root": [
-    0.6827,
+    0.3149,
     0.9399
    ]
   },
@@ -602,12 +602,12 @@
    "col": 1,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -616,12 +616,12 @@
    "col": 2,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -630,12 +630,12 @@
    "col": 3,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -644,12 +644,12 @@
    "col": 4,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -658,12 +658,12 @@
    "col": 5,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -672,12 +672,12 @@
    "col": 6,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
+    0.3125,
+    0.9351
    ]
   },
   {
@@ -686,106 +686,118 @@
    "col": 7,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2812,
-    0.7292
+    0.2708,
+    0.7188
    ],
    "tail_root": [
-    0.7115,
-    0.8678
-   ]
-  },
-  {
-   "id": "dragged_0",
-   "row": 6,
-   "col": 0,
-   "ground_aligned": false,
-   "foot_span_x_ratio": [
-    0.1771,
-    0.7969
-   ]
-  },
-  {
-   "id": "stretch_0",
-   "row": 6,
-   "col": 1,
-   "ground_aligned": true,
-   "foot_span_x_ratio": [
-    0.1198,
-    0.901
-   ]
-  },
-  {
-   "id": "yawn_0",
-   "row": 6,
-   "col": 2,
-   "ground_aligned": true,
-   "foot_span_x_ratio": [
-    0.2135,
-    0.7188
-   ]
-  },
-  {
-   "id": "sleep_0",
-   "row": 6,
-   "col": 3,
-   "ground_aligned": true,
-   "foot_span_x_ratio": [
-    0.1042,
-    0.8646
-   ]
-  },
-  {
-   "id": "sleep_1",
-   "row": 6,
-   "col": 4,
-   "ground_aligned": true,
-   "foot_span_x_ratio": [
-    0.0938,
-    0.8802
-   ]
-  },
-  {
-   "id": "alert_error_0",
-   "row": 6,
-   "col": 5,
-   "ground_aligned": true,
-   "foot_span_x_ratio": [
-    0.1719,
-    0.8229
-   ]
-  },
-  {
-   "id": "celebrate_0",
-   "row": 6,
-   "col": 6,
-   "ground_aligned": false,
-   "foot_span_x_ratio": [
-    0.1094,
-    0.8854
+    0.3125,
+    0.9351
    ]
   },
   {
    "id": "curious_watch_0",
    "row": 6,
-   "col": 7,
+   "col": 0,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.25,
+    0.2656,
+    0.6979
+   ],
+   "tail_root": [
+    0.3125,
+    0.9375
+   ]
+  },
+  {
+   "id": "yawn_0",
+   "row": 6,
+   "col": 1,
+   "ground_aligned": true,
+   "foot_span_x_ratio": [
+    0.2656,
     0.7135
    ],
    "tail_root": [
-    0.3594,
-    0.8828
+    0.3101,
+    0.9375
    ]
   },
   {
    "id": "dismiss_wave_0",
-   "row": 7,
-   "col": 0,
+   "row": 6,
+   "col": 2,
    "ground_aligned": true,
    "foot_span_x_ratio": [
-    0.2031,
-    0.6979
+    0.2708,
+    0.7135
+   ],
+   "tail_root": [
+    0.3101,
+    0.9375
+   ]
+  },
+  {
+   "id": "stretch_0",
+   "row": 6,
+   "col": 3,
+   "ground_aligned": true,
+   "foot_span_x_ratio": [
+    0.0833,
+    0.9531
+   ],
+   "tail_root": [
+    0.1154,
+    0.4904
+   ]
+  },
+  {
+   "id": "sleep_0",
+   "row": 6,
+   "col": 4,
+   "ground_aligned": true,
+   "foot_span_x_ratio": [
+    0.0885,
+    0.8177
+   ]
+  },
+  {
+   "id": "sleep_1",
+   "row": 6,
+   "col": 5,
+   "ground_aligned": true,
+   "foot_span_x_ratio": [
+    0.0885,
+    0.8177
+   ]
+  },
+  {
+   "id": "dragged_0",
+   "row": 6,
+   "col": 6,
+   "ground_aligned": false,
+   "foot_span_x_ratio": [
+    0.2083,
+    0.7656
+   ]
+  },
+  {
+   "id": "alert_error_0",
+   "row": 6,
+   "col": 7,
+   "ground_aligned": true,
+   "foot_span_x_ratio": [
+    0.1979,
+    0.7917
+   ]
+  },
+  {
+   "id": "celebrate_0",
+   "row": 7,
+   "col": 0,
+   "ground_aligned": false,
+   "foot_span_x_ratio": [
+    0.1458,
+    0.8438
    ]
   }
  ],

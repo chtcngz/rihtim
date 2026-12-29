@@ -28,6 +28,7 @@ export default [
     await card.locator('[data-pet-mascot="kaptan_capa"]').click(); S.must(await S.p.evaluate(() => PET.pet.here && PET.pet.drawn.startsWith("kaptan_capa") && !!PET.pet.sheet), "the other mascot is not there");
     await card.locator('[data-pet-size="96"]').click(); S.must(await S.p.evaluate(() => PET.pet.el.getBoundingClientRect().height === 96), "not the largest"); await card.locator('[data-pet-size="48"]').click();
     // a doing of its own may carry it on meanwhile: the place is read just before
+    await S.until("it sits", () => S.p.evaluate(() => { const c = PET.pet; return !c.air && !c.walking && !c.through && !c.busy; }), 20); // a click over it calls it up there, and leaping it leaves the mouse to the page
     const at = await S.p.evaluate(() => { const c = PET.pet; return [c.x, c.y - c.size * .4]; }); await S.p.mouse.move(at[0], at[1]); await S.p.mouse.down(); await S.p.mouse.move(at[0] + 40, at[1] - 60, { steps: 5 }); const held = await S.p.evaluate(() => !!PET.pet.held); await S.p.mouse.up(); S.must(held, "it was not lifted"); await S.sleep(2000);
     S.must(await S.p.evaluate(() => !PET.pet.held && !PET.pet.air), "it did not land");
     await card.locator('[data-pet-do="leave"]').click(); for (let i = 0; i < 20 && await S.p.evaluate(() => PET.pet.here); i++) await S.sleep(500); S.must(!await S.p.evaluate(() => PET.pet.here), "it did not go");

@@ -143,6 +143,32 @@ test("held over it, the mouse is jumped at: on the ground it never moves without
   tame.run(6, () => { t.moved(t.x, 330 - 110); assert.ok(!t.air, "told not to jump"); });
 });
 
+// a busy screen: rows with a text on each, tabs above, and only a part of them with nothing over it
+const BUSY = { edges: [{ el: "tabs", x0: 240, x1: 900, y: 170 }, ...Array.from({ length: 9 }, (_, i) => ({ el: "row" + i, x0: 240, x1: 1100, y: 300 + i * 40 })), { el: "c", x0: 240, x1: 1100, y: 700 }], things: [[240, 60, 600, 160], ...Array.from({ length: 9 }, (_, i) => [240, 304 + i * 40, 1100, 330 + i * 40])] };
+
+test("the mouse goes up while it follows: on the tabs when there are some, up at the mouse when what is there cannot be stood on", () => {
+  for (const size of [48, 96]) {
+    const prefs = settings(["size_px", size]), w = world({ ...BUSY, prefs }), c = w.on("c"); c.x = 750;
+    const play = (y, s, until) => w.run(s, () => { c.moved(750 + Math.sin(w.t / 400) * 6, y); return until(); });
+    assert.ok(play(700 - size * 1.4, 5, () => c.anim === "pounce_prepare"), `${size} px: it does not leap at the mouse over rows full of text`);
+    assert.ok(play(700 - size * 1.4, 5, () => c.air));
+    const t = world({ ...BUSY, prefs, edges: BUSY.edges.map((e) => e.el === "c" ? { ...e, y: 170 + size * 4.5 } : e), things: [[240, 60, 600, 160]] }), d = t.on("c"); d.x = 750; d.moved(760, d.y - 30); t.run(.3);
+    assert.ok(d.following);
+    assert.ok(t.run(12, () => { d.moved(750 + Math.sin(t.t / 400) * 6, 165); return !d.air && d.run.el === "tabs"; }), `${size} px: not on the tabs, ${d.anim} on ${d.run.el}`);
+  }
+});
+
+test("a click over it calls it: on the ground there, or up at the click; asleep and tired of jumping too, not when told not to", () => {
+  const prefs = settings(["size_px", 96]), w = world({ edges: [{ el: "c", x0: 100, x1: 1100, y: 700 }], prefs }), c = w.on("c", true); let best = 1e9;
+  c.noFollow = 10; w.run(1); assert.ok(c.called(c.x + 120, 480));
+  assert.ok(w.run(2, () => c.air), "it does not jump"); const x = c.mouse.x;
+  w.run(1, () => { best = Math.min(best, Math.hypot(c.x + c.dir * 96 * .4 - x, c.y - 96 * .85 - 480)); return !c.air; }); assert.ok(best < 60, `${best} px from the click`);
+  w.run(2); c.think(c.sleep()); w.run(3); assert.ok(c.asleep()); assert.ok(c.called(c.x - 30, 560)); assert.ok(w.run(3, () => c.air), "asleep it does not hear");
+  w.run(4); assert.equal(c.called(c.x, 690), false, "on it, not over it"); assert.equal(c.called(c.x + 600, 500), false, "too far away"); assert.equal(c.called(c.x, 120), false, "far up, and nothing to stand on there");
+  const t = world({ ...BUSY, things: [[240, 60, 600, 160]], prefs }), d = t.on("row6", true); d.x = 700; t.run(.5); assert.ok(d.called(720, 172)); assert.ok(t.run(4, () => !d.air && d.run.el === "tabs"), `on ${d.run.el}`);
+  for (const no of ["movement.jump_enabled", "movement.follow_mouse_enabled"]) { const n = world({ prefs: settings([no, false]) }).on("c"); assert.equal(n.called(n.x, 250), false); }
+});
+
 test("after some jumps in vain it has had enough, and licks its paw", () => {
   const w = world({ edges: [{ el: "c", x0: 100, x1: 1100, y: 600 }] }), c = w.on("c", true), seen = [];
   assert.ok(w.run(60, () => { c.moved(c.x + Math.sin(w.t / 400) * 6, 500); if (seen.at(-1) !== c.anim) seen.push(c.anim); return c.anim === "lick"; }), seen.join());
@@ -158,6 +184,14 @@ test("now and then it licks its paw and wipes its face, not when that is switche
   off.run(300, () => { assert.notEqual(o.anim, "lick"); });
 });
 
+test("sitting it is the same cat in every picture: its behind stays where it was when it looks up, yawns, waves or washes", () => {
+  for (const m of MASCOTS) {
+    const at = (id) => m.sprites.frames.find((f) => f.id === id), sits = ["idle_sit_0", "curious_watch_0", "yawn_0", "dismiss_wave_0", "lick_0", "lick_2", "rub_1"].map(at), [x, y] = sits[0].tail_root;
+    assert.ok(x < .4, "its behind is where it is as it walks");
+    for (const f of sits) { assert.ok(Math.abs(f.tail_root[0] - x) < .05 && Math.abs(f.tail_root[1] - y) < .05, `${m.id} ${f.id}: ${f.tail_root}`); for (const i of [0, 1]) assert.ok(Math.abs(f.foot_span_x_ratio[i] - sits[0].foot_span_x_ratio[i]) < .1, `${m.id} ${f.id}: ${f.foot_span_x_ratio}`); }
+  }
+});
+
 test("the tail is one piece and swings from its root to its tip, no two swings alike, with rests between", () => {
   for (const mascot of MASCOTS) {
     const w = world({ mascot, prefs: settings(["size_px", 96], ["movement.follow_mouse_enabled", false]) }), c = w.on("c"), root = [], tip = [];
@@ -165,9 +199,9 @@ test("the tail is one piece and swings from its root to its tip, no two swings a
     c.think((function* () { yield* c.sit(1e6); })()); c.sits = "up"; w.run(3);
     w.run(120, () => {
       const s = slices(c), step = c.strip.width / s.length;
-      for (let i = 1; i < s.length; i++) { assert.ok(Math.abs(Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y) - step) < .01, "a hole in it"); assert.ok(Math.abs(s[i].turn - s[i - 1].turn) < .5, `a kink of ${s[i].turn - s[i - 1].turn}`); }
+      for (let i = 1; i < s.length; i++) { assert.ok(Math.abs(Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y) - step) < .01, "a hole in it"); const bend = Math.atan2(Math.sin(s[i].turn - s[i - 1].turn), Math.cos(s[i].turn - s[i - 1].turn)); assert.ok(Math.abs(bend) < .5, `a kink of ${bend}`); }
       assert.ok(s.every((q) => q.y <= c.pic.height), "it goes under the ground");
-      root.push(s[0].turn); tip.push(s.at(-1).turn); if (c.tail.still()) still++;
+      root.push((s[0].turn + 7) % (2 * Math.PI)); tip.push((s.at(-1).turn + 7) % (2 * Math.PI)); if (c.tail.still()) still++;
     });
     const span = (a) => Math.max(...a) - Math.min(...a), ends = tip.filter((v, i) => i > 1 && (v - tip[i - 1]) * (tip[i - 1] - tip[i - 2]) < 0).map((v) => v.toFixed(2));
     assert.ok(span(tip) > .6 && span(root) < span(tip) / 2, `root ${span(root)}, tip ${span(tip)}`);
@@ -484,6 +518,16 @@ test("the settings card: every mascot of the registry, a choice is there at once
   assert.equal(w.kept.at(-1).interaction.reappear_after_idle_sec, 3);
   w.handlers.click(on({ petDo: "reset" }));
   assert.deepEqual(w.kept.at(-1), settings());
+});
+
+test("the tabs are one ground, from the first to the last; a click on the page calls the mascot and stays the page's", () => {
+  const w = glue(), box = (left, right) => ({ getBoundingClientRect: () => ({ left, right, width: right - left, height: 30 }) }), row = { classList: { contains: (c) => c === "tabs" }, children: [box(20, 90), box(92, 300), box(0, 0)] }, r = { left: 10, right: 900 };
+  assert.deepEqual({ ...w.ctx.petSpan(row, r) }, { x0: 20, x1: 300 });
+  assert.deepEqual({ ...w.ctx.petSpan({ classList: { contains: () => false } }, r) }, { x0: 10, x1: 900 });
+  w.ctx.petApply(); w.secs(11); const calls = []; w.ctx.PET.pet.called = (x, y) => calls.push([x, y]);
+  let kept = true; const click = ev(70, 60, { target: { closest: () => null }, preventDefault() { kept = false; }, stopPropagation() { kept = false; } });
+  const down = w.ctx.PET.off.find(([n]) => n === "pointerdown")[1]; down(click); down({ ...click, button: 2 }); down({ ...click, target: { closest: () => ({}) } });
+  assert.deepEqual(calls, [[70, 60]]); assert.ok(kept);
 });
 
 test("a crash is told from a stop, a start from what ran before", () => {

@@ -9,6 +9,7 @@ const rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Ma
 const clamp = (v, a, b) => Math.min(max(v, a), b), { abs, max } = Math;
 const ease = (t) => (1 - Math.cos(Math.PI * clamp(t, 0, 1))) / 2, mix = (a, b, t) => a + (b - a) * t;
 const PAD = .3, TOP = .06; // the picture's own room beside and over the mascot, for its tail, of its height
+const REACH = 9; // how far over it the mouse still calls it up, of its height
 const STILL = ["idle", "sleep", "curious_watch"]; // pictures nothing moves in but its breath
 
 // petFits: the surfaces wide enough to stand on, with room for it under the window's top
@@ -33,7 +34,7 @@ function petClamp(x, surface, size, feet, margin) {
 // It is drawn apart from the pictures, from one of itself pulled straight, bent anew each time. How it lies with a
 // picture: the direction at five places from the root to the tip, degrees, looking right (0 right, 90 down, 180 left)
 const LIES = {
-  up: [-10, -55, -98, -85, -45], low: [6, 8, 2, -10, -40], walk: [222, 262, 272, 271, 264], round: [262, 268, 270, 274, 282], back: [190, 235, 278, 262, 222],
+  up: [190, 235, 278, 265, 225], low: [174, 172, 178, 190, 220], walk: [222, 262, 272, 271, 264], round: [262, 268, 270, 274, 282],
   crouch: [165, 175, 183, 192, 215], leap: [150, 162, 178, 192, 208], down: [230, 245, 255, 250, 230],
 };
 // How it swings: seconds of half a swing, how far its tip turns, swings in a row, seconds of rest after them, and by
@@ -121,8 +122,8 @@ class Pet {
   }
   // wag: how the tail lies and swings with what it does now
   wag(dt) {
-    const a = this.anim, up = this.walking || /^(walk|rise|sit|turn_)/.test(a), front = this.frame().id === "turn_1"; if (!this.frame().tail_root) return;
-    this.tail.tick(dt, front ? "round" : up ? "walk" : a === "curious_watch" ? "back" : a === "jump_air" ? "leap" : a === "fall" ? "down" : /prepare|land/.test(a) ? "crouch" : this.sits, this.air ? "air" : up ? "walk" : a === "pounce_prepare" ? "crouch" : this.following || a === "curious_watch" ? "watch" : "calm");
+    const a = this.anim, up = this.walking || /^(walk|rise|sit|turn_|stretch)/.test(a), front = this.frame().id === "turn_1"; if (!this.frame().tail_root) return;
+    this.tail.tick(dt, front ? "round" : up ? "walk" : a === "curious_watch" ? "up" : a === "jump_air" ? "leap" : a === "fall" ? "down" : /prepare|land/.test(a) ? "crouch" : this.sits, this.air ? "air" : up ? "walk" : a === "pounce_prepare" ? "crouch" : this.following || a === "curious_watch" ? "watch" : "calm");
   }
   end() { this.gone(); this.el.remove(); }
   between(group, name) { const g = this.prefs[group]; return rnd(g[name + "_min_sec"], g[name + "_max_sec"]); }
@@ -163,13 +164,14 @@ class Pet {
     let b = null; for (const r of this.runs) if (r.y >= y - 1 && x >= r.x0 && x <= r.x1 && (!b || r.y < b.y)) b = r;
     return b || this.runs.find((r) => r.el === null);
   }
-  // leap: where to take off from a and where to land on b; wx: where it would like to be then. null: too far
-  leap(a, b, wx) {
-    const far = this.prefs.movement.max_jump_distance_px; if (a === b || abs(a.y - b.y) > far || b.x0 - a.x1 > far || a.x0 - b.x1 > far) return null; const end = (r, s) => this.hold(s * 1e6, r), [a0, a1, b0, b1] = [end(a, -1), end(a, 1), end(b, -1), end(b, 1)];
+  // leap: where to take off from a and where to land on b; wx: where it would like to be then. null: farther than far
+  leap(a, b, wx, far = this.prefs.movement.max_jump_distance_px) {
+    if (a === b || abs(a.y - b.y) > far || b.x0 - a.x1 > far || a.x0 - b.x1 > far) return null; const end = (r, s) => this.hold(s * 1e6, r), [a0, a1, b0, b1] = [end(a, -1), end(a, 1), end(b, -1), end(b, 1)];
     let best = null; const lands = Array.from({ length: 9 }, (_, j) => this.clear(b0 + (b1 - b0) * j / 8, b));
-    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) if (lands[j]) {
-      const xa = a0 + (a1 - a0) * i / 8, xb = b0 + (b1 - b0) * j / 8, d = Math.hypot(xb - xa, b.y - a.y); if (d > far - 2 || abs(xb - xa) < this.size * .5) continue;
-      const c = abs(xa - this.x) * .6 + abs(d - far * .4) * .5 + (wx === undefined ? rnd(0, far * .5) : abs(xb - wx)); if (!best || c < best.c) best = { xa, xb, c };
+    const at = clamp(this.x, a0, a1), steep = abs(b.y - a.y) > this.size * 1.5; // straight up only to what is well over it
+    for (let i = 0; i <= 9; i++) for (let j = 0; j <= 8; j++) if (lands[j]) {
+      const xa = i > 8 ? at : a0 + (a1 - a0) * i / 8, xb = b0 + (b1 - b0) * j / 8, d = Math.hypot(xb - xa, b.y - a.y); if (d > far - 2 || !steep && abs(xb - xa) < this.size * .5) continue;
+      const c = abs(xa - this.x) * .6 + abs(d - this.prefs.movement.max_jump_distance_px * .4) * .5 + (wx === undefined ? rnd(0, far * .5) : abs(xb - wx)); if (!best || c < best.c) best = { xa, xb, c };
     }
     return best;
   }
@@ -194,7 +196,7 @@ class Pet {
   asleep() { return this.anim === "sleep"; }
   // do: one doing now, then its own life again; false when it cannot
   do(name) {
-    if (!this.here || this.leaving || this.entering || this.held || this.air || this.asleep() && !["alarm", "follow", "settle"].includes(name)) return false; const me = this; this.resting = false;
+    if (!this.here || this.leaving || this.entering || this.held || this.air || this.asleep() && !["alarm", "follow", "spring", "settle"].includes(name)) return false; const me = this; this.resting = false;
     this.think((function* () { yield* me[name](); yield* me.live(); })()); this.wake(); return true;
   }
   play(name, rate = 1) { if (this.anim !== name) { this.anim = name; this.at = 0; } this.rate = rate; }
@@ -220,7 +222,7 @@ class Pet {
   // cover: something to read or press is behind it now: the mouse gets that, and if it does not walk on it goes aside
   cover(dt) {
     const c = !this.clear(this.x); this.over(c); this.behind = c && !this.walking ? (this.behind || 0) + dt : 0;
-    if (this.behind > .5 && !this.busy && !this.resting && !this.coming() && !this.aside) this.do("settle");
+    if (this.behind > (this.following ? 2.5 : .5) && !this.busy && !this.resting && !this.coming() && !this.aside) this.do("settle");
   }
   step(dt) {
     this.at += dt * this.rate; if (this.air) this.fly(dt); if (this.held) this.swing(dt);
@@ -268,20 +270,48 @@ class Pet {
   far() { const m = this.mouse; return Math.hypot(m.x - this.x, m.y - this.y + this.size / 2); }
   watch() {
     const m = this.mouse, s = this.size; if (this.following || this.busy || this.air || this.held || this.coming() || this.resting || this.noFollow > 0 || performance.now() - m.at > 250 || m.speed > 1) return;
-    if (this.far() < (this.asleep() ? s * .6 : max(120, s * 2.5))) this.do("follow");
+    if (this.far() < (this.asleep() ? s * .6 : m.y < this.y - s ? max(160, s * 3.5) : max(120, s * 2.5))) this.do("follow");
+  }
+  // above: the ground the mouse is at, higher up than its own, and the leap there; null when there is none it can reach
+  // and stand on. After the mouse it leaps as far as it follows it
+  above() {
+    const m = this.mouse, s = this.size; let best = null; if (!this.prefs.movement.jump_enabled) return null;
+    for (const q of this.runs) {
+      const off = m.y > q.y ? m.y - q.y : max(0, q.y - s * .6 - m.y); if (q === this.run || q.y > this.y - s * .5 || off > s * .9 || m.x < q.x0 - s * .5 || m.x > q.x1 + s * .5) continue;
+      const l = this.leap(this.run, q, m.y < q.y && m.y > q.y - s * 1.2 ? m.x - Math.sign(m.x - this.x || this.dir) * s * .85 : m.x, max(this.prefs.movement.max_jump_distance_px, s * REACH)), c = l && off + abs(l.xb - m.x); if (l && c < s * 3 && (!best || c < best.c)) best = { xa: l.xa, xb: l.xb, c, q };
+    }
+    return best;
+  }
+  *upTo(l, speed, until) { yield* this.walk(l.xa, { speed, until }); if (abs(this.x - l.xa) < 2 && this.runs.includes(l.q)) yield* this.jump(l.xb, l.q); }
+  // below: to a place from where it can leap up at the mouse
+  *below(speed, until) {
+    const m = this.mouse, s = this.size, at = () => this.spot(m.x, this.run, s * 1.5) ?? this.hold(m.x), near = () => abs(m.x - this.x) < s * 1.5;
+    if (!near()) yield* this.walk(at, { speed, until: () => until?.() || abs(m.x - this.x) < s });
+  }
+  // called: clicked somewhere over it: there it leaps, on the ground that is there or up at the mouse
+  called(x, y) {
+    const s = this.size, up = this.y - y, p = this.prefs.movement; if (!p.jump_enabled || !p.follow_mouse_enabled || this.busy || this.resting || up < s * .8 || up > s * REACH || abs(x - this.x) > s * 4) return false;
+    this.moved(x, y); if (up > s * 4.5) { this.scan(); if (this.air || this.held || !this.above()) return false; } // so far up only to stand there
+    return this.do("spring");
+  }
+  *spring() {
+    const v = this.prefs.movement.walk_speed_px_per_sec * 3.5; this.scan(); this.following = true; const l = this.above();
+    if (l) yield* this.upTo(l, v); else { yield* this.below(v); yield* this.pounce(); }
+    this.following = false; this.noFollow = 0; this.play("idle"); yield this.secs(rnd(.6, 1.2));
   }
   // follow: after the mouse until it hurries away or lies still. It stops beside it, not under it: what the mouse
-  // is over is the mouse's
+  // is over is the mouse's. Held over it, it jumps on what is there, or else up at the mouse as at a toy on a string
   *follow() {
     this.following = true; const m = this.mouse, s = this.size, v = this.prefs.movement.walk_speed_px_per_sec;
-    const lost = () => { const age = performance.now() - m.at; return this.far() > max(320, s * 6.5) || age < 150 && m.speed > 1.7 && this.far() > s * 1.5 || age > 7000; };
+    const lost = () => { const age = performance.now() - m.at; return this.far() > max(320, s * (m.y < this.y - s ? REACH : 6.5)) || age < 150 && m.speed > 1.7 && this.far() > s * 1.5 || age > 7000; };
     const beside = (run) => { const d = m.x - this.x; return this.spot(abs(m.y - run.y + s / 2) > s ? m.x : abs(d) < s * .85 ? this.x : m.x - Math.sign(d) * s * .85, run, s * 3); };
     let tries = 0; const over = () => m.y < this.y - s * 1.05, near = (d) => abs(m.x - this.x) < s * d;
     while (!lost()) {
-      if (this.prefs.movement.jump_enabled && over() && !this.runs.some((q) => q !== this.run && abs(m.y - q.y + s / 2) < s * .7 && m.x > q.x0 && m.x < q.x1 && this.leap(this.run, q, m.x))) { // held over it: up at it, as at a toy on a string
-        if (!near(1.5)) { yield* this.walk(() => m.x, { speed: v * 2.4, until: () => lost() || !over() || near(1) }); if (abs(this.hold(m.x) - this.x) > 2 && !near(1.5)) continue; }
-        if (lost()) break; if (!near(.4)) yield* this.turn(m.x - this.x); this.play("curious_watch"); yield this.secs(tries ? rnd(.5, 1.6) : rnd(.25, .45)); if (!over() || lost()) continue;
-        yield* this.pounce(); if (++tries > rnd(3, 6)) { this.following = false; this.noFollow = rnd(9, 14); if (this.prefs.behaviors.stretch_enabled) { yield* this.sit(rnd(.6, 1.2)); yield* this.lick(); } return; } continue;
+      if (this.prefs.movement.jump_enabled && over()) {
+        this.scan(); const l = this.above(); if (l) { yield* this.upTo(l, v * 2.4, lost); continue; }
+        yield* this.below(v * 2.4, () => lost() || !over()); if (lost()) break; if (!over()) continue;
+        if (!near(.4)) yield* this.turn(m.x - this.x); this.play("curious_watch"); yield this.secs(tries ? rnd(.5, 1.6) : rnd(.15, .3)); if (!over() || lost() || this.above()) continue;
+        yield* this.pounce(); if (++tries > rnd(4, 7)) { this.following = false; this.noFollow = rnd(5, 8); if (this.prefs.behaviors.stretch_enabled) { yield* this.sit(rnd(.6, 1.2)); yield* this.lick(); } return; } continue;
       }
       let to = null; if (this.prefs.movement.jump_enabled) { const off = (run) => { const x = beside(run); return x === null ? 1e6 : Math.hypot(x - m.x, run.y - s / 2 - m.y); }; let best = off(this.run) - s * .8; for (const q of this.runs) { const o = off(q); if (o < best && this.leap(this.run, q, m.x)) { best = o; to = q; } } }
       if (to) { const l = this.leap(this.run, to, m.x); yield* this.walk(l.xa, { speed: v * 2.2, until: lost }); if (lost()) break; if (abs(this.x - l.xa) < 2) yield* this.jump(l.xb, to); continue; }

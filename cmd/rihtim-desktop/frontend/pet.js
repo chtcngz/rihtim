@@ -15,8 +15,8 @@ const petSizes = () => [[32, __("Small")], [48, __("Normal")], [72, __("Large")]
 // Rest and jumps of each temper, as the settings have them
 const PET_CALM = { subtle: [5, 16, 14, 35], normal: [3, 8, 8, 20], playful: [1, 3, 3, 9] };
 
-// The tops of these are its ground: boxes, rows and buttons that are really seen; a tab only when it is the open one, the others have no edge.
-const PET_GROUND = "[data-pet-surface], #services .svc, .sidebar-footer .nav-item.selected, .search-wrap, #health:not(.hidden) > *, #main .btn, #main .tab.active, #main .body, #main select, #main .seg, #main input[type=search], #main .note, #main .pf-card, #main .card, #main .tile, #main table, #main tbody tr, #main .code-editor, #jobbar:not(.hidden), .toast";
+// The tops of these are its ground: boxes, rows and buttons that are really seen; of the tabs the whole row, as far as there are tabs.
+const PET_GROUND = "[data-pet-surface], #services .svc, .sidebar-footer .nav-item.selected, .search-wrap, #health:not(.hidden) > *, #main .btn, #main .tabs, #main .body, #main select, #main .seg, #main input[type=search], #main .note, #main .pf-card, #main .card, #main .tile, #main table, #main tbody tr, #main .code-editor, #jobbar:not(.hidden), .toast";
 
 const petCovered = () => !!document.querySelector(".modal-back, .busy-lock, dialog[open]");
 // petEdge: the top of e, null where it is not seen: scrolled away, covered or gone; undefined while a dialog is
@@ -26,7 +26,12 @@ function petEdge(e) {
   const r = e.getBoundingClientRect();
   if (r.width < 24 || r.height < 6 || r.top < 40 || r.top > innerHeight) return null;
   const at = document.elementsFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), r.top + 3).find((x) => !x.closest(".pet, .pet-dot"));
-  return at && (e === at || e.contains(at)) ? { x0: r.left, x1: r.right, y: r.top, el: e } : null;
+  return at && (e === at || e.contains(at)) ? { ...petSpan(e, r), y: r.top, el: e } : null;
+}
+// petSpan: from where to where there is something to stand on
+function petSpan(e, r) {
+  const tabs = e.classList.contains("tabs") ? [...e.children].map((c) => c.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0) : [];
+  return tabs.length ? { x0: Math.max(r.left, tabs[0].left), x1: Math.min(r.right, tabs.at(-1).right) } : { x0: r.left, x1: r.right };
 }
 // petFree: is there nothing to read or press in this box? Looked at every 12 px, which no line of text is lower than.
 function petFree(x0, y0, x1, y1) {
@@ -141,6 +146,8 @@ function petWheel() { const box = PET.pet.box; box.style.pointerEvents = "none";
 // --- here and away -----------------------------------------------------------------------------------------
 
 const petUsed = () => { PET.lastUse = performance.now(); };
+// A click over it calls it up there; what was clicked gets its click as ever
+const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet, .pet-dot")) PET.pet.called(ev.clientX, ev.clientY); };
 const petLook = () => { if (PET.pet.here) { PET.pet.lookIn = 0; PET.pet.wake(); } }; // scrolled or another size: where is its ground now?
 const petScroll = () => { petUsed(); petLook(); };
 const petBlur = () => setTimeout(() => { if (PET.pet && !document.hasFocus()) { if (PET.press) petUp(); PET.pet.rest(); } }, 0); // datacc's frame has the focus: still this window
@@ -192,7 +199,7 @@ function petApply() {
   c.box.addEventListener("pointerdown", petDown);
   c.box.addEventListener("wheel", petWheel, { passive: true });
   PET.lastUse = performance.now();
-  PET.off = [["pointerdown", petUsed], ["pointermove", petMove], ["pointerup", petUp], ["keydown", petUsed], ["scroll", petScroll], ["wheel", petUsed], ["resize", petLook], ["blur", petBlur], ["focus", petFocus]];
+  PET.off = [["pointerdown", petCall], ["pointermove", petMove], ["pointerup", petUp], ["keydown", petUsed], ["scroll", petScroll], ["wheel", petUsed], ["resize", petLook], ["blur", petBlur], ["focus", petFocus]];
   for (const [name, fn] of PET.off) window.addEventListener(name, fn, { capture: true, passive: true });
   if (PET.prefs.interaction.reappear_on_idle_enabled) petWait(); else c.come();
 }
