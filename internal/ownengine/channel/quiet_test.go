@@ -3,6 +3,8 @@ package channel
 import (
 	"io"
 	"net"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -20,9 +22,27 @@ func (s *stall) Write(b []byte) (int, error) {
 	return s.Conn.Write(b)
 }
 
+// alone runs the test in a process of its own, and tells whether this is that one: yamux keeps its timers
+// for the next session, and those of another test do not go by this one's virtual time.
+func alone(t *testing.T) bool {
+	const mark = "RIHTIM_TEST_ALONE"
+	if os.Getenv(mark) != "" {
+		return true
+	}
+	c := exec.Command(os.Args[0], "-test.run", "^"+t.Name()+"$", "-test.timeout", "30s")
+	c.Env = append(os.Environ(), mark+"=1")
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	return false
+}
+
 // A computer that wakes up, or whose WSL does not answer for a while: whoever asked is answered late,
 // and nothing is cut. Cutting it ends the distribution, and every container with it.
 func TestNothingIsCutWhileTheOtherSideStandsStill(t *testing.T) {
+	if !alone(t) {
+		return
+	}
 	synctest.Test(t, func(t *testing.T) {
 		x, y := net.Pipe()
 		here := &stall{x, make(chan struct{})}
@@ -56,6 +76,9 @@ func TestNothingIsCutWhileTheOtherSideStandsStill(t *testing.T) {
 // docker run -i and docker exec -i for longer than minutes: their input ends at once, and what they
 // print comes hours later.
 func TestAnswerLongAfterTheInputEnded(t *testing.T) {
+	if !alone(t) {
+		return
+	}
 	synctest.Test(t, func(t *testing.T) {
 		a, b := pair(t)
 		go b.Serve(func(_ Kind, _ int, c net.Conn) {
