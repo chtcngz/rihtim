@@ -22,7 +22,7 @@ func ownComputer(t *testing.T) *bool {
 	no := func() bool { return false }
 	docker := false
 	ownSystem.windows, ownSystem.installed, ownSystem.begun = true, no, no
-	ownSystem.desktop = func() bool { return docker }
+	ownSystem.desktop, ownSystem.rancher = func() bool { return docker }, no
 	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: "stopped"} }
 	ownSystem.versions = func() ownengine.Versions { return ownengine.Versions{Now: "29.10.2"} }
 	ownSystem.launch = func(context.Context, string) error { return nil }
@@ -48,6 +48,14 @@ func TestOwnEngineIsNotOfferedBesideDockerDesktop(t *testing.T) {
 		t.Error("it is set up beside Docker Desktop")
 	}
 	*desktop = false
+	ownSystem.answers = func(context.Context, *docker.Client) bool { return false }
+	for _, rancher := range []bool{false, true} {
+		ownSystem.rancher = func() bool { return rancher }
+		if o := a.OwnEngine(); o.Offer == rancher {
+			t.Errorf("Rancher Desktop installed %v, stopped: offered %v", rancher, o.Offer)
+		}
+	}
+	ownSystem.rancher = func() bool { return false }
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 	if o := a.OwnEngine(); o.Offer {
 		t.Error("offered though DOCKER_HOST names an engine")

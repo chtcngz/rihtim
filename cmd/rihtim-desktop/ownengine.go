@@ -65,6 +65,7 @@ type ownSetup struct {
 var ownSystem = struct {
 	windows, mac              bool
 	installed, begun, desktop func() bool
+	rancher                   func() bool
 	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
 	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
@@ -78,7 +79,7 @@ var ownSystem = struct {
 	nap                       func(context.Context, int) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
-	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
+	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, desktop.RancherInstalled, answers, ownengine.Now, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
 }
@@ -122,7 +123,7 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	o.Offer = !ownSystem.desktop() && away()
+	o.Offer = !ownSystem.desktop() && !ownSystem.rancher() && away()
 	return o
 }
 

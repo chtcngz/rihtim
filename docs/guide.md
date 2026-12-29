@@ -236,7 +236,9 @@ Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where
 
 ### Windows without Docker
 
-Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.
+Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop, Rancher Desktop or an engine in WSL is found, nothing is offered and nothing changes.
+
+**Rancher Desktop** on Windows works too, with **dockerd (moby)** as its container engine. **Docker → Settings** stops, starts and restarts it as a whole; its `daemon.json` is changed in Rancher Desktop itself. Containers reach a service in your IDE through Rancher Desktop's own `host.docker.internal`.
 
 - A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed, and is closed while nobody uses it (below). `docker`, Compose and Buildx work in every terminal opened afterwards.
 - When the engine does not run, the Docker screen says why in one sentence (disk full, port taken, WSL closed, a mistake in `daemon.json`…), with the engine's own words and the last events below.

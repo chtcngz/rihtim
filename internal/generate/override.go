@@ -3,7 +3,9 @@ package generate
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -70,8 +72,8 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		if len(s.Profiles) > 0 {
 			o["profiles"] = tagged{"!reset", []string{}}
 		}
-		if !hasExtraHost(s.Compose["extra_hosts"], hostName) {
-			o["extra_hosts"] = []string{hostGateway}
+		if hosts := overrideHosts(s.Compose["extra_hosts"]); hosts != nil {
+			o["extra_hosts"] = hosts
 		}
 		if ports := hostAccessPorts(c, s.Name); len(ports) > 0 {
 			// Compose adds them to the project's own.
@@ -150,7 +152,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 			"image":       c.Gateway.Image,
 			"restart":     "unless-stopped",
 			"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
-			"extra_hosts": []string{hostGateway},
+			"extra_hosts": withHostGateway(nil),
 			"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
 			"labels":      map[string]string{"dev.config": gatewayHash},
 		}
@@ -205,7 +207,7 @@ func Override(c *config.Config, st state.State, gatewayHash, switchHash string) 
 		"image":       c.Switch.Image,
 		"restart":     "unless-stopped",
 		"entrypoint":  []string{"sh", "/switch/switch.sh"},
-		"extra_hosts": []string{hostGateway},
+		"extra_hosts": withHostGateway(nil),
 		"volumes":     escapeDollars(switchVolumes),
 		"environment": escapeDollars(switchEnv),
 		"labels":      escapeDollars(labels),
@@ -286,10 +288,49 @@ func traefikOverride(c *config.Config, plan TraefikPlan, staticHash string) map[
 		"environment": override(mapOf(c.Gateway.Compose["environment"])),
 		"profiles":    tagged{"!reset", []string{}},
 	}
-	if !hasExtraHost(c.Gateway.Compose["extra_hosts"], hostName) {
-		o["extra_hosts"] = []string{hostGateway}
+	if hosts := overrideHosts(c.Gateway.Compose["extra_hosts"]); hosts != nil {
+		o["extra_hosts"] = hosts
 	}
 	return o
+}
+
+// overrideHosts is what goes over the extra_hosts the project gives a service, so that
+// host.docker.internal leads to the developer's machine; nil: they stay as they are.
+func overrideHosts(project any) any {
+	if !NamesHost() {
+		if hasExtraHost(project, hostName) {
+			return nil
+		}
+		return []string{hostGateway} // compose adds it to the project's own
+	}
+	rest, found := []any{}, false
+	keep := func(item any) {
+		if isHostGateway(item) {
+			found = true
+		} else {
+			rest = append(rest, item)
+		}
+	}
+	switch t := project.(type) {
+	case []any:
+		for _, item := range t {
+			keep(item)
+		}
+	case map[string]any:
+		for _, host := range slices.Sorted(maps.Keys(t)) {
+			ips, ok := t[host].([]any)
+			if !ok {
+				ips = []any{t[host]}
+			}
+			for _, ip := range ips {
+				keep(fmt.Sprintf("%s=%v", host, ip))
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	return override(rest)
 }
 
 func hasExtraHost(v any, host string) bool {

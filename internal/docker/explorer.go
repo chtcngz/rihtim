@@ -257,8 +257,8 @@ func (c *Client) RunHelper(ctx context.Context, spec HelperSpec) (string, error)
 	if spec.Memory > 0 {
 		host["Memory"] = spec.Memory
 	}
-	if len(spec.ExtraHosts) > 0 {
-		host["ExtraHosts"] = spec.ExtraHosts
+	if hosts := c.extraHosts(ctx, spec.ExtraHosts); len(hosts) > 0 {
+		host["ExtraHosts"] = hosts
 	}
 	if spec.NanoCPUs > 0 {
 		host["NanoCpus"] = spec.NanoCPUs

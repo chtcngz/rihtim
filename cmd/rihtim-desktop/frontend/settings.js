@@ -27,7 +27,7 @@ const DS_WSL = [
 
 const dsRunning = () => (dk.containers || []).filter((c) => c.state === "running").length;
 const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.type && CTX.active.type !== "local";
-const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "own" ? __("Rıhtım's Docker engine") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
+const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "rancher" ? "Rancher Desktop" : d.kind === "own" ? __("Rıhtım's Docker engine") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
 
 // Rıhtım stops and starts Docker Desktop and the engines of this computer, not one something else runs.
 const dsControls = (d) => !!d && d.kind !== "none" && d.kind !== "other" && !d.distroError;

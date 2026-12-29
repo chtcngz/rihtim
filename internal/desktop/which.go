@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/ownengine"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -44,8 +45,18 @@ func (c Connected) answers() bool { return c.ID != "" || c.OS != "" }
 
 // kindOf tells what runs the engine c. app: Docker Desktop is installed. dockerd: an engine of this
 // (Linux) system is. own: Rıhtım's own engine is set up here (internal/ownengine).
-func kindOf(goos string, app, dockerd, own bool, c Connected) string {
+// rancher: Rancher Desktop is installed on this Windows. last: it was the one that answered last at
+// Docker's usual address, which Docker Desktop and Rıhtım's own engine have too.
+func kindOf(goos string, app, dockerd, own, rancher, last bool, c Connected) string {
+	usual := c.Local && (!c.FromEnv || desktopHost(c.Host)) && !c.ownPipe()
 	switch {
+	case goos == "windows" && docker.IsRancher(c.OS):
+		if rancher && c.Local {
+			return "rancher"
+		}
+		return "other"
+	case rancher && !c.answers() && usual && (last || !app && !own):
+		return "rancher"
 	case own && c.own(app):
 		return "own"
 	case c.OS == osDesktop && app:
@@ -79,11 +90,15 @@ func kindOf(goos string, app, dockerd, own bool, c Connected) string {
 // own tells whether c is Rıhtım's own engine, on a computer that has it. Docker's usual address is its
 // own only without Docker Desktop, and as long as no other engine answers there.
 func (c Connected) own(app bool) bool {
-	h := strings.ToLower(filepath.ToSlash(c.Host))
-	if strings.HasSuffix(h, "/pipe/rihtim_engine") {
+	if c.ownPipe() {
 		return true
 	}
+	h := strings.ToLower(filepath.ToSlash(c.Host))
 	return !app && strings.HasSuffix(h, "/pipe/docker_engine") && (!c.answers() || strings.HasPrefix(c.OS, "Alpine Linux"))
+}
+
+func (c Connected) ownPipe() bool {
+	return strings.HasSuffix(strings.ToLower(filepath.ToSlash(c.Host)), "/pipe/rihtim_engine")
 }
 
 // ownEngine is Rıhtım's own. Its helper stops and starts it; what is in its distribution is read as in
@@ -152,7 +167,7 @@ func desktopHost(host string) bool {
 		strings.Contains(h, "/.docker/desktop/") || strings.HasSuffix(h, "/.docker/run/docker.sock")
 }
 
-// otherEngine is one that something else runs (Podman, Rancher Desktop, another computer).
+// otherEngine is one that something else runs (Podman, another computer).
 type otherEngine struct {
 	cli
 	host string
