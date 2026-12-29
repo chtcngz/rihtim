@@ -262,6 +262,22 @@ type wire struct {
 	once   sync.Once
 	done   chan struct{}
 	cut    atomic.Bool
+
+	mu   sync.Mutex
+	said []string
+}
+
+func (w *wire) say(format string, args ...any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.said = append(w.said, time.Now().Format("15:04:05.000 ")+fmt.Sprintf(format, args...))
+}
+
+// lately is the end of what it said of the tunnel.
+func (w *wire) lately(n int) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.Join(w.said[max(0, len(w.said)-n):], "\n")
 }
 
 // newWire is one with a network stack behind it that has every address.
@@ -281,7 +297,7 @@ func newWire(t *testing.T) (*wire, *stack.Stack) {
 
 func (w *wire) tunnel(t *testing.T, how string) {
 	t.Helper()
-	d := device.NewDevice(w, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "far end: "))
+	d := device.NewDevice(w, conn.NewDefaultBind(), &device.Logger{Verbosef: w.say, Errorf: w.say})
 	t.Cleanup(d.Close)
 	if err := d.IpcSet(how); err != nil {
 		t.Fatal(err)

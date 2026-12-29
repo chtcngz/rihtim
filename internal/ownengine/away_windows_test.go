@@ -327,6 +327,21 @@ func TestHardVpn(t *testing.T) {
 		out, err := exec.Command("curl.exe", "-sS", "-m", "10", "--ssl-no-revoke", "-o", "-", url).CombinedOutput()
 		return fmt.Sprintf("%.200s %v", out, err)
 	}
+	// tunnel waits until Windows itself reaches the company: without that there is nothing to be told of
+	// the engine.
+	tunnel := func() bool {
+		at := time.Now()
+		for time.Since(at) < 30*time.Second {
+			if strings.Contains(win("http://"+farHost+"/"), "from-the-company") {
+				h.note("Windows itself reaches the company after %s", time.Since(at).Round(100*time.Millisecond))
+				return true
+			}
+		}
+		out, _ := exec.Command(filepath.Join(filepath.Dir(guard), "wg.exe"), "show").CombinedOutput()
+		t.Logf("Windows itself does not reach the company:\n%s\n%s\n%s", out, f.inside.lately(40),
+			power(t, "Get-NetRoute -AddressFamily IPv4 | Format-Table DestinationPrefix,NextHop,InterfaceAlias,RouteMetric | Out-String -Width 200; Get-NetUDPEndpoint | Where-Object LocalPort -eq "+fmt.Sprint(f.port)+" | Out-String"))
+		return false
+	}
 	try := func(what, want string, args ...string) {
 		t.Helper()
 		at := time.Now()
@@ -429,9 +444,17 @@ func TestHardVpn(t *testing.T) {
 	f.mu.Lock()
 	f.everything = true
 	f.mu.Unlock()
-	watch := time.AfterFunc(4*time.Minute, down)
+	watch := time.AfterFunc(5*time.Minute, down)
 	defer watch.Stop()
 	up(farDNS, "0.0.0.0/0")
+	for again := 0; !tunnel(); again++ {
+		if again == 2 {
+			t.Fatal("the test's own tunnel does not come up")
+		}
+		down()
+		time.Sleep(3 * time.Second)
+		up(farDNS, "0.0.0.0/0")
+	}
 	until("the VPN that takes everything is seen", func(s NetworkState) bool { return s.Why == forVPN && s.ByWindows })
 	all("from-the-company")
 	try("a site with the company's certificate", "", "pull", "-q", "registry.anywhere.example/team/app:2")
