@@ -281,8 +281,9 @@ class Pet {
   // still get the mouse, and it does not stay there
   there(side) {
     const m = this.mouse, s = this.size; let best = null; if (!this.prefs.movement.jump_enabled) return null;
-    for (const q of [...this.runs, ...this.perches]) {
-      const off = m.y > q.y ? m.y - q.y : max(0, q.y - s * .6 - m.y); if (q === this.run || (q.y - this.y) * side < s * .5 || off > s * .9 || m.x < q.x0 - s * .5 || m.x > q.x1 + s * .5) continue;
+    const at = (q) => m.y > q.y ? m.y - q.y : max(0, q.y - s * .6 - m.y), can = [...this.runs, ...this.perches].filter((q) => q !== this.run && (q.y - this.y) * side >= s * .5 && at(q) <= s * .9 && m.x >= q.x0 - s * .5 && m.x <= q.x1 + s * .5);
+    for (const q of can.sort((a, b) => at(a) - at(b))) {
+      const off = at(q); if (best && off >= best.c) break; // the nearest first: looking for a place to land costs the most
       const l = this.leap(this.run, q, m.y < q.y && m.y > q.y - s * 1.2 && !q.narrow ? m.x - Math.sign(m.x - this.x || this.dir) * s * .85 : m.x, max(this.prefs.movement.max_jump_distance_px, s * REACH), true); if (!l) continue;
       const c = off + abs(l.xb - m.x); if (c < s * 3 && (!best || c < best.c)) best = { xa: l.xa, xb: l.xb, c, q };
     }
