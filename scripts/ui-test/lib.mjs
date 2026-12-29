@@ -65,7 +65,7 @@ export function driver(o = {}) {
   };
   S.attach = async () => {
     S.pid ??= Number(fs.readFileSync(at("out/app.pid"), "utf8"));
-    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port), 30);
+    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port, { timeout: 15000 }), process.platform === "darwin" ? 150 : 30);
     S.p = await S.until("the page", () => S.browser.contexts()[0]?.pages().find((x) => (linux ? /^http:/ : /wails/).test(x.url())));
     S.p.setDefaultTimeout(6000); S.f = null;
     S.p.on("pageerror", (e) => S.errs.push("page error: " + e.message));

@@ -85,6 +85,10 @@ jobs:
         if: matrix.job == 'window'
         run: |
           node scripts/ui-test/macos-window.mjs ~/t/ui out
+      # Loading datacc's image takes longer here than the tests wait; the job window loads it through the app.
+      - name: datacc's image
+        if: matrix.job != 'window' && matrix.job != 'released'
+        run: time docker load -i internal/explorer/dataccimage/datacc.tar; docker images | grep datacc
       - name: The tests
         if: matrix.job != 'window' && matrix.job != 'released'
         env: {CGO_LDFLAGS: "-framework UniformTypeIdentifiers"}
