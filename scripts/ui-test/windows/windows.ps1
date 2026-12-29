@@ -78,5 +78,5 @@ switch ($do) {
   "restore" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF120, $zero) }
   "maximise" { [void][W]::PostMessageW($w, 0x112, [IntPtr]0xF030, $zero) }
 }
-foreach ($i in 1..5) { Start-Sleep -m 1200; $w = [W]::Find("wailsWindow", $false); if ($do -ne "minimise" -or $w -eq $zero -or [W]::IsIconic($w)) { break }; [void][W]::ShowWindowAsync($w, 6) }
+foreach ($i in 1..5) { Start-Sleep -m 1200; $w = [W]::Find("wailsWindow", $false); if ($w -eq $zero -or $do -notin "minimise", "restore" -or [W]::IsIconic($w) -eq ($do -eq "minimise")) { break }; if ($do -eq "minimise") { [void][W]::ShowWindowAsync($w, 6) } }
 if ($w -eq $zero) { "gone" } else { "visible=$([W]::IsWindowVisible($w)) minimised=$([W]::IsIconic($w))" }
