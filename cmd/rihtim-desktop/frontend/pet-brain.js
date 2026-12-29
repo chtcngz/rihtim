@@ -98,7 +98,7 @@ class Pet {
     const far = this.prefs.movement.max_jump_distance_px; if (a === b || abs(a.y - b.y) > far || b.x0 - a.x1 > far || a.x0 - b.x1 > far) return null; const end = (r, s) => this.hold(s * 1e6, r), [a0, a1, b0, b1] = [end(a, -1), end(a, 1), end(b, -1), end(b, 1)];
     let best = null; const lands = Array.from({ length: 9 }, (_, j) => this.clear(b0 + (b1 - b0) * j / 8, b));
     for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) if (lands[j]) {
-      const xa = a0 + (a1 - a0) * i / 8, xb = b0 + (b1 - b0) * j / 8, d = Math.hypot(xb - xa, b.y - a.y); if (d > far || abs(xb - xa) < this.size * .5) continue;
+      const xa = a0 + (a1 - a0) * i / 8, xb = b0 + (b1 - b0) * j / 8, d = Math.hypot(xb - xa, b.y - a.y); if (d > far - 2 || abs(xb - xa) < this.size * .5) continue;
       const c = abs(xa - this.x) * .6 + abs(d - far * .4) * .5 + (wx === undefined ? rnd(0, far * .5) : abs(xb - wx)); if (!best || c < best.c) best = { xa, xb, c };
     }
     return best;
