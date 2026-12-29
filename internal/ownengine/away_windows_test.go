@@ -447,13 +447,8 @@ func TestHardVpn(t *testing.T) {
 	watch := time.AfterFunc(5*time.Minute, down)
 	defer watch.Stop()
 	up(farDNS, "0.0.0.0/0")
-	for again := 0; !tunnel(); again++ {
-		if again == 2 {
-			t.Fatal("the test's own tunnel does not come up")
-		}
-		down()
-		time.Sleep(3 * time.Second)
-		up(farDNS, "0.0.0.0/0")
+	if !tunnel() {
+		t.Fatal("the test's own tunnel does not come up")
 	}
 	until("the VPN that takes everything is seen", func(s NetworkState) bool { return s.Why == forVPN && s.ByWindows })
 	all("from-the-company")

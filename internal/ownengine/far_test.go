@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -295,9 +296,29 @@ func newWire(t *testing.T) (*wire, *stack.Stack) {
 	return w, s
 }
 
+// staying goes on receiving after Windows told that somebody it had sent to is gone, which WireGuard
+// takes for the end of its socket: a computer that turns its VPN off is no news to a company.
+type staying struct{ conn.Bind }
+
+func (l staying) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	list, at, err := l.Bind.Open(port)
+	for i, receive := range list {
+		list[i] = func(bufs [][]byte, sizes []int, from []conn.Endpoint) (int, error) {
+			for {
+				n, err := receive(bufs, sizes, from)
+				if err == nil || errors.Is(err, net.ErrClosed) {
+					return n, err
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	return list, at, err
+}
+
 func (w *wire) tunnel(t *testing.T, how string) {
 	t.Helper()
-	d := device.NewDevice(w, conn.NewDefaultBind(), &device.Logger{Verbosef: w.say, Errorf: w.say})
+	d := device.NewDevice(w, staying{conn.NewDefaultBind()}, &device.Logger{Verbosef: w.say, Errorf: w.say})
 	t.Cleanup(d.Close)
 	if err := d.IpcSet(how); err != nil {
 		t.Fatal(err)
