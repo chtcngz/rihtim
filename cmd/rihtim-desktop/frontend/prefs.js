@@ -148,6 +148,7 @@ function pfAppearance() {
         </div>
       </div>
     </div>
+    ${typeof petCardHTML === "function" ? petCardHTML() : ""}
   </div></div>`;
 }
 

@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
+
+	"github.com/chtcngz/rihtim/internal/pet"
 )
 
 // palettes are the dark themes that can be chosen (frontend/palettes.css), "" being style.css's own, with
@@ -28,7 +30,7 @@ func darkWindow(palette string) *options.RGBA {
 }
 
 // savedPrefs are the choices the page is drawn with from its first line: the theme, the text size, the
-// language and the changed keys.
+// language, the changed keys and the mascot's (pet.js).
 type savedPrefs struct {
 	Theme      string              `json:"theme"`
 	Palette    string              `json:"palette"`
@@ -36,6 +38,7 @@ type savedPrefs struct {
 	EditorZoom int                 `json:"editorZoom"`
 	Language   string              `json:"language"`
 	Keymap     map[string][]string `json:"keymap"`
+	Pet        *pet.Config         `json:"pet,omitempty"`
 }
 
 // savedHandler serves /saved-settings.js, the first script of index.html: the settings file's choices as
@@ -51,7 +54,7 @@ func (a *App) savedHandler(next http.Handler) http.Handler {
 		a.mu.Lock()
 		s := a.settings
 		a.mu.Unlock()
-		data, err := json.Marshal(savedPrefs{s.Theme, s.Palette, s.TextSize, s.EditorZoom, s.Language, s.Keymap})
+		data, err := json.Marshal(savedPrefs{s.Theme, s.Palette, s.TextSize, s.EditorZoom, s.Language, s.Keymap, s.Pet})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

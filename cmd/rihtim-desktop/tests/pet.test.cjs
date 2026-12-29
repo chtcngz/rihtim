@@ -1,0 +1,366 @@
+// Run with node --test cmd/rihtim-desktop/tests/pet.test.cjs
+// The mascot on the window: its feet stay on what they stand on, it follows the mouse, sleeps, is carried, sent
+// away and comes back, and knows a crash from a stop. The clock is the test's own; nothing is drawn.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const read = (f) => readFileSync(path.join(__dirname, "../frontend", f), "utf8");
+// The registry and the settings as internal/pet serves them
+const pet = path.join(__dirname, "../../../internal/pet");
+const json = (f) => JSON.parse(readFileSync(path.join(pet, f), "utf8"));
+const MASCOTS = json("assets/mascots.json").mascots.map((m) => ({ ...m, sprites: json(m.sprites_manifest) }));
+const SETTINGS = json("testdata/pet_config.example.json");
+Object.assign(SETTINGS.movement, { wander_enabled: true, follow_mouse_enabled: true }); // later than the example
+const settings = (...changes) => { const s = structuredClone(SETTINGS); for (const [p, v] of changes) { const at = p.split("."), k = at.pop(); at.reduce((o, n) => o[n], s)[k] = v; } return s; };
+const PLAYFUL = [["movement.min_idle_sec", 1], ["movement.max_idle_sec", 2], ["movement.jump_interval_min_sec", 1], ["movement.jump_interval_max_sec", 3]];
+
+const W = 1200, H = 800;
+const SCREEN = [["a", 300, 560, 200], ["b", 570, 700, 201], ["c", 300, 1200, 330], ["d", 0, 260, 480], ["small", 720, 750, 260], ["e", 500, 900, 560]].map(([el, x0, x1, y]) => ({ el, x0, x1, y }));
+
+function element() { return { style: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; } }; }
+function world({ edges = SCREEN, prefs = settings(), mascot = MASCOTS[0] } = {}) {
+  const w = { t: 1000, edges };
+  const ctx = vm.createContext({ console, Math, innerWidth: W, innerHeight: H, performance: { now: () => w.t }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setTimeout: () => 1, clearTimeout() {}, document: { createElement: element, body: element() } });
+  ctx.self = ctx;
+  vm.runInContext(read("pet-brain.js"), ctx);
+  w.ctx = ctx;
+  const c = w.pet = new ctx.Pet({ edges: () => w.edges && w.edges.map((e) => ({ ...e })), edge: (el) => w.edges ? { ...w.edges.find((e) => e.el === el) || { none: 1 } } : undefined, prefs, mascot });
+  const edge = c.edgeOf;
+  c.edgeOf = (el) => { const e = edge(el); return e && e.none ? null : e; };
+  w.run = (s, each) => { for (let i = 0; i < s * 60 && c.here; i++) { w.t += 1000 / 60; c.tick(1 / 60); if (!c.here) return false; c.paint(); if (each && each()) return true; } return false; };
+  // standing in the middle of one surface, with nothing to do; live: with its own life
+  w.on = (el, live) => { c.come(); c.entering = false; c.scan(); c.run = c.runs.find((r) => r.el === el); c.x = c.hold((c.run.x0 + c.run.x1) / 2); c.y = c.run.y; c.play("idle"); c.think(live ? c.live() : (function* () { yield () => false; })()); return c; };
+  return w;
+}
+// its feet, as the frame shown has them
+function feet(c) { const [a, b] = c.frame().foot_span_x_ratio, [l, r] = c.dir > 0 ? [a, b] : [1 - b, 1 - a]; return [c.x + (l - .5) * c.size, c.x + (r - .5) * c.size]; }
+
+test("petClamp keeps the feet of every frame of every mascot on the surface, whichever way it looks", () => {
+  const { ctx } = world();
+  for (const m of MASCOTS) for (const size of [32, 48, 64, 80]) {
+    const span = ctx.petFeet(m.sprites), width = Math.max(56, size * 1.15), surface = { x0: 100, x1: 100 + width, y: 300 };
+    assert.equal(ctx.petFits([surface, { ...surface, x1: surface.x1 - 1 }], size, 56, W, H).length, 1, "narrower is no ground");
+    for (let x = 0; x < 400; x += 3) {
+      const at = ctx.petClamp(x, surface, size, span, 6);
+      for (const f of m.sprites.frames.filter((f) => f.ground_aligned)) for (const [a, b] of [f.foot_span_x_ratio, [1 - f.foot_span_x_ratio[1], 1 - f.foot_span_x_ratio[0]]]) {
+        assert.ok(at + (a - .5) * size >= surface.x0 + 5.99 && at + (b - .5) * size <= surface.x1 - 5.99, `${m.id} ${f.id} at ${size} px stands over the end`);
+      }
+    }
+  }
+});
+
+test("for ten minutes its feet are on the ground, never beside it, with both mascots", () => {
+  for (const mascot of MASCOTS) for (const prefs of [settings(), settings(...PLAYFUL), settings(...PLAYFUL, ["size_px", 80])]) {
+    const w = world({ mascot, prefs }), c = w.pet, seen = new Set(), on = new Set();
+    c.come();
+    w.run(600, () => {
+      seen.add(c.anim);
+      assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y));
+      if (c.air || c.coming()) return;
+      on.add(c.run.el);
+      assert.equal(c.y, c.run.y, `${c.anim}: not on its ground`);
+      const [a, b] = feet(c);
+      assert.ok(a >= c.run.x0 + 5.9 && b <= c.run.x1 - 5.9, `${mascot.id} ${c.anim}: feet ${a}..${b} on ${c.run.x0}..${c.run.x1}`);
+      assert.notEqual(c.run.el, "small");
+    });
+    for (const a of ["idle", "walk", "stretch"]) assert.ok(seen.has(a), `never ${a}`);
+    if (prefs.movement.max_idle_sec === 2) assert.ok(seen.has("jump_prepare") && seen.has("jump_air") && seen.has("land") && on.size > 1, [...seen].join());
+  }
+});
+
+test("a jump is an arc not farther than the settings allow, and lands on the other surface", () => {
+  const w = world({ prefs: settings(...PLAYFUL) }), c = w.on("c", true);
+  let from = null, jumps = 0, top = 0;
+  w.run(400, () => {
+    if (c.air && !from) { from = [c.air.x0, c.air.y0]; const d = Math.hypot(c.air.x1 - from[0], c.air.to.y - from[1]); jumps++; top = c.y; assert.ok(d <= 280.01, `jumped ${d} px`); }
+    if (c.air) top = Math.min(top, c.y);
+    if (!c.air && from) { assert.ok(top < Math.min(from[1], c.y) - 8, "no arc"); from = null; }
+  });
+  assert.ok(jumps > 5, `${jumps} jumps`);
+});
+
+test("switched off, it neither walks nor jumps by itself", () => {
+  const w = world({ prefs: settings(...PLAYFUL, ["movement.wander_enabled", false], ["movement.jump_enabled", false]) }), c = w.on("c", true), x = c.x;
+  w.run(120);
+  assert.equal(c.x, x);
+  const near = world({ prefs: settings(...PLAYFUL, ["movement.jump_enabled", false]) });
+  near.on("c", true);
+  near.run(200, () => { assert.ok(!near.pet.air); });
+});
+
+test("it follows the mouse that comes near, stops beside it, and gives up when it hurries away", () => {
+  const w = world(), c = w.on("c"), at = (x, y) => c.moved(x, y);
+  let mx = c.x + 330;
+  at(mx, 306); w.run(1);
+  assert.ok(!c.following, "the mouse is far");
+  while (mx > c.x + 100) { mx -= 3; at(mx, 306); w.run(1 / 60); }
+  assert.ok(c.following, "the mouse is near");
+  const from = c.x;
+  for (let i = 0; i < 260; i++) { mx = Math.min(1100, mx + .9); at(mx, 306); w.run(1 / 60); }
+  assert.ok(c.x > from + 100, `it went ${c.x - from} px after the mouse`);
+  w.run(2);
+  assert.ok(Math.abs(c.x - mx) < 80 && Math.abs(c.x - mx) > 48 * .36, `beside the mouse, not under it: ${c.x - mx}`);
+  assert.ok(c.following);
+  for (let i = 0; i < 6; i++) { mx -= 80; at(mx, 200 - i * 20); w.run(1 / 60); }
+  w.run(.3);
+  assert.ok(!c.following, "the mouse hurried away");
+});
+
+test("it jumps to the surface the mouse is over, and does not follow when that is switched off", () => {
+  const w = world(), c = w.on("c");
+  c.x = 520;
+  c.moved(520, 260); w.run(.2);
+  assert.ok(c.following);
+  assert.ok(w.run(14, () => { c.moved(440 + Math.sin(w.t / 300) * 4, 176); return c.run.y === 200 && !c.air; }), "it did not come up");
+  const off = world({ prefs: settings(["movement.follow_mouse_enabled", false]) });
+  off.on("c");
+  off.run(5, () => { off.pet.moved(off.pet.x + 40, 300); assert.ok(!off.pet.following); });
+});
+
+test("tired it yawns, sleeps, and stretches as it wakes", () => {
+  const w = world({ prefs: settings(["behaviors.sleep_duration_min_sec", 25], ["behaviors.sleep_duration_max_sec", 25]) }), c = w.on("c", true), seen = [];
+  c.tired = 181; c.nextStretch = 999;
+  let slept = 0;
+  w.run(120, () => { if (c.asleep()) slept += 1 / 60; if (seen.at(-1) !== c.anim) seen.push(c.anim); return seen.includes("stretch"); });
+  assert.deepEqual(seen, ["idle", "yawn", "sleep", "stretch"]);
+  assert.ok(Math.abs(slept - 25) < .5, `slept ${slept} s`);
+  assert.ok(c.tired < 1);
+});
+
+test("asleep it wakes for a crash and in the hand, not for good news", () => {
+  const w = world(), c = w.on("c");
+  const sleep = () => { c.think(c.sleep()); w.run(3); assert.ok(c.asleep()); };
+  sleep();
+  assert.equal(c.do("cheer"), false);
+  assert.ok(c.do("alarm")); w.run(.1);
+  assert.equal(c.anim, "alert_error");
+  w.run(3.3);
+  assert.equal(c.anim, "idle");
+  sleep();
+  c.grab(c.x, c.y - 30); w.run(.1);
+  assert.equal(c.anim, "dragged");
+});
+
+test("carried it hangs by the scruff and leans at most six degrees; dropped it falls on the first surface under it", () => {
+  const w = world(), c = w.on("e"), x = c.x, y = c.y - 30;
+  let lean = 0;
+  c.grab(x, y);
+  for (let i = 0; i < 60; i++) { c.drag(x - i * 20, y); w.run(1 / 60, () => { lean = Math.max(lean, Math.abs(c.tilt)); }); }
+  for (let i = 0; i <= 60; i++) { c.drag(x + (695 - x) * i / 60, y + (110 - y) * i / 60); w.run(1 / 60, () => { lean = Math.max(lean, Math.abs(c.tilt)); assert.equal(c.anim, "dragged"); }); }
+  assert.ok(lean > .5 && lean <= 6, `leaned ${lean}`);
+  assert.ok(Math.abs(c.x - 695) < 1 && c.y - c.size < 110 && c.y > 110, "the hand is on its scruff");
+  c.drop();
+  assert.equal(c.anim, "fall");
+  const seen = new Set();
+  assert.ok(w.run(3, () => { seen.add(c.anim); return !c.air && c.anim === "idle"; }), "it never landed");
+  assert.ok(seen.has("land"));
+  assert.equal(c.run.el, "b");
+  const [a, b] = feet(c);
+  assert.ok(a >= 576 && b <= 694, `${a}..${b}`);
+});
+
+test("when its ground scrolls it goes along, when that goes away it falls and lands", () => {
+  const w = world(), c = w.on("a");
+  w.edges = SCREEN.map((e) => e.el === "a" ? { ...e, y: 120 } : e);
+  w.run(.2);
+  assert.equal(c.y, 120);
+  assert.ok(!c.air);
+  w.edges = SCREEN.filter((e) => e.el !== "a");
+  const seen = new Set();
+  w.run(1, () => { seen.add(c.anim); });
+  assert.ok(seen.has("fall") && seen.has("land"));
+  assert.equal(c.run.el, "c");
+  w.edges = SCREEN.map((e) => e.el === "c" ? { ...e, el: "c, drawn anew" } : e);
+  w.run(.2);
+  assert.ok(!c.air && c.run.el === "c, drawn anew", "the same place drawn anew is no fall");
+  w.edges = null; // a dialog is open: it stays
+  w.run(2);
+  assert.equal(c.y, 330);
+});
+
+test("sent away it waves, leaves the window from every surface, and comes back from that side", () => {
+  for (const el of ["a", "b", "c", "d", "e", null]) {
+    const w = world(), c = w.on(el);
+    let gone = 0, waved = false;
+    c.onGone = () => gone++;
+    const side = c.x < W / 2 ? -1 : 1;
+    c.leave();
+    w.run(30, () => { waved ||= c.anim === "dismiss_wave"; });
+    assert.equal(gone, 1, `still here from ${el}`);
+    assert.ok(waved && !c.here);
+    c.come();
+    assert.ok(side < 0 ? c.x < 0 : c.x > W, "it comes from the other side");
+    assert.ok(w.run(20, () => !c.entering));
+  }
+});
+
+test("sent away it goes even when its ground does first", () => {
+  const w = world(), c = w.on("e");
+  c.leave(); w.run(.3);
+  w.edges = SCREEN.filter((e) => e.el !== "e");
+  w.run(40);
+  assert.ok(!c.here);
+});
+
+test("another mascot and another size are there at once, on the same place", () => {
+  const w = world(), c = w.on("c"), x = c.x;
+  assert.match(c.pic.style.backgroundImage, /felix\/atlas_64/);
+  c.set(settings(["selected_mascot", "kaptan_capa"]), MASCOTS[1]);
+  assert.match(c.pic.style.backgroundImage, /kaptan_capa\/atlas_64/);
+  assert.deepEqual([c.x, c.y, c.run.el, c.here], [x, 330, "c", true]);
+  for (const size of [32, 80, 48]) { c.set(settings(["size_px", size]), MASCOTS[1]); w.run(1); assert.deepEqual([c.y, c.run.el], [330, "c"]); }
+  c.set(settings(["size_px", 80]), MASCOTS[1]);
+  assert.match(c.pic.style.backgroundImage, /atlas_128/);
+});
+
+test("a build is watched for as long as it runs", () => {
+  const w = world(), c = w.on("c", true);
+  let work = { x: 0 };
+  c.work = () => work;
+  w.run(1);
+  assert.equal(c.anim, "curious_watch");
+  assert.equal(c.dir, -1);
+  w.run(30);
+  assert.equal(c.anim, "curious_watch");
+  work = null; w.run(.1);
+  assert.equal(c.anim, "idle");
+});
+
+test("behind another window it falls asleep and nothing runs; in front it goes on", () => {
+  const w = world(), c = w.on("c", true);
+  c.rest(); w.run(3);
+  assert.ok(c.asleep() && c.frozen);
+  c.raf = c.nap = 0; c.last = w.t; c.loop(w.t + 16);
+  assert.equal(c.raf + c.nap, 0, "a picture is still asked for");
+  c.back(); w.run(.1);
+  assert.ok(!c.frozen && c.anim === "idle");
+});
+
+// ---- pet.js ----
+function glue(saved) {
+  const did = [], listeners = [];
+  const win = { addEventListener: (n) => listeners.push(n), removeEventListener: (n) => listeners.splice(listeners.indexOf(n), 1) };
+  const w = { t: 1e5, timers: new Map(), n: 0, handlers: {}, kept: [] };
+  const el = () => ({ dataset: {}, style: {}, remove() {}, setAttribute() {}, addEventListener() {} });
+  win.go = { main: { App: { SetPet: async (p) => { w.kept.push(structuredClone(p)); } } } };
+  const ctx = vm.createContext({ console, structuredClone, RIHTIM_PETS: { settings: settings(), mascots: MASCOTS }, RIHTIM_SAVED: { pet: saved }, matchMedia: () => ({ matches: false }), performance: { now: () => w.t }, __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: String, LANG: "tr", paintPrefs() {},
+    window: win, state: { tasks: [] }, setInterval: (f) => { w.timers.set(++w.n, f); return w.n; }, clearInterval: (i) => w.timers.delete(i), setTimeout: (f, ms) => { if (ms === 300) f(); return 0; }, clearTimeout() {},
+    document: { hidden: false, hasFocus: () => true, querySelector: () => null, getElementById: el, addEventListener: (n, f) => { w.handlers[n] = f; }, createElement: el, body: { append() {}, classList: { add() {}, remove() {} } } },
+    Pet: class { constructor(o) { this.box = el(); this.set(o.prefs, o.mascot, true); this.here = false; } set(p, m, first) { this.mascot = m; if (!first) did.push("set " + m.id); } come() { this.here = true; did.push("come"); } leave() { this.here = false; did.push("leave"); this.onGone(); } end() { did.push("end"); } moved() {} grab() { did.push("grab"); } drag() {} drop() { did.push("drop"); } do(n) { did.push(n); return true; } } });
+  vm.runInContext(read("pet.js") + "\nObject.assign(this, { PET, petApply, petDown, petMove, petUp, petNews, petStatus, petCardHTML });", ctx);
+  w.secs = (s) => { for (let i = 0; i < s; i++) { w.t += 1000; for (const f of [...w.timers.values()]) f(); } };
+  return Object.assign(w, { ctx, did, listeners });
+}
+const ev = (x, y, more) => ({ button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {}, ...more });
+
+test("it comes after ten quiet seconds, goes on a double click, and comes back after ten more", () => {
+  const w = glue();
+  w.ctx.petApply();
+  w.secs(7); w.ctx.petMove(ev(5, 5, { buttons: 0 }));
+  w.secs(9);
+  assert.deepEqual(w.did, [], "the mouse moved nine seconds ago");
+  w.secs(2);
+  assert.deepEqual(w.did, ["come"]);
+  assert.equal(w.timers.size, 0, "no timer while it is here");
+  for (let i = 0; i < 2; i++) { w.ctx.petDown(ev(50, 50)); w.ctx.petUp(); w.t += 120; }
+  assert.deepEqual(w.did, ["come", "leave"]);
+  w.secs(9); assert.equal(w.did.length, 2);
+  w.secs(2); assert.deepEqual(w.did, ["come", "leave", "come"]);
+  w.t += 30000; w.ctx.PET.pet.leave(); // it needed long to walk out: the ten seconds are from then
+  w.secs(9); assert.equal(w.did.at(-1), "leave");
+  w.secs(2); assert.equal(w.did.at(-1), "come");
+});
+
+test("told not to, it does not come back, and a double click leaves it there", () => {
+  const w = glue(settings(["interaction.reappear_on_idle_enabled", false], ["interaction.double_click_to_hide", false]));
+  w.ctx.petApply();
+  assert.deepEqual(w.did, ["come"]);
+  for (let i = 0; i < 2; i++) { w.ctx.petDown(ev(50, 50)); w.ctx.petUp(); w.t += 120; }
+  assert.deepEqual(w.did, ["come"]);
+  w.ctx.PET.pet.leave(); w.secs(60);
+  assert.deepEqual(w.did, ["come", "leave"]);
+});
+
+test("switched off nothing of it runs", () => {
+  const w = glue(settings(["enabled", false]));
+  w.ctx.petApply();
+  assert.equal(w.listeners.length + w.timers.size, 0);
+  w.ctx.PET.prefs.enabled = true; w.ctx.petApply();
+  assert.ok(w.listeners.length > 0 && w.timers.size === 1);
+  w.ctx.PET.prefs.enabled = false; w.ctx.petApply();
+  assert.equal(w.listeners.length + w.timers.size, 0);
+  assert.deepEqual(w.did, ["end"]);
+});
+
+test("only a pull of more than four pixels lifts it", () => {
+  const w = glue();
+  w.ctx.petApply();
+  w.ctx.petDown(ev(50, 50)); w.ctx.petMove(ev(53, 50)); assert.deepEqual(w.did, []);
+  w.ctx.petMove(ev(60, 50)); w.ctx.petUp();
+  assert.deepEqual(w.did, ["grab", "drop"]);
+  w.ctx.petDown(ev(50, 50)); w.ctx.petMove(ev(60, 50)); w.ctx.petMove(ev(70, 50, { buttons: 0 }));
+  assert.deepEqual(w.did, ["grab", "drop", "grab", "drop"], "let go outside the window");
+});
+
+test("the settings card: every mascot of the registry, a choice is there at once and is kept", () => {
+  const w = glue();
+  w.ctx.petApply();
+  const html = w.ctx.petCardHTML(), on = (dataset, more) => ({ target: { dataset, closest() { return this; }, ...more } });
+  for (const m of MASCOTS) assert.ok(html.includes(`data-pet-mascot="${m.id}"`) && html.includes(m.thumbnail) && html.includes(m.description));
+  w.handlers.click(on({ petMascot: "kaptan_capa" }));
+  assert.deepEqual(w.did, ["set kaptan_capa"]);
+  assert.equal(w.kept.at(-1).selected_mascot, "kaptan_capa");
+  w.handlers.click(on({ petCalm: "playful" }));
+  assert.equal(w.kept.at(-1).movement.jump_interval_max_sec, 9);
+  w.handlers.change(on({ petCheck: "movement.jump_enabled" }, { checked: false }));
+  assert.equal(w.kept.at(-1).movement.jump_enabled, false);
+  w.handlers.change(on({ petNumber: "behaviors.sleep_duration_min_sec" }, { value: "90", min: "5", max: "3600" }));
+  assert.deepEqual([w.kept.at(-1).behaviors.sleep_duration_min_sec, w.kept.at(-1).behaviors.sleep_duration_max_sec], [90, 90]);
+  w.handlers.change(on({ petNumber: "interaction.reappear_after_idle_sec" }, { value: "", min: "3", max: "3600" }));
+  assert.equal(w.kept.at(-1).interaction.reappear_after_idle_sec, 3);
+  w.handlers.click(on({ petDo: "reset" }));
+  assert.deepEqual(w.kept.at(-1), settings());
+});
+
+test("a crash is told from a stop, a start from what ran before", () => {
+  const { petNews } = glue().ctx;
+  const s = (name, state, more = {}, own = {}) => ({ name, container: state && { state, exitCode: 0, health: "", ...more }, ...own });
+  const cases = [
+    ["first reading", null, [s("a", "running")], null],
+    ["crash", [s("a", "running")], [s("a", "exited", { exitCode: 1 })], "bad"],
+    ["restarting", [s("a", "running")], [s("a", "restarting", { exitCode: 1 })], "bad"],
+    ["stopped by the user", [s("a", "running")], [s("a", "exited", { exitCode: 1 }, { stopped: true })], null],
+    ["ended well", [s("a", "running")], [s("a", "exited")], null],
+    ["docker stop", [s("a", "running")], [s("a", "exited", { exitCode: 143 })], null],
+    ["unhealthy", [s("a", "running", { health: "healthy" })], [s("a", "running", { health: "unhealthy" })], "bad"],
+    ["still unhealthy", [s("a", "running", { health: "unhealthy" })], [s("a", "running", { health: "unhealthy" })], null],
+    ["started", [s("a", "exited")], [s("a", "running")], "good"],
+    ["not healthy yet", [s("a", "exited")], [s("a", "running", { health: "starting" })], null],
+    ["healthy", [s("a", "running", { health: "starting" })], [s("a", "running", { health: "healthy" })], "good"],
+    ["the crash is first", [s("a", "exited"), s("b", "running")], [s("a", "running"), s("b", "exited", { exitCode: 1 })], "bad"],
+  ];
+  for (const [name, before, after, want] of cases) assert.equal(petNews(before, after)?.kind ?? null, want, name);
+});
+
+test("many crashes at once startle it once; a crash right after a start is told; the dot is the last told one's", () => {
+  const w = glue();
+  w.ctx.petApply();
+  const run = (n) => ({ name: n, label: n, container: { state: "running" } }), dead = (n) => ({ name: n, label: n, container: { state: "exited", exitCode: 1 } });
+  w.ctx.petStatus([run("a"), run("b")], [dead("a"), run("b")]);
+  w.ctx.petStatus([dead("a"), run("b")], [dead("a"), dead("b")]);
+  assert.deepEqual(w.did, ["alarm"]);
+  assert.equal(w.ctx.PET.alert.service, "a");
+  w.t += 9000;
+  w.ctx.petStatus([dead("a")], [run("a")]);
+  assert.deepEqual(w.did, ["alarm", "cheer"]);
+  assert.equal(w.ctx.PET.alert, null);
+  w.t += 1000;
+  w.ctx.petStatus([run("a")], [dead("a")]);
+  assert.deepEqual(w.did, ["alarm", "cheer", "alarm"]);
+  w.ctx.PET.prefs.reactions.enabled = false; w.t += 9000;
+  w.ctx.petStatus([run("b")], [dead("b")]);
+  assert.equal(w.did.length, 3);
+});

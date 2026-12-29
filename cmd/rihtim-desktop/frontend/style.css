@@ -2786,3 +2786,27 @@ button.pm-row { cursor: pointer; }
 .dg-links { gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .dg-actions { gap: 8px; margin-top: 16px; }
 .toast > [data-diag] { margin-top: 6px; }
+
+/* The mascot on the window (pet.js): over the page, under menus and dialogs. Only its body takes the mouse. */
+.pet { position: fixed; left: 0; top: 0; z-index: 28; display: none; pointer-events: none; }
+.pet-pic { width: 100%; height: 100%; background-size: 400% 400%; transform-origin: 50% 22%; }
+.pet-pic.still { animation: pet-breathe 3.6s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes pet-breathe { 50% { scale: 1 1.03; } }
+@media (prefers-reduced-motion: reduce) { .pet-pic.still { animation: none; } }
+.pet-hit { position: absolute; bottom: 0; pointer-events: auto; cursor: grab; touch-action: none; }
+.pet-dot { position: fixed; left: -8px; top: -8px; z-index: 29; width: 16px; height: 16px; padding: 4px; border: 0; background: none; cursor: pointer; }
+.pet-dot::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+body.pet-held, body.pet-held * { cursor: grabbing !important; user-select: none !important; }
+body.pet-held iframe { pointer-events: none; }
+.pet-num { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pet-num input[type="number"] { width: 60px; }
+.pet-num input[type="range"] { accent-color: var(--accent); }
+#pet-size { min-width: 40px; font-variant-numeric: tabular-nums; }
+.pet-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 8px 0; }
+.pet-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.pet-card:hover:not(:disabled) { background: rgba(var(--ink), .03); }
+.pet-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pet-card:disabled { opacity: .5; cursor: default; }
+.pet-card span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pet-card i { font-style: normal; color: var(--muted); }
+.pet-card small { color: var(--muted); }

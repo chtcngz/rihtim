@@ -1,0 +1,437 @@
+{
+  "version": "2.0.0",
+  "mascot_id": "felix",
+  "display_name": "Felix",
+  "default_facing": "right",
+  "flip_horizontal_for_left": true,
+  "cell_size": {
+    "width": 128,
+    "height": 128
+  },
+  "compact_cell_size": {
+    "width": 64,
+    "height": 64
+  },
+  "uniform_reference_px": 479,
+  "anchor": {
+    "x": 0.5,
+    "y": 1.0,
+    "description": "Bottom-center ground contact point. All ground_aligned frames have exact 0px bottom gap."
+  },
+  "hitbox": {
+    "foot_half_width_ratio": 0.28,
+    "body_width_ratio": 0.72,
+    "body_height_ratio": 0.78,
+    "scruff_grab_offset_y_ratio": 0.22
+  },
+  "atlas": {
+    "hd": "assets/felix/atlas_128.png",
+    "compact": "assets/felix/atlas_64.png",
+    "columns": 4,
+    "rows": 4
+  },
+  "frames": [
+    {
+      "id": "idle_sit_0",
+      "row": 0,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 0,
+      "x_64": 0,
+      "y_64": 0,
+      "file": "frames_128/idle_sit_0.png",
+      "strip": "raw_strips/strip_01_idle_walk.png",
+      "index": 0,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.25,
+        0.8203
+      ]
+    },
+    {
+      "id": "walk_0",
+      "row": 0,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 0,
+      "x_64": 64,
+      "y_64": 0,
+      "file": "frames_128/walk_0.png",
+      "strip": "raw_strips/strip_01_idle_walk.png",
+      "index": 1,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.125,
+        0.8281
+      ]
+    },
+    {
+      "id": "walk_1",
+      "row": 0,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 0,
+      "x_64": 128,
+      "y_64": 0,
+      "file": "frames_128/walk_1.png",
+      "strip": "raw_strips/strip_01_idle_walk.png",
+      "index": 2,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1016,
+        0.7656
+      ]
+    },
+    {
+      "id": "walk_2",
+      "row": 0,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 0,
+      "x_64": 192,
+      "y_64": 0,
+      "file": "frames_128/walk_2.png",
+      "strip": "raw_strips/strip_01_idle_walk.png",
+      "index": 3,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.0859,
+        0.7969
+      ]
+    },
+    {
+      "id": "jump_crouch_0",
+      "row": 1,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 128,
+      "x_64": 0,
+      "y_64": 64,
+      "file": "frames_128/jump_crouch_0.png",
+      "strip": "raw_strips/strip_02_jump_drag_fall.png",
+      "index": 0,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1562,
+        0.7578
+      ]
+    },
+    {
+      "id": "jump_air_0",
+      "row": 1,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 128,
+      "x_64": 64,
+      "y_64": 64,
+      "file": "frames_128/jump_air_0.png",
+      "strip": "raw_strips/strip_02_jump_drag_fall.png",
+      "index": 1,
+      "ground_aligned": false,
+      "bottom_gap_px": 22,
+      "foot_span_x_ratio": [
+        0.0312,
+        0.9688
+      ]
+    },
+    {
+      "id": "dragged_0",
+      "row": 1,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 128,
+      "x_64": 128,
+      "y_64": 64,
+      "file": "frames_128/dragged_0.png",
+      "strip": "raw_strips/strip_02_jump_drag_fall.png",
+      "index": 2,
+      "ground_aligned": false,
+      "bottom_gap_px": 9,
+      "foot_span_x_ratio": [
+        0.1797,
+        0.8125
+      ]
+    },
+    {
+      "id": "land_0",
+      "row": 1,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 128,
+      "x_64": 192,
+      "y_64": 64,
+      "file": "frames_128/land_0.png",
+      "strip": "raw_strips/strip_02_jump_drag_fall.png",
+      "index": 3,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1719,
+        0.8047
+      ]
+    },
+    {
+      "id": "stretch_0",
+      "row": 2,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 256,
+      "x_64": 0,
+      "y_64": 128,
+      "file": "frames_128/stretch_0.png",
+      "strip": "raw_strips/strip_03_sleep_stretch.png",
+      "index": 0,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1016,
+        0.8906
+      ]
+    },
+    {
+      "id": "yawn_0",
+      "row": 2,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 256,
+      "x_64": 64,
+      "y_64": 128,
+      "file": "frames_128/yawn_0.png",
+      "strip": "raw_strips/strip_03_sleep_stretch.png",
+      "index": 1,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1328,
+        0.6953
+      ]
+    },
+    {
+      "id": "sleep_0",
+      "row": 2,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 256,
+      "x_64": 128,
+      "y_64": 128,
+      "file": "frames_128/sleep_0.png",
+      "strip": "raw_strips/strip_03_sleep_stretch.png",
+      "index": 2,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.0859,
+        0.8984
+      ]
+    },
+    {
+      "id": "sleep_1",
+      "row": 2,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 256,
+      "x_64": 192,
+      "y_64": 128,
+      "file": "frames_128/sleep_1.png",
+      "strip": "raw_strips/strip_03_sleep_stretch.png",
+      "index": 3,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.0703,
+        0.8984
+      ]
+    },
+    {
+      "id": "alert_error_0",
+      "row": 3,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 384,
+      "x_64": 0,
+      "y_64": 192,
+      "file": "frames_128/alert_error_0.png",
+      "strip": "raw_strips/strip_04_reactions.png",
+      "index": 0,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1328,
+        0.8359
+      ]
+    },
+    {
+      "id": "celebrate_0",
+      "row": 3,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 384,
+      "x_64": 64,
+      "y_64": 192,
+      "file": "frames_128/celebrate_0.png",
+      "strip": "raw_strips/strip_04_reactions.png",
+      "index": 1,
+      "ground_aligned": false,
+      "bottom_gap_px": 11,
+      "foot_span_x_ratio": [
+        0.1094,
+        0.8906
+      ]
+    },
+    {
+      "id": "curious_watch_0",
+      "row": 3,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 384,
+      "x_64": 128,
+      "y_64": 192,
+      "file": "frames_128/curious_watch_0.png",
+      "strip": "raw_strips/strip_04_reactions.png",
+      "index": 2,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1719,
+        0.6797
+      ]
+    },
+    {
+      "id": "dismiss_wave_0",
+      "row": 3,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 384,
+      "x_64": 192,
+      "y_64": 192,
+      "file": "frames_128/dismiss_wave_0.png",
+      "strip": "raw_strips/strip_04_reactions.png",
+      "index": 3,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1328,
+        0.6562
+      ]
+    }
+  ],
+  "animations": {
+    "idle": {
+      "frames": [
+        "idle_sit_0"
+      ],
+      "fps": 2.0,
+      "loop": true
+    },
+    "walk": {
+      "frames": [
+        "walk_0",
+        "walk_1",
+        "walk_2",
+        "walk_1"
+      ],
+      "fps": 7.0,
+      "loop": true
+    },
+    "jump_prepare": {
+      "frames": [
+        "jump_crouch_0"
+      ],
+      "fps": 6.0,
+      "loop": false,
+      "duration_ms": 180
+    },
+    "jump_air": {
+      "frames": [
+        "jump_air_0"
+      ],
+      "fps": 6.0,
+      "loop": true
+    },
+    "fall": {
+      "frames": [
+        "jump_air_0"
+      ],
+      "fps": 6.0,
+      "loop": true
+    },
+    "land": {
+      "frames": [
+        "land_0",
+        "idle_sit_0"
+      ],
+      "fps": 8.0,
+      "loop": false,
+      "duration_ms": 220
+    },
+    "dragged": {
+      "frames": [
+        "dragged_0"
+      ],
+      "fps": 4.0,
+      "loop": true
+    },
+    "stretch": {
+      "frames": [
+        "stretch_0"
+      ],
+      "fps": 2.0,
+      "loop": false,
+      "duration_ms": 1800
+    },
+    "yawn": {
+      "frames": [
+        "yawn_0"
+      ],
+      "fps": 2.0,
+      "loop": false,
+      "duration_ms": 1400
+    },
+    "sleep": {
+      "frames": [
+        "sleep_0",
+        "sleep_1"
+      ],
+      "fps": 1.2,
+      "loop": true
+    },
+    "alert_error": {
+      "frames": [
+        "alert_error_0"
+      ],
+      "fps": 4.0,
+      "loop": false,
+      "duration_ms": 3200
+    },
+    "celebrate": {
+      "frames": [
+        "celebrate_0",
+        "idle_sit_0",
+        "celebrate_0"
+      ],
+      "fps": 5.0,
+      "loop": false,
+      "duration_ms": 2000
+    },
+    "curious_watch": {
+      "frames": [
+        "curious_watch_0"
+      ],
+      "fps": 3.0,
+      "loop": true
+    },
+    "dismiss_wave": {
+      "frames": [
+        "dismiss_wave_0"
+      ],
+      "fps": 3.0,
+      "loop": false,
+      "duration_ms": 750
+    }
+  }
+}

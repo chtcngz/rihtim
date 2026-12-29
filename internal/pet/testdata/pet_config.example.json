@@ -1,0 +1,61 @@
+{
+  "enabled": true,
+  "selected_mascot": "felix",
+  "available_mascots": [
+    "felix",
+    "kaptan_capa"
+  ],
+  "mode": "ui_overlay",
+  "size_px": 48,
+  "opacity": 0.96,
+  "calmness": "subtle",
+  "movement": {
+    "walk_speed_px_per_sec": 38,
+    "min_idle_sec": 5,
+    "max_idle_sec": 16,
+    "jump_enabled": true,
+    "jump_interval_min_sec": 14,
+    "jump_interval_max_sec": 35,
+    "max_jump_distance_px": 280,
+    "jump_arc_height_px": 46
+  },
+  "behaviors": {
+    "fatigue_enabled": true,
+    "sleep_after_active_sec": 180,
+    "sleep_duration_min_sec": 25,
+    "sleep_duration_max_sec": 75,
+    "stretch_enabled": true,
+    "stretch_interval_min_sec": 45,
+    "stretch_interval_max_sec": 110,
+    "yawn_before_sleep": true
+  },
+  "interaction": {
+    "drag_and_drop_enabled": true,
+    "gravity_px_per_sec2": 1450,
+    "double_click_to_hide": true,
+    "reappear_on_idle_enabled": true,
+    "reappear_after_idle_sec": 10,
+    "click_on_alert_opens_logs": true
+  },
+  "reactions": {
+    "enabled": true,
+    "on_container_error": true,
+    "on_container_healthy_or_started": true,
+    "on_image_pull_or_build": true,
+    "reaction_cooldown_sec": 8
+  },
+  "ground_physics": {
+    "strict_feet_on_surface": true,
+    "prevent_edge_overflow": true,
+    "surface_edge_margin_px": 6,
+    "min_surface_width_px": 56,
+    "preferred_surface_selectors": [
+      "[data-pet-surface]",
+      "button",
+      ".card",
+      ".container-row",
+      ".topbar",
+      ".panel-header"
+    ]
+  }
+}

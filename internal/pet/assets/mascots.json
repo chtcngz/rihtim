@@ -1,0 +1,34 @@
+{
+  "version": "2.0.0",
+  "default_mascot": "felix",
+  "mascots": [
+    {
+      "id": "felix",
+      "display_name": "Felix",
+      "subtitle": "Rıhtım Kedisi",
+      "description": "Klasik smokin liman kedisi. Sakin, nostaljik ve gözlemci.",
+      "sprites_manifest": "assets/felix/sprites.json",
+      "atlas_hd": "assets/felix/atlas_128.png",
+      "atlas_compact": "assets/felix/atlas_64.png",
+      "thumbnail": "assets/felix/frames_128/idle_sit_0.png",
+      "en": {
+        "subtitle": "The quay's cat",
+        "description": "The classic tuxedo cat of the harbor. Calm, nostalgic, watchful."
+      }
+    },
+    {
+      "id": "kaptan_capa",
+      "display_name": "Kaptan Çapa",
+      "subtitle": "Denizci Tekir",
+      "description": "Kaptan şapkalı ve çapa fularlı turuncu tekir. Meraklı, sıcak ve oyuncu.",
+      "sprites_manifest": "assets/kaptan_capa/sprites.json",
+      "atlas_hd": "assets/kaptan_capa/atlas_128.png",
+      "atlas_compact": "assets/kaptan_capa/atlas_64.png",
+      "thumbnail": "assets/kaptan_capa/frames_128/idle_sit_0.png",
+      "en": {
+        "subtitle": "Sailor tabby",
+        "description": "An orange tabby with a captain's hat and an anchor scarf. Curious, warm, playful."
+      }
+    }
+  ]
+}
