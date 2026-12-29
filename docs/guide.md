@@ -416,7 +416,7 @@ Available on Windows and Linux desktops with a status area (KDE, Xfce, Cinnamon,
 
 ### Appearance
 
-Click **◐** at the bottom of the sidebar to switch between **Dark** (default), **Light**, and **System** themes, and adjust font size (12–16 px, or `Ctrl +` / `Ctrl −` / `Ctrl 0`). Syntax highlighting, logs, terminals, and the Windows title bar all update together.
+Click **◐** at the bottom of the sidebar to switch between **Dark** (default), **Light**, and **System** themes, and adjust font size (12–16 px, or `Ctrl +` / `Ctrl −` / `Ctrl 0`). **Settings › Appearance** also has sizes of their own for the code editors (datacc's SQL console included; `Ctrl` + mouse wheel in an editor changes it too) and for the logs. datacc's screens follow the font size; on macOS only its Kafka and NATS screens do. Syntax highlighting, logs, terminals, and the Windows title bar all update together.
 
 The theme, the font sizes, the language and the shortcuts you changed are kept in `rihtim/settings.json` in your user config directory, so they stay when the `.exe` is renamed or replaced. Font sizes and shortcuts chosen in v0.47.0 or older return to their defaults once.
 

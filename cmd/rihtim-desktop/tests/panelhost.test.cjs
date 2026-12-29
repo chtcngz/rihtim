@@ -9,22 +9,22 @@ const src = readFileSync(require.resolve("../frontend/explorer.js"), "utf8").rep
 const cut = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-function host({ full = false, api = {} } = {}) {
+function host({ full = false, api = {}, agent = "Mozilla/5.0 Chrome/140.0 Safari/537.36" } = {}) {
   const kept = {}, toasts = [], heard = [], onLook = [];
   const frame = (id, port) => {
-    const f = { dataset: { xpFrame: id }, src: `http://127.0.0.1:${port}/api/explorer-proxy/${id}/`, got: [] };
+    const f = { dataset: { xpFrame: id }, src: `http://127.0.0.1:${port}/api/explorer-proxy/${id}/`, got: [], style: {} };
     f.contentWindow = { postMessage: (m, to) => { assert.equal(to, `http://127.0.0.1:${port}`); f.got.push(plain(m)); } };
     return f;
   };
   const frames = [frame("a", 5000), frame("b", 5000)];
   const ctx = vm.createContext({
-    __: (s) => s, URL, URLSearchParams, LANG: "tr", XP: { sessions: { a: { id: "a", type: "postgres" }, b: { id: "b", type: "kafka" } } },
-    document: { addEventListener: (name, f) => { assert.equal(name, "look:change"); onLook.push(f); }, documentElement: { dataset: { theme: "light" } } }, getComputedStyle: () => ({ getPropertyValue: (n) => ({ "--bg": " #fff", "--fs": "1.2" })[n] || "" }),
+    __: (s) => s, URL, URLSearchParams, LANG: "tr", navigator: { userAgent: agent }, XP: { sessions: { a: { id: "a", type: "postgres" }, b: { id: "b", type: "kafka" } } },
+    document: { addEventListener: (name, f) => { assert.ok(["look:change", "edzoom:change"].includes(name)); onLook.push(f); }, documentElement: { dataset: { theme: "light" } } }, getComputedStyle: () => ({ getPropertyValue: (n) => ({ "--bg": " #fff", "--fs": "1.2", "--ed-font": "18px" })[n] || "" }),
     localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { if (full) throw new Error("full"); kept[k] = v; } },
     window: { addEventListener: (_, f) => heard.push(f) }, panelKeyMessage: () => false, panelKeyFrames: () => frames,
     api: () => api, toast: (...t) => toasts.push(t),
   });
-  vm.runInContext(cut("// The window's theme for a datacc's page", "// A NATS at an address") + "\nthis.panelAddress = panelAddress;", ctx);
+  vm.runInContext(cut("// datacc's page follows the text size", "// A NATS at an address") + "\nthis.panelAddress = panelAddress;", ctx);
   const say = async (data, from = frames[0], origin = "http://127.0.0.1:5000") => { await heard[0]({ data, origin, source: from.contentWindow }); await new Promise(setImmediate); return from.got.pop(); };
   return { ctx, frames, kept, toasts, say, onLook };
 }
@@ -34,7 +34,13 @@ test("the address carries the language, colors, text size and the place files go
   assert.equal(u.pathname, "/api/explorer-proxy/a.m/");
   assert.deepEqual([u.searchParams.get("rihtim_token"), u.searchParams.get("theme")], ["t", "light"]);
   const hash = new URLSearchParams(u.hash.slice(1));
-  assert.deepEqual(["lang", "theme", "bg", "fs", "save", "engines"].map((k) => hash.get(k)), ["tr", "light", "#fff", "1.2", "./__rihtim/save", "host"]);
+  assert.deepEqual(["lang", "theme", "bg", "fs", "save", "engines"].map((k) => hash.get(k)), ["tr", "light", "#fff", "1", "./__rihtim/save", "host"]);
+  assert.equal(hash.get("code"), "15", "18 px in a frame that is 1.2 times as large");
+});
+
+test("where a frame's zoom does nothing, the address has the ratio, and the editors' own size", () => {
+  const hash = new URLSearchParams(new URL(host({ agent: "Mozilla/5.0 AppleWebKit/605.1.15 (KHTML, like Gecko)" }).ctx.panelAddress("http://127.0.0.1:5000/")).hash.slice(1));
+  assert.deepEqual([hash.get("fs"), hash.get("code")], ["1.2", "18"]);
 });
 
 test("a Kafka's filters are kept by its cluster, whichever panel shows it", async () => {

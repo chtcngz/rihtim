@@ -1,18 +1,20 @@
 // Appearance: the theme (dark, light or the system's) and the text size, this machine's choice. The
 // script is in <head>: they are applied before the page is painted, with no flash of the other theme.
 // The sidebar's ◐ button opens the menu; Ctrl + / − / 0 change the text size (not in a terminal,
-// which has its own; in a code editor Ctrl + / − fold). Ctrl + mouse wheel zooms the code editors
-// alone (editor.js); a badge in each takes them back to the default.
+// which has its own; in a code editor Ctrl + / − fold). The code editors and the logs have sizes of their
+// own over it (Settings › Appearance; Ctrl + mouse wheel in an editor too, with a badge that takes it back).
 "use strict";
 
 // The text sizes, px: each with its editors' [font, line height] (whole pixels: the caret's line is
 // placed by the line height, editor.js).
-const LOOK_SIZES = { 12: [11, 18], 13: [12, 19], 14: [13, 20], 15: [14, 22], 16: [15, 23] };
+const LOOK_SIZES = { 12: [12, 19], 13: [13, 21], 14: [14, 23], 15: [15, 24], 16: [16, 26] };
 const LOOK_DEFAULT = 13;
 
 // The editors' own zoom (Ctrl + mouse wheel in an editor, as in a browser): px over the text size's
 // editor font, within ED_ZOOM_MIN..ED_ZOOM_MAX px of font.
 const ED_ZOOM_MIN = 8, ED_ZOOM_MAX = 32;
+// The logs' own size: px over the text size, within these px of font; a line is 1.6 times it.
+const LOG_MIN = 9, LOG_MAX = 24;
 
 // The dark theme's colors (palettes.css; "" is style.css's own): name, and its editor's, accent and text
 // colors for the picture on its button. The Go side has the same names (saved.go).
@@ -27,7 +29,7 @@ const LOOK_PALETTES = [
 
 const look = (() => {
   const kept = typeof RIHTIM_SAVED === "object" ? RIHTIM_SAVED : {}; // the settings file's (saved.go)
-  return { theme: kept.theme || "dark", palette: kept.palette || "", size: kept.textSize || LOOK_DEFAULT, edZoom: kept.editorZoom || 0 };
+  return { theme: kept.theme || "dark", palette: kept.palette || "", size: kept.textSize || LOOK_DEFAULT, edZoom: kept.editorZoom || 0, logZoom: kept.logZoom || 0 };
 })();
 const lookSystem = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
@@ -46,6 +48,26 @@ function lookEdMetrics() {
 // The editors' line height now, px.
 function lookEdLine() {
   return lookEdMetrics()[1];
+}
+
+// The logs' font now, px.
+function lookLogSize() {
+  return Math.max(LOG_MIN, Math.min(LOG_MAX, look.size + (Number(look.logZoom) || 0)));
+}
+
+function lookLogApply() {
+  const root = document.documentElement, font = lookLogSize();
+  root.style.setProperty("--log-font", font + "px");
+  root.style.setProperty("--log-line", Math.round(font * 1.6) + "px");
+}
+
+// lookLogZoom changes the logs' size by step px (0: back to the default), kept as the editors' zoom is.
+function lookLogZoom(step) {
+  const to = step === 0 ? look.size : Math.max(LOG_MIN, Math.min(LOG_MAX, lookLogSize() + step));
+  if (to === lookLogSize()) return;
+  look.logZoom = to - look.size;
+  lookKeepSize();
+  lookLogApply();
 }
 
 // lookEdZoomApply puts the editors' zoom on the page: their font, and the reset badge's label (shown
@@ -76,7 +98,7 @@ function lookEdZoom(step) {
   look.edZoom = to - base;
   lookKeepSize();
   lookEdZoomApply();
-  document.dispatchEvent(new CustomEvent("edzoom:change"));
+  document.dispatchEvent(new CustomEvent("edzoom:change")); // the editors, and datacc's (explorer.js)
   return true;
 }
 
@@ -95,6 +117,7 @@ function lookApply() {
   root.dataset.palette = LOOK_PALETTES.some(([id]) => id === look.palette) ? look.palette : "";
   root.style.setProperty("--fs", String(look.size / LOOK_DEFAULT));
   lookEdZoomApply();
+  lookLogApply();
   // The window behind the page: seen while it loads and as it is resized.
   if (window.runtime && window.runtime.WindowSetBackgroundColour) {
     const c = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(getComputedStyle(root).getPropertyValue("--bg").trim());
@@ -123,7 +146,7 @@ function lookKeepSize() {
   if (!app || !app.SetTextSize) return;
   if (lookKeeping) { lookKeepAgain = true; return; }
   lookKeeping = true;
-  app.SetTextSize(look.size, Number(look.edZoom) || 0).catch(() => {}).finally(() => {
+  app.SetTextSize(look.size, Number(look.edZoom) || 0, Number(look.logZoom) || 0).catch(() => {}).finally(() => {
     lookKeeping = false;
     if (lookKeepAgain) { lookKeepAgain = false; lookKeepSize(); }
   });
@@ -177,10 +200,15 @@ window.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("click", (ev) => {
   const m = document.getElementById("look-menu");
   if (ev.target.closest("#look-btn")) return toggleLookMenu(m && m.classList.contains("hidden"));
-  const t = ev.target.closest("[data-look-theme],[data-look-size],[data-look-palette]");
+  const t = ev.target.closest("[data-look-theme],[data-look-size],[data-look-palette],[data-look-code],[data-look-log]");
   if (t && !t.disabled) {
     if (t.dataset.lookPalette !== undefined) return lookSet({ palette: t.dataset.lookPalette, ...(lookIsDark() ? {} : { theme: "dark" }) });
     if (t.dataset.lookTheme) return lookSet({ theme: t.dataset.lookTheme });
+    if (t.dataset.lookCode || t.dataset.lookLog) {
+      if (t.dataset.lookCode) lookEdZoom(Number(t.dataset.lookCode));
+      else lookLogZoom(Number(t.dataset.lookLog));
+      return typeof paintPrefs === "function" && t.closest(".pf-cards") ? paintPrefs() : undefined;
+    }
     const step = Number(t.dataset.lookSize);
     return lookSet({ size: step === 0 ? LOOK_DEFAULT : look.size + step });
   }
