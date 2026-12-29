@@ -486,11 +486,11 @@ func (a *App) SetPalette(name string) {
 	}
 }
 
-// SetTextSize keeps the text size and the code editors' zoom (appearance.js).
-func (a *App) SetTextSize(size, editorZoom int) {
+// SetTextSize keeps the text size, and the code editors' and the logs' own over it (appearance.js).
+func (a *App) SetTextSize(size, editorZoom, logZoom int) {
 	a.mu.Lock()
-	changed := a.settings.TextSize != size || a.settings.EditorZoom != editorZoom
-	a.settings.TextSize, a.settings.EditorZoom = size, editorZoom
+	changed := a.settings.TextSize != size || a.settings.EditorZoom != editorZoom || a.settings.LogZoom != logZoom
+	a.settings.TextSize, a.settings.EditorZoom, a.settings.LogZoom = size, editorZoom, logZoom
 	a.mu.Unlock()
 	if changed {
 		a.saveSettings()
@@ -1784,9 +1784,10 @@ type Settings struct {
 	Theme string `json:"theme,omitempty"`
 	// The dark theme's colors (palettes in saved.go): "" is Rıhtım's own.
 	Palette string `json:"palette,omitempty"`
-	// The text size, px (0: the default), and the code editors' own zoom, px over it.
+	// The text size, px (0: the default), and the code editors' and the logs' own, px over it.
 	TextSize   int `json:"textSize,omitempty"`
 	EditorZoom int `json:"editorZoom,omitempty"`
+	LogZoom    int `json:"logZoom,omitempty"`
 	// The mascot that walks on the window, once something of it was changed.
 	Pet *pet.Config `json:"pet,omitempty"`
 	// The keys changed in the keymap (keymap.js), by action; an empty list is an action without a key.

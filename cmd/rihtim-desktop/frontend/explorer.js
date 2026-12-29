@@ -51,26 +51,40 @@ const openTool = (id, type) => openExplorer(id, type === "kafka");
 
 const isKafka = (s) => s.type === "kafka";
 
+// datacc's page follows the text size as a browser zooms a page: Chromium (Windows) gives a frame's CSS zoom
+// to the page in it, clicks and nested frames included. WebKit does not; there only its Kafka and NATS
+// screens follow, by the ratio in the address (fs).
+const PANEL_ZOOMS = /Chrome\//.test(navigator.userAgent);
+const panelScale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs")) || 1;
+const panelZoom = () => (PANEL_ZOOMS ? panelScale() : 1);
+
 // The window's theme for a datacc's page: the name of its colors, and those its Kafka and NATS need alone.
 function panelLook() {
   const root = document.documentElement, css = getComputedStyle(root);
   const look = new URLSearchParams({ theme: root.dataset.theme || "dark" });
   if (root.dataset.palette) look.set("palette", root.dataset.palette);
   for (const key of ["bg", "panel", "border", "text", "muted", "accent"]) look.set(key, css.getPropertyValue("--" + key).trim());
+  // Its SQL editors' text as Rıhtım's own editors have it: px in the page, before the zoom of its frame.
+  look.set("code", String(+((parseFloat(css.getPropertyValue("--ed-font")) || 13) / panelZoom()).toFixed(3)));
   return look;
 }
 
-// Another theme was chosen: the pages that are open take it as they are, with what is typed in them.
-document.addEventListener("look:change", () => {
-  for (const frame of panelKeyFrames()) frame.contentWindow?.postMessage({ type: "look", look: String(panelLook()) }, new URL(frame.src).origin);
-});
+// Another theme or size was chosen: the pages that are open take it as they are, with what is typed in them.
+function panelLooks() {
+  for (const frame of panelKeyFrames()) {
+    frame.style.zoom = panelZoom();
+    frame.contentWindow?.postMessage({ type: "look", look: String(panelLook()) }, new URL(frame.src).origin);
+  }
+}
+document.addEventListener("look:change", panelLooks);
+document.addEventListener("edzoom:change", panelLooks);
 
 // The address of a datacc's page: with the window's language, colors and text size for its Kafka and NATS,
 // and where the files it saves go (internal/explorer/proxy.go).
 function panelAddress(url) {
-  const look = panelLook(), theme = look.get("theme"), css = getComputedStyle(document.documentElement);
+  const look = panelLook(), theme = look.get("theme");
   const params = new URLSearchParams({ lang: LANG, ...Object.fromEntries(look) });
-  params.set("fs", css.getPropertyValue("--fs").trim() || "1");
+  params.set("fs", PANEL_ZOOMS ? "1" : String(panelScale()));
   params.set("save", "./__rihtim/save");
   params.set("engines", "host"); // a click on another kind of service there is Rıhtım's (engine-open)
   const to = new URL(url);
@@ -462,6 +476,7 @@ function paintExplorer() {
       frame.className = "xp-frame";
       frame.title = `${t.tool}: ${t.target}`;
       frame.referrerPolicy = "no-referrer";
+      frame.style.zoom = panelZoom();
       frame.src = panelAddress(t.url);
       body.appendChild(frame);
     }

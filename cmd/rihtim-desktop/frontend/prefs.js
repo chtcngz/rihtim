@@ -121,6 +121,11 @@ function pfAppearance() {
   const curTheme = typeof look === "object" ? look.theme : "dark";
   const curSize = typeof look === "object" ? look.size : 13;
   const defSize = typeof LOOK_DEFAULT === "number" ? LOOK_DEFAULT : 13;
+  const step = (attr, px, min, max, isDefault) => `<div class="seg">
+          <button ${attr}="-1" ${px <= min ? "disabled" : ""} title="${__("Smaller")}">A−</button>
+          <button ${attr}="0" class="${isDefault ? "on" : ""}" title="${__("Reset to default")}">${px}px</button>
+          <button ${attr}="1" ${px >= max ? "disabled" : ""} title="${__("Larger")}">A+</button>
+        </div>`;
   return `<div class="scroll"><div class="pf-cards">
     <div class="pf-card">
       <h2>${__("Theme")}</h2>
@@ -140,12 +145,16 @@ function pfAppearance() {
     <div class="pf-card">
       <h2>${__("Typography &amp; Scale")}</h2>
       <div class="pf-row">
-        <div class="pf-row-info"><b>${__("Interface text size")}</b><span>${__("Scales UI text and code editor lines (12–16 px). Shortcuts: Ctrl + / − / 0.")}</span></div>
-        <div class="seg">
-          <button data-look-size="-1" ${curSize <= 12 ? "disabled" : ""} title="${__("Smaller (Ctrl −)")}">A−</button>
-          <button data-look-size="0" class="${curSize === defSize ? "on" : ""}" title="${__("Reset to default (Ctrl 0)")}">${curSize}px</button>
-          <button data-look-size="1" ${curSize >= 16 ? "disabled" : ""} title="${__("Larger (Ctrl +)")}">A+</button>
-        </div>
+        <div class="pf-row-info"><b>${__("Interface text size")}</b><span>${__("The whole window, datacc's screens too (12–16 px). The code editors and logs follow it. Shortcuts: Ctrl + / − / 0.")}</span></div>
+        ${step("data-look-size", curSize, 12, 16, curSize === defSize)}
+      </div>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>${__("Code editor text size")}</b><span>${__("Rıhtım's editors and datacc's SQL console. Ctrl + mouse wheel in an editor changes it too.")}</span></div>
+        ${step("data-look-code", lookEdMetrics()[0], ED_ZOOM_MIN, ED_ZOOM_MAX, !look.edZoom)}
+      </div>
+      <div class="pf-row">
+        <div class="pf-row-info"><b>${__("Log text size")}</b><span>${__("The logs of services, containers and tasks.")}</span></div>
+        ${step("data-look-log", lookLogSize(), LOG_MIN, LOG_MAX, !look.logZoom)}
       </div>
     </div>
     ${typeof petCardHTML === "function" ? petCardHTML() : ""}

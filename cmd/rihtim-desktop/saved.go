@@ -36,6 +36,7 @@ type savedPrefs struct {
 	Palette    string              `json:"palette"`
 	TextSize   int                 `json:"textSize"`
 	EditorZoom int                 `json:"editorZoom"`
+	LogZoom    int                 `json:"logZoom"`
 	Language   string              `json:"language"`
 	Keymap     map[string][]string `json:"keymap"`
 	Pet        *pet.Config         `json:"pet,omitempty"`
@@ -54,7 +55,7 @@ func (a *App) savedHandler(next http.Handler) http.Handler {
 		a.mu.Lock()
 		s := a.settings
 		a.mu.Unlock()
-		data, err := json.Marshal(savedPrefs{s.Theme, s.Palette, s.TextSize, s.EditorZoom, s.Language, s.Keymap, s.Pet})
+		data, err := json.Marshal(savedPrefs{s.Theme, s.Palette, s.TextSize, s.EditorZoom, s.LogZoom, s.Language, s.Keymap, s.Pet})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

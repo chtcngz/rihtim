@@ -43,7 +43,7 @@ func TestPrefsKeptInSettingsFile(t *testing.T) {
 	settingsHome(t)
 	a := &App{settings: loadSettings()}
 	keys := map[string][]string{"nav.services": {"Ctrl+Shift+K"}, "view.terminal": {}}
-	a.SetTextSize(15, -2)
+	a.SetTextSize(15, -2, 3)
 	a.SetKeymap(keys)
 	a.SetPalette("yosun")
 	a.mu.Lock()
@@ -52,7 +52,7 @@ func TestPrefsKeptInSettingsFile(t *testing.T) {
 	a.saveSettings()
 
 	next := &App{settings: loadSettings()}
-	want := savedPrefs{Theme: "light", Palette: "yosun", TextSize: 15, EditorZoom: -2, Language: "tr", Keymap: keys}
+	want := savedPrefs{Theme: "light", Palette: "yosun", TextSize: 15, EditorZoom: -2, LogZoom: 3, Language: "tr", Keymap: keys}
 	if got := servedPrefs(t, next); !reflect.DeepEqual(got, want) {
 		t.Errorf("the next start gets %+v, want %+v", got, want)
 	}
@@ -78,7 +78,7 @@ func TestSettingsSavedAtOnce(t *testing.T) {
 		a := &App{settings: loadSettings()}
 		var wg sync.WaitGroup
 		wg.Add(3)
-		go func() { defer wg.Done(); a.SetTextSize(12+i%5, i) }()
+		go func() { defer wg.Done(); a.SetTextSize(12+i%5, i, i%3) }()
 		go func() {
 			defer wg.Done()
 			a.SetKeymap(map[string][]string{"nav.services": {"F" + strings.Repeat("1", i)}})
