@@ -93,3 +93,12 @@ test("the containers' buttons stay in the window", { skip: !hasBrowser && "no br
     return all("#dk-toolbar > *").filter((e) => box(e).right > col.right).map((e) => e.id || e.innerText);`));
   assert.deepEqual(JSON.parse(result), []);
 });
+
+test("the settings: a long workspaces folder breaks instead of running under its buttons", { skip: !hasBrowser && "no browser" }, async (t) => {
+  const dir = "C:\\\\Users\\\\somebody\\\\OneDrive\\\\Documents\\\\Projects\\\\ALongCompanyFolder\\\\DevelopmentEnvironments\\\\RihtimWorkspaces";
+  const got = JSON.parse(await runPage(t, page(`<div class="pf-card"><div class="pf-row"><div class="pf-row-info"><b>Default location</b><span class="mono">${dir}</span></div>
+    <div class="row"><button class="btn">Folder</button><button class="btn">Change…</button><button class="btn">Default</button></div></div></div>`, `
+    const text = document.createRange(); text.selectNodeContents(document.querySelector(".mono"));
+    return { text: Math.max(...[...text.getClientRects()].map((r) => r.right)), buttons: box(document.querySelector(".row")).left, below: box(document.querySelector(".row")).top >= box(document.querySelector(".mono")).bottom };`)));
+  assert.ok(got.below || got.text <= got.buttons, JSON.stringify(got));
+});

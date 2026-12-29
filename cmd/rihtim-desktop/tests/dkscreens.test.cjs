@@ -532,6 +532,71 @@ test("a task that ends while the builds are read has them read once more", async
   assert.equal(ctx.BD.builders.length, 2);
 });
 
+test("the settings do not keep the guardrails and the registries waiting for the engine's own", async () => {
+  let answer;
+  const { ctx } = storage({ DockerSettings: () => new Promise((r) => { answer = r; }) });
+  const got = [];
+  Object.assign(ctx, { dsPrune() {}, paintSettings() {}, grLoad: async () => got.push("guardrails"), rgLoad: async () => got.push("registries") });
+  ctx.dk.tab = "settings";
+  vm.runInContext(fnOf(read("settings.js"), "dsLoad"), ctx);
+  const loading = ctx.dsLoad();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(got, ["guardrails", "registries"]);
+  answer({ kind: "wsl", running: true });
+  await loading;
+  assert.equal(ctx.ds.data.kind, "wsl");
+});
+
+test("the settings of the engine before a switch are not shown as the new one's", async () => {
+  let answer;
+  const { ctx } = storage({ DockerSettings: () => new Promise((r) => { answer = r; }) });
+  Object.assign(ctx, { dsPrune() {}, paintSettings() {} });
+  Object.assign(ctx.dk, { tab: "settings", engine: 1 });
+  vm.runInContext(fnOf(read("settings.js"), "dsLoad"), ctx);
+  const loading = ctx.dsLoad();
+  await new Promise((r) => setTimeout(r, 5));
+  ctx.dk.engine = 2;
+  ctx.ds.data = null;
+  answer({ kind: "desktop" });
+  await loading;
+  assert.equal(ctx.ds.data, null);
+});
+
+test("another engine: the builds of the one before go, also those still being read", async () => {
+  const answers = [];
+  const { ctx } = screens({ DockerBuilders: () => [], DockerBuilds: () => new Promise((r) => answers.push(r)) });
+  ctx.dk.tab = "builds";
+  ctx.BD.builds = [{ id: "seen before" }];
+  const reading = ctx.bdLoad();
+  await new Promise((r) => setTimeout(r, 5));
+  ctx.dk.engine = (ctx.dk.engine || 0) + 1;
+  ctx.bdForget();
+  assert.equal(ctx.BD.builds, null);
+  answers.shift()([{ id: "old engine" }]);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(ctx.BD.builds, null);
+  answers.shift()([{ id: "new engine" }]);
+  await reading;
+  assert.deepEqual(plain(ctx.BD.builds), [{ id: "new engine" }]);
+  assert.match(fnOf(read("contexts.js"), "switchContext"), /bdForget\(\)[\s\S]*ds\.data = null/);
+});
+
+test("the builds are read ahead once the engine has answered, and only once", async () => {
+  const { ctx, calls } = screens({ DockerBuilders: () => [], DockerBuilds: () => [] });
+  const reads = () => calls.filter((c) => c[0] === "DockerBuilds").length;
+  ctx.BD.builds = null;
+  ctx.dk.info = null;
+  ctx.bdAhead();
+  assert.equal(reads(), 0);
+  ctx.dk.info = { os: "Ubuntu" };
+  ctx.bdAhead();
+  ctx.bdAhead();
+  await new Promise((r) => setTimeout(r, 5));
+  ctx.bdAhead();
+  assert.equal(reads(), 1);
+  assert.match(fnOf(read("docker.js"), "renderDocker"), /dkLoadInfo\(\)\.then\([^\n]*bdAhead\(\)[^\n]*\n\s*else bdAhead\(\)/);
+});
+
 // --- a terminal in any image ----------------------------------------------------------------------------
 
 test("an image's terminal: its container waits, and what the image would have run is told", async () => {
