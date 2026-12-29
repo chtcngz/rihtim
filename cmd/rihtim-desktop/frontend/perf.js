@@ -52,7 +52,7 @@ async function pmRead() {
   if (!root || PM.reading) return;
   PM.reading = true;
   let view = null, error = "";
-  try { view = await api().PerfRead(root, values); } catch (e) { error = String(e); }
+  try { view = await api().PerfRead(root, values); } catch (e) { error = String(e).replace(/^Error: /, ""); }
   PM.reading = false;
   if (PM.root === root && PM.values === values) {
     PM.took = Date.now() - start;

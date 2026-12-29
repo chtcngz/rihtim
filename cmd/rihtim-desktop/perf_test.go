@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -320,5 +322,22 @@ func TestPerfReadOfAnEngineThatSleeps(t *testing.T) {
 	a.contexts = mgr
 	if v, err := a.PerfRead(root, false); err != nil || len(v.Servers) != 0 || uses != 0 {
 		t.Errorf("%+v %v, %d uses", v, err, uses)
+	}
+}
+
+func TestSlowDocker(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer srv.Close()
+	cl := docker.NewClient(docker.DockerContext{ID: "slow", Type: docker.ContextTCP, Host: "tcp://" + strings.TrimPrefix(srv.URL, "http://")})
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := running(ctx, cl)
+	if got := slowDocker(err); got == nil || !strings.HasPrefix(got.Error(), "Docker is slow to answer") {
+		t.Errorf("slowDocker(%v) = %v", err, got)
+	}
+	other := errors.New("permission denied")
+	if slowDocker(other) != other || slowDocker(nil) != nil {
+		t.Error("another error, or none, is changed")
 	}
 }
