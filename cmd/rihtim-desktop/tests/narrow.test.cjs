@@ -95,7 +95,7 @@ test("the containers' buttons stay in the window", { skip: !hasBrowser && "no br
 });
 
 test("the settings: a long workspaces folder breaks instead of running under its buttons", { skip: !hasBrowser && "no browser" }, async (t) => {
-  const dir = "C:\\\\Users\\\\somebody\\\\OneDrive\\\\Documents\\\\Projects\\\\a-long-company-folder\\\\development-environments\\\\Rihtim-workspaces";
+  const dir = "C:\\\\Users\\\\somebody\\\\OneDrive\\\\Documents\\\\Projects\\\\ALongCompanyFolder\\\\DevelopmentEnvironments\\\\RihtimWorkspaces";
   const got = JSON.parse(await runPage(t, page(`<div class="pf-card"><div class="pf-row"><div class="pf-row-info"><b>Default location</b><span class="mono">${dir}</span></div>
     <div class="row"><button class="btn">Folder</button><button class="btn">Change…</button><button class="btn">Default</button></div></div></div>`, `
     const text = document.createRange(); text.selectNodeContents(document.querySelector(".mono"));
