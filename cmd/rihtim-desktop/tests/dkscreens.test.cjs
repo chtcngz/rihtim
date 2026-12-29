@@ -594,7 +594,7 @@ test("the builds are read ahead once the engine has answered, and only once", as
   await new Promise((r) => setTimeout(r, 5));
   ctx.bdAhead();
   assert.equal(reads(), 1);
-  assert.match(fnOf(read("docker.js"), "renderDocker"), /dkLoadInfo\(\)\.then\([\s\S]*?bdAhead\(\)/);
+  assert.match(fnOf(read("docker.js"), "renderDocker"), /dkLoadInfo\(\)\.then\([^\n]*bdAhead\(\)[^\n]*\n\s*else bdAhead\(\)/);
 });
 
 // --- a terminal in any image ----------------------------------------------------------------------------
