@@ -223,6 +223,11 @@ async function switchContext(id) {
     dk.security = [];
     dk.logRotation = null;
     dk.history = { cpu: [], mem: [] };
+    bdForget();
+    // Its settings too, and what was typed into the other engine's daemon.json.
+    ds.data = null;
+    ds.error = "";
+    ds.edit.daemon = null;
     paintContextSwitcher();
     paintDocker();
     toast(__("Switched environment"), `${active.name} (${active.host || active.type})`);

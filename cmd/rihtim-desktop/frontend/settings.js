@@ -48,16 +48,20 @@ function dockerNotesHTML() {
 }
 
 async function dsLoad() {
-  if (typeof dkLoadDomains === "function") await dkLoadDomains();
+  // Rıhtım's own files are read at once: they do not wait for the engine's settings, which take longer.
+  const rest = Promise.all([
+    typeof dkLoadDomains === "function" && dkLoadDomains(),
+    typeof grLoad === "function" && grLoad(),
+    typeof rgLoad === "function" && rgLoad(),
+  ]);
+  const engine = dk.engine;
   try {
-    ds.data = await api().DockerSettings();
-    ds.error = "";
-    dsPrune();
+    const data = await api().DockerSettings();
+    if (engine === dk.engine) { ds.data = data; ds.error = ""; dsPrune(); }
   } catch (e) {
-    ds.error = String(e);
+    if (engine === dk.engine) ds.error = String(e);
   }
-  if (typeof grLoad === "function") await grLoad();
-  if (typeof rgLoad === "function") await rgLoad();
+  await rest;
   const paint = () => { if (state.view === "docker" && dk.tab === "settings") paintSettings(); };
   // Docker's backend may take its time to tell of the disk image: the rest does not wait for it.
   const storage = dsLoadStorage();
