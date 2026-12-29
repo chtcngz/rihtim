@@ -109,12 +109,12 @@ func keyIsName(before string) bool {
 }
 
 var (
-	address  = regexp.MustCompile(`^0x[0-9a-fA-F]+$`)
-	commit   = regexp.MustCompile(`^g?[0-9a-f]{7,}$`)
-	longID   = regexp.MustCompile(`^\d{9,}$`)
-	uuid     = regexp.MustCompile(`^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
-	javaOwn  = regexp.MustCompile(`^(?:java|javax|jakarta|jdk|sun|kotlin|kotlinx|scala|groovy)\.`)
-	ownerIn  = regexp.MustCompile(`^(?:com|io)\.github\.`)
+	address = regexp.MustCompile(`^0x[0-9a-fA-F]+$`)
+	commit  = regexp.MustCompile(`^g?[0-9a-f]{7,}$`)
+	longID  = regexp.MustCompile(`^\d{9,}$`)
+	uuid    = regexp.MustCompile(`^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+	javaOwn = regexp.MustCompile(`^(?:java|javax|jakarta|jdk|sun|kotlin|kotlinx|scala|groovy)\.`)
+	ownerIn = regexp.MustCompile(`^(?:com|io)\.github\.`)
 	// A number of somebody's records: BX-4471. ORA-00942 is Oracle's.
 	recordNo = regexp.MustCompile(`^([A-ZÇĞİÖŞÜ]{1,4})-?\d{3,}$`)
 	openNo   = set(`ORA TNS UTF ISO SHA RFC JSR HTTP TLS CVE SQL PG HHH AMQ WSL E`)
