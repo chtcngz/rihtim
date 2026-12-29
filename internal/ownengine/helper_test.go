@@ -35,6 +35,31 @@ type distro struct {
 	ended  int
 	list   string // what /containers/json answers
 	events chan string
+	still  sync.RWMutex // held while nothing comes through, as when WSL stands still
+}
+
+type slowConn struct {
+	net.Conn
+	still *sync.RWMutex
+	gone  chan struct{}
+	once  sync.Once
+}
+
+func (c *slowConn) Write(b []byte) (int, error) {
+	for !c.still.TryRLock() {
+		select {
+		case <-c.gone:
+			return 0, net.ErrClosed
+		case <-time.After(time.Millisecond):
+		}
+	}
+	defer c.still.RUnlock()
+	return c.Conn.Write(b)
+}
+
+func (c *slowConn) Close() error {
+	c.once.Do(func() { close(c.gone) })
+	return c.Conn.Close()
 }
 
 func newDistro(t *testing.T, script string) *distro {
@@ -88,7 +113,7 @@ func (d *distro) connect(context.Context) (Channel, error) {
 	d.conns = append(d.conns, y)
 	d.srv.Engine.Start()
 	go d.srv.Attach(y)
-	return Channel{x, func() string { return "" }}, nil
+	return Channel{&slowConn{Conn: x, still: &d.still, gone: make(chan struct{})}, func() string { return "" }}, nil
 }
 
 // cut is what "wsl --shutdown" does to the connection.
@@ -210,6 +235,46 @@ func TestHelperComesBackAfterWSLWasShutDown(t *testing.T) {
 	eventually(t, "it runs", h.is(agent.Running))
 	if p := h.Status().Problem; p != nil {
 		t.Error(p)
+	}
+}
+
+// WSL stands still for a while, as when the computer wakes up: that is waited for, and a docker command
+// given meanwhile is answered late.
+func TestHelperWaitsForWSLThatStandsStill(t *testing.T) {
+	d := newDistro(t, good)
+	h := helperWith(t, d, func(h *Helper) { h.Patience = 3 * time.Second })
+	eventually(t, "it runs", h.is(agent.Running))
+	front := httptest.NewServer(h.proxy)
+	defer front.Close()
+	d.still.Lock()
+	go func() { time.Sleep(time.Second); d.still.Unlock() }() // ten looks of 100 ms
+	if code, b := call(t, "GET", front.URL+"/_ping", ""); code != 200 || b != "docker" {
+		t.Error(code, b)
+	}
+	if got := kinds(h); got != "started" || h.Status().State != agent.Running {
+		t.Error(got, h.Status())
+	}
+}
+
+// It does not come back: the engine is begun anew, and Stop does not wait for its answer.
+func TestHelperGivesUpWSLThatStandsStill(t *testing.T) {
+	d := newDistro(t, good)
+	h := helperWith(t, d, func(h *Helper) { h.Patience = 600 * time.Millisecond })
+	eventually(t, "it runs", h.is(agent.Running))
+	d.still.Lock()
+	eventually(t, "it was told", func() bool { return strings.Contains(kinds(h), "lost:wsl-stopped") })
+	d.mu.Lock()
+	if d.ended != 1 {
+		t.Error("its distribution is not ended:", d.ended)
+	}
+	d.mu.Unlock()
+	d.still.Unlock()
+	eventually(t, "it runs again", h.is(agent.Running))
+	d.still.Lock()
+	defer d.still.Unlock()
+	begun := time.Now()
+	if err := h.Stop(t.Context()); err != nil || time.Since(begun) > 5*time.Second || h.Status().State != agent.Stopped {
+		t.Error(err, time.Since(begun), h.Status())
 	}
 }
 

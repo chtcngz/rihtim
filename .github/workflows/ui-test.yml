@@ -6,7 +6,7 @@ on:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
       categories: {description: "Categories, comma separated (empty: all; own-hard: Rıhtım's own engine under hard conditions, hours)", default: ""}
-      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle"]'}
+      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn"]'}
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}-${{ inputs.parts }}", cancel-in-progress: true}
 env:
@@ -37,6 +37,7 @@ jobs:
           Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name) used $([int]($_.Used / 1GB)) GB, free $([int]($_.Free / 1GB)) GB" }
           # The engine goes to the drive that has room for 20 GB twice.
           New-Item -ItemType Directory -Force D:\Local | Out-Null; "LOCALAPPDATA=D:\Local" >> $env:GITHUB_ENV
+          if ('${{ matrix.part }}' -eq 'Vpn') { choco install wireguard -y --no-progress | Select-Object -Last 3 }
           exit 0
       - name: The tests
         shell: bash
