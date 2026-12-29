@@ -9,6 +9,7 @@ function diagCardHTML() {
       <div class="pf-row">
         <div class="pf-row-info"><b>${__("Problem report")}</b><span>${__("One file with Rıhtım's log and the state of Docker and the workspace. Passwords, keys, domains, addresses and names are replaced by stand-ins. The log takes 30 MB at most; the oldest part goes first.")}</span></div>
         <div class="row">
+          <button class="btn" data-diag="logs">${__("See the logs")}</button>
           <button class="btn" data-diag="folder">${IC.folder}${__("Log folder")}</button>
           <button class="btn primary" data-diag="report">${__("Make a report…")}</button>
         </div>
@@ -94,6 +95,7 @@ document.addEventListener("click", (ev) => {
   const b = ev.target.closest && ev.target.closest("[data-diag]");
   if (!b) return;
   if (b.dataset.diag === "report") return openDiagReport();
+  if (b.dataset.diag === "logs") { state.view = "activity"; state.activityTab = "app"; return render(); }
   if (b.dataset.diag === "folder") api().ReportInfo().then((i) => api().RevealPath(i.logDir));
 });
 
