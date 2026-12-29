@@ -136,8 +136,12 @@ function dkSetLogRotation(rot) {
   if (said(rot) !== was && dk.tab === "settings" && inner && !inner.contains(document.activeElement)) paintSettings();
 }
 
+// A Docker too busy to answer in time still has its containers; its failed pass brings an empty list.
+const dkTimedOut = (e) => /deadline exceeded|timed? ?out/i.test(e || "");
+
 function applyDockerSnapshot(snap) {
   if (!snap) return;
+  if (dkTimedOut(snap.error) && !(snap.containers || []).length) snap = { ...snap, containers: null, stats: null };
   // Hidden in the tray the collector skips stats; keep the last ones rather than blanking them.
   if (snap.statsPaused) snap = { ...snap, stats: null, historyCpu: null, historyMem: null };
   if (snap.info) { dk.info = snap.info; dk.infoError = ""; }
@@ -163,7 +167,20 @@ function applyDockerSnapshot(snap) {
   if (snap.local !== undefined) dk.local = snap.local;
   if (snap.domains) { dk.domains = snap.domains; dk.domainsDirect = !!snap.domainsDirect; }
   if (typeof paintContextSwitcher === "function") paintContextSwitcher();
+  if (snap.containers) headerFollowsDocker();
   paintDocker(true);
+}
+
+// A service's page takes its datacc button and its restart count from this list, which can come after
+// the page was painted.
+let headerFrom = "";
+function headerFollowsDocker() {
+  const s = state.view === "service" && svc(state.selected);
+  if (!s) return;
+  const c = dockerContainerOf(s), now = JSON.stringify([s.name, c && [c.id, c.state, c.explorerType, c.restartCount]]);
+  if (now === headerFrom) return;
+  headerFrom = now;
+  refreshService();
 }
 
 async function dkPoll() {
