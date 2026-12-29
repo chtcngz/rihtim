@@ -16,7 +16,10 @@ const petSizes = () => [[32, __("Small")], [48, __("Normal")], [72, __("Large")]
 const PET_CALM = { subtle: [5, 16, 14, 35], normal: [3, 8, 8, 20], playful: [1, 3, 3, 9] };
 
 // The tops of these are its ground: boxes, rows and buttons that are really seen; of the tabs the whole row, as far as there are tabs.
-const PET_GROUND = "[data-pet-surface], #services .svc, .sidebar-footer .nav-item.selected, .search-wrap, #health:not(.hidden) > *, #main .btn, #main .tabs, #main .body, #main select, #main .seg, #main input[type=search], #main .note, #main .pf-card, #main .card, #main .tile, #main table, #main tbody tr, #main .code-editor, #jobbar:not(.hidden), .toast";
+const PET_GROUND = "[data-pet-surface], #services .svc, .sidebar-footer .nav-item.selected, .search-wrap, #health:not(.hidden) > *, #main .btn, #main .tabs, #main .body, #main select, #main .seg, #main .note, #main .pf-card, #main .card, #main .tile, #main table, #main tbody tr, #main .code-editor, #main .ext-card, #main .pf-row, #main .pm-tiles, #main .pm-watch, #main .alarm-strip, #main .al-row, #main .ql-item, #main .log-search-box, #main .ctx-btn, #main .path-pill, #main input:not([type=checkbox], [type=radio], [type=range]), #main textarea, #main .output, #main .editor, .sidebar-footer, .sidebar-footer .nav-sec.spaced, .sidebar-footer .foot-row, #jobbar:not(.hidden), .toast";
+
+// Of these only a line over them is seen, and not over every one
+const PET_LINED = ".pf-row, .al-row, .pm-tiles, .nav-sec, .foot-row, .sidebar-footer";
 
 const petCovered = () => !!document.querySelector(".modal-back, .busy-lock, dialog[open]");
 // petEdge: the top of e, null where it is not seen: scrolled away, covered or gone; undefined while a dialog is
@@ -25,6 +28,7 @@ function petEdge(e) {
   if (petCovered()) return undefined;
   const r = e.getBoundingClientRect();
   if (r.width < 24 || r.height < 6 || r.top < 40 || r.top > innerHeight) return null;
+  if (e.matches(PET_LINED) && !parseFloat(getComputedStyle(e).borderTopWidth)) return null;
   const at = document.elementsFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), r.top + 3).find((x) => !x.closest(".pet, .pet-dot"));
   return at && (e === at || e.contains(at)) ? { ...petSpan(e, r), y: r.top, el: e } : null;
 }

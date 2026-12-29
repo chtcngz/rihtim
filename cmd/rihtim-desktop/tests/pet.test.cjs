@@ -146,16 +146,32 @@ test("held over it, the mouse is jumped at: on the ground it never moves without
 // a busy screen: rows with a text on each, tabs above, and only a part of them with nothing over it
 const BUSY = { edges: [{ el: "tabs", x0: 240, x1: 900, y: 170 }, ...Array.from({ length: 9 }, (_, i) => ({ el: "row" + i, x0: 240, x1: 1100, y: 300 + i * 40 })), { el: "c", x0: 240, x1: 1100, y: 700 }], things: [[240, 60, 600, 160], ...Array.from({ length: 9 }, (_, i) => [240, 304 + i * 40, 1100, 330 + i * 40])] };
 
-test("the mouse goes up while it follows: on the tabs when there are some, up at the mouse when what is there cannot be stood on", () => {
+test("the mouse goes up while it follows: up it goes on what is there, on a row full of text for a moment, on the tabs to stay", () => {
   for (const size of [48, 96]) {
     const prefs = settings(["size_px", size]), w = world({ ...BUSY, prefs }), c = w.on("c"); c.x = 750;
     const play = (y, s, until) => w.run(s, () => { c.moved(750 + Math.sin(w.t / 400) * 6, y); return until(); });
-    assert.ok(play(700 - size * 1.4, 5, () => c.anim === "pounce_prepare"), `${size} px: it does not leap at the mouse over rows full of text`);
-    assert.ok(play(700 - size * 1.4, 5, () => c.air));
+    assert.ok(play(700 - size * 1.4, 5, () => !c.air && /^row/.test(c.run.el)), `${size} px: on ${c.run.el}, ${c.anim}`);
+    assert.ok(play(c.y - 10, 12, () => c.clear(c.x) && !c.air), `${size} px: it stays in front of the text`);
     const t = world({ ...BUSY, prefs, edges: BUSY.edges.map((e) => e.el === "c" ? { ...e, y: 170 + size * 4.5 } : e), things: [[240, 60, 600, 160]] }), d = t.on("c"); d.x = 750; d.moved(760, d.y - 30); t.run(.3);
     assert.ok(d.following);
     assert.ok(t.run(12, () => { d.moved(750 + Math.sin(t.t / 400) * 6, 165); return !d.air && d.run.el === "tabs"; }), `${size} px: not on the tabs, ${d.anim} on ${d.run.el}`);
   }
+});
+
+test("wherever the mouse rests it settles: no getting up and sitting down again, no hopping to and fro", () => {
+  const edges = [["tabs", 240, 900, 170], ["card", 300, 1100, 330], ["button", 950, 1020, 420], ["low", 300, 1100, 560]].map(([el, x0, x1, y]) => ({ el, x0, x1, y })), prefs = settings(["size_px", 96]);
+  for (const el of ["tabs", "card", "low"]) for (const things of [[], [[240, 60, 600, 150], [300, 340, 900, 480], [300, 570, 800, 700]]]) for (let mx = 250; mx < 1150; mx += 90) for (const dy of [-30, 20, 60, 110, 200, 350]) {
+    const w = world({ prefs, edges, things }), c = w.on(el, true), y = c.y + dy; let steps = 0, turns = 0, leaps = 0, dir = c.dir, was = "", air = null;
+    w.run(10, () => { c.moved(mx + 4 * Math.sin(w.t / 300), y); if (c.anim === "rise" && was !== "rise") steps++; was = c.anim; if (c.dir !== dir) { turns++; dir = c.dir; } if (c.air && !air && c.air.to !== c.run) leaps++; air = c.air; });
+    assert.ok(steps <= 4 && turns <= 5 && leaps <= 3, `${el}, mouse at ${mx}, ${dy}: got up ${steps} times, turned ${turns}, leapt ${leaps}`);
+  }
+});
+
+test("on a small button it only sits, and only when the mouse calls it there", () => {
+  const edges = [{ el: "button", x0: 600, x1: 664, y: 500 }, { el: "c", x0: 100, x1: 1100, y: 700 }], prefs = settings(["size_px", 96], ...PLAYFUL), alone = world({ edges, prefs }), a = alone.on("c", true);
+  alone.run(120, () => { assert.notEqual(a.run.el, "button"); });
+  const w = world({ edges, prefs }), c = w.on("c"); c.x = 520; assert.ok(c.called(632, 498)); assert.ok(w.run(5, () => !c.air && c.run.el === "button"), "not on the button"); assert.equal(c.x, 632); c.think(c.live());
+  w.run(20, () => { if (c.run.el === "button" && !c.air) assert.ok(!["walk", "stretch", "sleep"].includes(c.anim), c.anim); }); assert.notEqual(c.run.el, "button", "it stays there for ever");
 });
 
 test("a click over it calls it: on the ground there, or up at the click; asleep and tired of jumping too, not when told not to", () => {
@@ -166,7 +182,8 @@ test("a click over it calls it: on the ground there, or up at the click; asleep 
   w.run(2); c.think(c.sleep()); w.run(3); assert.ok(c.asleep()); assert.ok(c.called(c.x - 30, 560)); assert.ok(w.run(3, () => c.air), "asleep it does not hear");
   w.run(4); assert.equal(c.called(c.x, 690), false, "on it, not over it"); assert.equal(c.called(c.x + 600, 500), false, "too far away"); assert.equal(c.called(c.x, 120), false, "far up, and nothing to stand on there");
   const t = world({ ...BUSY, things: [[240, 60, 600, 160]], prefs }), d = t.on("row6", true); d.x = 700; t.run(.5); assert.ok(d.called(720, 172)); assert.ok(t.run(4, () => !d.air && d.run.el === "tabs"), `on ${d.run.el}`);
-  for (const no of ["movement.jump_enabled", "movement.follow_mouse_enabled"]) { const n = world({ prefs: settings([no, false]) }).on("c"); assert.equal(n.called(n.x, 250), false); }
+  assert.equal(world({ prefs: settings(["movement.follow_mouse_enabled", false]) }).on("c").called(700, 250), false);
+  const n = world({ prefs: settings(["movement.jump_enabled", false]) }), e = n.on("c", true); e.called(e.x + 60, 250); n.run(4, () => { assert.ok(!e.air); });
 });
 
 test("after some jumps in vain it has had enough, and licks its paw", () => {
@@ -524,6 +541,8 @@ test("the tabs are one ground, from the first to the last; a click on the page c
   const w = glue(), box = (left, right) => ({ getBoundingClientRect: () => ({ left, right, width: right - left, height: 30 }) }), row = { classList: { contains: (c) => c === "tabs" }, children: [box(20, 90), box(92, 300), box(0, 0)] }, r = { left: 10, right: 900 };
   assert.deepEqual({ ...w.ctx.petSpan(row, r) }, { x0: 20, x1: 300 });
   assert.deepEqual({ ...w.ctx.petSpan({ classList: { contains: () => false } }, r) }, { x0: 10, x1: 900 });
+  const line = (matches, borderTopWidth) => { const e = { matches: () => matches, classList: { contains: () => false }, contains: () => false, getBoundingClientRect: () => ({ left: 10, right: 210, top: 100, width: 200, height: 40 }), closest: () => null }; Object.assign(w.ctx, { innerWidth: 1000, innerHeight: 700, getComputedStyle: () => ({ borderTopWidth }) }); w.ctx.document.elementsFromPoint = () => [e]; return w.ctx.petEdge(e); };
+  assert.equal(line(true, "0px"), null, "nothing is seen there to stand on"); assert.equal(line(true, "1px").y, 100); assert.equal(line(false, "0px").y, 100);
   w.ctx.petApply(); w.secs(11); const calls = []; w.ctx.PET.pet.called = (x, y) => calls.push([x, y]);
   let kept = true; const click = ev(70, 60, { target: { closest: () => null }, preventDefault() { kept = false; }, stopPropagation() { kept = false; } });
   const down = w.ctx.PET.off.find(([n]) => n === "pointerdown")[1]; down(click); down({ ...click, button: 2 }); down({ ...click, target: { closest: () => ({}) } });
