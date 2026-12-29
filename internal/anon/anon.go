@@ -4,9 +4,10 @@
 // few characters: domain-3f9a1. The same thing has the same one in every file made on this computer, so
 // a log can still be followed; another computer has others, and nobody can work the name out from it.
 //
-// What is recognised: anything with a form of its own, whatever is written under a key that says what it
-// is (Value), and the names Learn was told of, wherever they turn up. A name that has none of these, in
-// the middle of a sentence, cannot be recognised: for those the person gives words of their own (Hide).
+// Two ways. Text, for the log, hides what it recognises: anything with a form of its own, whatever is
+// written under a key that says what it is (Value), and the names Learn was told of, wherever they turn
+// up. Strict, for a report, which leaves the computer, tells only the words known to be nobody's
+// (words.txt) and hides the rest. The person can give words of their own too (Hide).
 package anon
 
 import (
@@ -30,7 +31,10 @@ import (
 	"github.com/chtcngz/rihtim/internal/files"
 )
 
-const maxNames = 20000
+const (
+	maxNames = 20000
+	kinds    = `(?:secret|service|container|project|volume|network|image|name|user|computer|email|mac|host|domain|ip-private|ip-public|word|text|number|company|code|adapter|issuer|subject|owner|organization|(?:nonascii-)?(?:spaced-)?(?:folder|file))`
+)
 
 // Anon is one computer's stand-ins.
 type Anon struct {
@@ -42,6 +46,7 @@ type Anon struct {
 	words []string          // a company's own: hidden inside other words too
 	re    *regexp.Regexp    // of words
 	given map[string]string // stand-in -> what it stands for
+	own   map[string]bool   // Keep's
 }
 
 // New gives the stand-ins that go with the key kept in file, which it makes when it is not there. One
@@ -82,7 +87,7 @@ func With(key []byte) *Anon {
 		key = make([]byte, 32)
 		_, _ = rand.Read(key)
 	}
-	a := &Anon{key: key, names: map[string]string{}, given: map[string]string{}}
+	a := &Anon{key: key, names: map[string]string{}, given: map[string]string{}, own: map[string]bool{}}
 	a.secrets.Mark = func(v string) string { return "[secret-" + a.mark("\x00"+v) + "]" }
 	a.learnComputer()
 	return a
@@ -132,7 +137,7 @@ func (a *Anon) Given(text string) string {
 func (a *Anon) Learn(kind string, names ...string) {
 	for _, n := range names {
 		n = strings.TrimSpace(n)
-		if len(n) < 2 || len(n) > 200 || Everyday(n) || hexID.MatchString(n) || standInOnly.MatchString(n) {
+		if len(n) < 2 || len(n) > 200 || plain(n) || hexID.MatchString(n) || standInOnly.MatchString(n) {
 			continue
 		}
 		low := strings.ToLower(n)
@@ -170,7 +175,8 @@ func (a *Anon) Hide(words ...string) {
 	for _, w := range a.words {
 		quoted = append(quoted, regexp.QuoteMeta(w))
 	}
-	a.re = regexp.MustCompile(`(?i)` + strings.Join(quoted, "|"))
+	// The stand-ins first: a word such as cafe may be in the middle of one.
+	a.re = regexp.MustCompile(kinds + `-[0-9a-f]{5}|(?i:` + strings.Join(quoted, "|") + `)`)
 }
 
 func (a *Anon) has(w string) bool {
@@ -195,6 +201,7 @@ func (a *Anon) LearnFiles(paths ...string) {
 			continue
 		}
 		text := string(data)
+		a.learnYAML(data)
 		for _, m := range imageRow.FindAllStringSubmatch(text, -1) {
 			a.LearnImage(m[1])
 		}
@@ -316,7 +323,7 @@ var nameKeys = map[string]string{
 
 func (a *Anon) name(kind, v string) string {
 	t := a.Text(v)
-	if t != v || Everyday(v) || hexID.MatchString(v) || standInOnly.MatchString(v) {
+	if t != v || plain(v) && !vague[strings.ToLower(v)] || hexID.MatchString(v) || standInOnly.MatchString(v) {
 		return t
 	}
 	host, _, _ := strings.Cut(v, ":")
@@ -371,8 +378,9 @@ var plainName = regexp.MustCompile(`^[\pL\pN][\pL\pN_.=-]*$`)
 // --- texts -------------------------------------------------------------------------------------------
 
 var (
-	standIn     = regexp.MustCompile(`\b[a-z]+-[0-9a-f]{5}\b`)
-	standInOnly = regexp.MustCompile(`^(?:[a-z]+-)+[0-9a-f]{5}(?:\.[\w-]+)*$`)
+	// Of the kinds there are: kargo-10001 is somebody's.
+	standIn     = regexp.MustCompile(kinds + `-[0-9a-f]{5}`)
+	standInOnly = regexp.MustCompile(`^` + kinds + `-[0-9a-f]{5}(?:\.(?:` + kinds + `-)?(?:[0-9a-f]{5}|0))?$`)
 	hexID       = regexp.MustCompile(`^(?:sha256:)?[0-9a-f]{12,}$`)
 	email       = regexp.MustCompile(`[\pL\pN._%+-]+@[\pL\pN-]+(?:\.[\pL\pN-]+)+`)
 	// Of a Go module in a stack.
@@ -395,8 +403,28 @@ var (
 	imageRow  = regexp.MustCompile(`(?m)^\s*["']?image["']?\s*:\s*["']?([^\s"'#]+)`)
 )
 
-// Text is text without what belongs to somebody.
+// Text is text without what is known to belong to somebody.
 func (a *Anon) Text(text string) string {
+	text = a.forms(text)
+	a.mu.RLock()
+	re, names := a.re, len(a.names)
+	a.mu.RUnlock()
+	if names > 0 {
+		text = token.ReplaceAllStringFunc(text, a.known)
+	}
+	if re != nil {
+		text = re.ReplaceAllStringFunc(text, func(m string) string {
+			if standInOnly.MatchString(m) {
+				return m
+			}
+			return a.standIn("word", m)
+		})
+	}
+	return text
+}
+
+// forms hides what has a form of its own: secrets, addresses, paths.
+func (a *Anon) forms(text string) string {
 	if text == "" {
 		return text
 	}
@@ -438,15 +466,6 @@ func (a *Anon) Text(text string) string {
 	if strings.Contains(text, ":") {
 		text = mac.ReplaceAllStringFunc(text, func(m string) string { return a.standIn("mac", m) })
 		text = replaceAt(ipv6, text, a.ipv6)
-	}
-	a.mu.RLock()
-	re, names := a.re, len(a.names)
-	a.mu.RUnlock()
-	if names > 0 {
-		text = token.ReplaceAllStringFunc(text, a.known)
-	}
-	if re != nil {
-		text = re.ReplaceAllStringFunc(text, func(m string) string { return a.standIn("word", m) })
 	}
 	return text
 }
@@ -803,67 +822,3 @@ func (a *Anon) walk(key string, v any) any {
 	}
 	return v
 }
-
-// Settings is a file of a workspace as the report shows it. Its shape is what a fault is found by: the
-// keys stay, as do numbers, switches, references, and words everybody has; other values become a
-// stand-in. Of an env file it tells which values are set.
-func (a *Anon) Settings(path, text string) string {
-	text = a.secrets.Readable(path, text)
-	if len(text) > 200<<10 {
-		text = text[:200<<10] + "\n…"
-	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	for i, l := range lines {
-		if c := strings.TrimSpace(l); strings.HasPrefix(c, "#") {
-			lines[i] = "" // a note says whatever it likes
-			continue
-		} else if j := strings.Index(l, " #"); j >= 0 {
-			l = l[:j]
-		}
-		m := settingRow.FindStringSubmatch(l)
-		if m == nil {
-			lines[i] = a.Text(l)
-			continue
-		}
-		lines[i] = m[1] + a.settingKey(m[2]) + m[3] + a.scalar(m[2], m[4])
-	}
-	return blankLines.ReplaceAllString(strings.Join(lines, "\n"), "\n")
-}
-
-var (
-	settingRow = regexp.MustCompile(`^(\s*(?:- )?)(?:([\w./$ -]+?)(\s*[:=]\s*))?(.*)$`)
-	blankLines = regexp.MustCompile(`\n\s*\n+`)
-)
-
-func (a *Anon) settingKey(k string) string {
-	if k == "" || Everyday(k) {
-		return k
-	}
-	if strings.ContainsAny(k, "/") { // a folder of a list: ./conf/app.yml:/etc/app.yml
-		return a.Text(a.path(k))
-	}
-	return a.Text(k)
-}
-
-func (a *Anon) scalar(key, v string) string {
-	bare := strings.Trim(strings.TrimSpace(v), `"'`)
-	if bare == "" || strings.ContainsAny(bare[:1], "&*{[|>") && len(bare) < 3 {
-		return v
-	}
-	t := a.Text(bare)
-	if t != bare || Everyday(bare) || shape.MatchString(bare) || strings.HasPrefix(bare, "(") {
-		return t
-	}
-	if strings.HasPrefix(key, "image") {
-		return a.Value("image", bare)
-	}
-	// Lists, folders and commands: piece by piece.
-	return token.ReplaceAllStringFunc(bare, func(w string) string {
-		if Everyday(w) || shape.MatchString(w) || standInOnly.MatchString(w) || w == "secret" {
-			return w
-		}
-		return a.name("text", w)
-	})
-}
-
-var shape = regexp.MustCompile(`^(?:[\d.:/%-]+(?:[a-zA-Z]{1,3})?|\$\{?\w+\}?|\$\{\w+:?[-?][\d]*\}|(?:\$\{\w+\}[:./]?)+[\d:]*)$`)
