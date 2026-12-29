@@ -213,7 +213,7 @@ function renderDocker(main) {
   if (typeof ctxLoad === "function") ctxLoad();
   if (!dk.notes) dkLoadNotes().then(() => paintDocker());
   if (!dk.dom) dkLoadDomains().then(() => paintDocker());
-  if (!dk.info) dkLoadInfo().then(() => { if (typeof paintContextSwitcher === "function") paintContextSwitcher(); paintDocker(); });
+  if (!dk.info) dkLoadInfo().then(() => { if (typeof paintContextSwitcher === "function") paintContextSwitcher(); paintDocker(); bdAhead(); });
   if (dk.tab === "overview") { dkLoadDf(true).then(paintDocker); dkLoadQuickLinks(); }
   if ((dk.tab === "images" || dk.tab === "volumes") && !dk.objects) dkLoadObjects();
   if (dk.tab === "networks" && !dk.networks) dkLoadNetworks();

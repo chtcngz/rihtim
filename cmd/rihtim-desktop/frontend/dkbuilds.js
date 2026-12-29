@@ -9,13 +9,25 @@ async function bdLoad() {
   // What is being read may be from before what calls for it now.
   if (BD.loading) { BD.again = true; return; }
   BD.loading = true;
-  try {
-    [BD.builders, BD.builds] = await Promise.all([api().DockerBuilders(), api().DockerBuilds("")]);
-    BD.error = "";
-  } catch (e) { BD.error = String(e); }
+  const engine = dk.engine;
+  let got = [null, null], failed = "";
+  try { got = await Promise.all([api().DockerBuilders(), api().DockerBuilds("")]); } catch (e) { failed = String(e); }
+  if (engine !== dk.engine) BD.again = true; // another engine's by now
+  else { BD.error = failed; if (!failed) [BD.builders, BD.builds] = got; }
   BD.loading = false;
   paintBuilds();
   if (BD.again) { BD.again = false; return bdLoad(); }
+}
+
+// Reading them takes about a second: it begins with the Docker screen, once the engine has answered.
+function bdAhead() {
+  if (dk.info && !BD.builds && !BD.loading && !BD.error) bdLoad();
+}
+
+// Rıhtım is connected to another engine: nothing read from the one before holds.
+function bdForget() {
+  Object.assign(BD, { builds: null, builders: null, error: "" });
+  if (dk.tab === "builds" && state.view === "docker") bdLoad();
 }
 
 function paintBuilds() {
