@@ -71,6 +71,7 @@ test("the dialog shows the words kept and a crash, and says where the report wen
   assert.match(context.dialog({ words: [], crashed: true }), /ended unexpectedly/);
   assert.doesNotMatch(context.dialog({ words: [] }), /ended unexpectedly/);
   assert.doesNotMatch(context.dialog({ words: [] }), /id="dg-logs" checked/);
+  assert.match(context.dialog({ words: [] }), /workspace's files are not in it/);
   assert.match(context.done({ path: "C:\\<x>.txt", kb: 12, names: "" }), /12 KB[^]*C:\\&lt;x>\.txt/);
   assert.deepEqual([...context.words(" Acme, ,Yıldız\nX ")], ["Acme", "Yıldız", "X"]);
 });

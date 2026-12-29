@@ -1,6 +1,7 @@
 // Package report makes the file a person hands over when something went wrong: Rıhtım's log, and how the
-// computer, Docker and the workspace are right now, in one text that whoever looks for the cause reads
-// from top to bottom. Everything in it went through internal/anon.
+// computer and Docker are right now, in one text that whoever looks for the cause reads from top to
+// bottom, the errors first. It leaves the computer, so every line of it goes through anon.Strict: a word
+// that is not known to be nobody's is hidden. How the workspace is set up (its files, its services) stays out.
 package report
 
 import (
@@ -19,12 +20,15 @@ import (
 	"github.com/chtcngz/rihtim/internal/i18n"
 )
 
-// Section is a part of the report. What Make gives is cleaned (anon.Text) after it; a value only its key
+// Section is a part of the report. What Make gives is cleaned (anon.Strict) after it; a value only its key
 // tells the kind of (a service, a volume) it cleans itself.
 type Section struct {
 	Title string
 	Make  func(ctx context.Context, a *anon.Anon) string
 }
+
+// Theirs marks a line as the words of the person's own program: not even a stack stays as it is there.
+const Theirs = "> "
 
 // Options of one report.
 type Options struct {
@@ -41,6 +45,9 @@ const (
 	mainLog   = 1200 << 10 // the most of the window's log a report has
 	otherLogs = 200 << 10
 	logDays   = 24 * time.Hour // the summary looks back
+
+	// Of a log: what led to an error, what came right after it, and the end, where a window that hangs is.
+	linesBefore, linesAfter, linesLast = 40, 5, 150
 )
 
 // Logs are the names of the logs Rıhtım's programs write (applog.Open): the window, the helper of its
@@ -70,21 +77,21 @@ func Write(ctx context.Context, o Options) (path, names string, err error) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Rıhtım problem report\n%s, Rıhtım %s\n\n%s\n", now.Format("2006-01-02 15:04:05 -07:00"), o.App,
-		i18n.T("Passwords, keys, domains, addresses and names were replaced by stand-ins such as domain-3f9a1; the same thing has the same one everywhere. Look through it before you share it: a name in the middle of a sentence may have been missed."))
+		i18n.T("Errors come first. Every word that is not a technical one was replaced by a stand-in such as service-3f9a1; the same thing has the same one everywhere. The workspace's files are not in it. Only what you wrote yourself stays as you wrote it."))
 	section(&b, "What was being done", o.Clean.Text(strings.TrimSpace(o.Note)))
-	section(&b, "Errors and warnings of the last 24 hours, by how often", o.Clean.Text(Summary(window+helper+command, now.Add(-logDays))))
+	clean := func(title, text string) { section(&b, title, strict(o.Clean, text)) }
+	clean("Errors and warnings of the last 24 hours, by how often", Summary(window+helper+command, now.Add(-logDays)))
+	for _, name := range []string{WindowLog, HelperLog} {
+		for _, c := range applog.Crashes(o.LogDir, name) {
+			clean("Crash "+strings.TrimSuffix(filepath.Base(c), ".log"), tailStart(readAll([]string{c}), otherLogs))
+		}
+	}
+	clean("Log of the window, around its errors (the newest line is the last)", Around(window))
+	clean("Log of the engine's helper, around its errors", Around(helper))
+	clean("Log of the rihtim command, around its errors", Around(command))
 	for i, s := range sections {
-		section(&b, s.Title, o.Clean.Text(made[i]))
+		clean(s.Title, made[i])
 	}
-	for _, c := range applog.Crashes(o.LogDir, WindowLog) {
-		section(&b, "Crash "+strings.TrimSuffix(filepath.Base(c), ".log"), o.Clean.Text(tailStart(readAll([]string{c}), otherLogs)))
-	}
-	for _, c := range applog.Crashes(o.LogDir, HelperLog) {
-		section(&b, "Crash "+strings.TrimSuffix(filepath.Base(c), ".log"), o.Clean.Text(tailStart(readAll([]string{c}), otherLogs)))
-	}
-	section(&b, "Log of the rihtim command", o.Clean.Text(command))
-	section(&b, "Log of the engine's helper", o.Clean.Text(helper))
-	section(&b, "Log of the window (the newest line is the last)", o.Clean.Text(window))
 
 	if err := os.MkdirAll(o.Dir, 0o755); err != nil {
 		return "", "", err
@@ -96,6 +103,78 @@ func Write(ctx context.Context, o Options) (path, names string, err error) {
 		return "", "", err
 	}
 	return path, o.Clean.Given(text), nil
+}
+
+// strict cleans a part of the report, the lines of the person's own programs harder.
+func strict(a *anon.Anon, text string) string {
+	if !strings.Contains(text, Theirs) {
+		return a.StrictText(text, false)
+	}
+	var out, block []string
+	theirs := false
+	flush := func() {
+		if len(block) > 0 {
+			out = append(out, a.StrictText(strings.Join(block, "\n"), theirs))
+		}
+		block = nil
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if is := strings.HasPrefix(l, Theirs); is != theirs {
+			flush()
+			theirs = is
+		}
+		block = append(block, l)
+	}
+	flush()
+	return strings.Join(out, "\n")
+}
+
+var logHead = regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} [+-]\d\d:\d\d ([A-Z]+)`)
+
+// Around is what a log has near its warnings and errors, and its end; how much is left out is said. What a
+// person did in between without a fault is nobody's business.
+func Around(log string) string {
+	log = strings.TrimRight(log, "\n")
+	if log == "" {
+		return ""
+	}
+	var entries []string // a line with what belongs to it
+	var bad []int
+	for _, l := range strings.Split(log, "\n") {
+		m := logHead.FindStringSubmatch(l)
+		if m == nil && len(entries) > 0 {
+			entries[len(entries)-1] += "\n" + l
+			continue
+		}
+		if m != nil && (m[1] == "WARN" || m[1] == "ERROR") {
+			bad = append(bad, len(entries))
+		}
+		entries = append(entries, l)
+	}
+	keep := make([]bool, len(entries))
+	mark := func(from, to int) {
+		for i := max(0, from); i < min(to, len(entries)); i++ {
+			keep[i] = true
+		}
+	}
+	for _, i := range bad {
+		mark(i-linesBefore, i+linesAfter+1)
+	}
+	mark(len(entries)-linesLast, len(entries))
+	var b strings.Builder
+	left := 0
+	for i, e := range entries {
+		if !keep[i] {
+			left++
+			continue
+		}
+		if left > 0 {
+			fmt.Fprintf(&b, "… %d lines without an error left out\n", left)
+			left = 0
+		}
+		b.WriteString(e + "\n")
+	}
+	return b.String()
 }
 
 func section(b *strings.Builder, title, text string) {

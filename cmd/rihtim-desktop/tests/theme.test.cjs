@@ -84,6 +84,14 @@ test("the app names Windows 11's font as the browser knows it", () => {
   assert.deepEqual(names(app), ["Inter", "Segoe UI Variable Text", "Segoe UI"]);
 });
 
+test("Inter is bundled, for Turkish letters too, so the text is the same on every computer", () => {
+  const faces = [...app.matchAll(/@font-face \{ font-family: "Inter";[^}]*url\("([^"]+)"\)[^}]*unicode-range: ([^;]+);/g)];
+  assert.equal(faces.length, 2);
+  for (const [, file] of faces) assert.equal(readFileSync(join(__dirname, "../frontend", file)).subarray(0, 4).toString(), "wOF2", file);
+  const has = (ch) => faces.some(([, , range]) => range.split(",").some((r) => { const [a, b = a] = r.replace("U+", "").split("-").map((x) => parseInt(x, 16)); return ch.codePointAt(0) >= a && ch.codePointAt(0) <= b; }));
+  for (const ch of "ığüşöçİĞÜŞÖÇ") assert.ok(has(ch), ch);
+});
+
 test("Stop has a red square on a plain button, and All running is calm but readable", () => {
   const js = readFileSync(require.resolve("../frontend/app.js"), "utf8");
   assert.match(js, /\n  stop: `<svg class="ic ic-stop"/);

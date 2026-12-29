@@ -20,9 +20,10 @@ function page(saved, app = {}) {
 }
 
 test("the page opens with the settings file's choices", () => {
-  const p = page({ theme: "light", textSize: 15, editorZoom: 4, language: "tr", keymap: { "nav.services": ["Ctrl+Shift+K"] } });
+  const p = page({ theme: "light", textSize: 15, editorZoom: 4, logZoom: -2, language: "tr", keymap: { "nav.services": ["Ctrl+Shift+K"] } });
   assert.equal(p.root.dataset.theme, "light");
-  assert.equal(p.css["--ed-font"], "18px");
+  assert.equal(p.css["--ed-font"], "19px");
+  assert.equal(p.css["--log-font"], "13px");
   assert.equal(p.get("LANG"), "tr");
   assert.equal(p.get('kmKeys("nav.services").join()'), "Ctrl+Shift+K");
 });
@@ -31,7 +32,7 @@ test("nothing kept yet: dark, the default size and keys, the system's language",
   for (const saved of [undefined, { theme: "", textSize: 0, editorZoom: 0, language: "", keymap: null }]) {
     const p = page(saved);
     assert.equal(p.root.dataset.theme, "dark");
-    assert.equal(p.css["--ed-font"], "12px");
+    assert.equal(p.css["--ed-font"] + p.css["--ed-line"] + p.css["--log-font"] + p.css["--log-line"], "13px21px13px21px");
     assert.equal(p.get("LANG"), "en");
     assert.equal(p.get('kmKeys("nav.services").join()'), "Ctrl+K");
   }
@@ -46,11 +47,11 @@ test("a fast zoom: one save at a time, the last one with the last value", async 
   const calls = [];
   let under = 0;
   const p = page(undefined, {
-    SetTextSize: async (size, zoom) => { assert.equal(++under, 1); await new Promise(setImmediate); under--; calls.push([size, zoom]); },
+    SetTextSize: async (size, zoom, log) => { assert.equal(++under, 1); await new Promise(setImmediate); under--; calls.push([size, zoom, log]); },
   });
   p.get("for (let i = 0; i < 6; i++) lookEdZoom(1)");
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
-  assert.deepEqual(calls, [[13, 1], [13, 6]]);
+  assert.deepEqual(calls, [[13, 1, 0], [13, 6, 0]]);
 });
 
 test("the dark theme's colors: kept, chosen, and an unknown name is the first", () => {
@@ -61,4 +62,14 @@ test("the dark theme's colors: kept, chosen, and an unknown name is the first", 
   p.get('lookSet({ palette: "derin-su", theme: "dark" })');
   assert.deepEqual([p.root.dataset.theme, p.root.dataset.palette, ...kept], ["dark", "derin-su", "dark", "derin-su"]);
   assert.equal(p.get('lookTerm({ red: "r", background: "b" }).background'), "#1d2930");
+});
+
+test("the logs have a size of their own over the text size, within its ends", () => {
+  const p = page({ textSize: 14 });
+  p.get("lookLogZoom(1); lookLogZoom(1)");
+  assert.deepEqual([p.css["--log-font"], p.css["--log-line"], p.css["--ed-font"]], ["16px", "26px", "14px"]);
+  p.get("for (let i = 0; i < 40; i++) lookLogZoom(1)");
+  assert.equal(p.css["--log-font"], "24px");
+  p.get("lookLogZoom(0)");
+  assert.deepEqual([p.css["--log-font"], p.get("look.logZoom")], ["14px", 0]);
 });

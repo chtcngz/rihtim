@@ -129,62 +129,6 @@ func TestValueByKey(t *testing.T) {
 	}
 }
 
-const compose = `# Acme'nin siparis servisi
-name: kargo
-services:
-  siparis:
-    image: harbor.acme.com/lojistik/siparis:2.1
-    container_name: kargo_siparis
-    environment:
-      DB_URL: jdbc:postgresql://db:5432/siparisdb
-      DB_PASSWORD: cokgizli77
-      MUSTERI: Yildiz Holding
-      LOG_LEVEL: debug
-    ports:
-      - "8080:80"
-    volumes:
-      - ./ayarlar/musteri.yml:/etc/app.yml:ro
-    depends_on:
-      db:
-        condition: service_healthy
-  db:
-    image: postgres:16
-    restart: unless-stopped
-`
-
-func TestSettingsKeepTheirShape(t *testing.T) {
-	dir := t.TempDir()
-	file, env := filepath.Join(dir, "docker-compose.yml"), filepath.Join(dir, ".env")
-	for p, data := range map[string]string{file: compose, env: "SIFRE=Abc12345x\nPORT=8080\nBOS=\nMUSTERI=Yildiz Holding\n"} {
-		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a := fixed()
-	a.LearnFiles(file, env)
-	a.Learn("service", "siparis", "db")
-	a.Learn("project", "kargo")
-	got := a.Settings(file, compose)
-	for _, g := range []string{"acme", "siparis", "lojistik", "kargo", "cokgizli", "yildiz", "holding", "musteri", "ayarlar"} {
-		if strings.Contains(strings.ToLower(strings.ReplaceAll(got, "MUSTERI", "")), g) {
-			t.Errorf("%q is still in\n%s", g, got)
-		}
-	}
-	for _, s := range []string{"services:\n", "    environment:\n", "LOG_LEVEL: debug", `8080:80`, "/etc/app.yml:ro", "image: postgres:16", "restart: unless-stopped", "condition: service_healthy", ":2.1"} {
-		if !strings.Contains(got, s) {
-			t.Errorf("%q is missing in\n%s", s, got)
-		}
-	}
-	got = a.Settings(env, "SIFRE=Abc12345x\nPORT=8080\nBOS=\nMUSTERI=Yildiz Holding\n")
-	if want := "SIFRE=(set, 9 characters)\nPORT=8080\nBOS=(empty)\nMUSTERI=(set, 14 characters)"; got != want {
-		t.Errorf(".env: %q", got)
-	}
-	// The value read from the files is known in a sentence too.
-	if got := a.Text("the word Abc12345x was refused"); strings.Contains(got, "Abc12345x") {
-		t.Error(got)
-	}
-}
-
 func TestKeyIsKept(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "rihtim", "anonymous.json")
 	one := New(file).Text("vpn.acme.com")
@@ -211,15 +155,6 @@ func TestStackStays(t *testing.T) {
 	a.Learn("service", "siparis")
 	stack := "goroutine 38 [running]:\nruntime/debug.Stack()\n\truntime/debug/stack.go:26 +0x5e\ngithub.com/chtcngz/rihtim/internal/stack.(*Runner).Up(0xc000123400, {0x9cdcb0?, 0x738ea0?})\n\tgithub.com/chtcngz/rihtim/internal/stack/stack.go:120 +0x58\nmain.(*App).Start(...)\n\tgithub.com/chtcngz/rihtim/cmd/rihtim-desktop/app.go:859\ngithub.com/wailsapp/wails/v2/internal/binding.(*BoundMethod).Call(0x1)\n\tgithub.com/wailsapp/wails/v2@v2.17.2/internal/binding/boundMethod.go:78 +0x1"
 	if got := a.Text(stack); got != stack {
-		t.Errorf("%s", got)
-	}
-}
-
-// Which version runs and how much is logged is not a secret; a password that looks like one is.
-func TestEnvFileKeepsVersions(t *testing.T) {
-	got := fixed().Settings("/x/.env", "PG_VERSION=16.6-alpine\nLOG_LEVEL=debug\nDB_PASSWORD=1.2.3\nPEER=10.20.30.40\nTENANT=kargotakip\n")
-	want := "PG_VERSION=16.6-alpine\nLOG_LEVEL=debug\nDB_PASSWORD=(set, 5 characters)\nPEER=(set, 11 characters)\nTENANT=(set, 10 characters)"
-	if strings.TrimSpace(got) != want {
 		t.Errorf("%s", got)
 	}
 }
@@ -251,7 +186,7 @@ func TestPasswordThatIsPlainElsewhere(t *testing.T) {
 	}
 	a := fixed()
 	a.LearnFiles(file)
-	got := a.Text("started with Wrong-Word-91, cokgizli, GizliKelime on postgres") + a.Settings(file, text)
+	got := a.Text("started with Wrong-Word-91, cokgizli, GizliKelime on postgres")
 	for _, w := range []string{"Wrong-Word-91", "cokgizli", "GizliKelime"} {
 		if strings.Contains(got, w) {
 			t.Errorf("%s is told:\n%s", w, got)

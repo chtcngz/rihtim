@@ -288,7 +288,7 @@ var tr = map[string]string{
 	"Problem report saved":       "Sorun raporu kaydedildi",
 	"No problem report was made": "Sorun raporu hazırlanamadı",
 	"What the stand-ins in %s stand for. This list is for you: do not share it.": "%s içindeki takma adların karşılıkları. Bu liste sizin için, paylaşmayın.",
-	"Passwords, keys, domains, addresses and names were replaced by stand-ins such as domain-3f9a1; the same thing has the same one everywhere. Look through it before you share it: a name in the middle of a sentence may have been missed.": "Şifre, anahtar, domain, adres ve adların yerine domain-3f9a1 gibi takma adlar yazıldı, aynı şeyin takma adı her yerde aynıdır. Paylaşmadan önce göz atın: cümle ortasındaki bir ad gözden kaçmış olabilir.",
+	"Errors come first. Every word that is not a technical one was replaced by a stand-in such as service-3f9a1; the same thing has the same one everywhere. The workspace's files are not in it. Only what you wrote yourself stays as you wrote it.": "Önce hatalar gelir. Teknik olmayan her sözcüğün yerine service-3f9a1 gibi bir takma ad yazıldı, aynı şeyin takma adı her yerde aynıdır. Çalışma alanının dosyaları raporda yoktur. Yalnızca sizin yazdığınız not yazdığınız gibi kalır.",
 	"Quit Rıhtım":                        "Rıhtım'dan çık",
 	"Close the window and stop watching": "Pencereyi kapat ve izlemeyi bırak",
 
