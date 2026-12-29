@@ -360,6 +360,12 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 	}
 	if reached {
 		if unanswered >= looksBeforeGivenUp {
+			// WSL has to let go of what stands still, or every new connection waits for it as well.
+			end, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			if err := h.End(end); err != nil {
+				note.Warn("the distribution that does not answer was not ended", "err", err)
+			}
+			cancel()
 			return &Problem{Code: WSLStopped, Text: "WSL gave no answer for " + h.patience().String()}
 		}
 		if said != "" {

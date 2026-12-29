@@ -263,6 +263,11 @@ func TestHelperGivesUpWSLThatStandsStill(t *testing.T) {
 	eventually(t, "it runs", h.is(agent.Running))
 	d.still.Lock()
 	eventually(t, "it was told", func() bool { return strings.Contains(kinds(h), "lost:wsl-stopped") })
+	d.mu.Lock()
+	if d.ended != 1 {
+		t.Error("its distribution is not ended:", d.ended)
+	}
+	d.mu.Unlock()
 	d.still.Unlock()
 	eventually(t, "it runs again", h.is(agent.Running))
 	d.still.Lock()
