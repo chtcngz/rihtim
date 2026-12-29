@@ -24,7 +24,9 @@ const (
 	// inspectCacheTTLIdle: while idle, passes come every idleInterval; inspects stay this long.
 	inspectCacheTTLIdle = 2 * time.Minute
 	dfCacheTTL          = 25 * time.Second
-	maxStatWorkers      = 8
+	// dfTimeout: measuring a large disk takes the engine minutes; it goes on beside the passes.
+	dfTimeout      = 3 * time.Minute
+	maxStatWorkers = 8
 	// sizeCacheTTL: size=1 makes the engine walk every container's writable layer, so it is asked
 	// for now and then, not on every pass.
 	sizeCacheTTL = 30 * time.Second
@@ -35,6 +37,13 @@ const (
 	// often than this, so that a crash-looping container does not keep the collector busy.
 	eventGap     = 1 * time.Second
 	eventGapIdle = 5 * time.Second
+)
+
+// Of a pass's time, what it gives to the slow reads: the rest is for the containers and their CPU and
+// memory. Variables for the tests.
+var (
+	dfWait   = 2 * time.Second
+	sizeWait = 8 * time.Second
 )
 
 // ContainerAlert highlights an unhealthy, crash-looping, or OOM-killed container.
@@ -142,6 +151,8 @@ type StatsCollector struct {
 	inspectCache map[string]cachedInspect
 	dfUsage      []Usage
 	dfAt         time.Time
+	dfCancel     context.CancelFunc // of the read under way, nil: none
+	dfRead       int                // counts the reads, so that one given up does not end the next one's
 	// Log sizes read by the helper container (Docker Desktop), by log path, for logSizesCtx.
 	logSizes     map[string]int64
 	logSizesCtx  string
@@ -342,6 +353,7 @@ func (sc *StatsCollector) TriggerNow() {
 func (sc *StatsCollector) InvalidateDiskCache() {
 	sc.mu.Lock()
 	sc.dfAt = time.Time{}
+	sc.dropDiskRead() // it may have begun before what changed
 	sc.mu.Unlock()
 	sc.TriggerNow()
 }
@@ -354,6 +366,7 @@ func (sc *StatsCollector) ResetForContext() {
 	sc.inspectCache = map[string]cachedInspect{}
 	sc.dfUsage = nil
 	sc.dfAt = time.Time{}
+	sc.dropDiskRead()
 	sc.logSizes = nil
 	sc.logSizesCtx = ""
 	sc.logSizesNext = time.Time{}
@@ -501,7 +514,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	sizesFresh := !sc.sizesAt.IsZero() && time.Since(sc.sizesAt) < sizeCacheTTL
 	sc.mu.RUnlock()
 	withSize := !idle && !sizesFresh
-	containers, err := cl.ContainersAPI(ctx, withSize)
+	containers, withSize, err := sc.listContainers(ctx, cl, withSize)
 	if err != nil {
 		if infoErr != nil {
 			snap.Error = infoErr.Error()
@@ -514,21 +527,7 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 	sortContainers(containers)
 	sc.applySizes(containers, withSize)
 
-	// Refresh cached disk usage periodically.
-	sc.mu.RLock()
-	dfUsage := sc.dfUsage
-	dfFresh := !sc.dfAt.IsZero() && time.Since(sc.dfAt) < dfCacheTTL
-	sc.mu.RUnlock()
-	if !dfFresh {
-		if usage, _, dfErr := cl.DiskUsageAPI(ctx); dfErr == nil {
-			dfUsage = usage
-			sc.mu.Lock()
-			sc.dfUsage = usage
-			sc.dfAt = time.Now()
-			sc.mu.Unlock()
-		}
-	}
-	snap.DiskUsage = dfUsage
+	snap.DiskUsage = sc.diskUsage(parent, cl)
 
 	// Inspect containers (cached for inspectCacheTTL when State/Status unchanged).
 	inspects := sc.collectInspects(ctx, cl, containers)
@@ -731,6 +730,74 @@ func (sc *StatsCollector) logSizesFor(cl *Client, ctxID string, inspects []Conta
 		sc.TriggerNow()
 	}()
 	return sizes
+}
+
+// listContainers lists the containers, with their sizes where asked. An engine that takes too long over
+// the sizes is asked without them, and for the sizes again after sizeCacheTTL. sized: they are in it.
+func (sc *StatsCollector) listContainers(ctx context.Context, cl *Client, withSize bool) (list []Container, sized bool, err error) {
+	if !withSize {
+		list, err = cl.ContainersAPI(ctx, false)
+		return list, false, err
+	}
+	sizeCtx, cancel := context.WithTimeout(ctx, sizeWait)
+	defer cancel()
+	list, err = cl.ContainersAPI(sizeCtx, true)
+	if err == nil || sizeCtx.Err() == nil || ctx.Err() != nil {
+		return list, true, err
+	}
+	sc.mu.Lock()
+	sc.sizesAt = time.Now()
+	sc.mu.Unlock()
+	list, err = cl.ContainersAPI(ctx, false)
+	return list, false, err
+}
+
+// diskUsage gives the disk usage last read. One that is old is read again beside the pass, which waits
+// for it only dfWait: a large disk takes longer than a whole pass has, and the CPU and memory of the
+// containers come after it.
+func (sc *StatsCollector) diskUsage(parent context.Context, cl *Client) []Usage {
+	sc.mu.Lock()
+	if sc.dfCancel != nil || (!sc.dfAt.IsZero() && time.Since(sc.dfAt) < dfCacheTTL) {
+		defer sc.mu.Unlock()
+		return sc.dfUsage
+	}
+	ctx, cancel := context.WithTimeout(parent, dfTimeout)
+	sc.dfRead++
+	read := sc.dfRead
+	sc.dfCancel = cancel
+	sc.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer cancel()
+		usage, _, err := cl.DiskUsageAPI(ctx)
+		sc.mu.Lock()
+		defer sc.mu.Unlock()
+		if read != sc.dfRead {
+			return // dropped meanwhile
+		}
+		sc.dfCancel, sc.dfAt = nil, time.Now()
+		if err == nil {
+			sc.dfUsage = usage
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(dfWait):
+	}
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	return sc.dfUsage
+}
+
+// dropDiskRead gives up the disk usage read under way. sc.mu is held.
+func (sc *StatsCollector) dropDiskRead() {
+	if sc.dfCancel != nil {
+		sc.dfCancel()
+		sc.dfCancel = nil
+		sc.dfRead++
+	}
 }
 
 // applySizes keeps the containers' sizes: fresh ones (withSize) are remembered, otherwise the
