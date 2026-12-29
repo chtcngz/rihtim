@@ -67,6 +67,8 @@
       ["web/src/components/{Kafka,Nats}*", ["kafka-nats", "layout"]], ["web/src/{kafka,nats}*", ["kafka-nats"]], ["web/src/components/Http*", ["http", "layout"]], ["web/src/http*", ["http"]],
       ["web/src/components/{ResultsGrid,SqlEditor,ConsolePane,SchemaExplorer,StructureDialog,CompareDialog,DiagramView,DdlViewer,ExplainPlan,ChartView,ImportDialog,CopyExportControls,ParametersModal,QuickDoc,LocalFilterPopover}.tsx", ["postgres", "layout"]],
       ["web/src/{grid,sql,sort,row,result,pending,import,xlsx,copy,export,query,table,diagram}*", ["postgres"]],
+      ["internal/sshtunnel/**", ["datacc"]], ["internal/api/tunnel.go", ["datacc"]], ["web/src/ssh*", ["datacc"]], ["web/src/{search,keySearch,nameLists}*", ["datacc", "postgres"]], ["web/src/components/{SearchEverywhere,SshForm,HostKeyDialog}.tsx", ["datacc", "postgres"]],
+      ["web/src/components/Pg*", ["postgres"]], ["web/src/serverActivity*", ["postgres"]], ["web/src/monitorLog*", ["redis"]],
       ["web/src/components/{ConnectScreen,DataSourcesModal,TokenScreen}.tsx", ["datacc", "standalone", "layout"]]
     ]
   }
