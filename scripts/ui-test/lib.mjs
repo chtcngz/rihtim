@@ -12,7 +12,8 @@ export function driver(o = {}) {
   Object.assign(S, { at, out: at("out"), shots: at("out", "shots"), project: at("project"), ws: at("ws", S.name) });
 
   // ---- waiting and checking
-  S.until = async (what, fn, s = 20) => { let l; for (const e = Date.now() + s * 1000; Date.now() < e; await sleep(200)) { try { l = await fn(); if (l) return l; } catch (x) { l = x; } } throw Error(`${what}: not in ${s} s · ${String(l?.message ?? JSON.stringify(l)).slice(0, 200)}`); };
+  S.slow = process.platform === "darwin" ? 4 : 1; // GitHub's Macs, with Docker in a virtual machine
+  S.until = async (what, fn, s = 20) => { s *= S.slow; let l; for (const e = Date.now() + s * 1000; Date.now() < e; await sleep(200)) { try { l = await fn(); if (l) return l; } catch (x) { l = x; } } throw Error(`${what}: not in ${s} s · ${String(l?.message ?? JSON.stringify(l)).slice(0, 200)}`); };
   S.must = (c, m) => { if (!c) throw Error(String(m ?? "not so").slice(0, 1500)); return c; };
   S.same = (a, b, m = "") => S.must(a === b, `${m} want ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
 
@@ -65,9 +66,13 @@ export function driver(o = {}) {
   };
   S.attach = async () => {
     S.pid ??= Number(fs.readFileSync(at("out/app.pid"), "utf8"));
-    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port, { timeout: 15000 }), process.platform === "darwin" ? 150 : 30);
+    S.browser = await S.until("the app's page", () => chromium.connectOverCDP("http://127.0.0.1:" + S.port, { timeout: 25000 }).catch((e) => { if (process.platform === "darwin") S.openPage?.(); throw e; }), 40) // on a slow Mac the first Chromium at times never answers;
     S.p = await S.until("the page", () => S.browser.contexts()[0]?.pages().find((x) => (linux ? /^http:/ : /wails/).test(x.url())));
-    S.p.setDefaultTimeout(6000); S.f = null;
+    S.p.setDefaultTimeout(6000 * S.slow); S.f = null;
+    if (process.platform === "darwin") { // the same keys as a Mac has them
+      const press = S.p.keyboard.press.bind(S.p.keyboard), own = { "Control+End": "Meta+ArrowDown", "Control+Home": "Meta+ArrowUp" };
+      S.p.keyboard.press = (k, o) => press(own[k] ?? k.replace(/^Control\+(?=([a-z]|Enter)$)/, "Meta+"), o);
+    }
     S.p.on("pageerror", (e) => S.errs.push("page error: " + e.message));
     await linux?.attach(S);
     // A run that was cut while no workspace was open leaves the app that way.

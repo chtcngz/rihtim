@@ -5,14 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: "As JSON. released: the published file opens; window: every screen of the real window; anything else: categories of the tests"
+        description: "As JSON. released (macOS 15), released-14, released-26: the published file opens and is clicked through; window: every screen of the real window; anything else: categories of the tests"
         default: '["released","window","core"]'
 permissions: {contents: read}
 concurrency: {group: "ui-test-macos-${{ github.ref }}-${{ inputs.jobs }}", cancel-in-progress: true}
 jobs:
   mac:
     name: ${{ matrix.job }}
-    runs-on: ${{ matrix.job == 'released' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.job == 'released' && 'macos-15' || matrix.job == 'released-14' && 'macos-14' || matrix.job == 'released-26' && 'macos-26' || 'macos-15-intel' }}
     timeout-minutes: 80
     strategy:
       fail-fast: false
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The published program opens
-        if: matrix.job == 'released'
+        if: startsWith(matrix.job, 'released')
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           # The newest version that has its macOS file: it is added to a release later, at times by hand.
@@ -46,13 +46,13 @@ jobs:
           cp ~/Library/Application\ Support/rihtim/logs/* out/ 2>/dev/null || find ~/Library -ipath '*rihtim*' -maxdepth 5 | head
           pkill -f rihtim-desktop
       - uses: actions/setup-go@v5
-        if: matrix.job != 'released'
+        if: "!startsWith(matrix.job, 'released')"
         with: {go-version-file: go.mod}
       - uses: actions/setup-node@v4
-        if: matrix.job != 'released'
+        if: "!startsWith(matrix.job, 'released')"
         with: {node-version: 22}
       - name: Docker (colima)
-        if: matrix.job != 'released'
+        if: "!startsWith(matrix.job, 'released')"
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           mkdir -p "$RUNNER_TEMP/d" ~/.docker/cli-plugins; cd "$RUNNER_TEMP/d"
@@ -64,10 +64,10 @@ jobs:
           chmod +x colima ~/.docker/cli-plugins/*; sudo tar xzf lima.tgz -C /usr/local; sudo cp colima docker/docker /usr/local/bin/
           colima start --vm-type vz --cpu 3 --memory 6 2>&1 | tail -4; docker version -f '{{.Server.Version}}'
           cd "$GITHUB_WORKSPACE"
-          for i in $(grep -hoE '(image: "?|FROM )[a-z0-9/.-]+:[a-z0-9.-]+' scripts/ui-test/project/docker-compose.yml scripts/ui-test/project/*/Dockerfile | sed -E 's/.*(image: "?|FROM )//' | sort -u); do
+          for i in $(grep -hoE '(image: "?|FROM )[a-z0-9/.-]+:[a-z0-9.-]+' scripts/ui-test/project/docker-compose.yml scripts/ui-test/project/*/Dockerfile | sed -E 's/.*(image: "?|FROM )//' | sort -u) docker:27-cli; do
             case $i in */*) m=mirror.gcr.io/$i;; *) m=mirror.gcr.io/library/$i;; esac; (docker pull -q $m && docker tag $m $i) || docker pull -q $i || true; done
       - name: The programs
-        if: matrix.job != 'released'
+        if: "!startsWith(matrix.job, 'released')"
         run: |
           mkdir -p ~/t out; ln -sfn ~/t/ui/appdata/rihtim ~/Library/Application\ Support/rihtim
           go run ./tools/relayimage; go run ./tools/engineagent; go run ./tools/dataccimage
@@ -75,7 +75,7 @@ jobs:
           echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; echo "DOCKER_HOST=$(docker context inspect colima -f '{{.Endpoints.docker.Host}}')" >> "$GITHUB_ENV"
       # The first start on these machines takes longer than the tests wait for one.
       - name: The sample project runs
-        if: matrix.job != 'released'
+        if: "!startsWith(matrix.job, 'released')"
         run: |
           node --input-type=module -e 'import {driver} from "./scripts/ui-test/lib.mjs"; const S=driver({root:process.env.HOME+"/t/ui",name:"rihtim-ui"}); await S.setup(); if(process.argv[1]==="window")S.pages();' '${{ matrix.job }}'
           cd ~/t/ui/project; [ '${{ matrix.job }}' != window ] || export COMPOSE_PROFILES=arayuz
@@ -87,10 +87,10 @@ jobs:
           node scripts/ui-test/macos-window.mjs ~/t/ui out
       # Loading datacc's image takes longer here than the tests wait; the job window loads it through the app.
       - name: datacc's image
-        if: matrix.job != 'window' && matrix.job != 'released'
+        if: matrix.job != 'window' && !startsWith(matrix.job, 'released')
         run: time docker load -i internal/explorer/dataccimage/datacc.tar; docker images | grep datacc
       - name: The tests
-        if: matrix.job != 'window' && matrix.job != 'released'
+        if: matrix.job != 'window' && !startsWith(matrix.job, 'released')
         env: {CGO_LDFLAGS: "-framework UniformTypeIdentifiers"}
         run: |
           go build -tags dev -o ~/t/rdesk ./cmd/rihtim-desktop; go build -o ~/t/rihtim ./cmd/rihtim
