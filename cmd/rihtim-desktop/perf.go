@@ -106,7 +106,15 @@ func (a *App) perfScope(ctx context.Context, root string) (perfScope, error) {
 		return perfScope{}, errors.New("Docker is not reachable")
 	}
 	list, err := running(ctx, cl)
-	return perfScope{config: c, state: st, cl: cl, list: list}, err
+	return perfScope{config: c, state: st, cl: cl, list: list}, slowDocker(err)
+}
+
+// slowDocker says that Docker took too long as the rest of the window does, not as a failed request.
+func slowDocker(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("Docker is slow to answer (busy, starting, or waking from Resource Saver): the services' state shown is from before")
+	}
+	return err
 }
 
 func running(ctx context.Context, cl *docker.Client) ([]docker.Container, error) {
