@@ -437,7 +437,7 @@ Binary files and files over 1 MB are not searched; a search lists 2,000 matches 
 
 ### Mascot
 
-A cat walks on the tops of the window's buttons, rows and cards: Felix or Kaptan Çapa, chosen in *App Settings → Appearance → Mascot*. It comes once nothing was done in the window for 10 seconds. Pull it to carry it, double-click it to send it away. It is startled when a container crashes (a click on it opens that log), glad when one starts, and follows the mouse when it comes near. Its size, temper, sleep and every one of these can be changed there, or the mascot switched off.
+A cat walks on the tops of the window's buttons, rows and cards: Felix or Kaptan Çapa, chosen in *App Settings → Appearance → Mascot*. It comes once nothing was done in the window for 10 seconds. Pull it to carry it, double-click it to send it away. It rests only where nothing to read or press is behind it; while it walks past something, a click goes to what is behind. It is startled when a container crashes (a click on it opens that log), glad when one starts, and follows the mouse when it comes near. Its size, temper, sleep and every one of these can be changed there, or the mascot switched off.
 
 ### Column selection and several carets
 

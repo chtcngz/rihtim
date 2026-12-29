@@ -46,7 +46,7 @@ func TestConfigWithin(t *testing.T) {
 		"nothing said":       {`{}`, func(*Config) {}},
 		"one key":            {`{"movement":{"jump_enabled":false}}`, func(c *Config) { c.Movement.Jump = false }},
 		"too small":          {`{"size_px":3,"interaction":{"reappear_after_idle_sec":-1}}`, func(c *Config) { c.Size, c.Interact.ReappearAfter = 32, 3 }},
-		"too large":          {`{"size_px":900,"opacity":7}`, func(c *Config) { c.Size, c.Opacity = 80, 1 }},
+		"too large":          {`{"size_px":900,"opacity":7}`, func(c *Config) { c.Size, c.Opacity = 96, 1 }},
 		"unknown names":      {`{"selected_mascot":"dog","calmness":"wild"}`, func(*Config) {}},
 		"ends the other way": {`{"movement":{"jump_interval_min_sec":60,"jump_interval_max_sec":20}}`, func(c *Config) { c.Movement.JumpMin, c.Movement.JumpMax = 60, 60 }},
 	}

@@ -28,7 +28,7 @@
     "hd": "assets/kaptan_capa/atlas_128.png",
     "compact": "assets/kaptan_capa/atlas_64.png",
     "columns": 4,
-    "rows": 4
+    "rows": 8
   },
   "frames": [
     {
@@ -57,14 +57,11 @@
       "y_128": 0,
       "x_64": 64,
       "y_64": 0,
-      "file": "frames_128/walk_0.png",
-      "strip": "raw_strips/strip_01_idle_walk.png",
-      "index": 1,
       "ground_aligned": true,
       "bottom_gap_px": 0,
       "foot_span_x_ratio": [
-        0.125,
-        0.8281
+        0.1797,
+        0.6953
       ]
     },
     {
@@ -75,14 +72,11 @@
       "y_128": 0,
       "x_64": 128,
       "y_64": 0,
-      "file": "frames_128/walk_1.png",
-      "strip": "raw_strips/strip_01_idle_walk.png",
-      "index": 2,
       "ground_aligned": true,
       "bottom_gap_px": 0,
       "foot_span_x_ratio": [
-        0.1016,
-        0.7656
+        0.1562,
+        0.6719
       ]
     },
     {
@@ -93,14 +87,206 @@
       "y_128": 0,
       "x_64": 192,
       "y_64": 0,
-      "file": "frames_128/walk_2.png",
-      "strip": "raw_strips/strip_01_idle_walk.png",
-      "index": 3,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1328,
+        0.6484
+      ]
+    },
+    {
+      "id": "walk_3",
+      "row": 4,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 512,
+      "x_64": 0,
+      "y_64": 256,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1797,
+        0.7266
+      ]
+    },
+    {
+      "id": "walk_4",
+      "row": 4,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 512,
+      "x_64": 64,
+      "y_64": 256,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.2188,
+        0.7578
+      ]
+    },
+    {
+      "id": "walk_5",
+      "row": 4,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 512,
+      "x_64": 128,
+      "y_64": 256,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1953,
+        0.7344
+      ]
+    },
+    {
+      "id": "walk_6",
+      "row": 4,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 512,
+      "x_64": 192,
+      "y_64": 256,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1719,
+        0.7109
+      ]
+    },
+    {
+      "id": "walk_7",
+      "row": 5,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 640,
+      "x_64": 0,
+      "y_64": 320,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1484,
+        0.6953
+      ]
+    },
+    {
+      "id": "walk_8",
+      "row": 5,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 640,
+      "x_64": 64,
+      "y_64": 320,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1328,
+        0.6719
+      ]
+    },
+    {
+      "id": "walk_9",
+      "row": 5,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 640,
+      "x_64": 128,
+      "y_64": 320,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1094,
+        0.6484
+      ]
+    },
+    {
+      "id": "walk_10",
+      "row": 5,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 640,
+      "x_64": 192,
+      "y_64": 320,
       "ground_aligned": true,
       "bottom_gap_px": 0,
       "foot_span_x_ratio": [
         0.0859,
-        0.7969
+        0.7188
+      ]
+    },
+    {
+      "id": "walk_11",
+      "row": 6,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 768,
+      "x_64": 0,
+      "y_64": 384,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1094,
+        0.7656
+      ]
+    },
+    {
+      "id": "walk_12",
+      "row": 6,
+      "col": 1,
+      "x_128": 128,
+      "y_128": 768,
+      "x_64": 64,
+      "y_64": 384,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1641,
+        0.7812
+      ]
+    },
+    {
+      "id": "walk_13",
+      "row": 6,
+      "col": 2,
+      "x_128": 256,
+      "y_128": 768,
+      "x_64": 128,
+      "y_64": 384,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.2188,
+        0.7578
+      ]
+    },
+    {
+      "id": "walk_14",
+      "row": 6,
+      "col": 3,
+      "x_128": 384,
+      "y_128": 768,
+      "x_64": 192,
+      "y_64": 384,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.2188,
+        0.7344
+      ]
+    },
+    {
+      "id": "walk_15",
+      "row": 7,
+      "col": 0,
+      "x_128": 0,
+      "y_128": 896,
+      "x_64": 0,
+      "y_64": 448,
+      "ground_aligned": true,
+      "bottom_gap_px": 0,
+      "foot_span_x_ratio": [
+        0.1953,
+        0.7188
       ]
     },
     {
@@ -333,10 +519,23 @@
         "walk_0",
         "walk_1",
         "walk_2",
-        "walk_1"
+        "walk_3",
+        "walk_4",
+        "walk_5",
+        "walk_6",
+        "walk_7",
+        "walk_8",
+        "walk_9",
+        "walk_10",
+        "walk_11",
+        "walk_12",
+        "walk_13",
+        "walk_14",
+        "walk_15"
       ],
-      "fps": 7.0,
-      "loop": true
+      "fps": 16.0,
+      "loop": true,
+      "stride_ratio": 0.3528
     },
     "jump_prepare": {
       "frames": [
@@ -432,6 +631,14 @@
       "fps": 3.0,
       "loop": false,
       "duration_ms": 750
+    },
+    "stand": {
+      "frames": [
+        "land_0"
+      ],
+      "fps": 8.0,
+      "loop": false,
+      "duration_ms": 120
     }
   }
 }

@@ -10,7 +10,7 @@
   "opacity": 0.96,
   "calmness": "subtle",
   "movement": {
-    "walk_speed_px_per_sec": 38,
+    "walk_speed_px_per_sec": 30,
     "min_idle_sec": 5,
     "max_idle_sec": 16,
     "jump_enabled": true,

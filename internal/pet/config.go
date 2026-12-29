@@ -77,7 +77,7 @@ func Default() Config {
 	r, _ := load()
 	return Config{
 		Enabled: true, Mascot: r.Default, Size: 48, Opacity: .96, Calmness: "subtle",
-		Movement:  Movement{Wander: true, WalkSpeed: 38, IdleMin: 5, IdleMax: 16, Jump: true, JumpMin: 14, JumpMax: 35, JumpReach: 280, JumpArc: 46, FollowMouse: true},
+		Movement:  Movement{Wander: true, WalkSpeed: 30, IdleMin: 5, IdleMax: 16, Jump: true, JumpMin: 14, JumpMax: 35, JumpReach: 280, JumpArc: 46, FollowMouse: true},
 		Behaviors: Behaviors{Fatigue: true, SleepAfter: 180, SleepMin: 25, SleepMax: 75, Stretch: true, StretchMin: 45, StretchMax: 110, YawnFirst: true},
 		Interact:  Interaction{Drag: true, Gravity: 1450, DoubleClick: true, Reappear: true, ReappearAfter: 10, AlertOpensLog: true},
 		Reactions: Reactions{Enabled: true, Error: true, Good: true, Work: true, Cooldown: 8},
@@ -94,7 +94,7 @@ func (c Config) Within() Config {
 	if !slices.Contains([]string{"subtle", "normal", "playful"}, c.Calmness) {
 		c.Calmness = d.Calmness
 	}
-	clamp(&c.Size, 32, 80)
+	clamp(&c.Size, 32, 96)
 	clamp(&c.Opacity, .3, 1)
 	m, b := &c.Movement, &c.Behaviors
 	clamp(&m.WalkSpeed, 10, 200)

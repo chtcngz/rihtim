@@ -22,15 +22,15 @@ func TestMascots(t *testing.T) {
 		if m.Name == "" || m.Subtitle == "" || m.Description == "" || m.En.Subtitle == "" || m.En.Description == "" {
 			t.Errorf("%s: a text is missing: %+v", m.ID, m)
 		}
-		for path, size := range map[string]int{m.AtlasHD: 512, m.Atlas: 256, m.Thumbnail: 128} {
+		for path, size := range map[string][2]int{m.AtlasHD: {512, 1024}, m.Atlas: {256, 512}, m.Thumbnail: {128, 128}} {
 			data, err := assets.ReadFile(path)
 			if err != nil {
 				t.Error(err)
 				continue
 			}
 			img, err := png.DecodeConfig(bytes.NewReader(data))
-			if err != nil || img.Width != size || img.Height != size {
-				t.Errorf("%s: %dx%d (%v), want %d", path, img.Width, img.Height, err, size)
+			if err != nil || img.Width != size[0] || img.Height != size[1] {
+				t.Errorf("%s: %dx%d (%v), want %v", path, img.Width, img.Height, err, size)
 			}
 		}
 		var s struct {
@@ -43,6 +43,7 @@ func TestMascots(t *testing.T) {
 			Animations map[string]struct {
 				Frames []string `json:"frames"`
 				FPS    float64  `json:"fps"`
+				Stride float64  `json:"stride_ratio"`
 			} `json:"animations"`
 		}
 		if err := json.Unmarshal(m.Sprites, &s); err != nil {
@@ -55,7 +56,7 @@ func TestMascots(t *testing.T) {
 				t.Errorf("%s/%s: gap %d, feet %v", m.ID, f.ID, f.Gap, f.Span)
 			}
 		}
-		for _, name := range []string{"idle", "walk", "jump_prepare", "jump_air", "fall", "land", "dragged", "stretch", "yawn", "sleep", "alert_error", "celebrate", "curious_watch", "dismiss_wave"} {
+		for _, name := range []string{"idle", "walk", "stand", "jump_prepare", "jump_air", "fall", "land", "dragged", "stretch", "yawn", "sleep", "alert_error", "celebrate", "curious_watch", "dismiss_wave"} {
 			a := s.Animations[name]
 			if len(a.Frames) == 0 || a.FPS <= 0 {
 				t.Errorf("%s: no animation %s", m.ID, name)
@@ -65,6 +66,9 @@ func TestMascots(t *testing.T) {
 					t.Errorf("%s: %s has no frame %s", m.ID, name, f)
 				}
 			}
+		}
+		if w := s.Animations["walk"]; w.Stride <= 0 || len(w.Frames) < 12 {
+			t.Errorf("%s: walks in %d pictures, %v of its height a stride", m.ID, len(w.Frames), w.Stride)
 		}
 	}
 	if !ids["felix"] || !ids["kaptan_capa"] {
