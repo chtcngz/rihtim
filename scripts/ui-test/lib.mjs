@@ -48,7 +48,7 @@ export function driver(o = {}) {
     if (!fs.existsSync(cx) && fs.existsSync(real)) fs.copyFileSync(real, cx);
     // Docker Desktop's settings are found next to the app's: with an engine of its own the trial has the real ones.
     const dd = path.join(process.env.APPDATA || "", "Docker"); if (o["own-engine"] && process.env.APPDATA && fs.existsSync(dd) && !fs.existsSync(at("appdata/Docker"))) fs.symlinkSync(dd, at("appdata/Docker"), "junction");
-    const st = at("appdata/rihtim/settings.json"); if (!fs.existsSync(st)) fs.writeFileSync(st, JSON.stringify({ workspace: S.ws, notifications: false, language: "en" }));
+    const st = at("appdata/rihtim/settings.json"); if (!fs.existsSync(st)) fs.writeFileSync(st, JSON.stringify({ workspace: S.ws, notifications: false, language: "en", pet: { enabled: false } })); // the mascot walks over the page and takes clicks: its own test switches it on
     if (!S.docker("images", "-q", S.name + "-api")) S.docker("build", "-t", S.name + "-api", at("project/api"));
   };
   S.cleanup = async () => {
