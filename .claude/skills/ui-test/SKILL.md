@@ -101,7 +101,7 @@ gh api repos/chtcngz/rihtim/actions/workflows/ui-test-macos.yml/dispatches -f re
 
 | Job | What |
 | --- | --- |
-| `released` | The published Apple silicon file opens (no Docker there) |
+| `released`, `released-14`, `released-26` | The published Apple silicon file opens and is clicked through on macOS 15, 14, 26 (no Docker there) |
 | `window` | Every screen of the real window (WKWebView), and datacc's panels |
 | categories, `"docker,tools"` | The tests, with the page in Chromium, on an Intel Mac with colima |
 
@@ -109,8 +109,9 @@ gh api repos/chtcngz/rihtim/actions/workflows/ui-test-macos.yml/dispatches -f re
 - Three to ten times slower than Linux. GitHub cancels a job that finds no machine in 15 minutes: "Re-run failed jobs" once.
 - Not while a release is being built: it waits for the same machines. A release does not wait for a trial on a Mac.
 - Never tried there: Docker Desktop on a Mac, Docker on Apple silicon. Say so.
-- Tried so far: `released` passed (v0.53.0); `window` passed but for a service of a turned-off profile, `core` but for datacc's
-  opening. Both are fixed, not yet seen passing on a Mac (no machine came). Take this line out once they pass.
+- Not a fault there: tests of file dialogs and of the clipboard (they need Windows), `starts empty` and the Performance screen when
+  Docker takes over 15 seconds to answer (the picture then says `context deadline exceeded`). Tell those apart by the picture.
+- "The job was not acquired by Runner": GitHub has no free Mac, Apple silicon above all. Try at night (UTC), or `released-26`.
 - The page leaves a service whose profile is off by itself: turn the profile on first.
 - A file filter with two dots (`*.tar.gz`) crashes the app on macOS: dialogs go through `openFileDialog` and `saveFileDialog`.
 
