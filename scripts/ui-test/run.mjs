@@ -41,7 +41,7 @@ for (const s of list) {
   S.errs.length = 0;
   try {
     if (!S.pid || !S.alive()) await up();
-    await S.clear(); const r = await Promise.race([s.run(S), new Promise((_, no) => setTimeout(() => no(Error("over " + (s.limit || 60) + " s")), (s.limit || 60) * 1000).unref())]);
+    await S.clear(); const r = await Promise.race([s.run(S), new Promise((_, no) => setTimeout(() => no(Error("over " + (s.limit || 60) * S.slow + " s")), (s.limit || 60) * S.slow * 1000).unref())]);
     if (typeof r === "string") note = r; if (S.errs.length) throw Error(S.errs[0]);
     if (!s.quits && !S.alive()) throw Error("Rıhtım closed by itself");
   } catch (e) { ok = false; note = String(e.message).replace(/\s+/g, " ").slice(0, 1200); if (!S.alive()) note = "Rıhtım closed by itself · " + S.crash(); else { for (let i = 0; i < 3 && /#32770/.test(await S.windows("list")); i++) await S.windows("cancel"); await S.shot("FAIL-" + (s.category + "-" + s.name).replace(/[^\w]+/g, "-").slice(0, 80)).catch(() => 0); await S.clear().catch(() => 0); } }
