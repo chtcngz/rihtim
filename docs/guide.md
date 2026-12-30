@@ -109,6 +109,13 @@ A service that runs Spring Boot gets a **Spring** tab, whether it runs in Docker
 
 In **Log levels** you give a package or a class another log level, and turn the logs of SQL queries, web requests and Kafka on or off. It takes effect at once and lasts until the service starts again; A package takes along everything under it, also what has a level of its own in your settings; only the whole app (`ROOT`) leaves those as they are. **Undo** gives each back what it was. A click on a class name in **Logs** opens the same choice for that class or its package.
 
+**SQL** turns the logs of a service's queries on, also where the project turns them off in Docker. It is kept for this service on this computer and takes one restart; your files do not change, and no Actuator is needed. Rıhtım looks at the libraries in the service's program:
+
+- **p6spy with its Spring Boot starter:** the switch sets `decorator.datasource.enabled`. p6spy itself cannot leave out a class. If your project has a setting of its own for that (a list of class or package names, such as `myapp.p6spy.excluded-class-prefixes`), write its name once: the packages and classes of the service are listed, and what you turn off is written into it. With Spring Cloud, and live changes allowed under Settings, the list also changes without a restart.
+- **No p6spy:** the switch turns on the logs of Hibernate and Spring's `JdbcTemplate`, with their values. They do not tell which class asked, so single classes cannot be left out.
+
+With the mouse on a query in **Logs**, **Run in datacc** opens it in a console and runs it. A query that changes data is only written there. Values that Hibernate or `JdbcTemplate` log after the query take the places of its question marks. The PostgreSQL is found by the address in the log or in the service's settings; where neither tells, you are asked once.
+
 **Settings** lists what the service runs with: each setting once, with the value that counts and the file or variable it comes from. Click a value to change it, or write the name of a setting that is not there yet.
 
 - **Save and restart** (and **Make permanent** beside a log level you changed) keeps the setting for this service on this computer, in its `SPRING_APPLICATION_JSON` variable, which outranks its files. Your files do not change; **Remove** takes it out again. A service that sets this variable itself, or runs in the IDE, is changed in the project.

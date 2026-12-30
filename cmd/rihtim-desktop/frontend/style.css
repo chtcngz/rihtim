@@ -2660,6 +2660,21 @@ button.sp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .sp-pop label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .sp-pop p { margin: 8px 0; color: var(--muted); line-height: 1.5; }
 .sp-pop p:last-child { margin-bottom: 0; }
+.sp-sw.some { background: rgba(var(--accent-rgb), .45); }
+.sp-sw.some::after { left: 8.5px; background: var(--text); }
+.sq-sw { display: flex; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; }
+.sq-sw:focus-visible, .sq-pkg:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sq-pkg { overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.sq-pkg::before { content: "▸"; display: inline-block; width: 15px; color: var(--faint); }
+.sq-pkg[aria-expanded="true"]::before { content: "▾"; }
+.sq-key { display: flex; flex-wrap: wrap; gap: 8px; }
+.sq-key input { flex: 0 1 380px; min-width: 160px; }
+.sq-save { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; margin-bottom: 12px; border-color: var(--accent); }
+.lq-list { display: flex; flex-direction: column; gap: 6px; }
+.log-sql { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; height: calc(var(--log-line) + 4px); margin-top: -2px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel); color: var(--accent); font: 600 calc(11.5px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.log-sql.hidden { display: none; }
+.log-sql:hover { background: var(--accent); color: var(--on-accent); }
+.log-sql .ic { width: 13px; height: 13px; }
 .log.sp-log .l-logger { cursor: pointer; }
 .log.sp-log .l-logger:hover { text-decoration: underline; }
 

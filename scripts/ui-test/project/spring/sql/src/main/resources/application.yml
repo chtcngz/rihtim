@@ -1,0 +1,6 @@
+spring.datasource: {url: "jdbc:postgresql://db:5432/shop", username: demo, password: demo}
+decorator.datasource.enabled: false
+deneme:
+  p6spy:
+    excluded-class-prefixes:
+      - deneme.sorgu.EskiDepo

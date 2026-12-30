@@ -12,6 +12,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/spring"
@@ -266,6 +267,71 @@ func (a *App) SpringAllow(root, name, what string, on bool) (string, error) {
 		return a.SetEnv(s.service.Name, spring.Changing(on, s.container.Env))
 	}
 	return "", errors.New("nothing to allow: " + what)
+}
+
+// SpringSQL is what the tab needs to turn the logs of a service's queries on, for all or some of its classes.
+type SpringSQL struct {
+	spring.Program
+	On      string            `json:"on"`    // what is kept for the service or in its variables: "true" | "false" | ""
+	Saved   map[string]string `json:"saved"` // the settings kept for it, without the secret ones
+	CanSave bool              `json:"canSave"`
+}
+
+// SpringSQL reads the classes of the service's program and whether p6spy is in it. It needs no Actuator.
+func (a *App) SpringSQL(root, name string) (SpringSQL, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	s, err := a.springService(ctx, root, name)
+	if err != nil {
+		return SpringSQL{}, err
+	}
+	if s.container.ID == "" {
+		return SpringSQL{}, errors.New(i18n.F("%s has no container", s.service.Name))
+	}
+	p, err := a.spring.Program(ctx, s.container)
+	if err != nil {
+		return SpringSQL{}, err
+	}
+	out := s.sql()
+	out.Program = p
+	return out, a.labStill(root)
+}
+
+func (s springService) sql() SpringSQL {
+	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
+	out := SpringSQL{Saved: map[string]string{}, CanSave: own || s.container.Env[spring.JSONKey] == ""}
+	saved, err := spring.Saved(kept)
+	if err != nil {
+		out.CanSave = false
+	}
+	for k, v := range saved {
+		if !spring.Secretive(k, v) {
+			out.Saved[k] = v
+		}
+	}
+	out.On = saved[spring.DecoratorKey]
+	if out.On == "" {
+		out.On = s.container.Env["DECORATOR_DATASOURCE_ENABLED"]
+	}
+	return out
+}
+
+// LogSQLTargets are the PostgreSQL containers a query in a service's log may have run on; address is the
+// one its log names, "" for none.
+func (a *App) LogSQLTargets(root, name, address string) ([]explorer.SQLTarget, error) {
+	if a.explorers == nil {
+		return nil, errors.New("service explorers are unavailable")
+	}
+	ctx, cancel := a.withTimeout(20 * time.Second)
+	defer cancel()
+	s, err := a.springService(ctx, root, name)
+	if err != nil {
+		return nil, err
+	}
+	if s.container.ID == "" {
+		return nil, errors.New(i18n.F("%s has no container", s.service.Name))
+	}
+	return a.explorers.SQLTargets(ctx, s.container, address)
 }
 
 // SpringThreads reads what the service's threads do now.
