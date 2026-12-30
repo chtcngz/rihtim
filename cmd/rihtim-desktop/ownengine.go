@@ -29,6 +29,10 @@ const (
 	removeTask = "Remove Rıhtım's Docker engine"
 	updateTask = "Update Rıhtım's Docker engine"
 	backTask   = "Go back to the Docker before"
+
+	backupTask  = "Back up Rıhtım's Docker engine"
+	restoreTask = "Restore Rıhtım's Docker engine from a backup"
+	resumeTask  = "Finish what was cut short in Rıhtım's Docker engine"
 )
 
 // OwnEngine is what the window knows of it.
@@ -77,10 +81,13 @@ var ownSystem = struct {
 	way                       func(context.Context, string) error
 	nap                       func(context.Context, int) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
+	backup, restore           func(ctx context.Context, path string, show func(ownengine.Setup), log io.Writer) error
+	read                      func(path string) (ownengine.Backup, error)
 }{
 	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
+	withInstaller((*ownengine.Installer).Backup), withInstaller((*ownengine.Installer).Restore), ownengine.ReadBackup,
 }
 
 // OwnEngine tells of it. It asks no engine and starts nothing: the window asks while Docker is away.
@@ -154,7 +161,12 @@ func (a *App) SetUpOwnEngine() (string, error) {
 
 // UpdateOwnEngine takes it to the Docker this Rıhtım has, or finishes a change that was cut short, as a
 // task. Where that does not work the one before is back.
-func (a *App) UpdateOwnEngine() (string, error) { return a.changeOwn(updateTask, false) }
+func (a *App) UpdateOwnEngine() (string, error) {
+	if ownSystem.windows && ownSystem.installed() && ownSystem.versions().Job != "" {
+		return a.changeOwn(resumeTask, false)
+	}
+	return a.changeOwn(updateTask, false)
+}
 
 // OwnEngineBack takes it to the Docker before.
 func (a *App) OwnEngineBack() (string, error) { return a.changeOwn(backTask, true) }
@@ -173,6 +185,9 @@ func (a *App) ownTask(title string, do func(context.Context, func(ownengine.Setu
 	return a.startTask(title, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		show := func(s ownengine.Setup) {
 			s.Problem = inWords(s.Problem)
+			for n, text := range s.Notes {
+				s.Notes[n] = i18n.Error(text)
+			}
 			a.own.mu.Lock()
 			a.own.last = &s
 			a.own.mu.Unlock()
@@ -184,12 +199,98 @@ func (a *App) ownTask(title string, do func(context.Context, func(ownengine.Setu
 		busy(false)
 		if err == nil {
 			a.own.mu.Lock()
-			a.own.last = nil
+			// What did not go well is told until the next one, or until it was read.
+			if a.own.last != nil && len(a.own.last.Notes) == 0 {
+				a.own.last = nil
+			}
 			a.own.mu.Unlock()
 		}
 		a.watcher.poke()
 		return err
 	})
+}
+
+func withInstaller(do func(*ownengine.Installer, context.Context, string) error) func(context.Context, string, func(ownengine.Setup), io.Writer) error {
+	return func(ctx context.Context, path string, show func(ownengine.Setup), log io.Writer) error {
+		i, err := ownInstaller(show, log)
+		if err != nil {
+			return err
+		}
+		return do(i, ctx, path)
+	}
+}
+
+// BackUpOwnEngine writes everything in the engine to a file the person chooses, as a task; "": none chosen.
+func (a *App) BackUpOwnEngine() (string, error) {
+	if !ownSystem.windows || !ownSystem.installed() {
+		return "", errors.New("Rıhtım's own engine is not on this computer")
+	}
+	path, err := saveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           i18n.T("Back up Rıhtım's Docker engine"),
+		DefaultFilename: "docker-" + time.Now().Format("2006-01-02") + ".tar.zst",
+		Filters:         backupFilters(),
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return a.ownTask(backupTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		if err := ownSystem.backup(ctx, path, show, log); err != nil {
+			return err
+		}
+		if st, err := os.Stat(path); err == nil {
+			fmt.Fprintf(log, "%s: %s\n", path, docker.FormatBytes(st.Size()))
+		}
+		return nil
+	})
+}
+
+func backupFilters() []runtime.FileFilter {
+	return []runtime.FileFilter{{DisplayName: i18n.F("Backup of the Docker engine (%s)", "*.tar.zst"), Pattern: "*.tar.zst"}}
+}
+
+// OwnBackup is a file the person chose, and what is in it.
+type OwnBackup struct {
+	Path string `json:"path"` // "": none chosen
+	Size int64  `json:"size"`
+	ownengine.Backup
+}
+
+// ChooseOwnEngineBackup has the person choose a backup, and tells what is in it: before the question
+// whether it is to take the place of everything.
+func (a *App) ChooseOwnEngineBackup() (OwnBackup, error) {
+	path, err := openFileDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("Restore Rıhtım's Docker engine from a backup"), Filters: backupFilters()})
+	if err != nil || path == "" {
+		return OwnBackup{}, err
+	}
+	b, err := ownSystem.read(path)
+	if err != nil {
+		return OwnBackup{}, err
+	}
+	b.Config, b.Ran = "", nil // nothing the window shows
+	o := OwnBackup{Path: path, Backup: b}
+	if st, err := os.Stat(path); err == nil {
+		o.Size = st.Size()
+	}
+	return o, nil
+}
+
+// RestoreOwnEngine puts a backup in the place of everything in the engine, as a task.
+func (a *App) RestoreOwnEngine(path string) (string, error) {
+	if !ownSystem.windows || !ownSystem.installed() {
+		return "", errors.New("Rıhtım's own engine is not on this computer")
+	}
+	return a.ownTask(restoreTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		return ownSystem.restore(ctx, path, show, log)
+	})
+}
+
+// OwnEngineNotesRead: what did not go well was read.
+func (a *App) OwnEngineNotesRead() {
+	a.own.mu.Lock()
+	defer a.own.mu.Unlock()
+	if !a.own.busy {
+		a.own.last = nil
+	}
 }
 
 func installOwnEngine(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {

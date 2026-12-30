@@ -160,6 +160,13 @@ func (i *Installer) Backup(ctx context.Context, path string) error {
 		if !i.runs(ctx) {
 			return errors.New("Rıhtım's Docker engine has to run for this: start it first")
 		}
+		// Whether the file can be written there at all.
+		f, err := os.OpenFile(path+partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		_ = os.Remove(path + partial)
 		if err := i.measure(ctx); err != nil {
 			return err
 		}
@@ -257,7 +264,7 @@ func (i *Installer) writeBackup(ctx context.Context, s *Step, b Backup, path str
 	part := path + partial
 	out, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err // before the engine is stopped
+		return err
 	}
 	defer os.Remove(part)
 	defer out.Close()

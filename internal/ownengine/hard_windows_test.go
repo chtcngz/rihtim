@@ -22,12 +22,14 @@ import (
 
 const hardAlpine = "mirror.gcr.io/library/alpine:3"
 
-// updateFlag has this program do an update, for a test that ends it half way.
+// updateFlag has this program do an update, a backup or a restore, for a test that ends it half way.
 const updateFlag = "--test-update"
 
 type updateTo struct {
 	Version string
 	File    File
+	// A job instead, with the file at Path.
+	Job, Path string
 }
 
 func updateChild(what string) error {
@@ -35,8 +37,15 @@ func updateChild(what string) error {
 	if err := json.Unmarshal([]byte(what), &u); err != nil {
 		return err
 	}
+	i := hardInstaller(os.Stderr, func(Setup) {})
+	switch u.Job {
+	case KindBackup:
+		return i.Backup(context.Background(), u.Path)
+	case KindRestore:
+		return i.Restore(context.Background(), u.Path)
+	}
 	DockerVersion, engineFile = u.Version, u.File
-	return hardInstaller(os.Stderr, func(Setup) {}).Update(context.Background())
+	return i.Update(context.Background())
 }
 
 func hardInstaller(log io.Writer, show func(Setup)) *Installer {
@@ -377,34 +386,7 @@ func TestHardCut(t *testing.T) {
 			return !at.IsZero() && len(e) == 1 && e[0].Kind == "started" && e[0].At.After(at)
 		}, last},
 	} {
-		what, _ := json.Marshal(c.to)
-		child := exec.Command(os.Args[0], updateFlag, string(what))
-		child.Stdout, child.Stderr = t.Output(), t.Output()
-		did := when(c.at, func() {
-			_ = child.Process.Kill()
-			if p, err := os.FindProcess(Now(context.Background()).PID); err == nil {
-				_ = p.Kill()
-			}
-			if out, err := runWSL(context.Background(), nil, "--shutdown"); err != nil {
-				t.Error(out, err)
-			}
-		})
-		if err := child.Start(); err != nil {
-			t.Fatal(err)
-		}
-		_ = child.Wait()
-		if !<-did {
-			t.Fatal("it was over before it could be cut short:", c.what)
-		}
-		h.note("cut short %s: %+v", c.what, h.change())
-		if !VersionsHere().Unfinished {
-			t.Errorf("it is not known to be unfinished: %+v", VersionsHere())
-		}
-		if err := Launch(t.Context(), "t1"); err != nil { // as Windows does when somebody signs in
-			t.Fatal(err)
-		}
-		time.Sleep(15 * time.Second)
-		h.note("the computer is on: %+v", Now(t.Context()))
+		h.cut(c.what, c.to, c.at)
 		DockerVersion, engineFile = c.to.Version, c.to.File
 		err := h.Resume(t.Context())
 		h.note("Rıhtım is opened: %v", err)
@@ -416,6 +398,39 @@ func TestHardCut(t *testing.T) {
 			break
 		}
 	}
+}
+
+// cut has a program of its own do u, and the computer go off and on when at holds.
+func (h *hard) cut(what string, u updateTo, at func() bool) {
+	h.Helper()
+	text, _ := json.Marshal(u)
+	child := exec.Command(os.Args[0], updateFlag, string(text))
+	child.Stdout, child.Stderr = h.Output(), h.Output()
+	did := when(at, func() {
+		_ = child.Process.Kill()
+		if p, err := os.FindProcess(Now(context.Background()).PID); err == nil {
+			_ = p.Kill()
+		}
+		if out, err := runWSL(context.Background(), nil, "--shutdown"); err != nil {
+			h.Error(out, err)
+		}
+	})
+	if err := child.Start(); err != nil {
+		h.Fatal(err)
+	}
+	_ = child.Wait()
+	if !<-did {
+		h.Fatal("it was over before it could be cut short:", what)
+	}
+	h.note("cut short %s: %+v %+v", what, h.change(), readMarker(h.marker()).Job)
+	if !VersionsHere().Unfinished {
+		h.Errorf("it is not known to be unfinished: %+v", VersionsHere())
+	}
+	if err := Launch(h.Context(), "t1"); err != nil { // as Windows does when somebody signs in
+		h.Fatal(err)
+	}
+	time.Sleep(15 * time.Second)
+	h.note("the computer is on: %+v", Now(h.Context()))
 }
 
 // Nobody uses it for hours, with containers and without: it is there afterwards, at once, and did not

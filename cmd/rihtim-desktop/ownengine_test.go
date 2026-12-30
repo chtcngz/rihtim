@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/i18n"
@@ -32,6 +36,11 @@ func ownComputer(t *testing.T) *bool {
 	}
 	ownSystem.install = func(context.Context, func(ownengine.Setup), io.Writer) error { t.Error("it was set up"); return nil }
 	ownSystem.remove = func(context.Context) error { t.Error("it was removed"); return nil }
+	never := func(context.Context, string, func(ownengine.Setup), io.Writer) error {
+		t.Error("it was backed up or restored")
+		return nil
+	}
+	ownSystem.backup, ownSystem.restore = never, never
 	return &docker
 }
 
@@ -310,4 +319,83 @@ func TestWatchRoom(t *testing.T) {
 	}
 	ownSystem.windows = false
 	a.watchRoom(t.Context(), time.Hour) // returns
+}
+
+func TestOwnEngineBackup(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a := NewApp()
+	a.ctx = t.Context()
+	if _, err := a.BackUpOwnEngine(); err == nil {
+		t.Error("there is none to back up")
+	}
+	if _, err := a.RestoreOwnEngine("x"); err == nil {
+		t.Error("there is none to restore")
+	}
+	ownSystem.installed = func() bool { return true }
+	path := ""
+	save, open := saveFileDialog, openFileDialog
+	t.Cleanup(func() { saveFileDialog, openFileDialog = save, open })
+	saveFileDialog = func(context.Context, runtime.SaveDialogOptions) (string, error) { return path, nil }
+	openFileDialog = func(context.Context, runtime.OpenDialogOptions) (string, error) { return path, nil }
+	if id, err := a.BackUpOwnEngine(); id != "" || err != nil {
+		t.Error("no file was chosen:", id, err)
+	}
+	if b, err := a.ChooseOwnEngineBackup(); b.Path != "" || err != nil {
+		t.Error("no file was chosen:", b, err)
+	}
+	path = filepath.Join(t.TempDir(), "docker.tar.zst")
+	ownSystem.backup = func(_ context.Context, to string, show func(ownengine.Setup), _ io.Writer) error {
+		show(ownengine.Setup{Kind: ownengine.KindBackup, To: to})
+		return os.WriteFile(to, []byte("all"), 0o600)
+	}
+	if _, err := a.BackUpOwnEngine(); err != nil {
+		t.Fatal(err)
+	}
+	a.working.Wait()
+	if o := a.OwnEngine(); o.Setup != nil || o.Busy {
+		t.Errorf("%+v", o.Setup)
+	}
+	ownSystem.read = func(string) (ownengine.Backup, error) {
+		return ownengine.Backup{Docker: "29.10.2", Containers: 2, Config: "with a proxy's password"}, nil
+	}
+	if b, err := a.ChooseOwnEngineBackup(); err != nil || b.Path != path || b.Size != 3 || b.Containers != 2 || b.Config != "" {
+		t.Errorf("%+v %v", b, err)
+	}
+	ownSystem.restore = func(_ context.Context, from string, show func(ownengine.Setup), _ io.Writer) error {
+		show(ownengine.Setup{Kind: ownengine.KindRestore, To: from, Notes: []string{"the container web ran before and does not start: no"}})
+		return nil
+	}
+	i18n.SetLang("tr")
+	defer i18n.SetLang("en")
+	if _, err := a.RestoreOwnEngine(path); err != nil {
+		t.Fatal(err)
+	}
+	a.working.Wait()
+	if s := a.OwnEngine().Setup; s == nil || len(s.Notes) != 1 || s.Notes[0] != "web konteyneri önceden çalışıyordu, şimdi başlamıyor: no" {
+		t.Errorf("what did not start is not told: %+v", s)
+	}
+	a.OwnEngineNotesRead()
+	if a.OwnEngine().Setup != nil {
+		t.Error("it was read")
+	}
+}
+
+// One that was cut short is finished under its own name.
+func TestOwnEngineFinishesAJob(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	ownSystem.installed = func() bool { return true }
+	ownSystem.versions = func() ownengine.Versions {
+		return ownengine.Versions{Now: "29.10.2", Unfinished: true, Job: ownengine.KindBackup}
+	}
+	done := 0
+	ownSystem.change = func(context.Context, bool, func(ownengine.Setup), io.Writer) error { done++; return nil }
+	a := NewApp()
+	a.ctx = t.Context()
+	a.keepOwnEngine(t.Context())
+	a.working.Wait()
+	if list := a.Tasks(); done != 1 || len(list) == 0 || list[0].Title != resumeTask {
+		t.Errorf("%d %+v", done, list)
+	}
 }
