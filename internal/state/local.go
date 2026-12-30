@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 )
 
 // Local is what the Switch tab set for a service, where it is not as rihtim.yaml has it: the tab never
@@ -25,7 +24,7 @@ func (l Local) Empty() bool { return l.Switch == nil && l.Port == nil && len(l.E
 // ReadLocal is only that part of the state of the workspace at root, by service: config reads it over
 // rihtim.yaml.
 func ReadLocal(root string) (map[string]Local, error) {
-	path := filepath.Join(root, Dir, fileName)
+	path := FileOf(root)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

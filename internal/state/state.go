@@ -104,9 +104,10 @@ func (s *Store) Dir() string {
 	return filepath.Join(s.root, Dir)
 }
 
-func (s *Store) path() string {
-	return filepath.Join(s.Dir(), fileName)
-}
+func (s *Store) path() string { return FileOf(s.root) }
+
+// FileOf is the state's file of the workspace at root.
+func FileOf(root string) string { return filepath.Join(root, Dir, fileName) }
 
 func (s *Store) Load() (State, error) {
 	s.mu.Lock()
