@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -170,8 +172,52 @@ func TestDialSaysWhatIsWrongWithTheAddress(t *testing.T) {
 		t.Errorf("nobody there: %v", err)
 	}
 	at.Host = "no-such-server.invalid"
+	if _, err := net.LookupHost(at.Host); err == nil {
+		t.Skip("this network answers for names nobody has")
+	}
 	if _, err := Dial(context.Background(), at); why(err) != NoName {
 		t.Errorf("a name nobody knows: %v", err)
+	}
+}
+
+// A new server with several keys shows the one ssh shows too.
+func TestTheFingerprintIsTheOneSSHShows(t *testing.T) {
+	home(t)
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	want := ""
+	for _, key := range []any{ec, ed} {
+		s, err := ssh.NewSignerFromKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.AddHostKey(s)
+		want = ssh.FingerprintSHA256(s.PublicKey())
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _, _, _ = ssh.NewServerConn(c, cfg)
+	}()
+	_, err = Dial(context.Background(), Login{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "dana", Password: "x"})
+	var e *Error
+	if !errors.As(err, &e) || e.Why != NewHost || e.Fingerprint != want {
+		t.Errorf("%v, want %s", err, want)
 	}
 }
 

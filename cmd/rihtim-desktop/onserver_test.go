@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,9 @@ func TestCheckServerSaysWhatIsWrong(t *testing.T) {
 	a := &App{ctx: t.Context()}
 	if _, err := a.CheckServer(server.Login{Host: " ", User: "dana"}); err == nil {
 		t.Error("no address was taken")
+	}
+	if _, err := net.LookupHost("no-such-server.invalid"); err == nil {
+		t.Skip("this network answers for names nobody has")
 	}
 	for _, ask := range []func(server.Login) (ServerAnswer, error){a.CheckServer, a.AllowServerKey} {
 		if got, err := ask(server.Login{Host: "no-such-server.invalid", User: "dana", Password: "x"}); err != nil || got.Why != server.NoName {

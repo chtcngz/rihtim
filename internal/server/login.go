@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,6 +172,10 @@ func dial(ctx context.Context, l Login, auth []ssh.AuthMethod) (*ssh.Client, err
 	}
 	cfg := &ssh.ClientConfig{User: l.user(), Auth: auth, HostKeyCallback: check,
 		HostKeyAlgorithms: docker.SSHHostKeyAlgorithms(known, addr, raw.RemoteAddr())}
+	if cfg.HostKeyAlgorithms == nil { // a new server: the key that ssh would ask about too
+		algos := ssh.SupportedAlgorithms().HostKeys
+		cfg.HostKeyAlgorithms = append([]string{ssh.KeyAlgoED25519}, slices.DeleteFunc(algos, func(a string) bool { return a == ssh.KeyAlgoED25519 })...)
+	}
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
 	if !stop() {

@@ -81,7 +81,7 @@ function svProblemHTML() {
   const said = {
     unreachable: __("Nothing answers at this address. Check the address, that the server is on, and that this computer is in the same network or VPN. A firewall that drops connections looks the same, and so does a server that blocks this computer for a while after wrong passwords."),
     noname: __("No computer is known by this name. Check the spelling, or enter the IP address."),
-    closed: __("The computer is there, but SSH does not answer on this port. Check the port. If SSH is not installed on it, run this on the server itself:") + svCodeHTML("sudo apt-get update && sudo apt-get install -y openssh-server\nsudo systemctl enable --now ssh") + __("If its firewall (ufw) is on, this lets SSH through:") + svCodeHTML("sudo ufw allow OpenSSH"),
+    closed: __("The computer is there, but SSH does not answer on this port. Check the address and the port. If SSH is not installed on it, run this on the server itself:") + svCodeHTML("sudo apt-get update && sudo apt-get install -y openssh-server\nsudo systemctl enable --now ssh") + __("If its firewall (ufw) is on, this lets SSH through:") + svCodeHTML("sudo ufw allow OpenSSH"),
     notssh: __("Something answers at this address, but it is not an SSH server. Check the port."),
     refused: __("The server refused the login. Check the user name and the password. Ubuntu does not let root in with a password: use your own user there."),
     nopassword: __("This server takes no passwords, only SSH keys. Log in to it the way you do now and run this there; it lets this computer's key in. Then connect again, without a password:") + (p.key ? svCodeHTML(`mkdir -p ~/.ssh && chmod 700 ~/.ssh\necho '${p.key}' >> ~/.ssh/authorized_keys\nchmod 600 ~/.ssh/authorized_keys`) : ""),
@@ -112,7 +112,7 @@ function svTrustHTML() {
   const again = SV.changed;
   return `${again ? `<div class="note warn">${__("Another server answers at {0} than before. That is so when the machine was set up anew. If nobody did that, do not go on: somebody may be in between.", `<b class="mono">${esc(SV.form.host.trim())}</b>`)}</div>` : `<p>${__("This computer meets {0} for the first time. The password is sent only after you say that it is your server.", `<b class="mono">${esc(SV.form.host.trim())}</b>`)}</p>`}
     <div class="sv-print"><span class="small dim">${__("The server's fingerprint")}</span><span class="mono selectable">${esc(SV.print)}</span></div>
-    <p class="small dim">${__("To be sure, compare it with what this command shows on the server:")}</p>${svCodeHTML("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")}
+    <p class="small dim">${__("To be sure, compare it with this command on the server, one of its lines has to show the same:")}</p>${svCodeHTML("for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done")}
     ${svFootHTML(`<button class="btn primary" data-sv-trust>${again ? __("It was set up anew, go on") : __("It is my server, go on")}</button>`, true)}`;
 }
 
