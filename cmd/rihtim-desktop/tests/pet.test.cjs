@@ -706,3 +706,10 @@ test("on a page it can stand on every text, line and box that is seen; a button 
   const lines = [...all].filter((q) => rows.includes(q.e)); assert.ok(lines.length >= 14 && lines.length <= 16, `${lines.length} lines of the log`);
   assert.ok(lines.every((q) => q.y >= 300 && q.y <= 600 && !q.firm)); assert.ok(looked < 60, `${looked} texts looked at for ${lines.length} seen`);
 });
+
+test("one frame of its head fades into the next as two whole pictures, never strip by strip", async () => {
+  const { p } = petOn({ prefs: [["movement.follow_mouse_enabled", false]] }); await new Promise((r) => setImmediate(r));
+  const g = p.render.g, pose = { ...p.mind.p, frameId: "look_up_0", fromId: "curious_watch_0", mix: 0.4, sway: 2 };
+  p.render.drawn = ""; p.render.draw(pose, null, 1);
+  assert.equal(g.calls.length, 2, `${g.calls.length} pictures`); assert.ok(g.calls.every((c) => c[0] === p.render.half));
+});
