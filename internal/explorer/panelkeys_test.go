@@ -85,7 +85,7 @@ func TestPanelKeysScriptIsServedToTheSessionOnly(t *testing.T) {
 func TestPanelScriptHasTheKeysAndTheMascot(t *testing.T) {
 	body := string(panelScript)
 	keys, pet := strings.Index(body, string(panelKeysJS)), strings.Index(body, string(panelPetJS))
-	if keys != 0 || pet <= len(panelKeysJS) || len(body) != len(panelKeysJS)+1+len(panelPetJS) {
+	if keys != 0 || pet <= len(panelKeysJS) || !strings.Contains(body[:max(pet, 0)], "__rihtimStand = ") {
 		t.Fatalf("keys at %d, mascot at %d, %d bytes", keys, pet, len(body))
 	}
 	for _, want := range []string{`"rihtim-pet-on"`, `"rihtim-pet-off"`, `"rihtim-pet-ask"`, "pointermove", "removeEventListener"} {

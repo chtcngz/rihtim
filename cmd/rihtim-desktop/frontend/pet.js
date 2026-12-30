@@ -7,13 +7,17 @@
 const petDefaults = () => structuredClone(RIHTIM_PETS.settings);
 const PET = {
   prefs: (typeof RIHTIM_SAVED === "object" && RIHTIM_SAVED.pet) || { ...petDefaults(), enabled: !matchMedia("(prefers-reduced-motion: reduce)").matches },
-  pet: null, off: null, timer: 0, lastUse: 0, press: null, clicked: null, told: -1e9, alert: null, dot: null,
+  pet: null, off: null, timer: 0, lastUse: 0, press: null, clicked: null, told: -1e9, alert: null, alarms: new Map(),
 };
 const petMascot = () => RIHTIM_PETS.mascots.find((m) => m.id === PET.prefs.selected_mascot) || RIHTIM_PETS.mascots[0];
 // Its heights, px
 const petSizes = () => [[32, __("Small")], [48, __("Normal")], [72, __("Large")], [96, __("Largest")]];
 // Rest and jumps of each temper, as the settings have them
-const PET_CALM = { subtle: [5, 16, 14, 35], normal: [3, 8, 8, 20], playful: [1, 3, 3, 9] };
+const PET_CALM = { subtle: [12, 30, 40, 90], normal: [4, 9, 10, 24], playful: [0.5, 2, 3, 8] };
+// The jumps the tempers had before: settings that still have them get the new ones
+const PET_CALM_WAS = { subtle: [14, 35], normal: [8, 20], playful: [3, 9] };
+const PET_SAME_ALARM = 5 * 60e3; // ms: a service that crashes over and over startles it once in that time
+
 
 const petCovered = () => !!document.querySelector(".modal-back, .busy-lock, dialog[open]");
 
@@ -40,22 +44,13 @@ function petStatus(before, after) {
   if (!bad && PET.alert && PET.alert.service === news.service) petAlert(null);
   if (!(bad ? p.on_container_error : p.on_container_healthy_or_started)) return;
   const now = performance.now();
+  if (bad && now - (PET.alarms.get(news.service) ?? -1e12) < PET_SAME_ALARM) return;
   if (now - PET.told < p.reaction_cooldown_sec * 1000 && !(bad && PET.glad)) return; // many at once are one piece of news; a crash after a start is told
-  if (PET.pet.do(bad ? "alarm" : "cheer")) { PET.told = now; PET.glad = !bad; if (bad) petAlert(news); }
+  if (PET.pet.do(bad ? "alarm" : "cheer")) { PET.told = now; PET.glad = !bad; if (bad) { PET.alarms.set(news.service, now); petAlert(news); } }
 }
 
-// The red dot beside its head: which service it is about, a click opens its log
-function petAlert(news) {
-  PET.alert = news;
-  if (PET.dot) { PET.dot.remove(); PET.dot = null; }
-  if (!news) return;
-  const b = PET.dot = document.createElement("button");
-  b.className = "pet-dot";
-  b.title = __("{0} has a problem: open its log", news.label);
-  b.setAttribute("aria-label", b.title);
-  b.addEventListener("click", petOpenLog);
-  document.body.append(b);
-}
+// The service it was startled by: a click on it opens that one's log
+function petAlert(news) { PET.alert = news; }
 function petOpenLog() {
   const a = PET.alert;
   if (!a) return;
@@ -103,14 +98,14 @@ function petBridged(i) {
   if (!c) return;
   petUsed();
   if (i.kind === "move" && !PET.press) c.moved(i.x, i.y);
-  if (i.kind === "down") c.yieldTo(i.x, i.y);
+  if (i.kind === "down" && !c.yieldTo(i.x, i.y)) c.called(i.x, i.y);
 }
 
 // --- here and away -----------------------------------------------------------------------------------------
 
 const petUsed = () => { PET.lastUse = performance.now(); };
 // A click over it calls it up there; what was clicked gets its click as ever
-const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet, .pet-dot")) PET.pet.called(ev.clientX, ev.clientY); };
+const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet") && !PET.pet.yieldTo(ev.clientX, ev.clientY)) PET.pet.called(ev.clientX, ev.clientY); };
 // petActive: the window is the user's again, or not (a click into datacc's frame keeps it so: pet-world.js)
 const petActive = (on) => { if (on) petUsed(); else if (PET.press) petUp(); petWait(); };
 const petSeen = () => { if (!document.hidden) petWait(); };
@@ -122,7 +117,7 @@ function petWait() {
   const c = PET.pet, i = PET.prefs.interaction;
   if (c) { c.waiting = !c.here && i.reappear_on_idle_enabled; c.bridge?.(); } // datacc's mouse counts as use while it waits
   if (!c || c.here || !i.reappear_on_idle_enabled || document.hidden) return;
-  if (PET.dot) petAlert(null);
+  petAlert(null);
   const left = PET.lastUse + i.reappear_after_idle_sec * 1000 - performance.now();
   PET.timer = setTimeout(petWaited, Math.max(250, left));
 }
@@ -142,6 +137,13 @@ function petCome() {
   if (PET.pet) { PET.pet.waiting = false; PET.pet.come(); }
 }
 
+// petTemper: how long it rests goes with its temper alone; how often it jumps too, until that was set by hand
+function petTemper(prefs) {
+  const m = prefs.movement, now = PET_CALM[prefs.calmness], was = PET_CALM_WAS[prefs.calmness];
+  if (!now || !m) return;
+  [m.min_idle_sec, m.max_idle_sec] = now;
+  if (m.jump_interval_min_sec === was[0] && m.jump_interval_max_sec === was[1]) [m.jump_interval_min_sec, m.jump_interval_max_sec] = now.slice(2);
+}
 // petApply puts the settings on the mascot: makes it, changes it, or takes it away whole. A fault in it takes
 // away only the mascot, never the window.
 function petApply() {
@@ -165,6 +167,7 @@ function petStop() {
 }
 function petApplying() {
   if (!PET.prefs.enabled) return petStop();
+  petTemper(PET.prefs);
   if (PET.pet) { PET.pet.set(PET.prefs, petMascot()); return PET.pet.here ? undefined : petWait(); }
   const c = PET.pet = new Pet({ prefs: PET.prefs, mascot: petMascot() });
   c.onGone = () => { petUsed(); petWait(); }; // the quiet seconds count from when it is out
@@ -175,7 +178,6 @@ function petApplying() {
     if (!p.enabled || !p.on_image_pull_or_build || !state.tasks.some((t) => t.running)) return null;
     return { x: innerWidth / 2 };
   };
-  c.onPaint = (x, y) => { if (PET.dot) PET.dot.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y + c.size * .1)}px,0)`; };
   c.box.addEventListener("pointerdown", petDown);
   c.box.addEventListener("lostpointercapture", () => { if (PET.press) petUp(); });
   c.box.addEventListener("wheel", petWheel, { passive: true });
@@ -216,7 +218,7 @@ function petCardHTML() {
     ${row(__("A mascot on the window"), __("It walks on buttons, rows and cards. Pull it to carry it, double-click it to send it away."), check("enabled"))}
     <div class="pet-cards">${RIHTIM_PETS.mascots.map(card).join("")}</div>
     ${row(__("Size"), __("Its height on the screen"), `<div class="seg">${petSizes().map(([v, t]) => `<button class="${v === size ? "on" : ""}" data-pet-size="${v}" ${off}>${t}</button>`).join("")}</div>`)}
-    ${row(__("Temper"), __("How long it rests between walks and jumps"), `<div class="seg">${[["subtle", __("Calm")], ["normal", __("Normal")], ["playful", __("Playful")]].map(([v, t]) => `<button class="${p.calmness === v ? "on" : ""}" data-pet-calm="${v}" ${off}>${t}</button>`).join("")}</div>`)}
+    ${row(__("Temper"), __("Playful, it runs and leaps about; calm, it mostly sits and sleeps"), `<div class="seg">${[["subtle", __("Calm")], ["normal", __("Normal")], ["playful", __("Playful")]].map(([v, t]) => `<button class="${p.calmness === v ? "on" : ""}" data-pet-calm="${v}" ${off}>${t}</button>`).join("")}</div>`)}
     ${row(__("Walks around"), __("Along what it stands on"), check("movement.wander_enabled"))}
     ${row(__("Jumps"), __("From one button or card to another, this often"), `<div class="row">${range("movement", "jump_interval", 1, 3600, "movement.jump_enabled")}${check("movement.jump_enabled")}</div>`)}
     ${row(__("Follows the mouse"), __("When the mouse comes near; it gives up when the mouse hurries away"), check("movement.follow_mouse_enabled"))}

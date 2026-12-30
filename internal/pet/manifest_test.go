@@ -43,7 +43,7 @@ type manifest struct {
 }
 
 // The frames drawn for the new moves (landing, curling up, peeking over an edge, reaching up, blinking).
-var newFrames = []string{"land_squash_0", "land_recover_0", "curl_0", "curl_1", "peek_0", "peek_1", "reach_up_0", "reach_up_1", "yawn_1", "stretch_1", "blink_0"}
+var newFrames = []string{"land_squash_0", "land_recover_0", "curl_0", "curl_1", "peek_0", "peek_1", "reach_up_0", "reach_up_1", "yawn_1", "stretch_1", "blink_0", "look_up_0"}
 
 func manifests(t *testing.T) map[string]manifest {
 	t.Helper()
@@ -71,7 +71,7 @@ func TestManifestMeasured(t *testing.T) {
 		if s.Version != "4.0.0" || s.Measured != "atlas.webp#sha256:"+hex.EncodeToString(sum[:]) {
 			t.Errorf("%s: version %q, measured from %q, the atlas is %x", m.ID, s.Version, s.Measured, sum)
 		}
-		if s.Atlas.Columns != 8 || s.Atlas.Rows != 9 || s.Atlas.Cell != 192 {
+		if s.Atlas.Columns != 8 || s.Atlas.Rows != 12 || s.Atlas.Cell != 192 {
 			t.Errorf("%s: atlas %+v", m.ID, s.Atlas)
 		}
 		if !s.Bob.Enabled || s.Bob.Px != 1 {
@@ -131,21 +131,25 @@ func TestManifestMeasured(t *testing.T) {
 }
 
 // Kaptan Çapa's feet, tail roots and hitbox come from his own pixels, not copied from Felix's: his hat makes him
-// taller, so his hitbox is, and frames drawn differently stand differently.
+// taller, so his hitbox is, and frames drawn differently stand differently. Both walk on one skeleton, so those frames are left out.
 func TestManifestOwnMeasure(t *testing.T) {
 	all := manifests(t)
 	f, k := all["felix"], all["kaptan_capa"]
 	if k.Hitbox == f.Hitbox || k.Hitbox.Height <= f.Hitbox.Height {
 		t.Errorf("hitbox: Felix %+v, Kaptan %+v", f.Hitbox, k.Hitbox)
 	}
-	same := 0
+	same, others := 0, 0
 	for i, fr := range k.Frames {
+		if strings.HasPrefix(fr.ID, "walk_") {
+			continue
+		}
+		others++
 		if i < len(f.Frames) && fr.ID == f.Frames[i].ID && fr.Span == f.Frames[i].Span && fmtRoot(fr.Root) == fmtRoot(f.Frames[i].Root) {
 			same++
 		}
 	}
-	if same > len(k.Frames)/2 {
-		t.Errorf("%d of Kaptan's %d frames have Felix's feet and tail root", same, len(k.Frames))
+	if same > others/2 {
+		t.Errorf("%d of Kaptan's %d frames have Felix's feet and tail root", same, others)
 	}
 }
 

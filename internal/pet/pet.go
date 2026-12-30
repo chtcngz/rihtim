@@ -17,6 +17,12 @@ import (
 //go:embed assets
 var assets embed.FS
 
+// StandJS finds what of a page the mascot can stand on. Rıhtım's window has it as pet/stand.js, a tool's page in a
+// panel from the proxy (internal/explorer).
+//
+//go:embed stand.js
+var StandJS []byte
+
 // Mascot is one entry of assets/mascots.json, its paths being within this package.
 type Mascot struct {
 	ID          string `json:"id"`
@@ -67,7 +73,7 @@ func Mascots() []Mascot {
 }
 
 // Handler serves the mascots to the page: /pet/mascots.js, the registry with every manifest and the default
-// settings as RIHTIM_PETS, and the pictures under /pet/assets/. Anything else is next's.
+// settings as RIHTIM_PETS, /pet/stand.js, and the pictures under /pet/assets/. Anything else is next's.
 func Handler(next http.Handler) http.Handler {
 	sub, _ := fs.Sub(assets, "assets")
 	files := http.StripPrefix("/pet/assets/", http.FileServerFS(sub))
@@ -87,6 +93,9 @@ func Handler(next http.Handler) http.Handler {
 			}
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			_, _ = w.Write([]byte("var RIHTIM_PETS = " + string(data) + ";\n"))
+		case r.URL.Path == "/pet/stand.js":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			_, _ = w.Write(StandJS)
 		case strings.HasPrefix(r.URL.Path, "/pet/assets/"):
 			files.ServeHTTP(w, r)
 		default:

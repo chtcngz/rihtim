@@ -11,11 +11,11 @@
   "calmness": "subtle",
   "movement": {
     "walk_speed_px_per_sec": 30,
-    "min_idle_sec": 5,
-    "max_idle_sec": 16,
+    "min_idle_sec": 12,
+    "max_idle_sec": 30,
     "jump_enabled": true,
-    "jump_interval_min_sec": 14,
-    "jump_interval_max_sec": 35,
+    "jump_interval_min_sec": 40,
+    "jump_interval_max_sec": 90,
     "max_jump_distance_px": 280,
     "jump_arc_height_px": 46
   },

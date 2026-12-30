@@ -18,14 +18,14 @@ Object.assign(SETTINGS.movement, { wander_enabled: true, follow_mouse_enabled: t
 const settings = (...changes) => { const s = structuredClone(SETTINGS); for (const [p, v] of changes) { const at = p.split("."), k = at.pop(); at.reduce((o, n) => o[n], s)[k] = v; } return s; };
 const PLAYFUL = [["movement.min_idle_sec", 1], ["movement.max_idle_sec", 2], ["movement.jump_interval_min_sec", 1], ["movement.jump_interval_max_sec", 3]];
 const PURE = ["pet-atlas-spec.js", "pet-physics.js", "pet-motion.js", "pet-fsm.js"];
-const ALL = [...PURE, "pet-atlas.js", "pet-render.js", "pet-world.js", "pet-loop.js"];
+const ALL = [...PURE, "pet-atlas.js", "pet-render.js", "stand.js", "pet-world.js", "pet-loop.js"];
 
 // seeded chance, so that a failure is the same at every run
 function seeded(seed = 1) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 function load(files = PURE, more = {}) {
   const ctx = vm.createContext({ console, Math, structuredClone, URL, ...more });
   ctx.self = ctx;
-  for (const f of files) vm.runInContext(read(f), ctx, { filename: f });
+  for (const f of files) vm.runInContext(f === "stand.js" ? readFileSync(path.join(pet, f), "utf8") : read(f), ctx, { filename: f });
   return ctx;
 }
 const C = load();
@@ -49,7 +49,7 @@ const headOK = (m) => m.p.y - m.b.h >= TOP - 0.01;
 function page({ w = W, h = H, explorer = false, frames = [] } = {}) {
   const t = { real: 0, rafs: new Map(), timeouts: new Map(), n: 0, styles: [], reads: 0, listeners: {}, posted: [] };
   const list = (o) => { const l = {}; o.addEventListener = (n, f) => { (l[n] ||= new Set()).add(f); }; o.removeEventListener = (n, f) => l[n]?.delete(f); o.fire = (n, e = {}) => { for (const f of [...(l[n] || [])]) f(e); }; o.l = l; return o; };
-  const ctx2d = () => ({ calls: [], setTransform() {}, clearRect() { this.calls = []; }, drawImage(...a) { this.calls.push(a); }, save() {}, restore() {}, translate() {}, rotate() {} });
+  const ctx2d = () => ({ calls: [], setTransform() {}, transform() {}, clearRect() { this.calls = []; }, drawImage(...a) { this.calls.push(a); }, save() {}, restore() {}, translate() {}, rotate() {} });
   const el = (tag) => list({ tag, className: "", children: [], style: new Proxy({}, { set(o, k, v) { o[k] = v; if (k === "transform") t.styles.push(v); else if (o.__painting) t.styles.push(k); return true; } }), classList: { set: new Set(), toggle(n, y) { y ? this.set.add(n) : this.set.delete(n); }, add(n) { this.set.add(n); }, remove(n) { this.set.delete(n); }, contains(n) { return this.set.has(n); } },
     setAttribute() {}, append(c) { this.children.push(c); }, remove() { this.removed = true; }, getContext() { return (this.g ||= ctx2d()); }, getBoundingClientRect() { t.reads++; return this.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }, closest: () => null, matches: () => false });
   const body = el("body"), titlebar = el("header"); titlebar.rect = { left: 0, top: 0, right: w, bottom: TOP, width: w, height: TOP };

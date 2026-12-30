@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/chtcngz/rihtim/internal/pet"
 )
 
 // Rıhtım's shortcuts in a panel. The panel is an iframe of the proxy's origin, whose key presses
@@ -23,8 +25,8 @@ var panelKeysJS []byte
 //go:embed panelpet.js
 var panelPetJS []byte
 
-// panelScript is what panelKeysPath serves: both scripts in one answer, put into the page by one tag.
-var panelScript = append(append(append([]byte{}, panelKeysJS...), '\n'), panelPetJS...)
+// panelScript is what panelKeysPath serves: the scripts in one answer, put into the page by one tag.
+var panelScript = bytes.Join([][]byte{panelKeysJS, pet.StandJS, panelPetJS}, []byte("\n"))
 
 // panelKeysPath is the script's address under a session's base path. The proxy answers it.
 const panelKeysPath = "/__rihtim/panelkeys.js"

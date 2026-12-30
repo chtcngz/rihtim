@@ -1,5 +1,5 @@
 // The mascot's one timer, and the mascot as pet.js sees it (Pet). At most one handle waits at a time: a frame
-// (requestAnimationFrame, 24 a second while it walks, every frame in the air) or a timeout until the next thing it
+// (requestAnimationFrame: every frame of the screen while it moves) or a timeout until the next thing it
 // does; none at all while the page is hidden, and its clock stops then. With window.__rihtimPetDebug set,
 // window.__rihtimPet.stats() tells what it does.
 "use strict";
@@ -66,7 +66,7 @@ class PetLoop {
 class Pet {
   constructor({ prefs, mascot, doc = document, win = self, base = "pet/", world, rand = Math.random }) {
     this.rand = rand;
-    this.doc = doc; this.win = win; this.walkFps = 24; this.clicks = null; this.throughUntil = 0; this.through = null; this.wasHere = false;
+    this.doc = doc; this.win = win; this.walkFps = 60; this.clicks = null; this.throughUntil = 0; this.through = null; this.wasHere = false;
     this.atlas = new PetAtlas({ win, base, onReady: () => { this.render.drawn = ""; this.loop.poke(); } });
     this.atlas.onDpr = () => this.set(this.prefs, this.mascot);
     this.render = new PetRender({ doc, atlas: this.atlas }); this.el = this.render.el; this.box = this.render.hit;
@@ -107,12 +107,12 @@ class Pet {
   do(kind) { const ok = this.mind.request(kind); this.loop.poke(); return ok; }
   called(x, y) { const ok = this.mind.called(x, y); this.loop.poke(); return ok; }
   moved(x, y) { this.mind.moved(x, y, this.loop.now); if (this.mind.fps() === 0) this.loop.poke(); }
-  // yieldTo: pressed in datacc beside it while it sits there: it makes room
+  // yieldTo: pressed in datacc beside it while it sits there: it makes room, and does not come straight back to the mouse
   yieldTo(x, y) {
     const m = this.mind, p = m.p, s = this.size;
     if (!m.here || m.prio > 1 || Math.hypot(x - p.x, y - (p.y - s / 2)) > 1.5 * s || !this.world.over(p.x - s / 2, p.y - s, p.x + s / 2, p.y)) return false;
     const to = m.hold(p.x + (x < p.x ? 2 : -2) * s);
-    const ok = m.transition({ name: "walk", to, intent: "yield", hurry: true }); this.loop.poke(); return ok;
+    const ok = m.transition({ name: "walk", to, intent: "yield", hurry: true }); if (ok) { m.following = null; m.noFollowUntil = m.quietUntil = m.now + 8; } this.loop.poke(); return ok;
   }
   grab(x, y) { this.mind.grab(x, y); this.loop.poke(); }
   drag(x, y) { this.mind.dragTo(x, y, this.loop.now * 1000); }
@@ -127,6 +127,7 @@ class Pet {
 
   step(now) {
     const m = this.mind, w = this.world;
+    if (now >= (this.lookAt ?? 0)) { this.lookAt = now + 1; if (m.here && !m.air && w.gone?.(m.p.surfaceId)) w.dirty(0); }
     if (w.update(now)) m.setWorld(w.snapshot());
     else if (w.snap && w.snap.version !== this.seen) m.setWorld(w.snap);
     this.seen = w.snap?.version;
@@ -134,7 +135,7 @@ class Pet {
     if (this.clicks && now >= this.clicks.at) { const f = this.clicks.fn; this.clicks = null; f(); }
     this.paint();
     if (this.wasHere !== m.here) { this.wasHere = m.here; this.bridge(); }
-    const at = Math.min(m.nextDeadline(), w.dueAt(), this.clicks ? this.clicks.at : Infinity, this.throughUntil > now ? this.throughUntil : Infinity);
+    const at = Math.min(m.nextDeadline(), w.dueAt(), m.here && !m.resting && m.surface()?.kind === "ledge" ? this.lookAt : Infinity, this.clicks ? this.clicks.at : Infinity, this.throughUntil > now ? this.throughUntil : Infinity);
     return { fps: m.fps(this.walkFps), at };
   }
   paint() {
@@ -142,12 +143,12 @@ class Pet {
     r.show(m.here);
     if (!m.here) return;
     const f = m.frame(), tail = PetMotion.tailAngles(m.tail, f, now, p.phase, this.spec.tail.joints);
+    p.go = m.state.name === "walk" && m.state.phase === "go";
     r.draw(p, tail, this.prefs.opacity ?? 1);
     // the mouse goes through it in the air, carried, over datacc or a button while it sits, and after a wheel
-    const s = this.size, n = m.state.name, still = n === "sit" || n === "sleep" || n === "watch";
+    const s = this.size, n = m.state.name, still = m.prio >= 0 && m.prio <= 2;
     const through = m.air || now < this.throughUntil || (still && this.world.over(p.x - s * 0.3, p.y - s * 0.7, p.x + s * 0.3, p.y - 2));
     if (through !== this.through) { this.through = through; this.box.classList.toggle("through", through); }
-    this.onPaint?.(p.drawX + p.dir * s * 0.3, p.y - p.lift - s);
   }
   stats() {
     const m = this.mind, w = this.world, l = this.loop, s = w.snap;

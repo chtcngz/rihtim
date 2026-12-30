@@ -77,7 +77,7 @@ func Default() Config {
 	r, _ := load()
 	return Config{
 		Enabled: true, Mascot: r.Default, Size: 96, Opacity: .96, Calmness: "subtle",
-		Movement:  Movement{Wander: true, WalkSpeed: 30, IdleMin: 5, IdleMax: 16, Jump: true, JumpMin: 14, JumpMax: 35, JumpReach: 280, JumpArc: 46, FollowMouse: true},
+		Movement:  Movement{Wander: true, WalkSpeed: 30, IdleMin: 12, IdleMax: 30, Jump: true, JumpMin: 40, JumpMax: 90, JumpReach: 280, JumpArc: 46, FollowMouse: true},
 		Behaviors: Behaviors{Fatigue: true, SleepAfter: 180, SleepMin: 25, SleepMax: 75, Stretch: true, StretchMin: 45, StretchMax: 110, YawnFirst: true},
 		Interact:  Interaction{Drag: true, Gravity: 1450, DoubleClick: true, Reappear: true, ReappearAfter: 10, AlertOpensLog: true},
 		Reactions: Reactions{Enabled: true, Error: true, Good: true, Work: true, Cooldown: 8},

@@ -14,7 +14,7 @@ const quad = (v, d) => (Array.isArray(v) && v.length >= 4 ? v.slice(0, 4).map((x
 const FALLBACK = {
   land_squash_0: "crouch_0", land_recover_0: "stand_0", curl_0: "idle_sit_0", curl_1: "sleep_0", peek_0: "crouch_0",
   peek_1: "peek_0", reach_up_0: "dismiss_wave_0", reach_up_1: "reach_up_0", yawn_1: "yawn_0", stretch_1: "stretch_0",
-  blink_0: "idle_sit_0",
+  blink_0: "idle_sit_0", look_up_0: "curious_watch_0",
 };
 // Frames whose tail is drawn in them: no tail of its own is drawn over these
 const BAKED = ["sleep_0", "sleep_1", "dragged_0", "alert_error_0", "celebrate_0", "curl_0", "curl_1"];
@@ -27,7 +27,7 @@ function frameOf(f) {
     id: String(f.id), row: Math.max(0, Math.floor(num(f.row, 0))), col: Math.max(0, Math.floor(num(f.col, 0))),
     ground: f.ground_aligned !== false, foot: pair(f.foot, footSpan), footSpan, anchor: pair(f.anchor, [0.5, 1]),
     crop: quad(f.crop, [0, 0, 1, 1]), head: Array.isArray(f.head) ? quad(f.head, [0, 0, 0, 0]) : null,
-    tail, tailRoot: tail === "procedural" ? pair(f.tail_root, [0.25, 0.6]) : null,
+    headless: f.headless === true, tail, tailRoot: tail === "procedural" ? pair(f.tail_root, [0.25, 0.6]) : null,
     contact: Array.isArray(f.contact) ? f.contact.filter((c) => typeof c === "number").map((c) => ratio(c, 0.5)) : [],
     groundOffset: Math.max(0, num(f.ground_offset, 0)),
   };
@@ -64,6 +64,7 @@ function validate(s) {
     for (const k of ["foot", "anchor", "tail_root", "crop", "foot_span_x_ratio"]) if (Array.isArray(f[k]) && f[k].some((v) => typeof v !== "number" || v < 0 || v > 1)) out.push(`${f.id}: ${k} out of 0..1`);
     if (f.ground_aligned !== false && num(f.ground_offset, 0) > 3) out.push(`${f.id}: ground_offset ${f.ground_offset}`);
   }
+  if (s.frames.some((f) => f.headless) && !s.heads?.length) out.push("no heads");
   for (const id of s.animations?.walk?.frames || []) { const f = s.frames.find((q) => q.id === id); if (f && s.version?.startsWith?.("4") && !(f.contact || []).length) out.push(`${id}: no contact`); }
   return out;
 }
@@ -90,6 +91,9 @@ function parse(s) {
     tail: { strip, length: ratio(t.length_ratio, 0.46), thickness: ratio(t.thickness_ratio, 0.11), joints: Math.min(6, Math.max(3, Math.round(num(t.joints, 5)))) },
     headBob: { enabled: s.head_counter_bob ? s.head_counter_bob.enabled !== false : true, px: num(s.head_counter_bob?.px, 1) },
   };
+  // the heads its walking body wears, from looking ahead to looking at the user, and the one with its eyes shut
+  spec.heads = (Array.isArray(s.heads) ? s.heads : []).map((h) => ({ row: Math.max(0, Math.floor(num(h.row, 0))), col: Math.max(0, Math.floor(num(h.col, 0))), crop: quad(h.crop, [0, 0, 1, 1]) }));
+  spec.headShut = spec.heads[s.heads_shut] ? s.heads_shut : -1; spec.looks = spec.headShut < 0 ? spec.heads.length : spec.headShut;
   spec.walkPos = walkPositions(frames, spec.walk, stride);
   spec.union = unionCrop(spec);
   return spec;
@@ -100,7 +104,7 @@ const frame = (spec, id) => spec.frames.get(resolve(spec.frames, id) || "idle_si
 // unionCrop: the box every frame is drawn within, of the cell
 function unionCrop(spec) {
   const u = [1, 1, 0, 0];
-  for (const f of spec.frames.values()) { u[0] = Math.min(u[0], f.crop[0]); u[1] = Math.min(u[1], f.crop[1]); u[2] = Math.max(u[2], f.crop[2]); u[3] = Math.max(u[3], f.crop[3]); }
+  for (const f of [...spec.frames.values(), ...(spec.heads || [])]) { u[0] = Math.min(u[0], f.crop[0]); u[1] = Math.min(u[1], f.crop[1]); u[2] = Math.max(u[2], f.crop[2]); u[3] = Math.max(u[3], f.crop[3]); }
   return u;
 }
 // footHalf: half the width its feet take on the ground in that frame, px; the same whichever way it looks
