@@ -1276,6 +1276,8 @@ type LogOptions struct {
 	Follow     bool
 	Tail       int
 	Timestamps bool
+	// Only from this time on (Docker's timestamp of a line, that one included); of one service.
+	Since string
 	// Without the "service |" prefix: for one service's view.
 	NoPrefix bool
 }
@@ -1379,6 +1381,9 @@ func dockerLogs(ctx context.Context, out io.Writer, id string, opts LogOptions) 
 	}
 	if opts.Timestamps {
 		args = append(args, "--timestamps")
+	}
+	if opts.Since != "" {
+		args = append(args, "--since", opts.Since)
 	}
 	cmd := run.Command(ctx, "docker", append(args, id)...)
 	cmd.Stdout, cmd.Stderr = out, out

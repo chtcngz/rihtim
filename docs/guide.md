@@ -84,7 +84,7 @@ Clicking any service opens:
 
 | Tab | Description |
 |---|---|
-| **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. A JSON line is colored; the arrow at its start opens it as a tree, to fold by depth and copy as a whole or in part. |
+| **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. When the container stops and starts again, the lines, **Pause** and the place you read stay, and a line marks each new start with the exit code before it; one that keeps restarting has a **Stop it** button over its log. A JSON line is colored; the arrow at its start opens it as a tree, to fold by depth and copy as a whole or in part. |
 | **Performance** | Its CPU, memory, connections to PostgreSQL and requests a minute, its longest operation, and the queries that took the most time. See [Performance](#performance). |
 | **Environment** | Resolved environment variables with source attribution (which `.env` or `env_file` each value comes from). |
 | **Build / Image** | Rebuild, pull, or switch Git branch for repo-backed services. |
