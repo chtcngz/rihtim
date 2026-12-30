@@ -1442,6 +1442,45 @@ svg.spark.net .line { stroke: #b99bd6; } svg.spark.net .area { fill: rgba(185, 1
 .ctx-pick-host { font-size: calc(11px * var(--fs)); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctx-item-acts { display: inline-flex; gap: 2px; }
 .ctx-menu-foot { padding: 6px 4px 2px; border-top: 1px solid var(--border); margin-top: 3px; }
+.ctx-menu-foot { display: flex; gap: 6px; }
+.ctx-menu-foot .btn { flex: 1; }
+/* Add a server (server.js) */
+.modal-back:has(.sv-modal) { padding-top: 7vh; }
+.modal.sv-modal { width: 620px; max-height: 86vh; display: flex; flex-direction: column; }
+.sv-modal h2 { margin-bottom: 14px; }
+.sv-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.sv-kind { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
+.sv-kind.on { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
+.sv-kind:disabled { opacity: .5; cursor: default; }
+.modal .field .sv-addr { display: grid; grid-template-columns: 1fr 76px; gap: 8px; }
+.sv-modal .field input[type=password] { width: 100%; }
+.sv-say { margin: 12px 0 0; }
+.note.error.sv-problem { margin: 12px 0 0; font-family: inherit; white-space: normal; flex: none; }
+.sv-problem details { margin-top: 6px; }
+.sv-foot { margin-top: 16px; flex: none; }
+.sv-print { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); overflow-wrap: anywhere; }
+.sv-who { display: flex; align-items: baseline; gap: 10px; }
+.sv-head { margin: 6px 0 10px; color: var(--muted); }
+.sv-head.good { color: var(--green); }
+.sv-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; border: 1px solid var(--border); border-radius: 9px; }
+.sv-row + .sv-row { border-top: 1px solid var(--border); }
+.sv-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+button.sv-line { cursor: pointer; }
+button.sv-line:hover { background: rgba(var(--ink), .04); }
+.sv-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; flex: none; }
+.sv-mark .ic { width: 12px; height: 12px; }
+.sv-row.ok .sv-mark { background: rgba(61, 220, 132, .16); color: var(--green); }
+.sv-row.fail .sv-mark { background: rgba(255, 107, 107, .18); color: var(--red); }
+.sv-row.warn .sv-mark { background: rgba(245, 185, 61, .18); color: var(--warn-text); }
+.sv-row.wait .sv-mark, .sv-row.later .sv-mark { border: 1px solid var(--border-hi); }
+.sv-row.wait .sv-name, .sv-row.later .sv-name { color: var(--muted); }
+.sv-name { flex: 1; min-width: 0; }
+.sv-found { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.sv-how { color: var(--accent); white-space: nowrap; }
+.sv-help { padding: 2px 14px 12px 40px; }
+.sv-help p { margin: 6px 0; }
+.sv-code { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0; padding: 7px 6px 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); }
+.sv-code pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--fs)); }
 .modal.ctx-modal { width: 580px; }
 .ctx-form { display: flex; flex-direction: column; gap: 8px; }
 .ctx-form .field { grid-template-columns: 120px 1fr; }

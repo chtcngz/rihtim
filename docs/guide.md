@@ -222,6 +222,12 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 - **Terminal:** Tabbed TTY sessions (`Ctrl+Shift+C/V`, right-click paste, copy-on-select, `Ctrl +/−` font size, `Ctrl+Tab` switch tabs) connected directly to the Docker Engine API (Windows named pipe, Unix socket, `DOCKER_HOST`, or active `docker context`).
 - **Docker Settings:** Configure Docker Desktop settings (autostart, containerd store, TCP 2375, Resource Saver, subnet, proxy, host networking, WSL integration, Kubernetes, etc.), `.wslconfig` (CPU/memory/swap), and `daemon.json`, plus start/stop/restart Docker. Changes are batched and applied safely with **Apply and restart…** (backups saved to `%APPDATA%\rihtim\docker-backups`, last 10 kept). With Docker Desktop, its **disk image** can be moved to another folder (Docker stops meanwhile) and, where Docker has such a list (not with WSL 2), the **shared folders** changed. On Linux without Docker Desktop, `daemon.json` and engine service control are shown.
 
+### Adding a server
+
+**Docker environment menu › ＋ Add a server…** connects Rıhtım to another Linux computer over SSH. Enter its address, user name and password; Rıhtım then goes through what it needs there and ticks it off: Docker is installed and running, the user may use it without `sudo`, Docker Compose 2.27 or newer, a folder it can write to, free disk space, and SSH tunnels in both directions. A row that is missing opens to what to do, with the commands to copy. Checking changes nothing on the server and installs nothing there.
+
+A server seen for the first time shows its fingerprint before the password is sent. The password is not kept: **Set it up for me** adds this computer's SSH key to `~/.ssh/authorized_keys` on the server (a key is made here when there is none), and from then on Rıhtım logs in with it. Windows servers cannot be added yet.
+
 ### What an operation does
 
 **Activity › Live Tasks** shows what an operation does in a sentence and one row for each image, build and service: what is being downloaded, which service is waited for and what starts after it. A service that takes much longer than it usually does is marked, one that fails is shown with the end of its log. Docker's own lines are under **Detailed output**.
