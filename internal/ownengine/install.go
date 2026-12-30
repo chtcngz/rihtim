@@ -35,10 +35,13 @@ type Step struct {
 
 // Setup is how far it is.
 type Setup struct {
-	// "" for the first one; KindUpdate and KindBack for a change of the version, to To.
-	Kind    string   `json:"kind,omitempty"`
-	To      string   `json:"to,omitempty"`
-	Steps   []Step   `json:"steps"`
+	// "" for the first one; KindUpdate and KindBack for a change of the version, to To; KindBackup and
+	// KindRestore, whose file To is.
+	Kind  string `json:"kind,omitempty"`
+	To    string `json:"to,omitempty"`
+	Steps []Step `json:"steps"`
+	// What did not go well though the whole did.
+	Notes   []string `json:"notes,omitempty"`
 	Problem *Problem `json:"problem,omitempty"`
 }
 
@@ -123,6 +126,8 @@ type marker struct {
 	// A change of the version under way.
 	Change  *Change  `json:"change,omitempty"`
 	Refused *Refusal `json:"refused,omitempty"`
+	// Other work under way that has the engine stopped.
+	Job *Job `json:"job,omitempty"`
 }
 
 func (i *Installer) marker() string { return filepath.Join(i.Dir, "setup.json") }
