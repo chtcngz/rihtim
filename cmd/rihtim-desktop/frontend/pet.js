@@ -1,7 +1,7 @@
-// The mascot that walks on Rıhtım's window (pet-brain.js), tied to it: which edges it may walk on, when it comes
-// and goes, picking it up with the mouse, what it does when a service crashes or starts, its card in App Settings.
-// Which mascots there are and the settings' defaults come from internal/pet as RIHTIM_PETS. Switched off it costs
-// nothing: no listener, no timer, no element.
+// The mascot that walks on Rıhtım's window, tied to it: when it comes and goes, picking it up with the mouse, what
+// it does when a service crashes or starts, its card in App Settings. What it does and how it is drawn is in
+// pet-atlas-spec.js … pet-loop.js (Pet). Which mascots there are and the settings' defaults come from internal/pet
+// as RIHTIM_PETS. Switched off it costs nothing: no listener, no timer, no element.
 "use strict";
 
 const petDefaults = () => structuredClone(RIHTIM_PETS.settings);
@@ -15,58 +15,7 @@ const petSizes = () => [[32, __("Small")], [48, __("Normal")], [72, __("Large")]
 // Rest and jumps of each temper, as the settings have them
 const PET_CALM = { subtle: [5, 16, 14, 35], normal: [3, 8, 8, 20], playful: [1, 3, 3, 9] };
 
-// The tops of these are its ground: boxes, rows and buttons that are really seen; of the tabs the whole row, as far as there are tabs.
-const PET_GROUND = "[data-pet-surface], #services .svc, .sidebar-footer .nav-item.selected, .search-wrap, #health:not(.hidden) > *, #main .btn, #main .tabs, #main .body, #main select, #main .seg, #main .note, #main .pf-card, #main .card, #main .tile, #main table, #main tbody tr, #main .code-editor, #main .ext-card, #main .pf-row, #main .pm-tiles, #main .pm-watch, #main .alarm-strip, #main .al-row, #main .ql-item, #main .log-search-box, #main .ctx-btn, #main .path-pill, #main input:not([type=checkbox], [type=radio], [type=range]), #main textarea, #main .output, #main .editor, .sidebar-footer, .sidebar-footer .nav-sec.spaced, .sidebar-footer .foot-row, #jobbar:not(.hidden), .toast";
-
-// Of these only a line over them is seen, and not over every one
-const PET_LINED = ".pf-row, .al-row, .pm-tiles, .nav-sec, .foot-row, .sidebar-footer";
-
 const petCovered = () => !!document.querySelector(".modal-back, .busy-lock, dialog[open]");
-// petEdge: the top of e, null where it is not seen: scrolled away, covered or gone; undefined while a dialog is
-// over the page: the mascot stays where it is then
-function petEdge(e) {
-  if (petCovered()) return undefined;
-  const r = e.getBoundingClientRect();
-  if (r.width < 24 || r.height < 6 || r.top < 40 || r.top > innerHeight) return null;
-  if (e.matches(PET_LINED) && !parseFloat(getComputedStyle(e).borderTopWidth)) return null;
-  const at = document.elementsFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), r.top + 3).find((x) => !x.closest(".pet, .pet-dot"));
-  return at && (e === at || e.contains(at)) ? { ...petSpan(e, r), y: r.top, el: e } : null;
-}
-// petSpan: from where to where there is something to stand on
-function petSpan(e, r) {
-  const tabs = e.classList.contains("tabs") ? [...e.children].map((c) => c.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0) : [];
-  return tabs.length ? { x0: Math.max(r.left, tabs[0].left), x1: Math.min(r.right, tabs.at(-1).right) } : { x0: r.left, x1: r.right };
-}
-// petFree: is there nothing to read or press in this box? Looked at every 12 px, which no line of text is lower than.
-function petFree(x0, y0, x1, y1) {
-  if (petCovered()) return true; // a dialog is over the page: it stays where it is
-  const seen = new Set(), nx = Math.ceil((x1 - x0) / 12), ny = Math.ceil((y1 - y0) / 12);
-  for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) {
-    const x = Math.min(innerWidth - 1, Math.max(0, x0 + (x1 - x0) * i / nx)), y = y0 + (y1 - y0) * j / ny;
-    const e = document.elementsFromPoint(x, y).find((q) => !q.closest(".pet, .pet-dot"));
-    if (!e || seen.has(e)) continue;
-    seen.add(e);
-    if (e.closest("button, a, input, select, textarea, label, summary, svg, img, canvas, video, iframe, [role=button], [contenteditable=true]") || getComputedStyle(e).cursor === "pointer") return false;
-    for (const t of e.childNodes) {
-      if (t.nodeType !== 3 || !t.data.trim()) continue;
-      if (t.data.length > 4000) return false;
-      const r = document.createRange();
-      r.selectNodeContents(t);
-      for (const q of r.getClientRects()) if (q.right > x0 && q.left < x1 && q.bottom > y0 && q.top < y1) return false;
-    }
-  }
-  return true;
-}
-function petEdges() {
-  if (petCovered()) return null;
-  const out = [];
-  for (const e of document.querySelectorAll(PET_GROUND)) {
-    const at = petEdge(e);
-    if (at) out.push(at);
-    if (out.length > 160) break;
-  }
-  return out;
-}
 
 // petNews: what changed for the services between two readings of their status: one that ended by itself or got
 // unhealthy ("bad", first), or one that runs now ("good")
@@ -117,19 +66,21 @@ function petOpenLog() {
 }
 
 // --- the mouse ---------------------------------------------------------------------------------------------
-// Only its own body takes the mouse; everything around it goes to the page. Pulled over 4 px it is carried.
+// Only its own body takes the mouse; everything around it goes to the page. Pulled over 4 px it is carried. The
+// pointer is held by its body while it is pressed, so a frame under it (datacc) takes nothing of the drag.
 
 function petDown(ev) {
   petUsed();
   if (ev.button !== 0) return;
   ev.preventDefault(); // no text is marked under it, and what had the keyboard keeps it
+  try { ev.target?.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone already */ }
   PET.press = { x: ev.clientX, y: ev.clientY, held: false };
 }
 function petMove(ev) {
   PET.lastUse = performance.now();
   const c = PET.pet, p = PET.press;
-  if (p && !ev.buttons) return petUp(); // let go outside the window
-  if (p && !p.held && PET.prefs.interaction.drag_and_drop_enabled && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 4) { p.held = true; c.grab(ev.clientX, ev.clientY); document.body.classList.add("pet-held"); }
+  if (p && !ev.buttons) return petUp(); // let go outside the window, or over a frame
+  if (p && !p.held && PET.prefs.interaction.drag_and_drop_enabled && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 4) { p.held = true; c.grab(ev.clientX, ev.clientY); }
   if (p && p.held) return c.drag(ev.clientX, ev.clientY);
   c.moved(ev.clientX, ev.clientY);
 }
@@ -137,74 +88,101 @@ function petUp() {
   petUsed();
   const c = PET.pet, p = PET.press;
   PET.press = null;
-  if (!p) return;
-  if (p.held) { document.body.classList.remove("pet-held"); return c.drop(); }
+  if (!p || !c) return;
+  if (p.held) return c.drop();
   const now = performance.now(), i = PET.prefs.interaction;
-  if (i.double_click_to_hide && PET.clicked && now - PET.clicked < 350) { PET.clicked = null; petAlert(null); return c.leave(); }
+  if (i.double_click_to_hide && PET.clicked && now - PET.clicked < 350) { PET.clicked = null; c.soon(0, null); petAlert(null); return c.leave(); }
   PET.clicked = now;
-  setTimeout(() => { if (PET.clicked !== now || !PET.pet) return; PET.clicked = null; if (PET.alert && i.click_on_alert_opens_logs) petOpenLog(); else PET.pet.do("pet"); }, 360);
+  c.soon(360, () => { if (PET.clicked !== now || !PET.pet) return; PET.clicked = null; if (PET.alert && i.click_on_alert_opens_logs) petOpenLog(); else PET.pet.do("pet"); });
 }
 // The wheel over it is the page's: for a moment it is not there for the mouse
-function petWheel() { const box = PET.pet.box; box.style.pointerEvents = "none"; setTimeout(() => { box.style.pointerEvents = ""; }, 400); }
+function petWheel() { PET.pet.passWheel(); }
+// petBridged: the mouse over datacc's frame, as its script tells it (pet-world.js)
+function petBridged(i) {
+  const c = PET.pet;
+  if (!c) return;
+  petUsed();
+  if (i.kind === "move" && !PET.press) c.moved(i.x, i.y);
+  if (i.kind === "down") c.yieldTo(i.x, i.y);
+}
 
 // --- here and away -----------------------------------------------------------------------------------------
 
 const petUsed = () => { PET.lastUse = performance.now(); };
 // A click over it calls it up there; what was clicked gets its click as ever
 const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet, .pet-dot")) PET.pet.called(ev.clientX, ev.clientY); };
-const petLook = () => { if (PET.pet.here) { PET.pet.lookIn = 0; PET.pet.wake(); } }; // scrolled or another size: where is its ground now?
-const petScroll = () => { petUsed(); petLook(); };
-const petBlur = () => setTimeout(() => { if (PET.pet && !document.hasFocus()) { if (PET.press) petUp(); PET.pet.rest(); } }, 0); // datacc's frame has the focus: still this window
-const petFocus = () => { petUsed(); if (PET.pet) PET.pet.back(); };
+// petActive: the window is the user's again, or not (a click into datacc's frame keeps it so: pet-world.js)
+const petActive = (on) => { if (on) petUsed(); else if (PET.press) petUp(); petWait(); };
+const petSeen = () => { if (!document.hidden) petWait(); };
 
-// petWait: away, it comes once nothing was done for a while; looks once a second only then
+// petWait: away, it comes once nothing was done for a while: one timeout to then, none while the page is hidden
 function petWait() {
-  clearInterval(PET.timer);
+  clearTimeout(PET.timer);
   PET.timer = 0;
+  const c = PET.pet, i = PET.prefs.interaction;
+  if (c) { c.waiting = !c.here && i.reappear_on_idle_enabled; c.bridge?.(); } // datacc's mouse counts as use while it waits
+  if (!c || c.here || !i.reappear_on_idle_enabled || document.hidden) return;
   if (PET.dot) petAlert(null);
-  const i = PET.prefs.interaction;
-  if (!PET.pet || PET.pet.here || !i.reappear_on_idle_enabled) return;
-  PET.timer = setInterval(() => {
-    if (!document.hasFocus() || document.hidden || petCovered() || performance.now() - PET.lastUse < PET.prefs.interaction.reappear_after_idle_sec * 1000 || !PET.pet.room()) return;
-    petCome();
-  }, 1000);
+  const left = PET.lastUse + i.reappear_after_idle_sec * 1000 - performance.now();
+  PET.timer = setTimeout(petWaited, Math.max(250, left));
+}
+function petWaited() {
+  PET.timer = 0;
+  const c = PET.pet;
+  if (!c || c.here || document.hidden) return;
+  if (!c.active() || petCovered() || performance.now() - PET.lastUse < PET.prefs.interaction.reappear_after_idle_sec * 1000 || !c.room()) {
+    PET.timer = setTimeout(petWaited, Math.max(1000, PET.lastUse + PET.prefs.interaction.reappear_after_idle_sec * 1000 - performance.now()));
+    return;
+  }
+  petCome();
 }
 function petCome() {
-  clearInterval(PET.timer);
+  clearTimeout(PET.timer);
   PET.timer = 0;
-  PET.pet.come();
+  if (PET.pet) { PET.pet.waiting = false; PET.pet.come(); }
 }
 
-// petApply puts the settings on the mascot: makes it, changes it, or takes it away whole
+// petApply puts the settings on the mascot: makes it, changes it, or takes it away whole. A fault in it takes
+// away only the mascot, never the window.
 function petApply() {
-  if (!PET.prefs.enabled) {
-    clearInterval(PET.timer);
-    PET.timer = 0;
-    if (!PET.pet) return;
-    for (const [name, fn] of PET.off) window.removeEventListener(name, fn, true);
-    const c = PET.pet;
-    c.onGone = null;
-    petAlert(null);
-    document.body.classList.remove("pet-held");
-    PET.pet = PET.off = PET.press = PET.clicked = null;
-    return c.end();
+  try { petApplying(); } catch (e) {
+    if (typeof diagLog === "function") diagLog("error", "the mascot stopped", { name: "pet", detail: String(e && e.stack || e) }); else console.error(e);
+    try { petStop(); } catch { /* nothing more to stop */ }
   }
+}
+function petStop() {
+  clearTimeout(PET.timer);
+  PET.timer = 0;
+  if (!PET.pet) return;
+  for (const [name, fn] of PET.off) window.removeEventListener(name, fn, true);
+  document.removeEventListener("visibilitychange", petSeen);
+  const c = PET.pet;
+  c.onGone = null;
+  petAlert(null);
+  document.body.classList.remove("pet-held");
+  PET.pet = PET.off = PET.press = PET.clicked = null;
+  c.end();
+}
+function petApplying() {
+  if (!PET.prefs.enabled) return petStop();
   if (PET.pet) { PET.pet.set(PET.prefs, petMascot()); return PET.pet.here ? undefined : petWait(); }
-  const c = PET.pet = new Pet({ edges: petEdges, edge: petEdge, free: petFree, prefs: PET.prefs, mascot: petMascot() });
+  const c = PET.pet = new Pet({ prefs: PET.prefs, mascot: petMascot() });
   c.onGone = () => { petUsed(); petWait(); }; // the quiet seconds count from when it is out
+  c.onActive = petActive;
+  c.onBridge = petBridged;
   c.work = () => {
     const p = PET.prefs.reactions;
     if (!p.enabled || !p.on_image_pull_or_build || !state.tasks.some((t) => t.running)) return null;
-    const r = document.getElementById("jobbar").getBoundingClientRect();
-    return { x: r.width ? r.left + 200 : innerWidth / 2 };
+    return { x: innerWidth / 2 };
   };
-  c.onPaint = (x, y) => { if (PET.dot) PET.dot.style.transform = `translate(${Math.round(x)}px,${Math.round(y + c.size * .1)}px)`; };
-  c.calmPage = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  c.onPaint = (x, y) => { if (PET.dot) PET.dot.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y + c.size * .1)}px,0)`; };
   c.box.addEventListener("pointerdown", petDown);
+  c.box.addEventListener("lostpointercapture", () => { if (PET.press) petUp(); });
   c.box.addEventListener("wheel", petWheel, { passive: true });
   PET.lastUse = performance.now();
-  PET.off = [["pointerdown", petCall], ["pointermove", petMove], ["pointerup", petUp], ["keydown", petUsed], ["scroll", petScroll], ["wheel", petUsed], ["resize", petLook], ["blur", petBlur], ["focus", petFocus]];
+  PET.off = [["pointerdown", petCall], ["pointermove", petMove], ["pointerup", petUp], ["keydown", petUsed], ["wheel", petUsed]];
   for (const [name, fn] of PET.off) window.addEventListener(name, fn, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", petSeen);
   if (PET.prefs.interaction.reappear_on_idle_enabled) petWait(); else c.come();
 }
 document.addEventListener("DOMContentLoaded", petApply);

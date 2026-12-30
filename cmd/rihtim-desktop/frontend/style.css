@@ -2837,11 +2837,11 @@ button.pm-row { cursor: pointer; }
 .dg-actions { gap: 8px; margin-top: 16px; }
 .toast > [data-diag] { margin-top: 6px; }
 
-/* The mascot on the window (pet.js): over the page, under menus and dialogs. Only its body takes the mouse. */
-.pet { position: fixed; left: 0; top: 0; z-index: 28; display: none; pointer-events: none; will-change: transform; contain: layout; }
-.pet-pic { position: absolute; transform-origin: 50% 26%; }
-.pet-pic.still { transform-origin: 50% 100%; }
-.pet-hit { position: absolute; bottom: 0; pointer-events: auto; cursor: grab; touch-action: none; }
+/* The mascot on the window (pet.js): over the page and datacc's panel (z 20), under menus and dialogs. One canvas,
+   moved only by a translate3d (pet-render.js): no filter, no shadow, no opacity here. Only its body takes the mouse. */
+.pet { position: fixed; left: 0; top: 0; z-index: 28; display: none; pointer-events: none; will-change: transform; contain: strict; }
+.pet-pic { position: absolute; left: 0; top: 0; display: block; }
+.pet-hit { position: absolute; pointer-events: auto; cursor: grab; touch-action: none; }
 .pet-hit.through { pointer-events: none; } /* something to press or read is behind it */
 .pet-dot { position: fixed; left: -8px; top: -8px; z-index: 29; width: 16px; height: 16px; padding: 4px; border: 0; background: none; cursor: pointer; }
 .pet-dot::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }

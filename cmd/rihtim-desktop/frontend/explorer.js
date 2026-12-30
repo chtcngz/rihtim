@@ -146,6 +146,8 @@ const XP_ASKED = {
 };
 const xpCluster = (msg) => (typeof msg.cluster === "string" && msg.cluster && msg.cluster.length <= 256 ? "rihtim.kafka.ui." + msg.cluster : "");
 window.addEventListener("message", (event) => {
+  // the mouse and the focus in a panel, for the mascot (pet-world.js; internal/explorer/panelpet.js)
+  if (typeof petBridgeMessage === "function" && petBridgeMessage(event)) return;
   if (panelKeyMessage(event)) return;
   const type = event.data?.type;
   if (typeof type !== "string" || !Object.hasOwn(XP_ASKED, type)) return;
