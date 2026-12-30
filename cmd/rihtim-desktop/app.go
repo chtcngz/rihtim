@@ -30,6 +30,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/lab"
+	"github.com/chtcngz/rihtim/internal/pet"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -494,6 +495,15 @@ func (a *App) SetTextSize(size, editorZoom, logZoom int) {
 	if changed {
 		a.saveSettings()
 	}
+}
+
+// SetPet keeps the mascot's settings (pet.js), within what they can be.
+func (a *App) SetPet(c pet.Config) {
+	c = c.Within()
+	a.mu.Lock()
+	a.settings.Pet = &c
+	a.mu.Unlock()
+	a.saveSettings()
 }
 
 // SetKeymap keeps the keys changed in the keymap (keymap.js), all of them.
@@ -1778,6 +1788,8 @@ type Settings struct {
 	TextSize   int `json:"textSize,omitempty"`
 	EditorZoom int `json:"editorZoom,omitempty"`
 	LogZoom    int `json:"logZoom,omitempty"`
+	// The mascot that walks on the window, once something of it was changed.
+	Pet *pet.Config `json:"pet,omitempty"`
 	// The keys changed in the keymap (keymap.js), by action; an empty list is an action without a key.
 	Keymap map[string][]string `json:"keymap,omitempty"`
 	// The interface's language (i18n.js): en or tr; "" until the window tells it.

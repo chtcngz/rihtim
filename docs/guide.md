@@ -435,6 +435,10 @@ The workspace's files can be reached as in IntelliJ IDEA, from any screen (`Cmd`
 
 Binary files and files over 1 MB are not searched; a search lists 2,000 matches at most. Each popup is resized by dragging an edge or a bottom corner and moved by its title (a double click on the title centers it again); it opens at that size and place next time, and `Esc` closes it.
 
+### Mascot
+
+A cat walks on the tops of the window's buttons, rows and cards: Felix or Kaptan Çapa, chosen in *App Settings → Appearance → Mascot*. It comes once nothing was done in the window for 10 seconds. Pull it to carry it, double-click it to send it away. It rests only where nothing to read or press is behind it; while it walks past something, a click goes to what is behind. It is startled when a container crashes (a click on it opens that log), glad when one starts, and follows the mouse when it comes near; when the mouse goes up, it jumps onto what is there (tabs, cards, buttons, lines), or else up at the mouse, and a click near it calls it (the click still does what it does). Where it then sits in front of a text it stays only for a moment. Now and then it stretches or licks its paw. Its size, temper, sleep and every one of these can be changed there, or the mascot switched off.
+
 ### Column selection and several carets
 
 In every code editor, as in IntelliJ IDEA (the keys can be changed in the Keymap below):
