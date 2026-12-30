@@ -129,7 +129,9 @@ const oeVersions = () => oeChanges() && !oeJob();
 const oeBusy = () => !!(OE.data && OE.data.busy) || !!OE.asked;
 
 /** Whether the Docker screen tells of Docker's absence itself. */
-const oeTells = () => !!OE.data && (OE.data.offer || OE.data.installed || OE.data.mac || oeBusy()) && !dsIsRemote();
+/** Docker Desktop is here and Rıhtım uses that one: whether the own engine runs is nothing to tell. */
+const oeAside = () => !!(OE.data && OE.data.desktop && !OE.data.used);
+const oeTells = () => !!OE.data && !oeAside() && (OE.data.offer || OE.data.installed || OE.data.mac || oeBusy()) && !dsIsRemote();
 
 /** What the banner says of a Docker that does not answer: a sentence and the way to that screen, which says the rest. */
 function oeBannerHTML() {
@@ -175,7 +177,7 @@ function oeHTML(error) {
   if (!error && (!oeBusy() || oeChanges())) return "";
   oeWant();
   const d = OE.data;
-  if (!d) return "";
+  if (!d || oeAside()) return "";
   if (oeBusy() || (OE.setup && OE.setup.problem && !oeChanges())) return oeSetupHTML(d);
   const cut = d.versions && OE_JOBS[d.versions.job];
   if (cut) return `<div class="card oe" data-oe="unfinished"><h2>${cut.cut}</h2><p>${cut.finish}</p>${oeJob() && OE.setup.problem ? `<pre class="selectable">${esc(OE.setup.problem.text)}</pre>` : ""}<div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
@@ -307,6 +309,7 @@ function oeOutHTML() {
 /** On the Docker screen: a disk without room, and a newer version nobody tried yet. */
 function oeNewHTML() {
   if (!OE.data) { oeWant(); return ""; }
+  if (oeAside()) return "";
   const v = OE.data.versions, st = OE.data.status;
   const full = st && st.full && !dsIsRemote() ? `<div class="note warn small" data-oe-full style="margin-bottom:10px"><b>${__("The disk is almost full.")}</b> ${__("Docker writes nothing more until there is room again: what a container writes fails with \"no space left on device\". Make room on the disk Docker is on, or clean up here.")}</div>` : "";
   return full + oeReadyHTML(v);
@@ -437,7 +440,7 @@ async function oeSetUp(anyway) {
   OE.asked = true;
   OE.setup = null;
   oePaint();
-  try { await api().SetUpOwnEngine(!!anyway); } catch (e) { toast(__("Could not start"), String(e), "error"); }
+  try { await (OE.data?.desktop ? api().SetUpOwnEngineBeside(!!anyway) : api().SetUpOwnEngine(!!anyway)); } catch (e) { toast(__("Could not start"), String(e), "error"); }
   OE.asked = false;
   return oeLoad();
 }
@@ -475,7 +478,7 @@ if (window.runtime) {
     oePaint();
   });
   window.runtime.EventsOn("task:done", (t) => {
-    if (!["Set up Docker", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Back up Rıhtım's Docker engine", "Restore Rıhtım's Docker engine from a backup", "Finish what was cut short in Rıhtım's Docker engine", "Give Docker's unused room back to Windows", "Move Docker's disk to another drive", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
+    if (!["Set up Docker", "Copy to Rıhtım's Docker engine", "Set up the docker command", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Back up Rıhtım's Docker engine", "Restore Rıhtım's Docker engine from a backup", "Finish what was cut short in Rıhtım's Docker engine", "Give Docker's unused room back to Windows", "Move Docker's disk to another drive", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
     oeLoad().then(() => { if (typeof dsLoad === "function" && dk.tab === "settings") dsLoad(); dkLoadInfo().then(oePaint); });
   });
 }

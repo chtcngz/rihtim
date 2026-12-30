@@ -22,8 +22,8 @@ type Tree struct {
 
 type sum = [sha256.Size]byte
 
-// readTree reads a tar to its end.
-func readTree(r io.Reader) (Tree, error) {
+// ReadTree reads a tar to its end.
+func ReadTree(r io.Reader) (Tree, error) {
 	var t Tree
 	var entries []sum
 	// A file with several names comes once with its contents and then as links to that name, and which
