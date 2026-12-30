@@ -36,10 +36,33 @@ func TestNamesAreRestoredButNoSecret(t *testing.T) {
 
 // The quick search finds what the pattern does.
 func TestEachStandInIsThePattern(t *testing.T) {
-	text := "a-12345 x-1234 service-3f9a1. (host-00000)=domain-abcde.com Xx-12345 _a-12345 a-123456 a-b-12345 -12345 ş-12345 path-12345é a-12345"
+	text := "kargo-10001 x-1234 service-3f9a1. (host-00000)=domain-abcde.com ip-private-12345.7 nonascii-spaced-folder-abcde _file-12345 service-123456 project-aaaaa-service-bbbbb secret-12345é -12345 word-face"
+	for _, k := range kindNames {
+		text += " " + k + "-12345"
+	}
 	var got []string
 	eachStandIn(text, func(s, e int) { got = append(got, text[s:e]) })
 	if want := standIn.FindAllString(text, -1); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, the pattern finds %v", got, want)
+	}
+}
+
+func TestAddressesAreRestoredWhole(t *testing.T) {
+	a := With(nil)
+	line := a.Text("dial tcp 10.20.30.40:5432: refused")
+	if strings.Contains(line, "10.20.30") {
+		t.Fatalf("not anonymous: %s", line)
+	}
+	if got := a.Restore(line); !strings.Contains(got, "10.20.30") || strings.Contains(got, "ip-private") {
+		t.Errorf("Restore(%q) = %q", line, got)
+	}
+}
+
+func BenchmarkRestore(b *testing.B) {
+	a := With(nil)
+	a.Learn("service", "siparis")
+	line := a.Text("command failed cmd=docker compose -p siparis up -d siparis said=port is already allocated")
+	for b.Loop() {
+		a.Restore(line)
 	}
 }

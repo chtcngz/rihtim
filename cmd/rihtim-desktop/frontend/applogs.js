@@ -18,12 +18,19 @@ const olColor = (part) => [...part].reduce((n, c) => (n * 31 + c.charCodeAt(0)) 
 
 // --- a row ------------------------------------------------------------------------------------------------
 
+// The stand-ins there are names for, as one pattern; the longer one first.
+const olFinders = new WeakMap();
+function olFinder(names) {
+  let re = olFinders.get(names);
+  if (!re) olFinders.set(names, re = new RegExp(Object.keys(names).filter((k) => /^[a-z-]+-[0-9a-f]{5}$/.test(k)).sort((a, b) => b.length - a.length).join("|") || "(?!)", "g"));
+  return re;
+}
+
 // olText is a text of the log for the page: real names in the stand-ins' places, and what was searched marked.
 function olText(text, names) {
   const parts = [];
   let at = 0;
-  if (names) for (const m of text.matchAll(/\b[a-z]+-[0-9a-f]{5}\b/g)) {
-    if (!Object.hasOwn(names, m[0])) continue;
+  if (names) for (const m of text.matchAll(olFinder(names))) {
     parts.push([text.slice(at, m.index)], [names[m[0]], m[0]]);
     at = m.index + m[0].length;
   }
@@ -66,7 +73,7 @@ function olBlockHTML(r, v, i, names) {
   return `<div class="ol-block"><span class="ol-key">${esc(v.key)}</span>${v.key === "output" ? fold + text : text + fold}</div>`;
 }
 
-const olPlain = (text, names) => text.replace(/\b[a-z]+-[0-9a-f]{5}\b/g, (m) => (Object.hasOwn(names, m) ? names[m] : m));
+const olPlain = (text, names) => text.replace(olFinder(names), (m) => names[m]);
 
 function olRowHTML(r, names) {
   const level = olLevel(r), values = r.values || [];

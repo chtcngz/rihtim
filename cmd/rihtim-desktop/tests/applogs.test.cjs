@@ -23,6 +23,7 @@ test("a stand-in shows the real name it is known by, and nothing of a text is ma
   assert.equal(p.olText("<i> service-3f9a1", names), `&#60;i&#62; <span class="ol-name" title="In the file: service-3f9a1">orders&#60;b&#62;</span>`);
   assert.equal(p.olText("service-3f9a1 secret-abcde", null), "service-3f9a1 secret-abcde");
   assert.equal(p.olText("secret-abcde constructor-12345", names), "secret-abcde constructor-12345");
+  assert.match(p.olText("ip-private-12345.7", { "ip-private-12345": "10.0.0" }), />10\.0\.0<\/span>\.7$/);
 });
 
 test("what is searched is marked, also where it begins in a name", () => {
