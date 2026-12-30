@@ -745,8 +745,9 @@ var trErrors = map[string]string{
 	"Docker's disk cannot go to %s":                              "Docker'ın diski %s sürücüsüne taşınamaz",
 
 	// internal/server
-	"the server's address and a user name are needed":                       "sunucunun adresi ve kullanıcı adı gerekli",
+	"the server's address and a user name are needed":                        "sunucunun adresi ve kullanıcı adı gerekli",
 	"the server does not have everything that is needed yet: check it again": "sunucuda gerekenlerin hepsi henüz yok: yeniden kontrol et",
-	"the server's shell gave no answer":                                     "sunucunun kabuğu yanıt vermedi",
-	"the key was added, but the server does not take it: %w":                "anahtar eklendi ama sunucu onu kabul etmiyor: %w",
+	"the server's shell gave no answer":                                      "sunucunun kabuğu yanıt vermedi",
+	"the SSH key of this computer has a passphrase":                          "bu bilgisayarın SSH anahtarı parolalı",
+	"the key was added, but the server does not take it: %w":                 "anahtar eklendi ama sunucu onu kabul etmiyor: %w",
 }
