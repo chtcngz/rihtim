@@ -218,6 +218,8 @@ var trErrors = map[string]string{
 	"Docker is slow to answer (busy, starting, or waking from Resource Saver): the services' state shown is from before": "Docker geç yanıt veriyor (meşgul, başlıyor ya da Resource Saver'dan uyanıyor): gösterilen servis durumu daha önceki",
 	"Docker unavailable":                              "Docker kullanılamıyor",
 	"Docker was started but does not answer after %s": "Docker başlatıldı ama %s sonra hâlâ yanıt vermiyor",
+	"no Java program in the command":                  "komutta bir Java programı yok",
+	"the file is too large":                           "dosya çok büyük",
 	"Jaeger is not running":                           "Jaeger çalışmıyor",
 	"Kafka metadata unavailable (%d): %s":             "Kafka bilgileri alınamıyor (%d): %s",
 	"Memory: the computer has %d GB":                  "Bellek: bilgisayarda %d GB var",

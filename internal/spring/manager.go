@@ -40,7 +40,8 @@ type Manager struct {
 	services map[string]*service
 	life     context.Context // ends with Close
 	end      context.CancelFunc
-	apps     map[string]App // by container
+	apps     map[string]App     // by container
+	programs map[string]Program // by container and its start
 }
 
 type service struct {

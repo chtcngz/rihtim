@@ -257,6 +257,8 @@ test("a config server is named as one", () => {
   const { spHTML } = page();
   assert.match(spHTML(service(), app(ready({ serves: true }))), /sp-meta">Config server · Spring Boot/);
   assert.doesNotMatch(spHTML(service(), app(ready())), /Config server/);
+  // Its libraries tell it where its Actuator is not open.
+  assert.match(spHTML(service(), app({ state: "closed", where: "container", serves: true })), /sp-meta">Config server · Spring Boot/);
 });
 
 test("a changed log level can be kept, in Docker", () => {
