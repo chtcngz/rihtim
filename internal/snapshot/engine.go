@@ -411,7 +411,7 @@ func (e engine) tree(ctx context.Context, volume, folder string, copyTo io.Write
 		if copyTo != nil {
 			in = io.TeeReader(in, copyTo)
 		}
-		t, err := readTree(in)
+		t, err := ReadTree(in)
 		pr.CloseWithError(cmp.Or(err, io.ErrClosedPipe))
 		done <- result{t, err}
 	}()

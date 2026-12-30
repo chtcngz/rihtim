@@ -342,3 +342,10 @@ document.addEventListener("keydown", (ev) => {
 window.addEventListener("DOMContentLoaded", () => {
   ctxLoad();
 });
+
+// Rıhtım itself went to another engine: Docker Desktop was removed, or its own engine.
+if (window.runtime) window.runtime.EventsOn("docker:context", async () => {
+  await ctxLoad();
+  await oeLoad();
+  if (state.view === "docker" && dk.tab === "settings") dsLoad();
+});

@@ -19,9 +19,9 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: on, activeElement: null },
     window: { runtime: { EventsOn: on } },
-    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngineFrom: async (anyway) => { asked.push("setup from" + (anyway ? " anyway" : "")); return c.file; }, UpdateOwnEngineFrom: async () => { asked.push("update from"); return c.file; }, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async (anyway) => { asked.push(anyway ? "setup anyway" : "setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, BackUpOwnEngine: async () => { asked.push("backup"); return c.chosen; }, ChooseOwnEngineBackup: async () => { asked.push("choose"); if (c.wrong) throw c.wrong; return c.file; }, RestoreOwnEngine: async (p) => { asked.push("restore " + p); return "1"; }, OwnEngineNotesRead: async () => { asked.push("read"); }, OwnEngineDrives: async () => c.drives, CompactOwnEngine: async () => { asked.push("compact"); }, MoveOwnEngine: async (to) => { asked.push("move " + to); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngineFrom: async (anyway) => { asked.push("setup from" + (anyway ? " anyway" : "")); return c.file; }, UpdateOwnEngineFrom: async () => { asked.push("update from"); return c.file; }, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async (anyway) => { asked.push(anyway ? "setup anyway" : "setup"); }, SetUpOwnEngineBeside: async (anyway) => { asked.push(anyway ? "beside anyway" : "beside"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, BackUpOwnEngine: async () => { asked.push("backup"); return c.chosen; }, ChooseOwnEngineBackup: async () => { asked.push("choose"); if (c.wrong) throw c.wrong; return c.file; }, RestoreOwnEngine: async (p) => { asked.push("restore " + p); return "1"; }, OwnEngineNotesRead: async () => { asked.push("read"); }, OwnEngineDrives: async () => c.drives, CompactOwnEngine: async () => { asked.push("compact"); }, MoveOwnEngine: async (to) => { asked.push("move " + to); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS, OE_JOBS, ED });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeSetupHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS, OE_JOBS, ED });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
@@ -501,6 +501,34 @@ test("an update comes from a file as well, after the same question", async () =>
   c.file = "3";
   await click(c, "oeUpdateFile");
   assert.deepEqual(c.asked, ["update from"]);
+});
+
+test("beside Docker Desktop a setup without internet leads to the file too", async () => {
+  const c = page({ ...base, desktop: true, package: file });
+  await c.oeLoad();
+  c.listeners["engine:setup"]({ steps: [{ id: "download", state: "failed" }], problem: { code: "network", text: "x" } });
+  assert.match(c.oeSetupHTML(c.data), /data-oe-file/);
+  c.file = "1";
+  await click(c, "oeFile");
+  assert.deepEqual(c.asked, ["setup from"]);
+});
+
+test("beside Docker Desktop it tells nothing of itself until Rıhtım is switched to it", async () => {
+  const c = page({ ...base, installed: true, desktop: true, used: false });
+  await c.oeLoad();
+  assert.equal(c.oeTells(), false);
+  assert.equal(c.oeHTML("no answer"), "");
+  c.data = { ...c.data, used: true };
+  await c.oeLoad();
+  assert.equal(c.oeTells(), true);
+});
+
+test("a setup beside Docker Desktop that failed is tried again beside it", async () => {
+  const c = page({ ...base, desktop: true });
+  await c.oeLoad();
+  await click(c, "oeSetup");
+  await c.listeners.click({ target: { closest: () => ({ dataset: { oeSetup: "anyway" } }) } });
+  assert.deepEqual(c.asked, ["beside", "beside anyway"]);
 });
 
 const onC = { ...base, installed: true, status: { state: "running" }, disk: { folder: "C:\\Rihtim\\engine\\disk", file: 80e9, used: 20e9, free: 5e9 } };

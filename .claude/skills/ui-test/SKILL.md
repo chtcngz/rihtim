@@ -75,6 +75,9 @@ gh api repos/chtcngz/rihtim/actions/runs/<run>/jobs --jq '.jobs[] | "\(.id) \(.n
 gh api repos/chtcngz/rihtim/actions/jobs/<job>/logs | grep -A1 -E 'FAIL  |[0-9]+ passed'
 ```
 
+Moving over from Docker Desktop (`beside`: set up beside it, copy, try, remove Docker Desktop) has its own category; alone it runs only
+on Docker Desktop's machine and takes about 25 minutes.
+
 The first `ref` is where the tests come from, `inputs[ref]` the app they test. A second run on the same branch cancels the
 first. The run's artifact has `report.html` and a picture of each failure.
 

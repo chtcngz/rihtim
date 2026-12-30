@@ -236,7 +236,7 @@ Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where
 
 ### Windows without Docker
 
-Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.
+Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing changes by itself; how to move over from Docker Desktop is below.
 
 - A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed, and is closed while nobody uses it (below). `docker`, Compose and Buildx work in every terminal opened afterwards.
 - **Without internet.** Each release has a file for that, `rihtim-docker-engine-<Docker's version>-windows-amd64.zip` (about 520 MB). Download it on another computer, together with the same version of Rıhtım, bring it over and choose **Set up from a file…**; do not unpack it. Docker, Compose, Buildx and WSL itself are in it, and nothing is downloaded. Rıhtım checks that every part is the very file it would have downloaded; a file of another version or a copy that is not whole is refused. If Windows has to be restarted for WSL, the setup goes on afterwards without the file. A newer Docker comes the same way: **Update from a file…** in Docker Settings. For your projects' images, see *Offline bundle*.
@@ -253,6 +253,19 @@ Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one u
 - **Its disk.** Docker's data is in one file on Windows (`ext4.vhdx`), which grows and does not get smaller by itself: what you delete in Docker makes room for Docker, not for Windows. *Settings → Docker's disk* tells how much it takes and how much of that is used. *Give the room back…* returns the rest to Windows; *Move to another drive…* takes the whole of it to another built-in drive (NTFS or ReFS), into a folder only you can open. For either Docker and WSL are closed for a while, and the containers that ran are started again. If other Linux distributions run in WSL, Rıhtım names them and begins nothing. Closing Rıhtım in the middle is no harm. No administrator permission is needed.
 - **A full disk.** Rıhtım leaves 1 GB of the drive Docker is on free. Beyond that a container's write fails with "no space left on device", as on any disk, the other containers go on, and Rıhtım tells you. If another program fills the drive to the last byte, Docker stops with the reason and comes back by itself once there is room; only when other Linux distributions run in WSL does it ask you to close them first.
 - Docker Settings removes it again. Its images, containers and volumes go with it.
+
+### From Docker Desktop to Rıhtım's engine
+
+Rıhtım works with Docker Desktop as it is, and nobody has to move. If you would rather do without it, *Docker → Settings → Do without Docker Desktop* leads over in steps, and you can stop after each:
+
+1. **Set up** Rıhtım's engine beside Docker Desktop. Docker Desktop keeps the `docker` command and its address.
+2. **Copy** the images and volumes you choose. Containers that use a chosen volume are stopped in Docker Desktop while the volumes are copied, and started again afterwards, also when Rıhtım is closed in the middle. Each volume is read back and compared. Nothing is taken from Docker Desktop, so what you copy needs its room on the disk a second time.
+3. **Try it.** Rıhtım alone changes over, and back again. Terminals and IDEs stay with Docker Desktop. Stop your containers there first: two engines cannot open the same port.
+4. **Remove Docker Desktop** yourself, in Windows' settings, only if you want to. That deletes what it has. Keep Rıhtım open: a few minutes later `docker`, Compose and Buildx work in every terminal again, on Rıhtım's engine.
+
+- Not copied: containers (Compose makes them again; those started by hand you start again), the build cache, volumes without a name, and volumes whose data a Docker plugin keeps.
+- A volume Rıhtım's engine already has is replaced only when you choose it and confirm.
+- Of extended file attributes only file capabilities come along; times are kept to the second.
 
 ### Linux Notes
 

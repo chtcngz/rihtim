@@ -26,7 +26,8 @@ const DS_WSL = [
 ];
 
 const dsRunning = () => (dk.containers || []).filter((c) => c.state === "running").length;
-const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.type && CTX.active.type !== "local";
+// Rıhtım's own engine is this computer's, also where Docker Desktop has the usual address (enginecopy.js).
+const dsIsRemote = () => typeof CTX !== "undefined" && CTX.active && CTX.active.type && CTX.active.type !== "local" && !/\/pipe\/rihtim_engine$/i.test(CTX.active.host || "");
 const dsEngineLabel = (d) => (!d ? __("Docker Engine") : d.kind === "desktop" ? __("Docker Desktop") : d.kind === "own" ? __("Rıhtım's Docker engine") : d.kind === "wsl" ? (d.distro ? __("Docker in {0}", d.distro) : __("WSL 2 Engine")) : __("Docker Engine"));
 
 // Rıhtım stops and starts Docker Desktop and the engines of this computer, not one something else runs.
@@ -245,6 +246,7 @@ function settingsHTML() {
     ${d.wsl ? dsWSLHTML(d) : ""}
     ${dsStorageHTML(d)}
     ${d.kind === "own" && typeof oeSettingsHTML === "function" ? oeSettingsHTML() : ""}
+    ${typeof ecCardHTML === "function" ? ecCardHTML() : ""}
     ${domainsHTML()}
     ${rg}
     ${gr}`;

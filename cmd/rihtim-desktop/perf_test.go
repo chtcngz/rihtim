@@ -237,12 +237,15 @@ func TestE2EPerf(t *testing.T) {
 		t.Error("the values are not shown when they are asked for:", err)
 	}
 
+	// All that were answered: the page's server is away for a moment after each, and the gateway's own
+	// answer then (502) is one of its requests too.
 	sent := 0
 	until("the requests", func() bool {
 		if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/page", web)); err == nil {
 			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				sent++
+			sent++
+			if resp.StatusCode != 200 {
+				t.Log("answered with ", resp.StatusCode)
 			}
 		}
 		return v.Traffic == "on" && v.Requests["page"].PerMinute >= 3

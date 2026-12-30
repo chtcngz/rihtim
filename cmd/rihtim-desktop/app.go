@@ -53,6 +53,7 @@ type App struct {
 	// See daemon.
 	wslDaemon wslDaemon
 	own       ownSetup
+	copying   engineCopy
 	diag      diagnosis // diag.go
 	ctx       context.Context
 
@@ -108,6 +109,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.dockerOK.check(ctx)
 	go a.keepOwnEngine(ctx)
 	go a.watchRoom(ctx, 15*time.Second)
+	go a.watchDesktop(ctx, 15*time.Second)
 	go a.watchDocker(ctx, 2*time.Minute, time.Hour)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
@@ -210,6 +212,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	defer a.diagEnd()
+	a.endEngineCopy(30 * time.Second)
 	a.stopWatch()
 	a.chaos.Close()
 	a.spring.Close()
