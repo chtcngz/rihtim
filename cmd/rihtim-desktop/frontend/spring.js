@@ -4,7 +4,7 @@
 // apps: by service, what is known of it: { key, app, view, error, loading, query, wait, over, set, threads }.
 const SP = { root: "", apps: {}, pop: null, timer: 0, pane: "overview", tick: 0 };
 
-const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), settings: __("Settings"), threads: __("Threads") };
+const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), sql: "SQL", settings: __("Settings"), threads: __("Threads") };
 
 const SP_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 // Rows of a search shown at once: a service has a thousand loggers or more.
@@ -48,7 +48,8 @@ async function spAsk(name, a, again) {
   try { app = await api().SpringApp(root, name); } catch { app = null; }
   if (SP.root !== root || a.key !== key) return;
   if (app) a.app = app;
-  a.view = a.over = a.set = a.threads = null;
+  a.view = a.over = a.set = a.threads = a.sql = null;
+  a.sqlError = "";
   a.edit = null;
   a.revealed = {};
   if (state.view !== "service" || state.selected !== name) return;
@@ -90,6 +91,11 @@ function spPaint(name) {
     spTick(name);
     const a = spOf(name);
     if (SP.pane === "settings" && a.view && a.view.state === "ready" && !a.set && !a.setError) spSettings(name);
+    if (SP.pane === "sql" && a.view && a.view.where === "container") {
+      if (!a.sql && !a.sqlError) sqLoad(name);
+      // Its settings tell what the project says of it.
+      if (a.view.state === "ready" && !a.set && !a.setError) spSettings(name);
+    }
     if (SP.pane === "threads" && a.view && a.view.state === "ready" && !a.threads && !a.threadsError) spThreads(name);
   }
   if (SP.pop && SP.pop.name === name) spPopPaint();
@@ -426,11 +432,15 @@ function spThreadsPane(a) {
   ${spFoot(a)}`;
 }
 
+// The SQL pane reads the container's files: not of a service in the IDE, and also without an Actuator.
+const spPane = (a) => SP.pane === "sql" && a.app.where !== "container" ? "overview" : SP.pane;
+const spNav = (a, about) => `<div class="sp-nav">${Object.entries(SP_PANES).filter(([id]) => id !== "sql" || a.app.where === "container").map(([id, name]) => `<button data-sp-pane="${id}" ${id === spPane(a) ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc(about)}</span></div>`;
+
 function spReady(a) {
   const o = a.over || {}, java = /^(1\.)?(\d+)/.exec(o.java || "");
   const about = [a.app.version && `Spring Boot ${a.app.version}`, java && `Java ${java[2]}`, o.started > 0 && __("started in {0}", spTime(o.started))].filter(Boolean).join(" · ");
-  return `<div class="sp-nav">${Object.entries(SP_PANES).map(([id, name]) => `<button data-sp-pane="${id}" ${id === SP.pane ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc(about)}</span></div>
-  ${{ levels: spLevelsPane, settings: spSettingsPane, threads: spThreadsPane }[SP.pane]?.(a) ?? spOverviewPane(a)}`;
+  return `${spNav(a, about)}
+  ${{ levels: spLevelsPane, sql: (x) => springSQLPane(x), settings: spSettingsPane, threads: spThreadsPane }[spPane(a)]?.(a) ?? spOverviewPane(a)}`;
 }
 
 // --- what keeps it from being read -------------------------------------------------------------------
@@ -483,13 +493,15 @@ function spHTML(s, a) {
   if (a.error) return `<div class="note error">${esc(a.error)}</div><div>${spAgain()}</div>`;
   if (!v) return loadingNote(__("Reading the service…"));
   if (v.state === "ready") return spReady(a);
+  if (v.where === "container" && ["closed", "login", "missing"].includes(v.state) && !spWaiting(a)) return `${spNav(a, a.app.version ? `Spring Boot ${a.app.version}` : "")}${SP.pane === "sql" ? springSQLPane(a) : spShut(s, a)}`;
   if (spWaiting(a)) return loadingNote(__("Waiting for the service to start…"));
   if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its state and log levels can be read while it runs.")}</p>${v.added ? `<div class="acts"><button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take the added Actuator away")}</button></div>` : ""}`);
   if (v.state === "starting") return loadingNote(__("Waiting for the service to start…"));
-  if (v.state === "closed") return spClosed(s, a);
-  if (v.state === "login") return spLoginForm();
-  return spMissing(s, a);
+  return spShut(s, a);
 }
+
+// Why its Actuator cannot be read, and what to do.
+const spShut = (s, a) => a.view.state === "closed" ? spClosed(s, a) : a.view.state === "login" ? spLoginForm() : spMissing(s, a);
 
 // --- changing ----------------------------------------------------------------------------------------
 
@@ -637,7 +649,7 @@ document.addEventListener("click", async (ev) => {
     SP.pane = d.spPane;
     spPaint(name);
   } else if (d.sp === "look") {
-    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "", threads: null, threadsError: "" });
+    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "", threads: null, threadsError: "", sql: null, sqlError: "" });
     spLook(name);
     spPaint(name);
   } else if (d.sp === "add" || d.sp === "take") await spOpen(name, d.sp === "add", "SpringAdd");

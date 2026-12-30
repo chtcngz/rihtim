@@ -1,7 +1,8 @@
 // The Spring tab, on two services of the test project's profile "spring": siparis (Spring Boot 3, its Actuator closed
-// as Spring leaves it, H2, Spring Cloud) and yalin (Spring Boot 4 without Actuator). The tests follow each other.
+// as Spring leaves it, H2, Spring Cloud), yalin (Spring Boot 4 without Actuator) and sorgu (on the project's
+// PostgreSQL, its p6spy turned off). The tests follow each other.
 const ask = (S, url, who = "siparis") => S.docker("exec", S.ctn(who), "wget", "-T", "5", "-qO-", "http://127.0.0.1:8080" + url);
-const answers = (S, who = "siparis", s = 60) => S.until(who + " answers", () => /adet 42|yalin/.test(ask(S, who === "siparis" ? "/siparis" : "/", who)), s);
+const answers = (S, who = "siparis", s = 60) => S.until(who + " answers", () => /adet 42|yalin|musteri/.test(ask(S, who === "siparis" ? "/siparis" : "/", who)), s);
 const id = (S, who = "siparis") => S.docker("inspect", "-f", "{{.Id}}", S.ctn(who));
 const log = (S) => S.docker("logs", "--tail", "60", S.ctn("siparis"));
 const press = (S, sel) => S.p.locator(".sp " + sel).first().click();
@@ -44,5 +45,34 @@ export default [
   t("a stopped service says so, and is read again when it starts", async (S) => { await pane(S, "overview"); await S.click("Stop"); await S.idle(40); await S.until("it is told", async () => /The service is not running/.test(await S.txt("#tab-body")), 20); await start(S); await S.idle(60); await answers(S); await S.until("its health", async () => /Healthy/.test(await S.txt(".sp")), 60); }, { limit: 180 }),
   t("closing the Actuator again leaves the container as it was", async (S) => { await pane(S, "overview"); const was = id(S); await press(S, '[data-sp="shut"]'); await again(S, was); S.must(!/MANAGEMENT_|SPRING_APPLICATION_JSON/.test(S.docker("inspect", "-f", "{{.Config.Env}}", S.ctn("siparis"))), "its settings are left"); await S.until("it is closed", () => S.p.locator('.sp [data-sp="open"]').count(), 60); }, { limit: 180 }),
   t("a service without Actuator: added from outside, read, and taken away", async (S) => { await on(S, "yalin"); await S.until("the offer", () => S.p.locator('.sp [data-sp="add"]').count(), 40); await S.layout("spring-add"); const was = id(S, "yalin"), cmd = () => S.docker("inspect", "-f", "{{.Path}} {{.Args}}", S.ctn("yalin")), first = cmd(); await press(S, '[data-sp="add"]'); await S.until("a new container", () => ![was, ""].includes(id(S, "yalin")) && cmd() !== first, 120); await S.idle(60); await answers(S, "yalin"); await S.until("its health", async () => /Healthy/.test(await S.txt(".sp")), 90); await press(S, '[data-sp="take"]'); await S.until("the first command", () => cmd() === first, 60); await S.idle(60); await answers(S, "yalin"); await S.until("the offer again", () => S.p.locator('.sp [data-sp="add"]').count(), 60); }, { limit: 330 }),
-  t("the profile is turned off, and nothing of it is left running", async (S) => { await S.sleep(1500); await S.p.locator('[data-profile="spring"]').first().click(); await S.sleep(700); if (await S.modal()) await S.p.locator(".modal-back button:visible").last().click(); await S.idle(40); await S.until("they stop", () => !/siparis|yalin/.test(S.docker("ps", "--format", "{{.Names}}")), 40); await S.until("Rıhtım's helper goes", () => !S.docker("ps", "-q", "--filter", "label=rihtim.helper=spring"), 90); }, { limit: 150 }),
+  t("SQL: p6spy is turned on from outside; a class the project leaves out comes off, and is turned on", async (S) => {
+    const who = "sorgu", cls = '.sp [data-sq-class="deneme.sorgu.sayac.SayacDeposu"]', queries = () => S.docker("logs", S.ctn(who)).split("\n").filter((l) => /p6spy/.test(l)).join("\n");
+    const save = async () => { const was = id(S, who); await press(S, '[data-sq="save"]'); await S.until("a new container", () => ![was, ""].includes(id(S, who)) && !/no such/i.test(id(S, who)), 60); await S.idle(60); await answers(S, who); };
+    const is = async (on) => { await S.until("the class is " + on, async () => await S.p.locator(cls).count() && await S.p.locator(cls).getAttribute("aria-checked") === String(on), 60); };
+    await on(S, who); await S.until("the SQL pane", () => S.p.locator('.sp [data-sp-pane="sql"]').count(), 40); S.must(!queries(), "p6spy writes already");
+    await press(S, '[data-sp-pane="sql"]'); await is(false); S.must(/1 already left out/.test(await S.txt(".sp")), "it is not told whose list it is");
+    await press(S, '[data-sq="key"]'); await S.layout("spring-sql-key"); await S.p.locator("#sq-key-name").fill("deneme.p6spy"); await S.p.keyboard.press("Enter"); await S.until("its name is found", async () => /deneme\.p6spy\.excluded-class-prefixes/.test(await S.txt(".sp")), 5); await is(false);
+    await press(S, '[data-sq="on"]'); await S.layout("spring-sql"); await save();
+    S.must(/select ad from musteri where id = 7/.test(queries()), "no query in the log: " + queries()); S.must(!/count\(\*\)/.test(queries()), "the class left out is logged");
+    await S.until("it is told", () => S.p.locator('.sp [data-sq="on"][aria-checked="true"]').count(), 60); await is(false);
+    await S.p.locator(cls).click(); await save(); S.same(ask(S, "/haric", who), "[]", "the setting is not empty:"); S.must(/count\(\*\)/.test(queries()), "the class turned on is not logged");
+    await is(true); await press(S, '[data-sq="own"]'); await save(); S.must(/SayacDeposu/.test(ask(S, "/haric", who)), "the project's own list is not back"); await is(false); }, { limit: 300 }),
+  t("SQL: a service without p6spy writes its queries through its library's own log, and stops", async (S) => {
+    const seen = () => /JdbcTemplate\s*: Executing prepared SQL statement \[select 40/.test(S.docker("logs", S.ctn("siparis")));
+    const flip = async (was) => { await press(S, '[data-sq="on"]'); await press(S, '[data-sq="save"]'); await again(S, was); };
+    await on(S); await S.until("the SQL pane", () => S.p.locator('.sp [data-sp-pane="sql"]').count(), 40); await press(S, '[data-sp-pane="sql"]'); await S.until("its switch", () => S.p.locator('.sp [data-sq="on"]').count(), 30);
+    S.must(/JdbcTemplate/.test(await S.txt(".sp")) && !await S.p.locator("#sq-key").count(), "the pane: " + await S.txt(".sp")); S.must(!seen(), "it writes already");
+    await flip(id(S)); await S.until("the query in the log", () => { ask(S, "/siparis"); return seen(); }, 20); await S.layout("spring-sql-jdbc");
+    await S.until("it is told", () => S.p.locator('.sp [data-sq="on"][aria-checked="true"]').count(), 60); await flip(id(S)); S.must(!seen(), "it still writes"); }, { limit: 240 }),
+  t("SQL: a query in the log runs in datacc, one that writes is only opened there", async (S) => {
+    const who = "sorgu", line = (re) => S.p.locator("#log .line").filter({ hasText: re }).last(), open = async (re, name) => { await S.until("the query in the log", () => line(re).count(), 20); await line(re).hover(); const b = S.p.locator("#log-sql:visible"); await S.until("the button", () => b.count(), 6); S.same((await b.innerText()).trim(), name); await S.shot("log-sql"); await b.click(); return S.frame(); };
+    await on(S, who); ask(S, "/yaz", who); ask(S, "/", who); await S.tab("logs"); await S.p.locator("#log").evaluate((e) => { e.scrollLeft = 0; });
+    let f = await open(/select ad from musteri/, "Run in datacc"); await S.until("its row", async () => /Müşteri 7/.test(await f.locator("body").innerText()), 60); await S.shot("log-sql-datacc");
+    await show(S, who); await S.tab("logs"); f = await open(/update musteri/, "Open in datacc"); await S.until("it is in a console", async () => /update musteri set aktif = true where id = 7/.test(await f.locator(".cm-content:visible").first().innerText()), 20); await S.sleep(800); S.must(!/UPDATE 1|1 row.* affected/i.test(await f.locator("body").innerText()), "it ran by itself"); }, { limit: 200 }),
+  t("SQL: an error of the database leads to the query that failed, also with another request's after it", async (S) => {
+    const who = "sorgu", b = S.p.locator("#log-sql:visible"); await on(S, who); ask(S, "/hata", who); ask(S, "/", who); await S.tab("logs");
+    // Its first line is out of view above: any line of its trace leads there too.
+    const error = S.p.locator("#log .line").filter({ hasText: /^\s*at org\./ }).last(); await S.until("the error in the log", () => error.count(), 20); await error.hover(); await S.until("the buttons", () => b.count(), 6); S.same((await b.innerText()).trim().replace(/\s*\n\s*/, ", "), "Show its SQL, Open in datacc"); await S.shot("log-sql-error");
+    await b.locator('[data-lq="show"]').click(); await S.until("its line", async () => /insert into musteri \(id, ad\) values \(7, 'ikinci'\)/.test(await S.p.locator("#log .line.found").innerText()), 6); await S.shot("log-sql-found"); }, { limit: 120 }),
+  t("the profile is turned off, and nothing of it is left running", async (S) => { await S.sleep(1500); await S.p.locator('[data-profile="spring"]').first().click(); await S.sleep(700); if (await S.modal()) await S.p.locator(".modal-back button:visible").last().click(); await S.idle(40); await S.until("they stop", () => !/siparis|yalin|sorgu/.test(S.docker("ps", "--format", "{{.Names}}")), 40); await S.until("Rıhtım's helper goes", () => !S.docker("ps", "-q", "--filter", "label=rihtim.helper=spring"), 90); }, { limit: 150 }),
 ];

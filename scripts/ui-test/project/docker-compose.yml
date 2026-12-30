@@ -51,6 +51,12 @@ services:
     profiles: [spring]
     init: true
     command: ["java", "-Xmx160m", "-jar", "/yalin.jar"]
+  sorgu:
+    image: __NAME__-spring
+    profiles: [spring]
+    init: true
+    command: ["java", "-Xmx160m", "-jar", "/sorgu.jar"]
+    depends_on: {db: {condition: service_healthy}}
   # Two small web pages with faults in them, as people make them (scenarios/frontend.mjs).
   magaza: {build: ./magaza, environment: {VITE_API: "https://api.magaza.example/v1"}, profiles: [arayuz]}
   yonetim: {build: ./yonetim, profiles: [arayuz]}
