@@ -459,7 +459,16 @@ func (c *Client) ensureSSHClient(ctx context.Context, u *url.URL) (*ssh.Client, 
 	return sc, nil
 }
 
-func (c *Client) sshAuthMethods() ([]ssh.AuthMethod, error) {
+func (c *Client) sshAuthMethods() ([]ssh.AuthMethod, error) { return SSHKeys(c.cfg.SSHKeyPath) }
+
+// SSHHostKeyAlgorithms is sshHostKeyAlgorithms for a login made elsewhere (internal/server).
+func SSHHostKeyAlgorithms(cb ssh.HostKeyCallback, addr string, remote net.Addr) []string {
+	return sshHostKeyAlgorithms(cb, addr, remote)
+}
+
+// SSHKeys are the logins without a password: the SSH agent's keys and the key at keyPath, or where that
+// is empty the person's usual ones, which the ssh command of the docker CLI uses as well.
+func SSHKeys(keyPath string) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
 
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
@@ -470,8 +479,8 @@ func (c *Client) sshAuthMethods() ([]ssh.AuthMethod, error) {
 	}
 
 	var keyPaths []string
-	if c.cfg.SSHKeyPath != "" {
-		keyPaths = append(keyPaths, expandHome(c.cfg.SSHKeyPath))
+	if keyPath != "" {
+		keyPaths = append(keyPaths, expandHome(keyPath))
 	} else {
 		home, _ := os.UserHomeDir()
 		if home != "" {
