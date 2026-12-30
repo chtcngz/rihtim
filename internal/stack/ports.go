@@ -17,6 +17,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
+	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/port"
 	"github.com/chtcngz/rihtim/internal/state"
 )
@@ -252,6 +253,10 @@ func portReason(err error, mine bool) string {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Err != nil {
 		err = op.Err
+	}
+	const inUseOnWindows = syscall.Errno(10048) // WSAEADDRINUSE, whose text is a long English sentence
+	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, inUseOnWindows) {
+		return i18n.T("address already in use")
 	}
 	msg := err.Error()
 	if _, after, ok := strings.Cut(msg, "bind: "); ok {

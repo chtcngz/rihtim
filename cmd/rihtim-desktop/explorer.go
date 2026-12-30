@@ -54,13 +54,16 @@ func (a *App) startExplorers(ctx context.Context) {
 	a.explorers = m
 	docker.SetExplorerDetector(m.Detect)
 	go a.watchDatacc(ctx, m, time.Minute, time.Hour)
-	go func() {
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		if n, err := m.CleanupOrphans(cctx); err == nil && n > 0 {
-			runtime.LogInfof(ctx, "removed %d explorer container(s) left by an earlier run", n)
-		}
-	}()
+	go cleanupOrphans(ctx, m)
+}
+
+// cleanupOrphans removes the tools that a crashed run left on the engine in use.
+func cleanupOrphans(ctx context.Context, m *explorer.Manager) {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if n, err := m.CleanupOrphans(cctx); err == nil && n > 0 {
+		runtime.LogInfof(ctx, "removed %d explorer container(s) left by an earlier run", n)
+	}
 }
 
 // watchDatacc keeps datacc up to date: the manager asks the registry at most once a day, and again

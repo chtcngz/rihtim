@@ -65,3 +65,26 @@ func TestFit(t *testing.T) {
 		t.Error("a whole home folder would be copied")
 	}
 }
+
+// The files of a workspace on Windows are found by their Windows paths and go to the server's.
+func TestFitOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the paths are Windows's")
+	}
+	w := Workspace{Root: `C:\work\shop`, Base: "/home/me/rihtim-workspaces/shop", Socket: "/var/run/docker.sock"}
+	model := map[string]any{"services": map[string]any{"web": map[string]any{"volumes": []any{
+		map[string]any{"type": "bind", "source": `C:\work\shop\web\page`, "target": "/a"},
+		map[string]any{"type": "bind", "source": `D:\common\x`, "target": "/b"},
+	}}}}
+	items, err := w.Fit(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(model)
+	if !strings.Contains(string(out), `"/home/me/rihtim-workspaces/shop/workspace/web/page"`) || !strings.Contains(string(out), `"/home/me/rihtim-workspaces/shop/outside/`) {
+		t.Errorf("%s", out)
+	}
+	if len(items) != 2 || items[0].Local != `C:\work\shop\web\page` || items[1].Local != `D:\common\x` {
+		t.Errorf("to copy: %+v", items)
+	}
+}

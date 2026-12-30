@@ -19,7 +19,8 @@ import (
 func TestServerTrouble(t *testing.T) {
 	for said, want := range map[string]string{
 		"ssh handshake dana@lab:22: ssh: handshake failed: knownhosts: key mismatch":                "Another server answers at lab's address than before. If it was set up anew, add it again with \"Add a server\" and the same address: the workspace then goes on there, and its files are sent anew.",
-		"ssh handshake dana@lab:22: ssh: handshake failed: ssh: unable to authenticate, no methods": "lab does not let this computer in any more. Add it again with \"Add a server\" and the same address, with your password.",
+		"ssh handshake dana@lab:22: ssh: handshake failed: ssh: unable to authenticate, no methods": "This computer and lab do not know each other any more. Add it again with \"Add a server\" and the same address, with your password.",
+		"SSH known_hosts not found at /home/dana/.ssh/known_hosts (add the host key)":               "This computer and lab do not know each other any more. Add it again with \"Add a server\" and the same address, with your password.",
 		"ssh dial lab:22: connect: connection refused":                                              "lab does not answer. Rıhtım goes on trying, and carries on by itself once it is back.",
 		"Get \"http://docker/containers/json\": ssh: rejected: connect failed (\"open failed\")":    "lab does not answer. Rıhtım goes on trying, and carries on by itself once it is back.",
 		"no space left on device": i18n.Error("no space left on device"),

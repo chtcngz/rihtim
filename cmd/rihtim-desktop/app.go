@@ -166,7 +166,10 @@ func (a *App) startup(ctx context.Context) {
 		go a.browser.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
-			go a.explorers.CloseAll()
+			go func() {
+				a.explorers.CloseAll()
+				cleanupOrphans(a.ctx, a.explorers) // of the engine now in use
+			}()
 		}
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()

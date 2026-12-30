@@ -190,8 +190,8 @@ func serverTrouble(name string, err error) string {
 	switch {
 	case strings.Contains(said, "key mismatch"):
 		return i18n.F("Another server answers at %s's address than before. If it was set up anew, add it again with \"Add a server\" and the same address: the workspace then goes on there, and its files are sent anew.", name)
-	case strings.Contains(said, "unable to authenticate"):
-		return i18n.F("%s does not let this computer in any more. Add it again with \"Add a server\" and the same address, with your password.", name)
+	case strings.Contains(said, "unable to authenticate"), strings.Contains(said, "key is unknown"), strings.Contains(said, "known_hosts not found"):
+		return i18n.F("This computer and %s do not know each other any more. Add it again with \"Add a server\" and the same address, with your password.", name)
 	case noAnswer(said):
 		return i18n.F("%s does not answer. Rıhtım goes on trying, and carries on by itself once it is back.", name)
 	}
@@ -237,8 +237,9 @@ func (a *App) bringHome(ctx context.Context) {
 			case err.Error() != told && ctx.Err() == nil:
 				told = err.Error()
 				followLog.Warn("the switch cannot reach this computer from the server", "err", err)
-				if !noAnswer(told) { // followServer tells of that
-					emit(ctx, "server:trouble", i18n.Error(told))
+				// followServer tells of the connection.
+				if text := i18n.Error(told); serverTrouble("", err) == text {
+					emit(ctx, "server:trouble", text)
 				}
 			}
 		}
