@@ -130,6 +130,9 @@ func flatten(prefix string, v any, out map[string]string) {
 			flatten(k, x, out)
 		}
 	case []any:
+		if len(t) == 0 { // as Spring Boot reads it: it takes the place of a list below
+			out[prefix] = ""
+		}
 		for i, x := range t {
 			flatten(fmt.Sprintf("%s[%d]", prefix, i), x, out)
 		}

@@ -17,6 +17,17 @@ function sqKeep(root, key) {
 }
 
 const sqBase = (key) => key.replace(/\[\d+\]$/, "");
+// Spring takes excludedClassPrefixes and excluded-class-prefixes for the same.
+const sqIs = (x, key) => sqBase(x).replace(/[-_]/g, "").toLowerCase() === key.replace(/[-_]/g, "").toLowerCase();
+const sqNames = (a) => [...new Set([...Object.keys((a.sql && a.sql.saved) || {}), ...((a.set && a.set.list) || []).map((x) => x.key), ...Object.keys((a.sql && a.sql.project) || {})].map(sqBase))];
+
+// sqFind is the setting for what was typed: its name, or what stands before it (myapp.p6spy).
+function sqFind(a, typed) {
+  const names = sqNames(a), whole = names.find((n) => sqIs(n, typed));
+  if (whole) return [whole];
+  const plain = (n) => n.replace(/[-_]/g, "").toLowerCase(), under = names.filter((n) => plain(n).startsWith(plain(typed) + ".")), likely = under.filter(sqLikely);
+  return likely.length ? likely : under;
+}
 // A setting that names classes whose queries are not logged, as far as its name tells. p6spy's and the
 // starter's own exclude other things.
 const sqLikely = (key) => /p6spy|sql/i.test(key) && /exclu|ignor|skip|hari[cç]/i.test(key) && !/^(decorator|spring|management|logging)\./.test(key);
@@ -25,16 +36,14 @@ const sqLikely = (key) => /p6spy|sql/i.test(key) && /exclu|ignor|skip|hari[cç]/
 function sqKey(a, root) {
   const ui = a.sqlUI || {};
   if (ui.key) return ui.key;
-  const names = [...Object.keys((a.sql && a.sql.saved) || {}), ...((a.set && a.set.list) || []).map((x) => x.key)].map(sqBase);
-  const kept = sqKept()[root];
-  return kept || names.find(sqLikely) || "";
+  return sqKept()[root] || sqNames(a).find(sqLikely) || "";
 }
 
 // sqListOf reads a list setting out of rows [key, value]: name with commas, which outranks the
 // project's own name[0], name[1]….
 function sqListOf(rows, key) {
-  const one = rows.filter(([k]) => k === key);
-  const mine = one.length ? one : rows.filter(([k]) => sqBase(k) === key).sort(([x], [y]) => (parseInt(x.slice(key.length + 1), 10) || 0) - (parseInt(y.slice(key.length + 1), 10) || 0));
+  const all = rows.filter(([k]) => sqIs(k, key)), one = all.filter(([k]) => sqBase(k) === k), at = (k) => parseInt(k.slice(sqBase(k).length + 1), 10);
+  const mine = one.length ? one : all.sort(([x], [y]) => at(x) - at(y));
   return mine.length ? mine.flatMap(([, v]) => String(v).split(",")).map((v) => v.trim()).filter(Boolean) : null;
 }
 
@@ -45,11 +54,14 @@ function sqNow(a, key) {
   const topic = ready && a.view.topics.find((t) => t.id === "sql" && t.tool === "p6spy");
   // One that writes through the log has a logger once it is on.
   const on = d.on === "true" || !!topic ? true : d.on === "false" ? false : ready ? false : null;
-  const settings = ((a.set && a.set.list) || []).filter((x) => key && sqBase(x.key) === key);
+  const settings = ((a.set && a.set.list) || []).filter((x) => key && sqIs(x.key, key));
   const saved = key ? sqListOf(Object.entries(d.saved), key) : null;
   const live = ((a.set && a.set.changes) || []).find((c) => c.key === key);
-  const hidden = live || saved ? 0 : settings.filter((x) => x.masked).length;
-  return { on, topic, saved: !!saved, hidden, found: settings.length > 0, off: (live && sqListOf([[key, live.value]], key)) || saved || sqListOf(settings.filter((x) => !x.masked).map((x) => [x.key, x.value]), key) || [] };
+  // Where the Actuator tells no values, the project's own files do.
+  const files = key ? sqListOf(Object.entries(d.project || {}), key) : null;
+  const masked = settings.filter((x) => x.masked).length, hidden = live || saved || files ? 0 : masked;
+  const told = a.set && a.set.open && !masked ? sqListOf(settings.map((x) => [x.key, x.value]), key) || [] : files;
+  return { on, topic, saved: !!saved, hidden, files, found: settings.length > 0 || !!files, off: (live && sqListOf([[key, live.value]], key)) || saved || told || sqListOf(settings.filter((x) => !x.masked).map((x) => [x.key, x.value]), key) || [] };
 }
 
 const sqCovers = (off, name) => off.some((p) => name.startsWith(p));
@@ -112,9 +124,10 @@ function sqValues(a, key) {
   if (SQ_ON in out && a.sql.cloud) {
     if (out[SQ_ON] !== "true") { if (a.sql.saved[SQ_SAFE] === SQ_SAFE_VALUE) out[SQ_SAFE] = null; } else if (!(SQ_SAFE in a.sql.saved) && !((a.set && a.set.list) || []).some((x) => sqBase(x.key) === SQ_SAFE)) out[SQ_SAFE] = SQ_SAFE_VALUE;
   }
-  if (d.off && key && !sqSame(d.off, now.off)) {
-    for (const k of Object.keys(a.sql.saved)) if (sqBase(k) === key) out[k] = null;
-    out[key] = d.off.join(",");
+  if (d.off && key && (d.own || !sqSame(d.off, now.off))) {
+    for (const k of Object.keys(a.sql.saved)) if (sqIs(k, key)) out[k] = null;
+    // The project's own list again, as its files have it.
+    if (!d.own) out[key] = d.off.join(",");
   }
   return out;
 }
@@ -137,8 +150,15 @@ async function sqLoad(name) {
 const sqToggle = (attrs, on, label, mixed = false) => `<button class="sq-sw" role="switch" aria-checked="${mixed ? "mixed" : on}" aria-label="${esc(label)}" ${attrs}><i class="sp-sw ${on ? "on" : ""} ${mixed ? "some" : ""}"></i></button>`;
 
 function sqKeyForm(a, key) {
-  return `<p class="dim">${__("p6spy itself cannot leave out a class, but your project may have a setting for it. Write its name as in application.yml:")}</p>
-    <form class="sq-key" id="sq-key"><input type="text" id="sq-key-name" class="mono" value="${esc(a.sqlUI.typed ?? key)}" placeholder="myapp.p6spy.excluded-class-prefixes" aria-label="${__("Name of the setting")}" autocomplete="off" spellcheck="false"><button class="btn small primary">${__("Use it")}</button>${key ? `<button type="button" class="btn small ghost" data-sq="keep-key">${__("Cancel")}</button>` : ""}</form>`;
+  return `<p class="dim">${__("p6spy itself cannot leave out a class, but your project may have a setting for it. Write its name, or its beginning, as in application.yml:")}</p>
+    <form class="sq-key" id="sq-key"><input type="text" id="sq-key-name" class="mono" value="${esc(a.sqlUI.typed ?? key)}" placeholder="myapp.p6spy" aria-label="${__("Name of the setting")}" autocomplete="off" spellcheck="false"><button class="btn small primary">${__("Use it")}</button>${key ? `<button type="button" class="btn small ghost" data-sq="keep-key">${__("Cancel")}</button>` : ""}</form>`;
+}
+
+// sqFrom tells where the list comes from, and gives the project's own back.
+function sqFrom(a, key, now) {
+  const own = now.files, draft = a.sqlUI.draft || {};
+  if (now.saved && !draft.own) return `<p class="dim">${__("Your list takes the place of the project's own.")} <button class="link" data-sq="own">${own ? __("Use the project's own again ({0} off)", own.length) : __("Use the project's own again")}</button></p>`;
+  return own && !now.saved ? `<p class="dim">${__("{0} already left out in the project's own files. What you change here is kept on this computer.", own.length)}</p>` : "";
 }
 
 function sqClasses(a, key, now, off) {
@@ -148,7 +168,7 @@ function sqClasses(a, key, now, off) {
   let left = SP_ROWS, more = 0;
   for (const p of packages) {
     const out = p.list.filter((c) => sqCovers(off, c)).length, open = q ? true : ui.open[p.name] ?? packages.length < 5;
-    rows.push(`<div class="sp-row sq"><button class="sq-pkg mono" data-sq-open="${esc(p.name)}" aria-expanded="${open}" title="${esc(p.name)}">${esc(own && p.name !== own ? "…" + p.name.slice(own.length) : p.name || __("no package"))}</button><span class="dim">${out && out < p.list.length ? __("{0} of {1} off", out, p.list.length) : __("{0} classes", p.list.length)}</span>${sqToggle(`data-sq-pkg="${esc(p.name)}" data-on="${out ? "1" : ""}"`, !out, __("Queries of {0}", p.name), out > 0 && out < p.list.length)}</div>`);
+    rows.push(`<div class="sp-row sq"><button class="sq-pkg mono" data-sq-open="${esc(p.name)}" aria-expanded="${open}" title="${esc(p.name)}">${esc(own && p.name !== own ? "…" + p.name.slice(own.length) : p.name || __("no package"))}</button><span class="dim">${out && out < p.list.length ? __("{0} of {1} off", out, p.list.length) : p.list.length === 1 ? __("1 class") : __("{0} classes", p.list.length)}</span>${sqToggle(`data-sq-pkg="${esc(p.name)}" data-on="${out ? "1" : ""}"`, !out, __("Queries of {0}", p.name), out > 0 && out < p.list.length)}</div>`);
     if (!open) continue;
     for (const c of p.list) {
       if (left-- <= 0) { more++; continue; }
@@ -162,6 +182,7 @@ function sqClasses(a, key, now, off) {
   return `<div class="sp-find"><h3>${__("Classes whose queries are logged")}</h3><span class="spacer"></span><input type="search" id="sq-query" value="${esc(ui.query || "")}" placeholder="${esc(__("Find a class ({0})", all.length))}"></div>
     <p class="dim">${__("Setting:")} <span class="mono">${esc(key)}</span> <button class="link" data-sq="key">${__("Change")}</button></p>
     ${now.hidden ? `<div class="note sp-note">${__("The project's own list has {0} entries, whose values Spring hides. What you save here takes their place.", now.hidden)} <button class="link" data-sp-pane="settings">${__("Show them on the Settings tab first")}</button></div>` : a.set && a.set.open && !now.found && !now.saved ? `<p class="dim">${__("The service does not have this setting now. If nothing changes after you save, check its name.")}</p>` : ""}
+    ${sqFrom(a, key, now)}
     ${extra.map((p) => `<div class="sp-row sq"><span class="mono" title="${esc(p)}">${esc(p)}</span><span class="dim">${__("not in the program itself")}</span><button class="btn small" data-sq-drop="${esc(p)}">${__("Remove")}</button></div>`).join("")}
     ${add ? `<div class="sp-row sq"><span class="mono">${esc(q)}</span><span class="dim">${__("not in the program itself")}</span><button class="btn small" data-sq-add="${esc(q)}">${__("Leave it out")}</button></div>` : ""}
     ${rows.join("") || (add ? "" : `<p class="dim">${__("No class with this name.")}</p>`)}
@@ -194,7 +215,7 @@ function springSQLPane(a) {
   const key = sqKey(a, SP.root), now = sqNow(a, key), draft = ui.draft || {};
   const on = draft.on ?? now.on, list = draft.off || now.off, values = Object.keys(sqValues(a, key)), changed = values.length > 0;
   // Spring Cloud gives the running service its new list, if that is allowed (the Settings tab).
-  const live = a.set && a.set.live && !values.includes(SQ_ON);
+  const live = a.set && a.set.live && !values.includes(SQ_ON) && !draft.own;
   const about = on === null ? __("whether it is on is not known: the project decides") : on ? __("each query, with its values") : __("off in this container");
   return `${changed ? sqSaveBar(a, off, live) : ""}
   ${sqNoSave(d)}
@@ -211,9 +232,10 @@ document.addEventListener("click", async (ev) => {
   const name = state.selected, a = spOf(name), ui = a.sqlUI, d = { ...btn.dataset };
   if (!ui || !a.sql || !Object.keys(d).some((k) => /^sq/.test(k))) return;
   const key = sqKey(a, SP.root), now = sqNow(a, key), off = (ui.draft && ui.draft.off) || now.off;
-  const list = (next) => { ui.draft = { ...ui.draft, off: next }; };
+  const list = (next) => { ui.draft = { ...ui.draft, off: next, own: false }; };
   if (d.sq === "on") ui.draft = { ...ui.draft, on: !((ui.draft && ui.draft.on) ?? (a.sql.p6spy ? now.on : sqLogNow(a))) };
   else if (d.sq === "drop") ui.draft = null;
+  else if (d.sq === "own") ui.draft = { ...ui.draft, off: now.files || [], own: true };
   else if (d.sq === "key") ui.asking = true;
   else if (d.sq === "keep-key") Object.assign(ui, { asking: false, typed: undefined });
   else if (d.sq === "save") {
@@ -243,7 +265,9 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("submit", (ev) => {
   if (ev.target.id !== "sq-key") return;
   ev.preventDefault();
-  const a = spOf(state.selected), key = sqBase(a.sqlUI.typed ?? $("#sq-key-name").value).trim().replace(/:$/, "");
+  const a = spOf(state.selected), typed = sqBase((a.sqlUI.typed ?? $("#sq-key-name").value).trim().replace(/[:.]$/, "")), found = sqFind(a, typed);
+  if (found.length > 1) return toast(__("Several settings start so: write the whole name"), found.slice(0, 5).join(", "), "error");
+  const key = found[0] || typed;
   if (!/^[A-Za-z][\w-]*(\.[\w-]+)+$/.test(key)) return toast(__("Write the whole name of the setting"), "myapp.p6spy.excluded-class-prefixes", "error");
   Object.assign(a.sqlUI, { key, asking: false, typed: undefined, draft: a.sqlUI.draft && { on: a.sqlUI.draft.on } });
   sqKeep(SP.root, key);

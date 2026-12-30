@@ -11,8 +11,8 @@ const context = vm.createContext({
   document: { addEventListener() {} }, state: { selected: "shop" }, busy: () => false, loadingNote: (x) => x, $: () => null,
   localStorage: { getItem: () => null, setItem() {} },
 });
-vm.runInContext(read("spring.js") + read("springsql.js") + "\nObject.assign(this, { SP, SQ_ON, SQ_SAFE, sqKey, sqNow, sqSwitch, sqValues, springSQLPane, spHTML });", context);
-const { SP, SQ_ON, SQ_SAFE, sqKey, sqNow, sqSwitch, sqValues, springSQLPane, spHTML } = context;
+vm.runInContext(read("spring.js") + read("springsql.js") + "\nObject.assign(this, { SP, SQ_ON, SQ_SAFE, sqKey, sqFind, sqNow, sqSwitch, sqValues, springSQLPane, spHTML });", context);
+const { SP, SQ_ON, SQ_SAFE, sqKey, sqFind, sqNow, sqSwitch, sqValues, springSQLPane, spHTML } = context;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const KEY = "acme.p6spy.excluded-class-prefixes";
@@ -124,4 +124,31 @@ test("without p6spy, Hibernate's and JdbcTemplate's own logs are turned on and o
   assert.match(html, /Hibernate 6\.6\.36\.Final, JdbcTemplate/);
   assert.doesNotMatch(html, /sq-key/);
   assert.match(springSQLPane(make({ ...none, hibernate: "", jdbc: false })), /Neither p6spy/);
+});
+
+test("what the project's own files leave out comes off, and can be turned on", () => {
+  const project = { "acme.p6spy.excludedClassPrefixes[1]": "com.acme.db.Stock", "acme.p6spy.excludedClassPrefixes[0]": "com.acme.App", "acme.p6spy.slow": "5", "acme.name": "x" };
+  const a = make({ project }), key = "acme.p6spy.excludedClassPrefixes";
+  assert.deepEqual(plain(sqFind(a, "acme.p6spy")), [key]);
+  assert.deepEqual(plain(sqFind(a, "acme.p6spy.excluded-class-prefixes")), [key]);
+  assert.equal(plain(sqFind(make({ project: { "acme.a": "1", "acme.b": "2" } }), "acme")).length, 2);
+  assert.equal(sqKey(a, "/w"), key);
+  assert.deepEqual(plain(sqNow(a, key).off), ["com.acme.App", "com.acme.db.Stock"]);
+  assert.match(springSQLPane(a), /2 already left out/);
+  assert.match(springSQLPane(a), /aria-checked="false"[^>]*data-sq-class="com\.acme\.App"/);
+  // One turned on: the others are written along; all on: an empty list.
+  a.sqlUI.draft = { off: sqSwitch(sqNow(a, key).off, CLASSES, ["com.acme.App"], true) };
+  assert.deepEqual(plain(sqValues(a, key)), { [key]: "com.acme.db.Stock" });
+  a.sqlUI.draft = { off: [] };
+  assert.deepEqual(plain(sqValues(a, key)), { [key]: "" });
+  // The Actuator hides the values: the files tell them. Where it shows them, it is right.
+  const set = (masked, value) => ({ set: { open: !masked, list: [row(key + "[0]", value, { masked })] } });
+  assert.deepEqual([plain(sqNow(make({ project }, set(true, "")), key).off).length, sqNow(make({ project }, set(true, "")), key).hidden], [2, 0]);
+  assert.deepEqual(plain(sqNow(make({ project }, set(false, "com.acme.db.Order")), key).off), ["com.acme.db.Order"]);
+  // Back to the project's own.
+  const b = make({ project, saved: { [key]: "" } });
+  assert.deepEqual(plain(sqNow(b, key).off), []);
+  assert.match(springSQLPane(b), /data-sq="own"/);
+  b.sqlUI.draft = { off: sqNow(b, key).files, own: true };
+  assert.deepEqual(plain(sqValues(b, key)), { [key]: null });
 });

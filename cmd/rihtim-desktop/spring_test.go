@@ -167,4 +167,9 @@ func TestSpringSQLSettings(t *testing.T) {
 	if v := read("", map[string]string{spring.JSONKey: "{}"}); v.On != "" || v.CanSave {
 		t.Errorf("the service's own JSON would be lost: %+v", v)
 	}
+	v := read("", nil)
+	v.take(spring.Program{P6Spy: "3.9.1", Settings: map[string]string{"decorator.datasource.enabled": "false", "a.p6spy.excluded[0]": "com.x", "a.password": "s3cret"}})
+	if v.On != "false" || v.P6Spy != "3.9.1" || v.Project["a.p6spy.excluded[0]"] != "com.x" || len(v.Project) != 2 {
+		t.Errorf("the project's own: %+v", v)
+	}
 }

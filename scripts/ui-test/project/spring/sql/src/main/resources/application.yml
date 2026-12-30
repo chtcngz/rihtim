@@ -3,4 +3,4 @@ decorator.datasource.enabled: false
 deneme:
   p6spy:
     excluded-class-prefixes:
-      - deneme.sorgu.EskiDepo
+      - deneme.sorgu.sayac.SayacDeposu

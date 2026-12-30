@@ -272,8 +272,9 @@ func (a *App) SpringAllow(root, name, what string, on bool) (string, error) {
 // SpringSQL is what the tab needs to turn the logs of a service's queries on, for all or some of its classes.
 type SpringSQL struct {
 	spring.Program
-	On      string            `json:"on"`    // what is kept for the service or in its variables: "true" | "false" | ""
-	Saved   map[string]string `json:"saved"` // the settings kept for it, without the secret ones
+	On      string            `json:"on"`      // what is kept for the service or in its variables: "true" | "false" | ""
+	Saved   map[string]string `json:"saved"`   // the settings kept for it, without the secret ones
+	Project map[string]string `json:"project"` // what the project's own files say, without the secret ones
 	CanSave bool              `json:"canSave"`
 }
 
@@ -293,8 +294,21 @@ func (a *App) SpringSQL(root, name string) (SpringSQL, error) {
 		return SpringSQL{}, err
 	}
 	out := s.sql()
-	out.Program = p
+	out.take(p)
 	return out, a.labStill(root)
+}
+
+// take adds what the program itself has.
+func (v *SpringSQL) take(p spring.Program) {
+	v.Program, v.Project = p, map[string]string{}
+	for k, x := range p.Settings {
+		if !spring.Secretive(k, x) {
+			v.Project[k] = x
+		}
+	}
+	if v.On == "" {
+		v.On = p.Settings[spring.DecoratorKey]
+	}
 }
 
 func (s springService) sql() SpringSQL {

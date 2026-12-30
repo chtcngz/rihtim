@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"path"
 	"regexp"
 	"slices"
@@ -23,6 +24,8 @@ type Program struct {
 	Hibernate string   `json:"hibernate"`
 	JDBC      bool     `json:"jdbc"`
 	Classes   []string `json:"classes"`
+	// What its own files and the container's variables set, for a service whose Actuator does not tell.
+	Settings map[string]string `json:"-"`
 }
 
 // DecoratorKey is the setting of spring-boot-data-source-decorator that turns p6spy on and off.
@@ -39,9 +42,9 @@ var (
 // programFiles is where a program's parts are read from.
 type programFiles interface {
 	Files
-	Under(dir, ext string) []string                                    // the files with the ending, however deep
-	Read(p string, max int64) ([]byte, error)                          // a whole file; an error when it is larger
-	Entries(p string, each func(name string), re *regexp.Regexp) error // the names in a jar that go by
+	Under(dir, ext string) []string           // the files with the ending, however deep
+	Read(p string, max int64) ([]byte, error) // a whole file; an error when it is larger
+	Stream(p string, w io.Writer) error       // a file of any size
 }
 
 // Program reads what is in the program of a container, once for each start of it.
@@ -54,7 +57,7 @@ func (m *Manager) Program(ctx context.Context, d docker.ContainerDetails) (Progr
 		return p, nil
 	}
 	files := containerFiles{ctx, d.ID}
-	p, err := programOf(append(slices.Clone(d.Entrypoint), d.Cmd...), d.WorkDir, files)
+	p, err := programOf(append(slices.Clone(d.Entrypoint), d.Cmd...), d.WorkDir, d.Env, files)
 	if err != nil && d.Running && ctx.Err() == nil {
 		// Started by a script: the processes tell the command.
 		if ps, topErr := docker.Top(ctx, d.ID); topErr == nil {
@@ -62,7 +65,7 @@ func (m *Manager) Program(ctx context.Context, d docker.ContainerDetails) (Progr
 				if len(row) == 0 {
 					continue
 				}
-				if p, err = programOf(row[len(row)-1:], d.WorkDir, files); err == nil {
+				if p, err = programOf(row[len(row)-1:], d.WorkDir, d.Env, files); err == nil {
 					break
 				}
 			}
@@ -82,14 +85,22 @@ func (m *Manager) Program(ctx context.Context, d docker.ContainerDetails) (Progr
 
 var errNoProgram = errors.New("no Java program in the command")
 
-func programOf(command []string, workDir string, files programFiles) (Program, error) {
+func programOf(command []string, workDir string, env map[string]string, files programFiles) (Program, error) {
+	found := newFound()
+	p, err := found.read(command, workDir, files)
+	if err == nil {
+		p.Settings = projectSettings([][]readFile{found.settings, inFolder(files, path.Join("/", workDir))}, command, env)
+	}
+	return p, err
+}
+
+func (found *foundParts) read(command []string, workDir string, files programFiles) (Program, error) {
 	abs := func(p string) string {
 		if path.IsAbs(p) {
 			return p
 		}
 		return path.Join("/", workDir, p)
 	}
-	found := newFound()
 	args := words(command)
 	for i, a := range args {
 		if launcher.MatchString(a) { // the jar's folders laid open in the image
@@ -115,18 +126,21 @@ func programOf(command []string, workDir string, files programFiles) (Program, e
 
 type foundParts struct {
 	classes, libs map[string]bool
+	settings      []readFile // of the program's application files
 }
 
-func newFound() foundParts { return foundParts{map[string]bool{}, map[string]bool{}} }
+func newFound() *foundParts {
+	return &foundParts{classes: map[string]bool{}, libs: map[string]bool{}}
+}
 
-func (f foundParts) lib(names ...string) {
+func (f *foundParts) lib(names ...string) {
 	for _, n := range names {
 		f.libs[path.Base(n)] = true
 	}
 }
 
 // class takes a file's path below the folder or jar its package starts at.
-func (f foundParts) class(file string) {
+func (f *foundParts) class(file string) {
 	name, ok := strings.CutSuffix(file, ".class")
 	base := path.Base(name)
 	if !ok || strings.HasPrefix(name, "META-INF/") || strings.Contains(name, "$") || strings.HasSuffix(base, "-info") {
@@ -135,7 +149,8 @@ func (f foundParts) class(file string) {
 	f.classes[strings.ReplaceAll(name, "/", ".")] = true
 }
 
-func (f foundParts) folder(files programFiles, dir string) {
+func (f *foundParts) folder(files programFiles, dir string) {
+	f.settings = append(inFolder(files, dir), f.settings...) // the first folder outranks
 	for _, p := range files.Under(dir, ".class") {
 		if at := strings.Index(p, dir+"/"); at >= 0 {
 			f.class(p[at+len(dir)+1:])
@@ -149,21 +164,25 @@ var inJar = regexp.MustCompile(`(?:BOOT|WEB)-INF/(?:classes/[^\x00-\x1f:*?"<>|\\
 // thinJar is the most of a jar that has only the program's own classes, or little more.
 const thinJar = 64 << 20
 
-func (f foundParts) jar(files programFiles, p string) (Program, error) {
+func (f *foundParts) jar(files programFiles, p string) (Program, error) {
 	head, err := files.Head(p, jarHead)
 	if err != nil {
 		return Program{}, err
 	}
 	m := Manifest(head)
 	if m["Start-Class"] != "" {
-		err := files.Entries(p, func(name string) {
+		names := &passing{re: inJar, each: func(name string) {
 			_, name, _ = strings.Cut(name, "-INF/")
 			if class, ok := strings.CutPrefix(name, "classes/"); ok {
 				f.class(class)
 			} else {
 				f.lib(name)
 			}
-		}, inJar)
+		}}
+		own := &jarPicker{found: map[string][]byte{}}
+		err := files.Stream(p, io.MultiWriter(names, own))
+		own.pick(true)
+		f.settings = inMap(own.found)
 		return f.program(), err
 	}
 	// One taken apart (jarmode=tools) names its libraries.
@@ -174,7 +193,7 @@ func (f foundParts) jar(files programFiles, p string) (Program, error) {
 	return f.program(), nil
 }
 
-func (f foundParts) thin(files programFiles, p string) error {
+func (f *foundParts) thin(files programFiles, p string) error {
 	data, err := files.Read(p, thinJar)
 	if err != nil {
 		return err
@@ -183,6 +202,7 @@ func (f foundParts) thin(files programFiles, p string) error {
 	if err != nil {
 		return err
 	}
+	f.settings = append(inMap(zippedAppFiles(z)), f.settings...)
 	for _, e := range z.File {
 		f.class(e.Name)
 	}
@@ -191,7 +211,7 @@ func (f foundParts) thin(files programFiles, p string) error {
 
 // classpath reads folders of classes, folders of jars (/app/libs/*) and jars; the classes of a jar among
 // others are a library's, unless it is the first of them and no folder of classes is there.
-func (f foundParts) classpath(files programFiles, cp string, abs func(string) string) (Program, error) {
+func (f *foundParts) classpath(files programFiles, cp string, abs func(string) string) (Program, error) {
 	if name, ok := strings.CutPrefix(cp, "@"); ok {
 		data, err := files.Head(abs(name), 1<<20)
 		if err != nil {
@@ -224,7 +244,7 @@ func (f foundParts) classpath(files programFiles, cp string, abs func(string) st
 	return f.program(), nil
 }
 
-func (f foundParts) program() Program {
+func (f *foundParts) program() Program {
 	p := Program{Classes: make([]string, 0, len(f.classes))}
 	for c := range f.classes {
 		p.Classes = append(p.Classes, c)
@@ -284,6 +304,6 @@ func (f containerFiles) Read(p string, max int64) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func (f containerFiles) Entries(p string, each func(string), re *regexp.Regexp) error {
-	return docker.CopyFile(f.ctx, f.id, p, &passing{re: re, each: each})
+func (f containerFiles) Stream(p string, w io.Writer) error {
+	return docker.CopyFile(f.ctx, f.id, p, w)
 }

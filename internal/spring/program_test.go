@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -28,11 +28,10 @@ func (f fakeFiles) Read(p string, max int64) ([]byte, error) {
 	return nil, errors.New("no such file")
 }
 
-// Entries gives the jar in pieces that cut names in two.
-func (f fakeFiles) Entries(p string, each func(string), re *regexp.Regexp) error {
-	s := &passing{re: re, each: each}
+// Stream gives the file in pieces that cut names in two.
+func (f fakeFiles) Stream(p string, w io.Writer) error {
 	for piece := range slices.Chunk(f.files[p], 61) {
-		if _, err := s.Write(piece); err != nil {
+		if _, err := w.Write(piece); err != nil {
 			return err
 		}
 	}
@@ -93,7 +92,7 @@ func TestProgramOf(t *testing.T) {
 	cases[3].command = "java -cp /x/app.jar:" + addedTo + "/* com.example.App"
 	cases[3].want = "3.9.1 false com.example.App"
 	for _, c := range cases {
-		p, err := programOf([]string{"sh", "-c", c.command}, c.dir, files)
+		p, err := programOf([]string{"sh", "-c", c.command}, c.dir, nil, files)
 		if err != nil {
 			t.Errorf("%s: %v", c.command, err)
 			continue
@@ -110,7 +109,7 @@ func TestProgramOf(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"/start.sh", "java -jar /none.jar"} {
-		if _, err := programOf([]string{c}, "/", files); err == nil {
+		if _, err := programOf([]string{c}, "/", nil, files); err == nil {
 			t.Errorf("%s: no error", c)
 		}
 	}
