@@ -53,6 +53,7 @@ func (i *Installer) resumeJob(ctx context.Context, j *Job) error {
 	ctx = context.WithoutCancel(ctx)
 	i.setup = Setup{Kind: j.Kind}
 	i.say("%s was cut short", j.Kind)
+	i.events().Add(j.Kind+"-cut", nil)
 	switch j.Kind {
 	case KindBackup:
 		_ = os.Remove(j.To + partial)

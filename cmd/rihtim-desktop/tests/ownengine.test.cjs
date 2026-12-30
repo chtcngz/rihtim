@@ -4,28 +4,29 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 
-const code = readFileSync(require.resolve("../frontend/ownengine.js"), "utf8");
+const code = ["ownengine.js", "enginedisk.js"].map((f) => readFileSync(require.resolve(`../frontend/${f}`), "utf8")).join("\n");
 const settle = () => new Promise((r) => setImmediate(r));
 
 /** The file alone, with what it uses of the others. */
 function page(data) {
   const asked = [], listeners = {}, painted = [];
+  const on = (n, fn) => { const was = listeners[n]; listeners[n] = was ? (...a) => { const r = was(...a); return Promise.all([r, fn(...a)]); } : fn; };
   const c = vm.createContext({
     __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
     bytes: (n) => n + " B", meter: (a, b) => `<i class="meter">${a}/${b}</i>`, loadingNote: (t) => t, IC: { play: "" }, $: () => null,
     state: { view: "docker" }, dk: { tab: "overview" }, ds: { task: "" }, dsIsRemote: () => !!c.remote, dsRun: async (title, start) => { asked.push(title); await start(); },
     paintDocker: () => painted.push(1), paintSettings() {}, setBanner() {}, toast: (...a) => asked.push(["toast", ...a]), dkLoadInfo: async () => {}, askConfirm: async (title, text) => { c.question = title + " " + text; return c.yes; },
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
-    document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
-    window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    document: { addEventListener: on, activeElement: null },
+    window: { runtime: { EventsOn: on } },
+    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, BackUpOwnEngine: async () => { asked.push("backup"); return c.chosen; }, ChooseOwnEngineBackup: async () => { asked.push("choose"); if (c.wrong) throw c.wrong; return c.file; }, RestoreOwnEngine: async (p) => { asked.push("restore " + p); return "1"; }, OwnEngineNotesRead: async () => { asked.push("read"); }, OwnEngineDrives: async () => c.drives, CompactOwnEngine: async () => { asked.push("compact"); }, MoveOwnEngine: async (to) => { asked.push("move " + to); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS, OE_JOBS, ED });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
 const base = { installed: false, offer: false, begun: false, busy: false, status: {}, events: [], version: "29.10.2" };
-const click = (c, key) => c.listeners.click({ target: { closest: () => ({ dataset: { [key]: "" } }) } });
+const click = (c, key) => c.listeners.click({ target: { closest: (s) => (s.includes(`[data-${key.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase())}]`) ? { dataset: { [key]: "" } } : null) } });
 
 test("a computer with Docker Desktop, or an environment elsewhere, sees nothing of it", async () => {
   const c = page(base);
@@ -103,8 +104,8 @@ test("while Docker is away it is asked again, not all the time", async () => {
 });
 
 test("every reason of the engine has its sentence", () => {
-  const c = page(base), go = ["diagnose.go", "install.go"].map((f) => readFileSync(require.resolve(`../../../internal/ownengine/${f}`), "utf8")).join("\n");
-  const codes = [...go.matchAll(/^\t[A-Z]\w+ +(?:= )?= "([a-z-]+)"/gm)].map((m) => m[1]).filter((x) => !(x in c.OE_STEPS) || x === "wsl");
+  const c = page(base), go = ["diagnose.go", "install.go", "disk.go"].map((f) => readFileSync(require.resolve(`../../../internal/ownengine/${f}`), "utf8")).join("\n");
+  const codes = [...go.matchAll(/^\t(?!Kind|Step)[A-Z]\w+ +(?:= )?= "([a-z-]+)"/gm)].map((m) => m[1]).filter((x) => !(x in c.OE_STEPS) || x === "wsl");
   assert.ok(codes.length > 12, codes.join());
   for (const code of codes) assert.ok(c.OE_WHY[code], code);
 });
@@ -277,6 +278,78 @@ test("every step of an update has its words", () => {
   for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(c.OE_CHANGE[id], id);
 });
 
+const own = { ...base, installed: true, status: { state: "running", pid: 1 }, versions: { now: "29.10.2" } };
+
+test("a backup is made only after the question, and shows its steps", async () => {
+  const c = page(own);
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe="backup".*data-oe-save >.*data-oe-load >/s);
+  await click(c, "oeSave");
+  assert.deepEqual(c.asked, []);
+  assert.match(c.question, /Docker stops.*passwords/s);
+  c.yes = true;
+  c.chosen = "";
+  await click(c, "oeSave");
+  assert.equal(c.OE.setup, null, "no file was chosen");
+  c.data = { ...own, busy: true };
+  await c.oeLoad();
+  c.listeners["engine:setup"]({ kind: "backup", to: "D:\\x", steps: [{ id: "computer", state: "done" }, { id: "copy", state: "doing", done: 2, total: 9 }] });
+  assert.match(c.oeSettingsHTML(), /being backed up.*Copy everything to the file.*2\/9/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /being updated/);
+  assert.match(c.oeHTML("no answer"), /being backed up/, "Docker is stopped meanwhile");
+  c.state.view = "services";
+  assert.match(c.oeBannerHTML(), /Docker is being backed up/);
+});
+
+test("a restore says what is in the file and what goes, and a file that is none asks nothing", async () => {
+  const c = page(own);
+  await c.oeLoad();
+  c.wrong = "not a backup";
+  await click(c, "oeLoad");
+  assert.equal(c.question, undefined);
+  assert.equal(c.asked.at(-1)[0], "toast");
+  c.wrong = null;
+  c.file = { path: "" };
+  await click(c, "oeLoad");
+  assert.equal(c.question, undefined, "none was chosen");
+  c.file = { path: "D:\\b.tar.zst", made: "2026-12-30T10:00:00Z", docker: "29.10.2", containers: 3, images: 4, volumes: 5, data: 77 };
+  await click(c, "oeLoad");
+  assert.match(c.question, /Docker 29\.10\.2: 3 containers, 4 images, 5 volumes, 77 B.*is deleted/s);
+  assert.ok(!c.asked.some((a) => String(a).startsWith("restore")), "not after Cancel");
+  c.yes = true;
+  await click(c, "oeLoad");
+  assert.equal(c.asked.at(-1), "restore D:\\b.tar.zst");
+});
+
+test("why a backup or a restore did not work, and what did not start after it", async () => {
+  const c = page({ ...own, setup: { kind: "backup", steps: [], problem: { code: "backup-large", text: "<4 GB>" } } });
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /The backup was not made\..*FAT32.*Docker runs as before.*&lt;4 GB>/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /version was not changed|data-oe-version/);
+  c.data = { ...own, setup: { kind: "restore", steps: [], problem: { code: "crash", text: "tar said no" } } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /was not restored.*still there.*tar said no/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /stopped unexpectedly/);
+  c.data = { ...own, setup: { kind: "restore", steps: [], notes: ["the container <web> does not start"] } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-notes.*&lt;web>/s);
+  c.data = own;
+  await click(c, "oeRead");
+  assert.equal(c.asked.at(-1), "read");
+  assert.doesNotMatch(c.oeSettingsHTML(), /data-oe-notes/);
+  c.data = { ...own, status: { state: "stopped" }, versions: { now: "29.10.2", unfinished: true, job: "restore" } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*Restoring the backup was cut short.*data-oe-update/s);
+  assert.match(c.oeSettingsHTML(), /data-oe-save disabled/, "there is nothing to read while it does not run");
+});
+
+test("every step and code of a backup has its words", () => {
+  const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/backup.go"), "utf8");
+  const all = { ...c.OE_JOBS.backup.steps, ...c.OE_JOBS.restore.steps };
+  for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(all[id], id);
+  for (const [, id] of go.matchAll(/^\t\w+ += "(backup[a-z-]*)" +\/\//gm)) assert.ok(c.OE_WHY[id], id);
+});
+
 test("how the last change went does not stand before what is so now", async () => {
   const setup = { kind: "back", steps: [], problem: { code: "crash", text: "it stayed" } };
   const c = page({ ...base, offer: true, setup });
@@ -365,4 +438,74 @@ test("when it closes is chosen in the settings", async () => {
   assert.equal(options(), "", "no helper answers");
   await c.listeners.change({ target: { id: "oe-nap", value: "60", blur() {} } });
   assert.ok(c.asked.includes("nap 60"));
+});
+
+const onC = { ...base, installed: true, status: { state: "running" }, disk: { folder: "C:\\Rihtim\\engine\\disk", file: 80e9, used: 20e9, free: 5e9 } };
+
+test("the disk's card tells what it takes and what Windows could have back", async () => {
+  const c = page(onC);
+  await c.oeLoad();
+  const card = () => c.oeSettingsHTML();
+  assert.match(card(), new RegExp(`data-oe="disk".*<b>${80e9} B</b> on C:, where ${5e9} B is free.*about ${60e9} B can be given back`, "s"));
+  c.data = { ...onC, disk: { ...onC.disk, used: 79.9e9 } };
+  await c.oeLoad();
+  assert.match(card(), /nearly all of that.*data-ed-compact disabled/s);
+  c.data = { ...onC, disk: { ...onC.disk, used: 0 } };
+  await c.oeLoad();
+  assert.doesNotMatch(card(), /can be given back|nearly all|data-ed-compact disabled/, "nobody knows how much");
+  c.data = { ...onC, disk: undefined };
+  await c.oeLoad();
+  assert.doesNotMatch(card(), /data-oe="disk"/);
+});
+
+test("room is given back only after the question, and it is told how much", async () => {
+  const c = page(onC);
+  await c.oeLoad();
+  c.yes = false;
+  await click(c, "edCompact");
+  assert.deepEqual(c.asked, []);
+  assert.match(c.question, /every container.*All of WSL is closed/s);
+  c.yes = true;
+  await click(c, "edCompact");
+  assert.deepEqual(c.asked, ["compact"]);
+  c.data = { ...onC, busy: true };
+  await c.oeLoad();
+  const steps = [{ id: "close", state: "done" }, { id: "compact", state: "doing", done: 3, total: 9 }];
+  c.listeners["engine:setup"]({ kind: "compact", steps });
+  assert.match(c.oeSettingsHTML(), /Unused room is being given back.*3\/9/s);
+  assert.equal((c.oeSettingsHTML().match(/data-oe-step="compact"/g) || []).length, 1, "the steps are there once");
+  assert.match(c.oeHTML("no answer"), /data-oe-step="compact"/, "Docker is stopped meanwhile");
+  steps[1].state = "done";
+  c.listeners["engine:setup"]({ kind: "compact", steps, freed: 6e9 });
+  c.data = onC;
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), new RegExp(`Windows got ${6e9} B back`));
+});
+
+test("it is moved to the drive that is chosen; the one with the most room comes first", async () => {
+  const c = page(onC);
+  await c.oeLoad();
+  c.drives = [{ root: "C:\\", free: 5e9, here: true }];
+  await click(c, "edMove");
+  assert.match(c.oeSettingsHTML(), /data-ed-none/);
+  c.ED.drives = null;
+  c.drives.push({ root: "D:\\", free: 1e9 }, { root: "E:\\", free: 9e9 });
+  await click(c, "edMove");
+  assert.match(c.oeSettingsHTML(), /value="D:\\" .*value="E:\\" selected/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /value="C:/);
+  c.yes = true;
+  await click(c, "edGo");
+  assert.deepEqual(c.asked, ["move E:\\"]);
+  assert.match(c.question, /always connected/);
+});
+
+test("work on the disk that failed tells why in its own card, and a full disk has the way out at hand", async () => {
+  const c = page({ ...onC, setup: { kind: "move", to: "D:\\", steps: [], problem: { code: "wsl-others", text: "running in WSL: Ubuntu" } } });
+  await c.oeLoad();
+  const html = c.oeSettingsHTML();
+  assert.match(html, /data-ed-why="wsl-others".*was not moved.*close them, then try again.*running in WSL: Ubuntu/s);
+  assert.doesNotMatch(html, /version was not changed|backup was not/i);
+  const full = page({ ...onC, status: { state: "failed", problem: { code: "disk", text: "x" } } });
+  await full.oeLoad();
+  assert.match(full.oeHTML("no answer"), /data-oe="failed".*data-ed-move/s);
 });

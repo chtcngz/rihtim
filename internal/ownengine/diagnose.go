@@ -46,6 +46,7 @@ var signs = []struct {
 	{NeedsRestart, []string{"ERROR_SUCCESS_REBOOT_REQUIRED", "0x80070bc2", "HCS_E_SERVICE_NOT_AVAILABLE", "0x80370114"}},
 	{NoWSL, []string{"WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "WSL_E_WSL_MOUNT_NOT_SUPPORTED", "REGDB_E_CLASSNOTREG", "0x80040154", "0x8007019e", "executable file not found", "wsl.exe --install"}},
 	{NoDistro, []string{"WSL_E_DISTRO_NOT_FOUND"}},
+	{NoDrive, []string{"MountDisk/ERROR_FILE_NOT_FOUND", "MountDisk/ERROR_PATH_NOT_FOUND", "FVE_E_LOCKED_VOLUME", "0x80310000"}},
 	{DiskFull, []string{"no space left on device", "ERROR_DISK_FULL", "0x80070070", "not enough space on the disk", "read-only file system"}},
 	{BadConfig, []string{"unable to configure the Docker daemon with file"}},
 	{NoMemory, []string{"cannot allocate memory", "out of memory", "0x800705aa", "0x8007000e"}},

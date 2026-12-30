@@ -143,7 +143,7 @@ func (i *Installer) Move(ctx context.Context, root string) error {
 			}
 			return nil
 		}},
-		{StepMove, func(ctx context.Context, s *Step) error { return i.move(ctx, s, from, to, root) }},
+		{StepMove, func(ctx context.Context, _ *Step) error { return i.move(ctx, from, to, root) }},
 	})
 }
 
@@ -280,7 +280,7 @@ func (i *Installer) compact(ctx context.Context, s *Step) error {
 	return nil
 }
 
-func (i *Installer) move(ctx context.Context, s *Step, from, to, root string) error {
+func (i *Installer) move(ctx context.Context, from, to, root string) error {
 	st, err := os.Stat(filepath.Join(from, diskFile))
 	if err != nil {
 		return err
@@ -292,28 +292,11 @@ func (i *Installer) move(ctx context.Context, s *Step, from, to, root string) er
 		return err
 	}
 	i.say("wsl --manage %s --move %s", Distro, to)
-	before, _ := freeAt(root)
-	done, told := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(told)
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(500 * time.Millisecond):
-				if now, err := freeAt(root); err == nil {
-					s.Done, s.Total = min(max(0, before-now), st.Size()), st.Size()
-					i.show()
-				}
-			}
-		}
-	}()
+	// How far it is cannot be told: Windows takes the room for all of it at once.
 	err = i.free(ctx, func() error {
 		_, err := i.Computer.WSL(ctx, nil, "--manage", Distro, "--move", to)
 		return err
 	})
-	close(done)
-	<-told
 	if err != nil {
 		if diskSays(err, "0x80070070", "ERROR_DISK_FULL", "not enough space") {
 			err = &Problem{Code: SmallRoom, Text: err.Error()}
@@ -351,12 +334,24 @@ func (i *Installer) emptied(dir string) {
 }
 
 func (i *Installer) resumeMove(ctx context.Context, j *Job) error {
-	// WSL goes on with a move whoever asked for it; until that is over it lets nobody at the disk.
+	// WSL goes on with a move whoever asked for it, and lets the engine start only once that is over.
 	err := i.end(ctx, j)
+	for n := 0; n < 20 && err != nil && readMarker(i.marker()).Job != nil && i.moving(ctx, j.To); n++ {
+		err = i.end(ctx, j)
+	}
 	if readMarker(i.marker()).Job == nil {
 		i.leftover(j.To)
 	}
 	return err
+}
+
+// moving tells whether the disk may still be on its way to a folder.
+func (i *Installer) moving(ctx context.Context, to string) bool {
+	if _, err := os.Stat(filepath.Join(to, diskFile)); err != nil || strings.EqualFold(i.Computer.Disk(), to) {
+		return false
+	}
+	var st Status
+	return i.Computer.Ask(ctx, http.MethodGet, "/status", &st) == nil && st.State == agent.Starting
 }
 
 func diskSays(err error, any ...string) bool {
