@@ -80,6 +80,17 @@ func (f *fake) Elevated(_ context.Context, args ...string) error {
 	return f.refuse
 }
 
+func (f *fake) InstallWSL(_ context.Context, msi, sum string) (bool, error) {
+	f.calls = append(f.calls, "admin msi")
+	if got, err := sumOf(msi); err != nil || got != sum {
+		f.t.Error("the installer is not the file it should be", got, err)
+	}
+	if f.refuse == nil {
+		f.version = "3.0.5.0"
+	}
+	return f.restart, f.refuse
+}
+
 func (f *fake) Roots() ([]byte, error) { return []byte("the company's"), nil }
 
 func (f *fake) ByWindows(_ context.Context, args ...string) error {

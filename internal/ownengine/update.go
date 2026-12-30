@@ -174,11 +174,14 @@ func (i *Installer) Update(ctx context.Context) error {
 		return errors.New("Rıhtım's Docker engine is up to date")
 	}
 	i.setup = Setup{Kind: KindUpdate, To: v.To}
-	if err := i.steps(ctx, []step{
-		{StepComputer, func(ctx context.Context, _ *Step) error { return i.room(ctx, v.Major) }},
-		{StepDownload, func(ctx context.Context, s *Step) error { return i.bring(ctx, s, i.newer()) }},
+	room := step{StepComputer, func(ctx context.Context, _ *Step) error { return i.room(ctx, v.Major) }}
+	list := []step{room, {StepDownload, func(ctx context.Context, s *Step) error { return i.bring(ctx, s, i.newer()) }}}
+	if i.Package != "" { // first: the copy of the data may need a program that is in it
+		list = []step{i.fromPackage(func(context.Context) []File { return i.newer() }), room}
+	}
+	if err := i.steps(ctx, append(list, []step{
 		{StepPlace, func(ctx context.Context, _ *Step) error { return i.place(ctx, v.To) }},
-	}); err != nil {
+	}...)); err != nil {
 		return i.failed(err)
 	}
 	return i.change(ctx, v.Now, v.To, v.Major)
@@ -256,7 +259,7 @@ func (i *Installer) runs(ctx context.Context) bool {
 // measure has GNU's tar there and i.data tell how much Docker's data is.
 func (i *Installer) measure(ctx context.Context) error {
 	// By Windows, as the setup does.
-	if err := i.Computer.ByWindows(ctx, "sh", "-c", "tar --version 2>/dev/null | grep -q GNU || apk add --no-cache tar"); err != nil {
+	if err := i.add(ctx, "tar --version 2>/dev/null | grep -q GNU"); err != nil {
 		return err
 	}
 	out, err := i.inside(ctx, nil, "du -skx "+dockerData)

@@ -495,6 +495,8 @@ var tr = map[string]string{
 	"%s has a new image: the Actuator Rıhtım added is left out. Its Spring tab adds it again":      "%s servisinin imajı değişti: Rıhtım'ın eklediği Actuator bırakıldı. Spring sekmesinden yeniden eklenebilir",
 	"%s did not start with the added Actuator: it goes back to how it was":                         "%s eklenen Actuator ile açılmadı: eski hâline dönüyor",
 	"%s did not start with the added Actuator, and is back to how it was. Its last log lines:\n%s": "%s eklenen Actuator ile açılmadı ve eski hâline döndü. Son log satırları:\n%s",
+
+	"The package of Rıhtım's Docker engine: %s": "Rıhtım'ın Docker motorunun paketi: %s",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most

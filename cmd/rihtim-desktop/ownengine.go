@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -63,11 +64,29 @@ type OwnEngine struct {
 	Version string            `json:"version"` // Docker's: the one that is set up, or would be
 	// The newer version there is for it, the one before it, and one that did not work.
 	Versions *ownengine.Versions `json:"versions,omitempty"`
+	// The file it is set up and updated from without internet.
+	Package EnginePackage `json:"package"`
 	// Its disk on Windows; nil where it is not found.
 	Disk *ownengine.DiskState `json:"disk,omitempty"`
 	// How it reaches the world; nil while it does not run.
 	Network *ownengine.NetworkState `json:"network,omitempty"`
 }
+
+// EnginePackage is the name of that file, and the page it is on.
+type EnginePackage struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func enginePackage(app string) EnginePackage {
+	page := "https://github.com/chtcngz/rihtim/releases"
+	if released.MatchString(app) { // the one released with this Rıhtım
+		page += "/tag/" + app
+	}
+	return EnginePackage{ownengine.PackageName(), page}
+}
+
+var released = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 
 type ownSetup struct {
 	mu   sync.Mutex
@@ -82,9 +101,9 @@ var ownSystem = struct {
 	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
 	look                      func() []ownengine.Found
-	install                   func(ctx context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error
+	install                   func(ctx context.Context, anyway bool, from string, show func(ownengine.Setup), log io.Writer) error
 	versions                  func() ownengine.Versions
-	change                    func(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error
+	change                    func(ctx context.Context, back bool, from string, show func(ownengine.Setup), log io.Writer) error
 	launch                    func(ctx context.Context, app string) error
 	news                      func(context.Context) (string, error)
 	remove                    func(context.Context) error
@@ -111,7 +130,7 @@ func (a *App) OwnEngine() OwnEngine {
 	ctx, cancel := a.withTimeout(5 * time.Second)
 	defer cancel()
 	a.own.mu.Lock()
-	o := OwnEngine{Setup: a.own.last, Busy: a.own.busy, Version: ownengine.DockerVersion, Events: []ownengine.Event{}}
+	o := OwnEngine{Setup: a.own.last, Busy: a.own.busy, Version: ownengine.DockerVersion, Package: enginePackage(version), Events: []ownengine.Event{}}
 	a.own.mu.Unlock()
 	// An address the person gave is of an engine of their own.
 	away := func() bool {
@@ -176,18 +195,37 @@ func answers(ctx context.Context, cl *docker.Client) bool {
 // SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task. anyway: also where
 // something seems to be in the way.
 func (a *App) SetUpOwnEngine(anyway bool) (string, error) {
+	if ownSystem.windows && ownSystem.desktop() {
+		return "", errors.New("Docker Desktop is on this computer: Rıhtım works with it")
+	}
+	return a.setUpOwn(anyway, false)
+}
+
+// SetUpOwnEngineFrom asks for the package and sets it up from that, without internet, beside Docker
+// Desktop too: only who asked for the engine there comes to the button. "" where no file was chosen.
+func (a *App) SetUpOwnEngineFrom(anyway bool) (string, error) { return a.setUpOwn(anyway, true) }
+
+func (a *App) setUpOwn(anyway, file bool) (string, error) {
 	if !ownSystem.windows {
 		return "", errors.New("Rıhtım's own engine is for Windows")
 	}
-	if ownSystem.desktop() {
-		return "", errors.New("Docker Desktop is on this computer: Rıhtım works with it")
+	from, err := a.askPackage(file)
+	if err != nil || file && from == "" {
+		return "", err
 	}
-	return a.setUpOwn(anyway)
+	return a.ownTask(setUpTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		return ownSystem.install(ctx, anyway, from, show, log)
+	})
 }
 
-func (a *App) setUpOwn(anyway bool) (string, error) {
-	return a.ownTask(setUpTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
-		return ownSystem.install(ctx, anyway, show, log)
+// askPackage asks for the package, where it is to be one.
+func (a *App) askPackage(file bool) (string, error) {
+	if !file {
+		return "", nil
+	}
+	return openFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   i18n.F("The package of Rıhtım's Docker engine: %s", ownengine.PackageName()),
+		Filters: []runtime.FileFilter{{DisplayName: "*.zip", Pattern: "*.zip"}},
 	})
 }
 
@@ -195,20 +233,27 @@ func (a *App) setUpOwn(anyway bool) (string, error) {
 // task. Where that does not work the one before is back.
 func (a *App) UpdateOwnEngine() (string, error) {
 	if ownSystem.windows && ownSystem.installed() && ownSystem.versions().Job != "" {
-		return a.changeOwn(resumeTask, false)
+		return a.changeOwn(resumeTask, false, false)
 	}
-	return a.changeOwn(updateTask, false)
+	return a.changeOwn(updateTask, false, false)
 }
 
-// OwnEngineBack takes it to the Docker before.
-func (a *App) OwnEngineBack() (string, error) { return a.changeOwn(backTask, true) }
+// UpdateOwnEngineFrom does it from the package, without internet. "" where none was chosen.
+func (a *App) UpdateOwnEngineFrom() (string, error) { return a.changeOwn(updateTask, false, true) }
 
-func (a *App) changeOwn(title string, back bool) (string, error) {
+// OwnEngineBack takes it to the Docker before.
+func (a *App) OwnEngineBack() (string, error) { return a.changeOwn(backTask, true, false) }
+
+func (a *App) changeOwn(title string, back, file bool) (string, error) {
 	if !ownSystem.windows || !ownSystem.installed() {
 		return "", errors.New("Rıhtım's own engine is not on this computer")
 	}
+	from, err := a.askPackage(file)
+	if err != nil || file && from == "" {
+		return "", err
+	}
 	return a.ownTask(title, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
-		return ownSystem.change(ctx, back, show, log)
+		return ownSystem.change(ctx, back, from, show, log)
 	})
 }
 
@@ -359,16 +404,16 @@ func (a *App) OwnEngineNotesRead() {
 	}
 }
 
-func installOwnEngine(ctx context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error {
+func installOwnEngine(ctx context.Context, anyway bool, from string, show func(ownengine.Setup), log io.Writer) error {
 	i, err := ownInstaller(show, log)
 	if err != nil {
 		return err
 	}
-	i.Anyway = anyway
+	i.Anyway, i.Package = anyway, from
 	return i.Run(ctx)
 }
 
-func changeOwnEngine(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error {
+func changeOwnEngine(ctx context.Context, back bool, from string, show func(ownengine.Setup), log io.Writer) error {
 	i, err := ownInstaller(show, log)
 	if err != nil {
 		return err
@@ -376,6 +421,7 @@ func changeOwnEngine(ctx context.Context, back bool, show func(ownengine.Setup),
 	if back {
 		return i.Back(ctx)
 	}
+	i.Package = from
 	return i.Update(ctx)
 }
 

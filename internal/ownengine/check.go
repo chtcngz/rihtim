@@ -124,6 +124,9 @@ func (i *Installer) computer(ctx context.Context, _ *Step) error {
 		}
 		i.say("%v", err)
 	}
+	if i.Package != "" { // nothing is downloaded
+		return nil
+	}
 	return i.reach(ctx)
 }
 

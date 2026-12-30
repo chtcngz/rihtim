@@ -33,7 +33,7 @@
       ["**/*_test.go", ["none"]], ["cmd/rihtim-desktop/tests/**", ["none"]], ["**/testdata/**", ["none"]],
       ["**/*.md", ["none"]], ["docs/**", ["none"]], [".github/**", ["none"]], ["scripts/**", ["none"]],
       ["tools/dataccimage/**", ["datacc", "postgres", "redis", "kafka-nats", "http"]], ["tools/relayimage/**", ["tools"]], ["tools/testgate/**", ["none"]],
-      ["internal/ownengine/**", ["own", "beside"]], ["cmd/engine-agent/**", ["own"]], ["tools/engineagent/**", ["own"]], ["cmd/rihtim-desktop/ownengine.go", ["own", "beside"]], ["internal/enginecopy/**", ["beside"]], ["cmd/rihtim-desktop/enginecopy.go", ["beside"]], ["cmd/rihtim-desktop/frontend/enginecopy.js", ["beside"]], ["cmd/rihtim-desktop/frontend/ownengine.js", ["own", "beside", "docker"]], ["cmd/rihtim-desktop/frontend/enginedisk.js", ["own"]],
+      ["internal/ownengine/**", ["own", "beside"]], ["cmd/engine-agent/**", ["own"]], ["tools/engineagent/**", ["own"]], ["tools/enginepackage/**", ["own"]], ["cmd/rihtim-desktop/ownengine.go", ["own", "beside"]], ["internal/enginecopy/**", ["beside"]], ["cmd/rihtim-desktop/enginecopy.go", ["beside"]], ["cmd/rihtim-desktop/frontend/enginecopy.js", ["beside"]], ["cmd/rihtim-desktop/frontend/ownengine.js", ["own", "beside", "docker"]], ["cmd/rihtim-desktop/frontend/enginedisk.js", ["own"]],
       ["installer/**", ["none"]], ["cmd/relay/**", ["tools", "frontend"]], ["cmd/rihtim/**", ["cli"]],
       ["internal/explorer/redis*", ["datacc", "redis"]], ["internal/explorer/kafka*", ["datacc", "kafka-nats"]], ["internal/explorer/nats*", ["datacc", "kafka-nats"]],
       ["internal/explorer/postgres*", ["datacc", "postgres"]], ["internal/explorer/relay*", ["tools", "datacc"]],

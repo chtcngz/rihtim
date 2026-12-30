@@ -100,7 +100,7 @@ func (a *App) SetUpOwnEngineBeside(anyway bool) (string, error) {
 	if !ownSystem.desktop() {
 		return a.SetUpOwnEngine(anyway)
 	}
-	return a.setUpOwn(anyway)
+	return a.setUpOwn(anyway, false)
 }
 
 func usesOwnEngine(cl *docker.Client) bool {

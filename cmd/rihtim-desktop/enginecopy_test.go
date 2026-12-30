@@ -17,6 +17,8 @@ import (
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/enginecopy"
 	"github.com/chtcngz/rihtim/internal/ownengine"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // both is a computer with Docker Desktop and Rıhtım's own engine beside it.
@@ -75,7 +77,7 @@ func TestSetUpBesideDockerDesktop(t *testing.T) {
 		t.Error("the plain offer sets it up beside Docker Desktop")
 	}
 	var done atomic.Bool
-	ownSystem.install = func(_ context.Context, anyway bool, _ func(ownengine.Setup), _ io.Writer) error {
+	ownSystem.install = func(_ context.Context, anyway bool, _ string, _ func(ownengine.Setup), _ io.Writer) error {
 		done.Store(anyway)
 		return nil
 	}
@@ -85,6 +87,17 @@ func TestSetUpBesideDockerDesktop(t *testing.T) {
 	a.working.Wait()
 	if !done.Load() {
 		t.Error("it was not set up")
+	}
+	was := openFileDialog
+	t.Cleanup(func() { openFileDialog = was })
+	openFileDialog = func(context.Context, runtime.OpenDialogOptions) (string, error) { return `E:\engine.zip`, nil }
+	done.Store(false)
+	if _, err := a.SetUpOwnEngineFrom(true); err != nil {
+		t.Fatal(err)
+	}
+	a.working.Wait()
+	if !done.Load() {
+		t.Error("it was not set up from a file")
 	}
 	if o := a.OwnEngine(); o.Offer || !o.Desktop {
 		t.Errorf("%+v", o)

@@ -25,6 +25,9 @@ const OE_STEPS = {
   try: [__("Try it"), __("A container, a folder of Windows and a port")],
 };
 
+// Takes the place of the download where a file is given.
+const OE_PACKAGE = [__("Read the file"), __("Each part is checked to be the right one; nothing is downloaded")];
+
 // The steps of an update, or of the way back to the version before.
 const OE_CHANGE = {
   computer: [__("Look at this computer"), __("Whether the engine runs, and free disk space")],
@@ -81,6 +84,8 @@ const OE_WHY = {
   config: [__("Docker does not accept its daemon.json."), __("Correct it in Settings; the file as it was before the last change is in the backups."), "settings"],
   memory: [__("There was not enough memory."), __("Close some programs, or give WSL more memory in Settings."), "start"],
   network: [__("The internet could not be reached."), __("Check the connection. Behind a company's proxy or VPN, the addresses below have to be allowed."), "again"],
+  package: [__("This file cannot be used."), __("Copy it to this computer again, and choose the file named below."), "file"],
+  "package-version": [__("This file belongs to another version of Rıhtım."), __("Take the one that was released with this version."), "file"],
   windows: [__("This Windows is too old."), __("Docker needs Windows 10 21H2 or Windows 11. Update Windows and try again."), "again"],
   arch: [__("This computer has an ARM processor."), __("Rıhtım's own engine does not run on it yet. Docker Desktop does, and Rıhtım works with it."), ""],
   declined: [__("Windows was not given permission."), __("WSL can only be installed with administrator permission. Try again and answer Yes, or ask whoever manages the computer."), "again"],
@@ -206,7 +211,7 @@ function oeMacHTML(d, error) {
 
 // What Rıhtım may be wrong about can be tried all the same; not an old Windows or a full disk.
 const OE_ANYWAY = ["virtualization", "nested", "wsl-policy", "no-admin", "blocked"];
-const oeAnywayHTML = () => `<button class="btn" data-oe-setup="anyway">${__("Try anyway")}</button>`;
+const oeAnywayHTML = () => `<button class="btn" data-oe-setup="anyway">${__("Try anyway")}</button><button class="btn" data-oe-file="anyway">${__("Try from a file anyway…")}</button>`;
 
 // What was found on this computer before anything is installed.
 function oeFoundHTML(list) {
@@ -227,14 +232,23 @@ function oeOfferHTML(d) {
     <ul class="oe-facts"><li>${__("About 250 MB is downloaded; it takes a few minutes.")}</li>
       <li>${__("Windows may ask for administrator permission once, and may need a restart.")}</li>
       <li>${__("If WSL has to be updated, your other Linux distributions close for a moment.")}</li></ul>${oeFoundHTML(found)}
-    <div class="row"><button class="btn primary" data-oe-setup>${d.begun ? __("Go on with the setup") : __("Set up Docker")}</button></div>
+    <div class="row"><button class="btn primary" data-oe-setup>${d.begun ? __("Go on with the setup") : __("Set up Docker")}</button>${oeFileButton()}</div>
+    ${oeFileHTML()}
     <p class="small dim">${__("If you use Docker Desktop, or a Docker Engine of your own in WSL, start that instead: Rıhtım finds it by itself.")} ${__("A backup of Rıhtım's engine from another computer is restored after the setup, in the Docker screen's Settings.")}</p></div>`;
 }
 
+const oeFileButton = (primary) => `<button class="btn ${primary ? "primary" : ""}" data-oe-file>${__("Set up from a file…")}</button>`;
+
+/** Which file that is, and where it is had. */
+function oeFileHTML() {
+  const f = OE.data.package;
+  return f ? `<p class="small dim" data-oe-package>${__("No internet on this computer? Download this file on another one, bring it here and choose \"Set up from a file\":")} <b class="selectable">${esc(f.name)}</b> · <button class="link small" data-open="${esc(f.url)}">${esc(f.url.replace("https://", ""))}</button></p>` : "";
+}
+
 function oeStepHTML(s) {
-  const [name, what] = (oeJob() ? oeJob().steps : oeChanges() ? OE_CHANGE : OE_STEPS)[s.id] || [s.id, ""];
+  const [name, what] = s.id === "package" ? OE_PACKAGE : (oeJob() ? oeJob().steps : oeChanges() ? OE_CHANGE : OE_STEPS)[s.id] || [s.id, ""];
   const mark = { done: "✓", failed: "✕", doing: `<span class="spinner"></span>`, todo: "" }[s.state] || "";
-  const size = ["download", "keep", "copy", "verify", "unpack"].includes(s.id) && s.state === "doing" && s.total
+  const size = ["download", "keep", "copy", "verify", "unpack", "package"].includes(s.id) && s.state === "doing" && s.total
     ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : s.id === "compact" && s.state === "doing" && s.total ? `<div class="oe-load">${meter(s.done || 0, s.total)}</div>` : "";
   return `<li class="oe-step ${esc(s.state)}" data-oe-step="${esc(s.id)}"><span class="oe-mark" aria-hidden="true">${mark}</span>
     <div><b>${name}</b><div class="small dim">${what}</div>${size}</div></li>`;
@@ -252,12 +266,15 @@ function oeSetupHTML(d) {
 // A problem's sentence, its way out and, folded, what was said word for word.
 function oeProblemHTML(p, setup) {
   const [what, how, act] = oeWhy(p);
-  const button = !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
+  // From here on it can go without internet.
+  const file = act === "file", offline = setup && !oeChanges() && (file || p.code === "network");
+  const button = file ? oeFileButton(true) + `<button class="btn" data-oe-setup>${__("Download it instead")}</button>` : !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
     : setup || act === "setup" ? `<button class="btn primary" data-oe-setup>${setup ? __("Try again") : __("Set up again")}</button>${setup && !oeChanges() && OE_ANYWAY.includes(p.code) ? oeAnywayHTML() : ""}`
       : `<button class="btn primary" data-oe-start>${__("Start it again")}</button>`;
   const said = [p.text, ...(p.rows || [])].filter(Boolean).join("\n");
   return `<div class="oe-why" data-oe-why="${esc(p.code)}"><b>${what}</b> ${how}</div>
-    ${button ? `<div class="row">${button}</div>` : ""}
+    ${button ? `<div class="row">${button}${offline && !file ? oeFileButton() : ""}</div>` : ""}
+    ${offline ? oeFileHTML() : ""}
     ${said ? `<details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc(said)}</pre></details>` : ""}`;
 }
 
@@ -297,7 +314,8 @@ function oeVersionHTML() {
   const what = bad && !gone ? `<b>${__("The update to Docker {0} was not begun, nothing was changed.", esc(v.to))}</b> ${oeWhy(bad)[0]}` : bad ? `<b>${__("Docker {0} did not work here, so {1} is back.", esc(v.to), esc(v.now))}</b> ${__("Your containers, images and volumes are as they were.")}` : `<b>${__("Docker {0} is ready for this engine.", esc(v.to))}</b> ${__("Docker stops for a minute, and the containers that run are started again. If the new version does not work here, the one you have now comes back by itself.")}`;
   return `<div data-oe-version="${bad ? "refused" : "offer"}"><p class="${bad ? "oe-why" : ""}">${what} ${oeNotes(v.to)}</p>
     ${bad ? `<details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc([bad.text, ...(bad.rows || [])].filter(Boolean).join("\n"))}</pre></details>` : ""}
-    <div class="row"><button class="btn ${bad ? "" : "primary"}" data-oe-update ${off}>${bad ? __("Try {0} again…", esc(v.to)) : __("Update to {0}…", esc(v.to))}</button>${back}</div></div>`;
+    <div class="row"><button class="btn ${bad ? "" : "primary"}" data-oe-update ${off}>${bad ? __("Try {0} again…", esc(v.to)) : __("Update to {0}…", esc(v.to))}</button><button class="btn" data-oe-update-file ${off}>${__("Update from a file…")}</button>${back}</div>
+    <p class="small dim" data-oe-package>${OE.data.package ? `${__("Without internet: bring this file from another computer.")} <b class="selectable">${esc(OE.data.package.name)}</b> · <button class="link small" data-open="${esc(OE.data.package.url)}">${esc(OE.data.package.url.replace("https://", ""))}</button>` : ""}</p></div>`;
 }
 
 /** Docker released one this Rıhtım does not have yet. */
@@ -319,13 +337,14 @@ function oeReadyHTML(v) {
   return v && v.to && !v.refused && !oeBusy() && !dsIsRemote() && dk.tab !== "settings" ? `<div class="note info small" data-oe-new style="margin-bottom:10px">${__("Docker {0} is ready for Rıhtım's engine.", esc(v.to))} <button class="link small" data-dk-tab="settings">${__("Settings")}</button></div>` : "";
 }
 
-async function oeUpdate(back) {
+async function oeUpdate(back, file) {
   const v = (OE.data && OE.data.versions) || {};
   if (oeBusy()) return;
   // One that was cut short only has to be finished.
   if (!v.unfinished && !(await askConfirm(back ? __("Go back to Docker {0}?", v.back) : __("Update Docker to {0}?", v.to),
     `${__("Docker stops, and with it every container. Those that run now are started again afterwards. Images, containers and volumes stay.")}${!back && v.major ? "\n\n" + __("This is a new main version, so Docker's data is copied first: it takes a few minutes more, and as much free space as the data takes.") : ""}`,
     { ok: back ? __("Go back") : __("Update") }))) return;
+  if (file) return oeFrom(() => api().UpdateOwnEngineFrom());
   OE.asked = true;
   OE.setup = { kind: back ? "back" : "update", to: back ? v.back : v.to, steps: [] };
   document.activeElement?.blur?.(); // the question gave the focus back to the button, and a card with it is not drawn again
@@ -445,10 +464,22 @@ async function oeSetUp(anyway) {
   return oeLoad();
 }
 
+/** The file is asked for first; without one nothing begins. */
+async function oeFrom(call) {
+  if (oeBusy() || OE.choosing) return;
+  OE.choosing = true;
+  document.activeElement?.blur?.();
+  try { if (await call()) OE.setup = null; } catch (e) { toast(__("Could not start"), String(e), "error"); }
+  OE.choosing = false;
+  return oeLoad();
+}
+
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart],[data-oe-update],[data-oe-back],[data-oe-save],[data-oe-load],[data-oe-read]");
+  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart],[data-oe-update],[data-oe-back],[data-oe-file],[data-oe-update-file],[data-oe-save],[data-oe-load],[data-oe-read]");
   if (!el || el.disabled) return;
   if (el.dataset.oeSetup !== undefined) return oeSetUp(el.dataset.oeSetup === "anyway");
+  if (el.dataset.oeFile !== undefined) return oeFrom(() => api().SetUpOwnEngineFrom(el.dataset.oeFile === "anyway"));
+  if (el.dataset.oeUpdateFile !== undefined) return oeUpdate(false, true);
   if (el.dataset.oeStart !== undefined) return dsRun("Start Docker", () => api().DockerEngine("start", false)).then(oePaint);
   if (el.dataset.oeCheck !== undefined) return oeCheck();
   if (el.dataset.oeUpdate !== undefined) return oeUpdate(false);

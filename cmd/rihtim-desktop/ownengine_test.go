@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,12 +31,12 @@ func ownComputer(t *testing.T) *bool {
 	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: "stopped"} }
 	ownSystem.versions = func() ownengine.Versions { return ownengine.Versions{Now: "29.10.2"} }
 	ownSystem.launch = func(context.Context, string) error { return nil }
-	ownSystem.change = func(context.Context, bool, func(ownengine.Setup), io.Writer) error {
+	ownSystem.change = func(context.Context, bool, string, func(ownengine.Setup), io.Writer) error {
 		t.Error("it was changed")
 		return nil
 	}
 	ownSystem.look = func() []ownengine.Found { return nil }
-	ownSystem.install = func(context.Context, bool, func(ownengine.Setup), io.Writer) error {
+	ownSystem.install = func(context.Context, bool, string, func(ownengine.Setup), io.Writer) error {
 		t.Error("it was set up")
 		return nil
 	}
@@ -100,7 +101,7 @@ func TestSetUpOwnEngine(t *testing.T) {
 	defer i18n.SetLang("en")
 	step := make(chan bool)
 	fail := true
-	ownSystem.install = func(_ context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error {
+	ownSystem.install = func(_ context.Context, anyway bool, _ string, show func(ownengine.Setup), log io.Writer) error {
 		if !anyway {
 			t.Error("it was not told to go on")
 		}
@@ -219,7 +220,7 @@ func TestOwnEngineIsUpdated(t *testing.T) {
 	v := ownengine.Versions{Now: "28.5.2", To: "29.10.2", Major: true}
 	ownSystem.versions = func() ownengine.Versions { return v }
 	var asked []bool
-	ownSystem.change = func(_ context.Context, back bool, show func(ownengine.Setup), _ io.Writer) error {
+	ownSystem.change = func(_ context.Context, back bool, _ string, show func(ownengine.Setup), _ io.Writer) error {
 		asked = append(asked, back)
 		p := &ownengine.Problem{Code: ownengine.Crashed, Text: "Rıhtım's Docker engine is stopped"}
 		show(ownengine.Setup{Kind: ownengine.KindUpdate, To: "29.10.2", Problem: p})
@@ -350,6 +351,57 @@ func TestWatchRoom(t *testing.T) {
 	a.watchRoom(t.Context(), time.Hour) // returns
 }
 
+// Without internet: the file is asked for, and nothing begins without one.
+func TestOwnEngineFromAFile(t *testing.T) {
+	ownComputer(t)
+	a := NewApp()
+	a.ctx = t.Context()
+	was, app := openFileDialog, version
+	t.Cleanup(func() { openFileDialog, version = was, app })
+	chosen := ""
+	openFileDialog = func(_ context.Context, o runtime.OpenDialogOptions) (string, error) {
+		if !strings.Contains(o.Title, ownengine.PackageName()) || o.Filters[0].Pattern != "*.zip" {
+			t.Errorf("%+v", o)
+		}
+		return chosen, nil
+	}
+	if id, err := a.SetUpOwnEngineFrom(true); id != "" || err != nil {
+		t.Error(id, err)
+	}
+	got := make(chan string, 1)
+	ownSystem.install = func(_ context.Context, anyway bool, from string, _ func(ownengine.Setup), _ io.Writer) error {
+		if !anyway {
+			t.Error("it was not told to go on")
+		}
+		got <- from
+		return nil
+	}
+	ownSystem.change = func(_ context.Context, back bool, from string, _ func(ownengine.Setup), _ io.Writer) error {
+		got <- fmt.Sprint(back, from)
+		return nil
+	}
+	chosen = `E:\engine.zip`
+	if _, err := a.SetUpOwnEngineFrom(true); err != nil || <-got != chosen {
+		t.Error("not set up from the file", err)
+	}
+	a.working.Wait()
+	if _, err := a.UpdateOwnEngineFrom(); err == nil {
+		t.Error("one that is not there is updated")
+	}
+	ownSystem.installed = func() bool { return true }
+	if _, err := a.UpdateOwnEngineFrom(); err != nil || <-got != "false"+chosen {
+		t.Error("not updated from the file", err)
+	}
+	a.working.Wait()
+	version = "v1.2.3"
+	if p := a.OwnEngine().Package; p.URL != "https://github.com/chtcngz/rihtim/releases/tag/v1.2.3" || p.Name != ownengine.PackageName() {
+		t.Errorf("%+v", p)
+	}
+	if p := enginePackage("dev"); p.URL != "https://github.com/chtcngz/rihtim/releases" {
+		t.Errorf("%+v", p)
+	}
+}
+
 func TestOwnEngineBackup(t *testing.T) {
 	ownComputer(t)
 	t.Setenv("LOCALAPPDATA", t.TempDir())
@@ -419,7 +471,7 @@ func TestOwnEngineFinishesAJob(t *testing.T) {
 		return ownengine.Versions{Now: "29.10.2", Unfinished: true, Job: ownengine.KindBackup}
 	}
 	done := 0
-	ownSystem.change = func(context.Context, bool, func(ownengine.Setup), io.Writer) error { done++; return nil }
+	ownSystem.change = func(context.Context, bool, string, func(ownengine.Setup), io.Writer) error { done++; return nil }
 	a := NewApp()
 	a.ctx = t.Context()
 	a.keepOwnEngine(t.Context())

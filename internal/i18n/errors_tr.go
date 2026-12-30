@@ -703,6 +703,15 @@ var trErrors = map[string]string{
 	"no switch runs":                                                                  "çalışan bir anahtar yok",
 	"mascots.json: %w":                                                                "mascots.json okunamadı: %w",
 
+	// The engine's package, for a computer without internet.
+	"%s is not the file it should be":                                           "%s olması gereken dosya değil",
+	"%s is no package of Alpine's":                                              "%s, Alpine'ın bir paketi değil",
+	"Alpine's packages or their list are missing in %s":                         "%s içinde Alpine'ın paketleri ya da listesi yok",
+	"%s is not a package of Rıhtım's Docker engine, or was not copied whole":    "%s, Rıhtım'ın Docker motorunun paketi değil ya da tam kopyalanmamış",
+	"%s could not be read, it may not have been copied whole: %v":               "%s okunamadı, tam kopyalanmamış olabilir: %v",
+	"%s is for another version of Rıhtım (it has Docker %s); this one needs %s": "%s, Rıhtım'ın başka bir sürümü için (içinde Docker %s var), bu sürüme %s gerekiyor",
+	"WSL's installer ended with code %d":                                        "WSL'in kurulumu %d koduyla bitti",
+
 	// What is in the way of the engine's setup (ownengine/check.go).
 	"this Windows is a virtual machine itself, and is not given virtualization":         "bu Windows'un kendisi bir sanal makine ve ona sanallaştırma verilmemiş",
 	"the processor's virtualization is turned off":                                      "işlemcinin sanallaştırması kapalı",
