@@ -388,7 +388,7 @@ function htCreateSession(dir, shell) {
       if (data === "\r") htConnect(s);
       return;
     }
-    if (s.id) api().HostTerminalInput(s.id, data).catch(() => {});
+    typeInto(s, data, (id, text) => api().HostTerminalInput(id, text));
   });
   s.term.onResize(({ cols, rows }) => {
     if (s.id) api().HostTerminalResize(s.id, cols, rows).catch(() => {});

@@ -57,6 +57,20 @@ async function openTerminal(container, name, note = "") {
   await connect(s);
 }
 
+// What is typed goes one call after the other: calls made at once run side by side on the Go side, and fast
+// typing came out with its letters in another order. What is typed during a call goes with the next one.
+async function typeInto(s, data, write) {
+  if (!s.id) return;
+  if (s.typing?.id === s.id) { s.typing.text += data; return; }
+  const mine = s.typing = { id: s.id, text: data };
+  while (mine.text && s.id === mine.id) {
+    const text = mine.text;
+    mine.text = "";
+    try { await write(mine.id, text); } catch { /* it has ended, and says so itself */ }
+  }
+  if (s.typing === mine) s.typing = null;
+}
+
 // A session, not connected yet. service: the workspace service whose tab it belongs to, if any.
 function newSession(container, name, service) {
   const s = { key: ++T.seq, container, name, service, id: null, status: "connecting", code: null, shell: termPrefs.shell, user: termPrefs.user };
@@ -77,7 +91,7 @@ function newSession(container, name, service) {
   s.term.attachCustomKeyEventHandler((ev) => termKeys(s, ev));
   s.term.onData((data) => {
     if (s.status === "ended") { if (data === "\r") connect(s); return; }
-    if (s.id) api().TerminalInput(s.id, data).catch(() => {});
+    typeInto(s, data, (id, text) => api().TerminalInput(id, text));
   });
   s.term.onResize(({ cols, rows }) => { if (s.id) api().TerminalResize(s.id, cols, rows).catch(() => {}); });
   s.term.onSelectionChange(() => {
