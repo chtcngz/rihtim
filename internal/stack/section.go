@@ -86,10 +86,7 @@ func (s *Stack) YAML(name string) (ServiceYAML, error) {
 	if c.IsCompose() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		args, err := s.composeArgs(c, st, io.Discard, "config", name)
-		if err != nil {
-			return out, nil
-		}
+		args := append(baseArgs(c), "config", name)
 		cmd := run.Command(ctx, "docker", args...)
 		cmd.Dir = c.Root
 		cmd.Env = composeEnv(ctx, c)

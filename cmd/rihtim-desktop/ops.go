@@ -300,7 +300,8 @@ var (
 // DockerQuickLinks aggregates active Traefik routes and published container ports into clickable URLs.
 func (a *App) DockerQuickLinks() []QuickLink {
 	hostAddr := "localhost"
-	if cl := a.contexts.ActiveClient(); cl != nil {
+	cl := a.contexts.ActiveClient()
+	if cl != nil {
 		hostAddr = cl.HostAddress()
 	}
 
@@ -316,6 +317,10 @@ func (a *App) DockerQuickLinks() []QuickLink {
 
 	// 1. Open workspace Traefik routes and dashboard.
 	if s, err := a.current(); err == nil {
+		hostAddr := hostAddr
+		if cl != nil && cl.OverSSH() {
+			hostAddr = "localhost" // its ports are brought here
+		}
 		wsProject := ""
 		if c, _, err := s.Load(); err == nil {
 			wsProject = c.Project
@@ -429,7 +434,7 @@ func (a *App) DockerQuickLinks() []QuickLink {
 				scheme = "https"
 			}
 			targetHost := hostAddr
-			if p.Host == "127.0.0.1" && hostAddr == "localhost" {
+			if p.Host == "127.0.0.1" && hostAddr == "localhost" || cl != nil && cl.Forwards(p.Public) {
 				targetHost = "localhost"
 			}
 			add(QuickLink{

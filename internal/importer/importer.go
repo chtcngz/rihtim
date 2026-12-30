@@ -55,6 +55,8 @@ type Options struct {
 	// The new workspace's first start deletes the volumes the compose project has from before and
 	// installs it afresh, instead of using them. Only the CLI's --fresh asks for it: the app cannot.
 	DeleteVolumes bool `json:"-"`
+	// The Docker environment of the server the workspace runs on; empty: the Docker in use.
+	Engine string `json:"engine,omitempty"`
 	// NoPreview: the plan is made to be applied, not shown: what only the preview tells (what is
 	// copied, how many files, the volumes Docker has) is not worked out. Walking a big project
 	// once more, and asking Docker, would only make the creation longer.

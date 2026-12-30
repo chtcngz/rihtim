@@ -63,6 +63,55 @@ func TestRemoveProject(t *testing.T) {
 	}
 }
 
+// A datacc that a killed Rıhtım left on the project's network does not keep the network, and a network
+// that stays does not keep the volumes.
+func TestPurgeProjectWithSomethingLeftOnItsNetworks(t *testing.T) {
+	left := map[string]string{"n1": "helper", "n2": "stranger"}
+	var deleted []string
+	useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i := strings.Index(r.URL.Path[1:], "/"); strings.HasPrefix(r.URL.Path, "/v1.") && i > 0 { // the docker command's
+			r.URL.Path = r.URL.Path[i+1:]
+		}
+		id := strings.TrimPrefix(strings.TrimSuffix(r.URL.Path, "/disconnect"), "/networks/")
+		switch {
+		case r.URL.Path == "/containers/json":
+			_, _ = w.Write([]byte(`[]`))
+		case r.URL.Path == "/networks":
+			_, _ = w.Write([]byte(`[{"Id":"n1","Name":"shop_default","Labels":{"com.docker.compose.project":"shop"}},{"Id":"n2","Name":"shop_inner","Labels":{"com.docker.compose.project":"shop"}}]`))
+		case r.URL.Path == "/containers/helper/json":
+			_, _ = w.Write([]byte(`{"Config":{"Labels":{"rihtim.helper":"explorer"}}}`))
+		case r.URL.Path == "/containers/stranger/json":
+			_, _ = w.Write([]byte(`{"Config":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/disconnect"):
+			delete(left, id)
+		case r.Method == http.MethodGet && left[id] != "":
+			_, _ = w.Write([]byte(`{"Containers":{"` + left[id] + `":{}}}`))
+		case r.Method == http.MethodDelete && left[id] != "":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"network has active endpoints"}`))
+		case r.Method == http.MethodDelete:
+			deleted = append(deleted, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/volumes":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"Volumes":[{"Name":"shop_db","Labels":{"com.docker.compose.project":"shop"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	for _, kv := range DefaultManager().ActiveClient().CLIEnv() { // the docker command asks the same engine
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	res, err := PurgeProject(context.Background(), "shop", nil)
+	if err == nil || !strings.Contains(err.Error(), "shop_inner") || strings.Contains(err.Error(), "shop_default") {
+		t.Errorf("error %v", err)
+	}
+	if strings.Join(res.Networks, " ") != "shop_default" || strings.Join(res.Volumes, " ") != "shop_db" {
+		t.Errorf("removed %+v, asked for %v: %v", res, deleted, err)
+	}
+}
+
 func TestRemoveProjectKeepsTheNetworksOfWhatStays(t *testing.T) {
 	var deleted []string
 	useEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

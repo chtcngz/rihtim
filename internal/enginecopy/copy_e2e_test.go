@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ func TestE2ECopy(t *testing.T) {
 			t.Skip("missing image: " + i)
 		}
 	}
+	// Rıhtım copies one at a time: a copy begins and ends by removing every helper on both engines, and
+	// this computer's is the same one for both kinds.
+	var one sync.Mutex
 	for _, store := range []string{"true", "false"} {
 		t.Run("containerd store "+store, func(t *testing.T) {
 			t.Parallel()
@@ -65,12 +69,20 @@ func TestE2ECopy(t *testing.T) {
 
 			from := docker.DefaultManager().ActiveClient()
 			to := docker.NewClient(docker.DockerContext{ID: "second", Type: docker.ContextTCP, Host: "tcp://" + cli("port", second, "2375/tcp")})
-			c := &Copier{From: from, To: to, Journal: filepath.Join(t.TempDir(), "copy.json"), Show: func(Progress) {}}
+			var last Progress
+			show := func(p Progress) { last = p }
+			copyOne := func(c *Copier, w Wish) {
+				t.Helper()
+				one.Lock()
+				defer one.Unlock()
+				if err := c.Copy(t.Context(), w); err != nil {
+					t.Fatalf("%v: %+v", err, last)
+				}
+			}
+			c := &Copier{From: from, To: to, Journal: filepath.Join(t.TempDir(), "copy.json"), Show: show}
 			w := Wish{Images: []string{pg, tool, image}, Volumes: []string{db, files}}
 			begun := time.Now()
-			if err := c.Copy(t.Context(), w); err != nil {
-				t.Fatal(err)
-			}
+			copyOne(c, w)
 			t.Logf("copied in %v", time.Since(begun).Round(time.Millisecond))
 			there := func(args ...string) string {
 				t.Helper()
@@ -110,10 +122,8 @@ func TestE2ECopy(t *testing.T) {
 			cli("rm", "-f", db)
 			cli("volume", "rm", files)
 			cli("rmi", image)
-			back := &Copier{From: to, To: from, Journal: c.Journal}
-			if err := back.Copy(t.Context(), Wish{Images: []string{image}, Volumes: []string{db, files}}); err != nil {
-				t.Fatal(err)
-			}
+			back := &Copier{From: to, To: from, Journal: c.Journal, Show: show}
+			copyOne(back, Wish{Images: []string{image}, Volumes: []string{db, files}})
 			if a, b := run(there), run(cli); a != b {
 				t.Errorf("back they are\n%s\nnot\n%s", b, a)
 			}

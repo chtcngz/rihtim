@@ -137,7 +137,7 @@ func service(c *config.Config, name string) (*config.Service, error) {
 
 // composeArgs prefixes args with the generated project, written afresh from rihtim.yaml and the
 // state; warnings go to out.
-func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, args ...string) ([]string, error) {
+func (s *Stack) composeArgs(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) ([]string, error) {
 	warnings, err := generate.Write(c, st)
 	if err != nil {
 		return nil, err
@@ -145,13 +145,24 @@ func (s *Stack) composeArgs(c *config.Config, st state.State, out io.Writer, arg
 	for _, w := range warnings {
 		fmt.Fprintln(out, "warning:", w)
 	}
+	base := baseArgs(c)
+	if cl := onServer(); cl != nil {
+		if base, err = forServer(ctx, cl, c, base); err != nil {
+			return nil, err
+		}
+	}
+	return append(base, args...), nil
+}
+
+// baseArgs name the project's files as they are for this computer.
+func baseArgs(c *config.Config) []string {
 	files := generate.FilesOf(c.HomeDir())
 	if c.IsCompose() {
 		// The project's own files, rihtim's override over them.
-		return append(c.ComposeArgs(files.Override), args...), nil
+		return c.ComposeArgs(files.Override)
 	}
-	return append([]string{"compose", "-p", c.Project, "--project-directory", c.Root,
-		"--env-file", files.EnvFile, "-f", files.Compose}, args...), nil
+	return []string{"compose", "-p", c.Project, "--project-directory", c.Root,
+		"--env-file", files.EnvFile, "-f", files.Compose}
 }
 
 // composeEnv is a compose command's environment.
@@ -217,6 +228,9 @@ func (s *Stack) away(ctx context.Context, c *config.Config, st state.State, out 
 }
 
 func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, out io.Writer, args ...string) error {
+	if err := onItsEngine(st); err != nil {
+		return err
+	}
 	if changesData(args) {
 		if err := snapshot.Pending(s.Root); err != nil {
 			return err
@@ -239,9 +253,14 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 			return err
 		}
 	}
-	full, err := s.composeArgs(c, st, out, args...)
+	full, err := s.composeArgs(ctx, c, st, out, args...)
 	if err != nil {
 		return err
+	}
+	if cl := onServer(); cl != nil && len(args) > 0 && slices.Contains([]string{"up", "create", "start", "restart", "run"}, args[0]) {
+		if err := copyToServer(ctx, cl, c, out); err != nil {
+			return err
+		}
 	}
 	if len(args) > 0 && (args[0] == "up" || args[0] == "start" || args[0] == "restart") {
 		dropStandins(ctx, c, args[1:])
@@ -269,6 +288,9 @@ func (s *Stack) compose(ctx context.Context, c *config.Config, st state.State, o
 	if len(args) > 0 && (args[0] == "down" || args[0] == "stop" || args[0] == "rm") {
 		return withAttention(ctx, out, c.Project, func(ctx context.Context, out io.Writer) error {
 			if args[0] == "down" {
+				if onServer() != nil {
+					defer leaveHome(context.WithoutCancel(ctx), c.Project)()
+				}
 				// An extension (AKHQ) on the project's networks would keep docker from removing them; it
 				// joins them again when the workspace starts.
 				if nets := docker.DetachPlugins(ctx, plugins.ProjectNetworks(c)); len(nets) > 0 {
@@ -332,6 +354,9 @@ var engineAnswers = func(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if _, err := run.Output(ctx, "", "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
+		if cl := onServer(); cl != nil {
+			return fmt.Errorf("Docker on the server %s does not answer: is the server on, and reachable from this network? (%v)", cl.Context().Name, err)
+		}
 		return fmt.Errorf("Docker does not answer: start Docker Desktop (or the Docker engine) and try again (%v)", err)
 	}
 	return nil

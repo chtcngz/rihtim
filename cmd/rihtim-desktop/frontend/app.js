@@ -291,6 +291,7 @@ function renderWorkspaceSwitcher() {
   const name = ws.project || (ws.root ? baseName(ws.root) : __("Docker"));
   const subParts = [];
   if (ws.baseProject) subParts.push(`${__("from {0}", ws.baseProject)}`);
+  if (ws.serverName) subParts.push(__("on {0}", ws.serverName));
   if (ws.error) subParts.push(__("cannot load"));
   else if (!state.statusLoaded && ws.root) subParts.push(__("loading…"));
   else if (enabled.length) subParts.push(__("{0}/{1} running", up, enabled.length));
@@ -3113,6 +3114,7 @@ async function deleteWorkspace(root) {
     lines.push(`${__("• The compose project {0}: its containers, networks, volumes (their data) and the images built for it", plan.project)}`);
     lines.push(__("• Its backup jobs (backup files already made are kept)"));
   }
+  if (plan.serverCopy) lines.push(__("• The copy of its files on the server {0} ({1}), with what the containers wrote there", plan.serverName, plan.serverCopy));
   if (plan.snapshots) lines.push(__("• Its {0} snapshots, with the data in them", plan.snapshots));
   if (plan.databaseBackups) lines.push(__("• Its {0} database backups", plan.databaseBackups));
   lines.push(__("• Its place in the workspaces list"));
@@ -3154,6 +3156,7 @@ function homeLine(home) {
 
 async function loadHome() {
   try { state.home = await api().WorkspacesHome(); } catch (e) { /* older build */ }
+  await loadServers();
 }
 
 function newImport() {
@@ -3350,6 +3353,7 @@ function renderImport(main) {
       <div class="field"><span>${__("Unpack into")}</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>${__("Choose…")}</button></div></div>
       <div class="field"><span></span><span class="small dim">${homeLine(src.home)}</span></div>
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="${__("the bundle's own (give another to run it next to the original)")}"></div>
+      ${runsOnHTML(imp)}
       ${bundleNeedsHTML(src, o.values || {})}
       ${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}
       <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Unpacking…") : __("Unpack and open")}</button><button class="btn" data-imp-reset>${__("Back")}</button></div>`;
@@ -3377,7 +3381,8 @@ function renderImport(main) {
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
       ${imp.mode === "link" ? `<div class="field"><span></span><span class="small dim">${__("The name docker compose runs the project under. Keep it, so that its containers and data are recognised; with another name a second copy of the containers is started.")}</span></div>`
         : `<div class="field"><span></span><span class="small dim">${__("The compose project: its containers are named after it ({0}-postgres-1…). Give another to run the same project twice.", esc(o.name || d.name))}</span></div>`}
-      <div class="field" style="align-items:start"><span>${__("Where")}</span><div>
+      ${runsOnHTML(imp)}
+      <div class="field" style="align-items:start"><span>${__("Files")}</span><div>
         <label class="radio"><input type="radio" name="imp-mode" value="link" ${imp.mode === "link" ? "checked" : ""}> <span>${__("<b>From its own folder</b>: nothing is copied or added there; every edit in Rıhtım changes the project's own files")}</span></label>
         ${imp.mode === "link" ? `<div class="small dim" style="margin:4px 0 2px 22px">${__("Rıhtım's own files (rihtim.yaml, .rihtim) go to:")}</div>
           <div class="row" style="margin:0 0 8px 22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>${__("Choose…")}</button></div>` : ""}
@@ -3530,6 +3535,7 @@ async function openDockerView() {
 // The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
 // Who holds a port: a container (with its project), or a program on this computer.
 function heldBy(c) {
+  if (c.server) return __("a program on the server {0}", esc(c.server));
   if (!c.containerId) return `${__("a program on this computer")}${c.reason ? ` <span class="dim small">· ${esc(c.reason)}</span>` : ""}`;
   return `<span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}`;
 }
@@ -3559,7 +3565,7 @@ function askSwitch(chk) {
       </div>` : ""}
       ${clashes.length ? `<div class="sw-block warn">
         <div class="sw-title"><span class="hi-icon">!</span><b>${__("Port clash")}</b> <span class="dim">${__("· {0} port", clashes.length)}${clashes.length > 1 ? "s" : ""}</span></div>
-        <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
+        <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => c.server) ? __(" (a program on the server: stop it there, or give the service another port)") : clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
         ${gatewayMoves(clashes)}
         <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", target)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
@@ -3899,6 +3905,7 @@ document.addEventListener("click", async (ev) => {
   if (d.impOpen) { state.imp = null; return openWorkspace(d.impOpen); }
   if ("impReset" in d) { newImport(); return render(); }
   if ("impApply" in d) return applyImport();
+  if ("impServer" in d) return addServerForWorkspace(state.imp);
   if ("impTarget" in d) {
     const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? __("Where to unpack the bundle") : __("The workspace folder"));
     if (dir) {
@@ -4105,6 +4112,7 @@ document.addEventListener("change", (ev) => {
     render();
     return replan();
   }
+  if (t.name === "imp-engine" && state.imp) { state.imp.opts.engine = t.value; return render(); }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
   if (t.id === "pf-lang" && t.value !== LANG) return i18nSetLang(t.value);
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
@@ -4265,6 +4273,7 @@ async function boot() {
   on("status:error", (e) => setBanner(e, "docker"));
   on("config:changed", onConfigChanged);
   // Docker answers again: what the banner said is over.
+  on("server:trouble", (text) => { if (text) toast(__("The workspace on the server"), text, "error"); });
   on("status:ok", () => refreshWorkspace().catch(() => setBanner("")));
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);

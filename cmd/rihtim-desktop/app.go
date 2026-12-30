@@ -166,7 +166,10 @@ func (a *App) startup(ctx context.Context) {
 		go a.browser.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
-			go a.explorers.CloseAll()
+			go func() {
+				a.explorers.CloseAll()
+				cleanupOrphans(a.ctx, a.explorers) // of the engine now in use
+			}()
 		}
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()
@@ -186,6 +189,8 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.watcher = newWatcher(a)
 	go a.watcher.run(ctx)
+	go a.followServer(ctx)
+	go a.bringHome(ctx)
 	go a.followExtensions()
 }
 
@@ -299,6 +304,9 @@ func (a *App) open(root string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.engineFor(s); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	before := ""
 	if a.stack != nil {
@@ -381,6 +389,9 @@ type WorkspaceInfo struct {
 	Interrupted bool `json:"interrupted"`
 	// The project's own folder, where the workspace is linked to it (nothing of Rıhtım's is in it).
 	Dir string `json:"dir"`
+	// The server it runs on (onserver.go): its Docker environment and name; empty for this computer.
+	Server     string `json:"server"`
+	ServerName string `json:"serverName"`
 }
 
 func (a *App) Workspace() WorkspaceInfo {
@@ -396,6 +407,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	info.Root = s.Root
 	info.Interrupted = interrupted(s.Root)
 	info.Dir = config.LinkedDir(s.Root)
+	info.Server, info.ServerName = a.serverName(s)
 	// Docker is asked while the configuration is read: neither waits for the other.
 	dockerErr := make(chan error, 1)
 	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
@@ -1776,6 +1788,8 @@ type Settings struct {
 	Notifications bool   `json:"notifications"`
 	// Docker's own view was chosen over the workspaces: the next start opens none.
 	DockerView bool `json:"dockerView,omitempty"`
+	// The Docker environment in use before a workspace on a server was opened (onserver.go).
+	EngineBefore string `json:"engineBefore,omitempty"`
 	// Closing the window hides it in the tray (where there is one); on unless turned off.
 	KeepInTray bool `json:"keepInTray"`
 	// The notification telling where the hidden window went was sent once.
@@ -1888,7 +1902,15 @@ func (a *App) PlanDeleteWorkspace(root string) (WorkspaceDeletion, error) {
 	}
 	ctx, cancel := a.withTimeout(15 * time.Second)
 	defer cancel()
+	on, err := a.deletedOn(&d)
+	if err != nil {
+		return WorkspaceDeletion{Deletion: d}, err
+	}
 	plan := WorkspaceDeletion{Deletion: d, Open: a.isOpen(d.Root), Running: runningOf(ctx, d)}
+	if on != nil {
+		_, plan.ServerName = a.serverName(on)
+		plan.ServerCopy = on.ServerCopy()
+	}
 	if s, err := snapshot.For(d.Root); err == nil {
 		list, _ := s.List()
 		plan.Snapshots = len(list)
@@ -1908,6 +1930,9 @@ type WorkspaceDeletion struct {
 	// How many snapshots and backups of its databases it has: deleted with it.
 	Snapshots       int `json:"snapshots"`
 	DatabaseBackups int `json:"databaseBackups"`
+	// The server it runs on, and its files' copy there: deleted with it.
+	ServerName string `json:"serverName,omitempty"`
+	ServerCopy string `json:"serverCopy,omitempty"`
 }
 
 // isOpen tells whether root is the open workspace.
@@ -1998,6 +2023,10 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	}
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()
+	on, err := a.deletedOn(&d)
+	if err != nil {
+		return res, err
+	}
 	defer func() {
 		if a.watcher != nil {
 			a.watcher.poke()
@@ -2065,6 +2094,12 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}
 
+	if on != nil {
+		step(i18n.T("Deleting the copy on the server…"))
+		if err := on.DeleteServerCopy(ctx); err != nil {
+			res.Warnings = append(res.Warnings, i18n.Error(err.Error()))
+		}
+	}
 	if d.WholeFolder {
 		step(i18n.T("Deleting the folder…"))
 	} else {
@@ -2083,6 +2118,9 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		detail += "; " + strings.Join(res.Warnings, "; ")
 	}
 	a.recordAudit("delete", "workspace:"+d.Name, status, time.Since(started), detail)
+	if on != nil {
+		_ = a.engineFor(nil)
+	}
 	res.Workspace = a.Workspace()
 	return res, err
 }
@@ -2252,6 +2290,9 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 					return a.Workspace(), err
 				}
 			}
+			if err := makeOn(opts.Target, opts.Engine); err != nil {
+				return a.Workspace(), err
+			}
 			return a.openImported(opts.Target, begin, end)
 		}
 		// A compose project: imported where it was unpacked (a copy already).
@@ -2287,6 +2328,9 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 		return a.Workspace(), err
 	}
 	end("")
+	if err := makeOn(root, opts.Engine); err != nil {
+		return a.Workspace(), err
+	}
 	return a.openImported(root, begin, end)
 }
 

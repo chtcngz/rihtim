@@ -21,6 +21,7 @@ type ServerAnswer struct {
 	Why         string         `json:"why,omitempty"`
 	Fingerprint string         `json:"fingerprint,omitempty"`
 	Detail      string         `json:"detail,omitempty"`
+	Key         string         `json:"key,omitempty"` // to put on a server that takes keys only
 	Report      *server.Report `json:"report,omitempty"`
 }
 
@@ -30,7 +31,7 @@ func refusedServer(err error) (ServerAnswer, error) {
 		return ServerAnswer{}, err
 	}
 	serverLog.Warn("no login", "err", e.Err)
-	return ServerAnswer{Why: e.Why, Fingerprint: e.Fingerprint, Detail: e.Err.Error()}, nil
+	return ServerAnswer{Why: e.Why, Fingerprint: e.Fingerprint, Key: e.Key, Detail: e.Err.Error()}, nil
 }
 
 // CheckServer logs in and makes the checks. Each goes to the window as a server:check event as soon as
@@ -49,7 +50,7 @@ func (a *App) CheckServer(l server.Login) (ServerAnswer, error) {
 	emit(a.ctx, "server:login", c.Key)
 	r, err := server.Look(ctx, c, func(k server.Check) { emit(a.ctx, "server:check", k) })
 	if err != nil {
-		return ServerAnswer{}, err
+		return refusedServer(err)
 	}
 	return ServerAnswer{Report: &r}, nil
 }
