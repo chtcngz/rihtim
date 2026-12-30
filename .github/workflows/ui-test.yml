@@ -55,7 +55,8 @@ jobs:
       fail-fast: false
       # Docker Desktop: only what it alone has (its disk image), and stopping and starting it. It takes longer to install.
       # none: a Windows without Docker, where Rıhtım sets up an engine of its own and works with that.
-      matrix: {engine: [wsl, desktop, none]}
+      # beside: only Docker Desktop's machine, where Rıhtım's own engine is set up beside it and takes over.
+      matrix: {engine: "${{ fromJSON(inputs.categories == 'beside' && '[\"desktop\"]' || '[\"wsl\",\"desktop\",\"none\"]') }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -71,6 +72,10 @@ jobs:
         run: |
           Invoke-WebRequest https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe -OutFile $env:RUNNER_TEMP\dd.exe
           Stop-Service docker -Force; Set-Service docker -StartupType Disabled
+          # The machine's own commands go: a computer with Docker Desktop has Docker Desktop's, and loses them with it.
+          Get-Command docker, docker-compose -All -ErrorAction SilentlyContinue | ForEach-Object { Rename-Item $_.Source ($_.Source + '.off') -ErrorAction Continue }
+          if (Test-Path "$env:ProgramData\docker\cli-plugins") { Rename-Item "$env:ProgramData\docker\cli-plugins" cli-plugins.off }
+          $env:PATH += ";$env:ProgramFiles\Docker\Docker\resources\bin"; "$env:ProgramFiles\Docker\Docker\resources\bin" >> $env:GITHUB_PATH
           Start-Process $env:RUNNER_TEMP\dd.exe -ArgumentList 'install','--quiet','--accept-license','--backend=wsl-2' -Wait
           Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
           foreach ($i in 1..60) { Start-Sleep 5; $v = docker --context desktop-linux version --format '{{.Server.Platform.Name}} {{.Server.Version}}' 2>&1; if ($LASTEXITCODE -eq 0) { break } }
@@ -161,7 +166,10 @@ jobs:
         run: |
           tests() { node scripts/ui-test/run.mjs --exe ui-test.exe --root "$RUNNER_TEMP/ui" --name rihtim-ui --cli "$PWD/rihtim.exe" --datacc-dir "$PWD/datacc" --keep --own-engine "$@" | tee -a result.txt; return "${PIPESTATUS[0]}"; }
           case "${{ matrix.engine }}" in
-            desktop) tests --category docker --only "Docker Desktop" ;;
+            desktop)
+              bad=0; [ "$CATEGORIES" = beside ] || tests --category docker --only "Docker Desktop" || bad=1
+              # Last: it removes Docker Desktop.
+              tests --category beside || bad=1; exit $bad ;;
             wsl) tests ${CATEGORIES:+--category "$CATEGORIES"} ;;
             none)
               bad=0; export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"

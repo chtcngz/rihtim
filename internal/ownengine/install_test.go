@@ -458,3 +458,33 @@ func TestPlace(t *testing.T) {
 		t.Error(fmt.Sprint(left))
 	}
 }
+
+// Beside Docker Desktop its command and plugins are used; once it is gone, Rıhtım brings them.
+func TestSetupBesideDockerDesktop(t *testing.T) {
+	b := newBench(t)
+	b.pc.docker, b.Beside = `C:\Program Files\Docker\Docker\resources\bin\docker.exe`, true
+	if b.LacksCommand() {
+		t.Error("Docker Desktop's command is not seen")
+	}
+	if err := b.Run(t.Context()); err != nil {
+		t.Fatal(err, b.log.String())
+	}
+	if list, _ := os.ReadDir(b.Plugins); len(list) > 0 || b.asked != 2 {
+		t.Errorf("%d plugins would be taken before Docker Desktop's, %d downloads", len(list), b.asked)
+	}
+	b.pc.docker, b.Beside = "", false
+	if !b.LacksCommand() {
+		t.Fatal("the missing command is not noticed")
+	}
+	if err := b.BringCommand(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(b.bin(), "docker.exe"), filepath.Join(b.Plugins, "docker-compose.exe"), filepath.Join(b.Plugins, "docker-buildx.exe")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Error(err)
+		}
+	}
+	if b.LacksCommand() || !strings.Contains(strings.Join(b.pc.calls, ","), "path") {
+		t.Error("it is not found afterwards")
+	}
+}

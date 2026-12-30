@@ -365,6 +365,16 @@ func (c *Copier) Recover(ctx context.Context) error {
 	return c.settle(ctx, &j)
 }
 
+// Abandon is Recover where the source is gone for good.
+func (c *Copier) Abandon(ctx context.Context) error {
+	j, err := c.read()
+	if err != nil {
+		return err
+	}
+	j.Stopped = nil
+	return c.settle(ctx, &j)
+}
+
 func (c *Copier) settle(ctx context.Context, j *journal) error {
 	var bad error
 	if len(j.Stopped) > 0 {

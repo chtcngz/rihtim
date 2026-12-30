@@ -39,7 +39,7 @@ func openEngine(c desktop.Connected) *desktop.Manager {
 // localEngine is the engine this computer's connection leads to, whatever the window is switched to:
 // Docker's settings and its Stop are that one's.
 func localEngine() desktop.Connected {
-	cl := docker.DefaultManager().Client(docker.ContextLocal)
+	cl := localClient()
 	c := connectedTo(cl)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -51,7 +51,7 @@ func localEngine() desktop.Connected {
 
 func connectedTo(cl *docker.Client) desktop.Connected {
 	return desktop.Connected{
-		Host: cl.EffectiveHost(), Local: cl.IsLocal(), FromEnv: strings.TrimSpace(os.Getenv("DOCKER_HOST")) != "", App: version,
+		Host: cl.EffectiveHost(), Local: cl.IsLocal(), FromEnv: cl.Context().Type == docker.ContextLocal && strings.TrimSpace(os.Getenv("DOCKER_HOST")) != "", App: version,
 		Ask: func(ctx context.Context) (string, error) {
 			info, err := cl.InfoAPI(ctx)
 			return info.ID, err
@@ -116,7 +116,7 @@ func (a *App) daemon(info *docker.Info) ([]byte, bool) {
 	if info == nil || info.OS == "" {
 		return nil, false
 	}
-	c := connectedTo(docker.DefaultManager().Client(docker.ContextLocal))
+	c := connectedTo(localClient())
 	c.ID, c.OS = info.ID, info.OS
 	m := openEngine(c)
 	if m.Kind == "wsl" || m.Kind == "own" {
@@ -197,7 +197,7 @@ func (a *App) engine(title string, op func(ctx context.Context, m *desktop.Manag
 	}
 	// The docker commands of the task go to the engine it stops and starts, not to the one the window
 	// is switched to.
-	env := docker.DefaultManager().Client(docker.ContextLocal).CLIEnv()
+	env := localClient().CLIEnv()
 	return a.startTask(title, engineTask, true, func(ctx context.Context, out *eventWriter) error {
 		defer a.watcher.poke()
 		return op(run.WithDocker(ctx, env), m, out)

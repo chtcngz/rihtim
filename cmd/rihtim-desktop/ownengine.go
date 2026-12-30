@@ -40,6 +40,9 @@ type OwnEngine struct {
 	// A Mac whose Docker does not answer: "stopped" with Docker Desktop on it, "none" without. The window
 	// tells what to start or install; Rıhtım sets nothing up there.
 	Mac string `json:"mac,omitempty"`
+	// Docker Desktop is on this computer too, and whether Rıhtım is switched to this engine all the same.
+	Desktop bool `json:"desktop,omitempty"`
+	Used    bool `json:"used,omitempty"`
 	// A setup was begun before, and not finished.
 	Begun bool `json:"begun"`
 	// The setup that runs, or the last one of this window.
@@ -103,6 +106,7 @@ func (a *App) OwnEngine() OwnEngine {
 	if !ownSystem.windows {
 		return o
 	}
+	o.Desktop, o.Used = ownSystem.desktop(), usesOwnEngine(a.contexts.ActiveClient())
 	if o.Installed = ownSystem.installed(); o.Installed {
 		v := ownSystem.versions()
 		if v.Refused != nil {
@@ -122,7 +126,7 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	o.Offer = !ownSystem.desktop() && away()
+	o.Offer = !o.Desktop && away()
 	return o
 }
 
@@ -217,7 +221,7 @@ func ownInstaller(show func(ownengine.Setup), log io.Writer) (*ownengine.Install
 		return nil, err
 	}
 	return &ownengine.Installer{
-		Dir: ownengine.Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: ownengine.NewComputer(version), Show: show, Log: log,
+		Dir: ownengine.Dir(), Plugins: filepath.Join(home, ".docker", "cli-plugins"), Computer: ownengine.NewComputer(version), Beside: desktop.Installed(), Show: show, Log: log,
 		Docker: func(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
 			cmd := run.Command(run.WithDocker(ctx, []string{"DOCKER_HOST=" + ownengine.Host}), "docker", args...)
 			cmd.Stdin = stdin
@@ -245,6 +249,7 @@ func (a *App) RemoveOwnEngine() (string, error) {
 			a.own.mu.Lock()
 			a.own.last = nil
 			a.own.mu.Unlock()
+			a.dropOwnContext()
 		}
 		return err
 	})

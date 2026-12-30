@@ -366,3 +366,13 @@ test("when it closes is chosen in the settings", async () => {
   await c.listeners.change({ target: { id: "oe-nap", value: "60", blur() {} } });
   assert.ok(c.asked.includes("nap 60"));
 });
+
+test("beside Docker Desktop it tells nothing of itself until Rıhtım is switched to it", async () => {
+  const c = page({ ...base, installed: true, desktop: true, used: false });
+  await c.oeLoad();
+  assert.equal(c.oeTells(), false);
+  assert.equal(c.oeHTML("no answer"), "");
+  c.data = { ...c.data, used: true };
+  await c.oeLoad();
+  assert.equal(c.oeTells(), true);
+});

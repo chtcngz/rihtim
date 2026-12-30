@@ -86,7 +86,10 @@ type Installer struct {
 	Dir      string // %LOCALAPPDATA%\Rihtim\engine
 	Plugins  string // ~\.docker\cli-plugins
 	Computer Computer
-	Client   *http.Client
+	// Docker Desktop is on this computer: it has the docker command's plugins, and those in the user's
+	// folder would be taken before its own.
+	Beside bool
+	Client *http.Client
 	// Docker runs the docker command against the new engine.
 	Docker func(ctx context.Context, stdin io.Reader, args ...string) (string, error)
 	// Show is told of every change; Log of what is being done, in words.
@@ -271,15 +274,45 @@ func (i *Installer) wanted() []File {
 	} else {
 		out = append(out, rootFile) // the last step makes its container of it
 	}
+	return append(out, i.commands(false)...)
+}
+
+// commands are the files of the docker command and its plugins that are missing here. A setup brings
+// Rıhtım's own command again; with lacking it is one of what is there.
+func (i *Installer) commands(lacking bool) []File {
+	var out []File
 	if i.Computer.Command() == "" {
-		out = append(out, cliFile)
+		if _, err := os.Stat(filepath.Join(i.bin(), "docker.exe")); err != nil || !lacking {
+			out = append(out, cliFile)
+		}
 	}
-	for _, f := range []File{composeFile, buildxFile} {
+	for _, f := range i.plugged() {
 		if _, err := os.Stat(filepath.Join(i.Plugins, f.Name)); err != nil {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func (i *Installer) plugged() []File {
+	if i.Beside {
+		return nil
+	}
+	return []File{composeFile, buildxFile}
+}
+
+// LacksCommand tells whether the docker command or a plugin of it is missing: Docker Desktop brought
+// them, and took them along when it was removed.
+func (i *Installer) LacksCommand() bool { return len(i.commands(true)) > 0 }
+
+// BringCommand downloads them and puts them in their place.
+func (i *Installer) BringCommand(ctx context.Context) error {
+	i.setup = Setup{}
+	defer os.RemoveAll(i.cache())
+	if err := i.bring(ctx, &Step{}, i.commands(true)); err != nil {
+		return err
+	}
+	return i.command(ctx, nil)
 }
 
 func (i *Installer) download(ctx context.Context, s *Step) error {
@@ -398,14 +431,16 @@ func (i *Installer) importDistro(ctx context.Context) error {
 
 func (i *Installer) command(_ context.Context, _ *Step) error {
 	if i.Computer.Command() == "" {
-		if err := unzip(filepath.Join(i.cache(), cliFile.Name), "docker.exe", filepath.Join(i.bin(), "docker.exe")); err != nil {
-			return err
+		if zip := filepath.Join(i.cache(), cliFile.Name); cliFile.whole(zip) {
+			if err := unzip(zip, "docker.exe", filepath.Join(i.bin(), "docker.exe")); err != nil {
+				return err
+			}
 		}
 		if err := i.Computer.AddPath(i.bin()); err != nil {
 			return err
 		}
 	}
-	for _, f := range []File{composeFile, buildxFile} {
+	for _, f := range i.plugged() {
 		to := filepath.Join(i.Plugins, f.Name)
 		if _, err := os.Stat(to); err == nil {
 			continue

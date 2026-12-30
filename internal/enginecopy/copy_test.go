@@ -238,6 +238,19 @@ func TestRecover(t *testing.T) {
 	}
 }
 
+// The engine copied from was removed: nothing of it is waited for.
+func TestAbandon(t *testing.T) {
+	_, to, c := two(t)
+	to.volumes["shop_db"] = &fakeVolume{driver: "local", data: tarOf("half")}
+	c.From = dead(t)
+	if err := c.write(journal{Stopped: []stopped{{"db", "db"}}, Volume: "shop_db"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Abandon(t.Context()); err != nil || Unfinished(c.Journal) || to.volumes["shop_db"] != nil {
+		t.Errorf("%v, volumes %v", err, to.volumes)
+	}
+}
+
 func TestContainerThatIsRemovedWhenItStops(t *testing.T) {
 	from, to, c := two(t)
 	shop(from)
