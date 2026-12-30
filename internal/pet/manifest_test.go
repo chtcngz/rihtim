@@ -71,7 +71,7 @@ func TestManifestMeasured(t *testing.T) {
 		if s.Version != "4.0.0" || s.Measured != "atlas.webp#sha256:"+hex.EncodeToString(sum[:]) {
 			t.Errorf("%s: version %q, measured from %q, the atlas is %x", m.ID, s.Version, s.Measured, sum)
 		}
-		if s.Atlas.Columns != 8 || s.Atlas.Rows != 9 || s.Atlas.Cell != 192 {
+		if s.Atlas.Columns != 8 || s.Atlas.Rows != 11 || s.Atlas.Cell != 192 {
 			t.Errorf("%s: atlas %+v", m.ID, s.Atlas)
 		}
 		if !s.Bob.Enabled || s.Bob.Px != 1 {

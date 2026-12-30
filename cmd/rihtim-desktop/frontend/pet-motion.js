@@ -10,7 +10,7 @@ const count = (rand, [a, b]) => a + Math.floor(rand() * (b - a + 1));
 
 // The ranges every timing is picked from, seconds unless named otherwise
 const R = {
-  cycle: [0.68, 0.84], hurry: 0.62, turnFrame: 0.09, turnWait: 0.35, turnRest: 1.2, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
+  cycle: [0.68, 0.84], hurry: 0.62, turnFrame: 0.09, turnWait: 0.35, turnRest: 1.2, look: 0.55, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
   tailTwitch: [0.18, 0.3], tailWatch: [0.7, 1.3], lickRate: [2.0, 2.8], licks: [3, 6], lickPause: [0.2, 0.4], rubs: [2, 4],
   rub: [0.45, 0.65], focus: [0.25, 0.45], crouch: [0.2, 0.3], wiggles: [2, 4], wiggleHz: [5, 7], air: [0.35, 0.55],
   land: [0.1, 0.15], settle: [0.2, 0.35], blink: [3, 7], curl: [1.2, 1.8], peek: [1.2, 2.5],
@@ -49,7 +49,7 @@ const turnTime = () => TURN.length * R.turnFrame;
 // where it is, it got up and sat down again four times a second.
 function follow(f, mx, x, dir, size, now, hold = (v) => v) {
   const dx = mx - x, ad = Math.abs(dx), to = hold(mx - Math.sign(dx || dir) * 0.85 * size), gap = Math.abs(to - x);
-  if (f.walking) f.walking = ad > 0.95 * size && gap > 2; else f.walking = ad > 1.5 * size && gap > 0.4 * size;
+  if (f.walking) f.walking = ad > 0.95 * size && gap > 2; else f.walking = ad > 1.5 * size && gap > 0.5 * size;
   const behind = dx * dir < 0 && ad > 0.75 * size;
   f.behindSince = behind ? f.behindSince ?? now : null;
   const turn = !f.walking && behind && now - f.behindSince >= R.turnWait && now - (f.turnedAt ?? -1e9) >= R.turnRest;

@@ -34,7 +34,7 @@ class PetRender {
     const place = X + "," + Y;
     if (place !== this.placed) { this.placed = place; this.el.style.transform = `translate3d(${X}px,${Y}px,0)`; }
     const bm = this.atlas.bitmap; if (!bm) return false;
-    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${(pose.sway || 0).toFixed(1)}|${pose.mix < 1 ? pose.fromId + pose.mix.toFixed(2) : ""}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
+    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${(pose.sway || 0).toFixed(1)}|${Math.round((pose.look || 0) * 32)}${pose.shut ? "s" : ""}|${pose.mix < 1 ? pose.fromId + pose.mix.toFixed(2) : ""}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
     if (key === this.drawn) return false;
     this.drawn = key;
     const t0 = self.performance?.now?.() ?? 0;
@@ -65,6 +65,15 @@ class PetRender {
     g.globalAlpha = 1;
   }
   body(f, pose, g = this.g) {
+    this.figure(f, pose, g); if (f.headless) this.head(pose, g);
+  }
+  // head: the one its walking body wears now: ahead, turned to the user, or between
+  head(pose, g) {
+    const sp = this.spec, h = sp.heads[pose.shut && sp.headShut >= 0 ? sp.headShut : Math.round((pose.look || 0) * (sp.looks - 1))]; if (!h) return;
+    const s = this.size, k = sp.cell * this.atlas.scale, [c0, c1, c2, c3] = h.crop;
+    g.drawImage(this.atlas.bitmap, (h.col + c0) * k, (h.row + c1) * k, (c2 - c0) * k, (c3 - c1) * k, (c0 - 0.5) * s, (c1 - 1) * s + (pose.head || 0), (c2 - c0) * s, (c3 - c1) * s);
+  }
+  figure(f, pose, g) {
     const s = this.size, bm = this.atlas.bitmap, k = this.spec.cell * this.atlas.scale;
     const [c0, c1, c2, c3] = f.crop, sx = (f.col + c0) * k, w = (c2 - c0), headEnd = f.head && (pose.head || pose.sway) ? Math.min(c3, f.head[1] + f.head[3]) : c1;
     // the body under the head, then the head (a little over it, so no line shows when it lags)

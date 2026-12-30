@@ -26,7 +26,7 @@ const rising = (w, m, mx, hh, size) => { const k = Math.min(1, Math.max(0, (w.t 
 
 test("a mouse at either wall, up to the title bar: it leaps straight up or reaches, never into a wall or over the bar", () => {
   for (const size of [48, 96]) for (const mascot of [0, 1]) for (const hh of [400, 800]) for (const [mx, x0] of [[2, 60], [W - 2, W - 60], [620, 600]]) {
-    const w = mind({ mascot, prefs: settings(["size_px", size]), world: world(W, hh) }), m = w.on("floor", x0), seen = new Set();
+    const w = mind({ mascot, prefs: settings(["size_px", size]), world: world(W, hh) }), m = w.on("floor", x0), seen = new Set(); m.p.dir = mx < x0 ? -1 : 1;
     w.run(14, () => { rising(w, m, mx, hh, size); seen.add(m.state.name); inside(m, `${size}px in ${hh} at ${mx}`); });
     assert.ok(seen.has("pounce") || hh === 800 && seen.has("reach"), `${size}px in ${hh} at ${mx}: ${[...seen]}`);
   }

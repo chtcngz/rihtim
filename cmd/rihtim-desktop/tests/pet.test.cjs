@@ -601,7 +601,7 @@ test("the walk stands as high as the mascot does: its legs do not fold, its back
     const f = new Map(m.sprites.frames.map((q) => [q.id, q])), stand = f.get("stand_0"), walk = m.sprites.animations.walk.frames.map((id) => f.get(id));
     const mean = (g) => walk.reduce((s, q) => s + g(q), 0) / walk.length;
     assert.ok(mean((q) => q.tail_root[1]) - stand.tail_root[1] < 0.015, `${m.id}: the back ${mean((q) => q.tail_root[1])} against ${stand.tail_root[1]}`);
-    assert.ok(mean((q) => q.crop[1]) - stand.crop[1] < 0.015, `${m.id}: the head`);
+    assert.ok(m.sprites.heads[0].crop[1] - stand.crop[1] < 0.015, `${m.id}: the head`);
   }
 });
 
@@ -714,7 +714,7 @@ test("the mouse over its head: it stays where it is, looks up, stretches to a ne
   for (const size of [48, 72, 96]) for (const off of [-1, 0, 1]) for (const seed of [2, 9]) {
     const near = mind({ prefs: settings(["size_px", size]), world: FLOOR, seed }), m = near.on("floor", 600), seen = new Set(); let turns = 0, was = "";
     near.run(12, () => { m.moved(600 + off * size * 0.5 + Math.sin(near.t * 6) * size * 0.3, H - size * 1.4, near.t); seen.add(m.state.name); if (m.state.name === "turn" && was !== "turn") turns++; was = m.state.name; assert.equal(m.p.x, 600, `${size} px: it walked, ${m.state.name}`); });
-    assert.equal(turns, 0); assert.ok(seen.has("reach") && !seen.has("pounce"), [...seen].join());
+    assert.ok(turns <= 1, `${turns} turns`); assert.ok(seen.has("reach") && !seen.has("pounce"), [...seen].join());
     const high = mind({ prefs: settings(["size_px", size]), world: FLOOR, seed }), n = high.on("floor", 600); let leaps = false;
     high.run(8, () => { n.moved(600 + off * size * 0.3, H - size * 2.6, high.t); leaps ||= n.air; assert.equal(n.p.x, 600); });
     assert.ok(leaps, `${size} px: it did not leap`);
@@ -770,4 +770,86 @@ test("a service that crashes over and over startles it once; settings of the old
   const m = w.ctx.PET.prefs.movement; Object.assign(w.ctx.PET.prefs, { calmness: "playful" }); Object.assign(m, { min_idle_sec: 1, max_idle_sec: 3, jump_interval_min_sec: 3, jump_interval_max_sec: 9 }); w.ctx.petApply();
   assert.deepEqual([m.min_idle_sec, m.max_idle_sec, m.jump_interval_min_sec, m.jump_interval_max_sec], [0.5, 2, 3, 8]);
   Object.assign(m, { jump_interval_min_sec: 5, jump_interval_max_sec: 60 }); w.ctx.petApply(); assert.equal(m.jump_interval_max_sec, 60, "set by hand");
+});
+
+test("clicked beside again and again, from any side, near what it cannot leave: it stays sitting, it does not get up and down", () => {
+  const short = { ...WORLD, surfaces: [WORLD.surfaces[0], { id: "text", x0: 560, x1: 640, y: 500, kind: "ledge", soft: true }] };
+  for (const size of [48, 96]) for (const world of [short, FLOOR]) for (const dx of [-3, -2, -1.2, -0.8, 0.8, 1.2, 2, 3]) for (const dy of [0.1, 0.3]) for (const dir of [1, -1]) {
+    const w = mind({ prefs: settings(["size_px", size], ["movement.jump_enabled", world === FLOOR]), world }), m = w.on(world === FLOOR ? "floor" : "text", 600); m.nextIdleAt = Infinity; m.p.dir = dir; w.run(0.5);
+    const x = m.p.x + dx * size, y = m.p.y - dy * size; let ups = 0, turns = 0, was = m.state.name, next = 0;
+    w.run(8, () => { if (w.t >= next) { next = w.t + 0.35; m.moved(x, y, w.t); m.called(x, y); } const n = m.state.name; if (n !== was) { if (n === "walk") ups++; if (n === "turn") turns++; } was = n; });
+    assert.ok(ups <= 1 && turns <= 1, `${size} px, clicked at ${dx}, ${dy}, looking ${dir}: up ${ups} times, ${turns} turns`);
+  }
+});
+
+test("it stretches to the side the mouse is on: at its back it turns round first, once", () => {
+  for (const size of [48, 96]) for (const side of [-1, 1]) for (const dir of [-1, 1]) {
+    const w = mind({ prefs: settings(["size_px", size]), world: FLOOR }), m = w.on("floor", 600); m.nextIdleAt = Infinity; m.p.dir = dir; let reached = 0, turns = 0, was = "";
+    w.run(14, () => { m.moved(600 + side * size * 0.9 + Math.sin(w.t * 6) * 3, H - size * 1.4, w.t); if (m.state.name === "reach") { reached++; assert.equal(m.p.dir, side, `${size} px: it stretches away from the mouse`); } if (m.state.name === "turn" && was !== "turn") turns++; was = m.state.name; });
+    assert.ok(reached > 60, `${reached} frames`); assert.equal(turns, side === dir ? 0 : 1);
+  }
+});
+
+test("on a walk of its own it looks at the user now and then: softly there and back, ahead again before it stops", () => {
+  for (const mascot of [0, 1]) {
+    const w = mind({ mascot, prefs: settings(["size_px", 96], ["movement.follow_mouse_enabled", false]), world: FLOOR }), m = w.on("floor", 100); m.nextIdleAt = Infinity;
+    let looks = 0, step = 0, shut = 0, was = 0;
+    for (let i = 0; i < 6; i++) {
+      m.transition({ name: "walk", to: m.p.x < 600 ? 1100 : 100, intent: "wander" }, true);
+      w.run(60, () => { const v = m.p.look; step = Math.max(step, Math.abs(v - was)); if (v > 0.99 && was <= 0.99) looks++; if (m.p.shut) shut++; was = v; if (m.state.name !== "walk") { assert.equal(v, 0); return true; } if (m.state.phase === "stop") assert.equal(v, 0, "it stops with its head turned"); });
+    }
+    assert.ok(looks >= 6, `${looks} looks, ${step}, at ${m.p.x} ${w.t} ${m.state.name}`); assert.ok(shut > 0); assert.ok(step < 0.08, `its head turned ${step} in one frame`);
+    m.transition({ name: "walk", to: m.p.x < 600 ? 1100 : 100, hurry: true, intent: "wander" }, true); w.run(20, () => { assert.equal(m.p.look, 0, "it runs looking ahead"); return m.state.name !== "walk"; });
+    const spec = SPECS[mascot]; assert.equal(spec.looks, 9); assert.equal(spec.headShut, 9); assert.ok(spec.walk.every((id) => spec.frames.get(id).headless));
+  }
+});
+
+test("its walking body wears the head for how far it is turned", async () => {
+  const { p } = petOn({ prefs: [["movement.follow_mouse_enabled", false]] }); await new Promise((r) => setImmediate(r));
+  const g = p.render.g, k = p.atlas.scale * p.spec.cell, at = (more) => { p.render.drawn = ""; p.render.draw({ ...p.mind.p, frameId: "walk_3", mix: 1, ...more }, null, 1); return [g.calls.length, Math.round(g.calls.at(-1)[1] / k - 0.5), Math.round(g.calls.at(-1)[2] / k - 0.5)]; };
+  const cell = (i) => { const h = p.spec.heads[i]; return [2, h.col, h.row]; };
+  assert.deepEqual(at({ look: 0 }).slice(0, 1), [2]); assert.deepEqual(at({ look: 0 }), cell(0)); assert.deepEqual(at({ look: 0.5 }), cell(4)); assert.deepEqual(at({ look: 1 }), cell(8)); assert.deepEqual(at({ look: 1, shut: true }), cell(9));
+});
+
+// clicked every so often for 4 s, at one place or all around it, whatever it was doing: what its legs do meanwhile
+const DOING = { sit: null, walk: { name: "walk", to: 1100, intent: "wander" }, sleep: { name: "curl" }, reach: { name: "reach" }, groom: { name: "groom" }, stretch: { name: "stretch" }, yawn: { name: "yawn" }, pet: { name: "pet" }, leap: { name: "pounce", x1: 660, arc: 60, face: 1 }, turn: { name: "turn", then: { name: "watch" } } };
+function clicked({ doing, every, spread, a, r, world, seed = 5 }) {
+  const S = 96, w = mind({ prefs: settings(["size_px", S]), world, seed }), m = w.on("floor", 600), rnd = seeded(seed + 11); m.nextIdleAt = Infinity; m.p.dir = 1; w.run(0.3);
+  if (DOING[doing]) m.transition({ ...DOING[doing] }, true); w.run(doing === "sleep" ? 3 : 0.9);
+  const cx = m.p.x + Math.cos(a) * r * S, cy = m.p.y - S / 2 - Math.sin(a) * r * S, keep = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const o = { ups: 0, quick: 0, restarts: 0, buzz: 0, turns: 0, snaps: 0 }; let phase = "", next = w.t, end = w.t + 4, was = m.state.name, satAt = -9, steps = null, dir = m.p.dir, seen = [], frame = "";
+  w.run(6, () => {
+    if (w.t >= next && w.t < end) { next += every; const x = keep(cx + (rnd() - 0.5) * 2 * spread * S, 5, W - 5), y = keep(cy + (rnd() - 0.5) * spread * S, TOP + 2, H - 2); m.moved(x, y, w.t); m.called(x, y); }
+    const n = m.state.name, p = m.p; if (n === "walk" && was !== n) { o.ups++; if (w.t - satAt < 0.5) o.quick++; } if (n !== was && was === "walk") { satAt = w.t; if (/^(sit|watch)$/.test(n) && phase !== "stop") o.snaps++; } was = n; phase = m.state.phase;
+    const s = n === "walk" && m.state.phase === "go" ? m.state.data.s : null; if (s !== null && steps !== null && s < steps - 1e-6) o.restarts++; steps = s;
+    if (n !== "walk" || m.state.phase !== "go") seen = []; else if (p.frameId !== frame) { frame = p.frameId; seen.push([w.t, frame]); const k = seen.length; if (k > 2 && seen[k - 3][1] === frame && w.t - seen[k - 2][0] < 0.13 && /^(walk_|stand_0)/.test(frame)) o.buzz++; }
+    if (p.dir !== dir) { dir = p.dir; o.turns++; }
+  });
+  return o;
+}
+test("clicked at one place again and again, whatever it does: it goes there once, its step never begins anew, no paw goes to and fro", () => {
+  for (const world of [FLOOR, WORLD]) for (const doing of Object.keys(DOING)) for (const every of [0.12, 0.3, 9]) for (const a of [0, 0.5, 1, 1.6, 2.1, 2.6, Math.PI, -0.4, -2.8]) for (const r of [0.7, 1.5, 3, 5]) {
+    const o = clicked({ doing, every, spread: 0, a, r, world }), what = `${doing}, every ${every} s, ${a} ${r}: ${JSON.stringify(o)}`;
+    assert.equal(o.restarts, 0, what); assert.equal(o.buzz, 0, what); assert.equal(o.quick, 0, what); assert.equal(o.snaps, 0, what); assert.ok(o.ups <= 2 && o.turns <= 2, what);
+  }
+});
+
+test("clicked all around it, fast: it does not begin its step anew, nor get up again as soon as it sat down", () => {
+  for (const world of [FLOOR, WORLD]) for (const doing of Object.keys(DOING)) for (const every of [0.15, 0.3]) for (const seed of [5, 6, 7]) for (const a of [0, 1, 2.1, Math.PI]) {
+    const o = clicked({ doing, every, spread: 3, a, r: 1.5, world, seed }), what = `${doing}, every ${every} s, seed ${seed}, ${a}: ${JSON.stringify(o)}`;
+    assert.equal(o.restarts, 0, what); assert.equal(o.quick, 0, what); assert.equal(o.snaps, 0, what); assert.ok(o.buzz <= 1, what); assert.ok(o.turns <= 4, what);
+  }
+});
+
+test("it has made room for what is clicked in datacc: the next clicks there do not call it back at once", () => {
+  const w = mind({ prefs: settings(["size_px", 96]), world: FLOOR }), m = w.on("floor", 600); m.nextIdleAt = Infinity;
+  m.transition({ name: "walk", to: 800, intent: "yield", hurry: true }); m.following = null; m.noFollowUntil = m.quietUntil = m.now + 8;
+  w.run(5, () => { m.called(560, 760); }); assert.ok(m.p.x > 790, `back at ${m.p.x}`);
+  w.run(4); assert.ok(m.called(560, 760), "it never comes again");
+});
+
+test("the mouse gone, it sits a moment before it goes for a walk of its own", () => {
+  const w = mind({ prefs: settings(...PLAYFUL, ["size_px", 96]), world: FLOOR }), m = w.on("floor", 600);
+  w.run(4, () => { m.moved(690, H - 40, w.t); }); m.nextIdleAt = 0; m.moved(100, 100, w.t);
+  w.run(1.3, () => { assert.notEqual(m.state.name, "walk", `off after ${w.t - 4} s`); });
 });

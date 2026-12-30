@@ -112,7 +112,7 @@ class Pet {
     const m = this.mind, p = m.p, s = this.size;
     if (!m.here || m.prio > 1 || Math.hypot(x - p.x, y - (p.y - s / 2)) > 1.5 * s || !this.world.over(p.x - s / 2, p.y - s, p.x + s / 2, p.y)) return false;
     const to = m.hold(p.x + (x < p.x ? 2 : -2) * s);
-    const ok = m.transition({ name: "walk", to, intent: "yield", hurry: true }); if (ok) { m.following = null; m.noFollowUntil = m.now + 8; } this.loop.poke(); return ok;
+    const ok = m.transition({ name: "walk", to, intent: "yield", hurry: true }); if (ok) { m.following = null; m.noFollowUntil = m.quietUntil = m.now + 8; } this.loop.poke(); return ok;
   }
   grab(x, y) { this.mind.grab(x, y); this.loop.poke(); }
   drag(x, y) { this.mind.dragTo(x, y, this.loop.now * 1000); }
