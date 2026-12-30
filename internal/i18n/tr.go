@@ -43,7 +43,7 @@ var tr = map[string]string{
 	"%s: its configuration %s is not mounted from a file; give gateway.static in %s":                                                                                               "%s: %s yapılandırması bir dosyadan bağlanmamış; %s içinde gateway.static yazın",
 	"%s: not a file of the workspace":                                      "%s: çalışma alanının dosyası değil",
 	"%s: read-only (generated, or out of the workspace)":                   "%s: salt okunur (üretilmiş ya da çalışma alanının dışında)",
-	"The settings of the Switch tab do not fit %s and are left aside: %v": "Geçiş sekmesindeki ayarlar %s ile uyuşmuyor, dikkate alınmadı: %v",
+	"The settings of the Switch tab do not fit %s and are left aside: %v":  "Geçiş sekmesindeki ayarlar %s ile uyuşmuyor, dikkate alınmadı: %v",
 	"%s: services.%s: the compose project has no such service; left aside": "%s: services.%s: compose projesinde böyle bir servis yok; dikkate alınmadı",
 	", port %s": ", port %s",
 	"Add the *.docker.internal names to this computer's hosts file": "*.docker.internal adlarını bu bilgisayarın hosts dosyasına ekle",
