@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Job is work on the whole engine that has it stopped for a while: a backup, putting one back. It is
+// Job is work on the whole engine that has it stopped for a while: a backup, putting one back, making its disk smaller or moving it. It is
 // on disk from before the engine is stopped until its containers run again, so that one that was cut
 // short is finished at Rıhtım's next start.
 type Job struct {
@@ -59,6 +59,8 @@ func (i *Installer) resumeJob(ctx context.Context, j *Job) error {
 		return i.end(ctx, j)
 	case KindRestore:
 		return i.resumeRestore(ctx, j)
+	case KindMove:
+		return i.resumeMove(ctx, j)
 	}
 	// Of a newer Rıhtım.
 	return i.end(ctx, j)

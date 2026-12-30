@@ -32,6 +32,8 @@ type Status struct {
 	Usual bool `json:"usual"`
 	// There is so little room on the disk that the engine is not let write anymore.
 	Full bool `json:"full,omitempty"`
+	// How much of its disk is taken, in bytes, as last seen.
+	Used int64 `json:"used,omitempty"`
 	// After how many minutes without use it is closed; 0: never.
 	NapAfter int `json:"napAfter"`
 	// What keeps it open: the last request that was a use of it, and those under way, longest first.
@@ -295,6 +297,9 @@ func (h *Helper) hold(ctx context.Context) *Problem {
 		if unanswered > 0 {
 			note.Info("the engine's side answers again", "unanswered", unanswered)
 			unanswered = 0
+		}
+		if st.Used > 0 && far(st.Used, h.Status().Used) {
+			h.update(func(s *Status) { s.Used = st.Used })
 		}
 		if !reached {
 			reached = true

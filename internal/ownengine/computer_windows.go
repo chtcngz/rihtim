@@ -154,26 +154,27 @@ func RunHelper(app string, desktop func() bool) error {
 
 // diskRoom looks at the drive the engine's disk is on.
 func diskRoom() (free, file int64, err error) {
-	f, err := os.Open(filepath.Join(Dir(), "disk", "ext4.vhdx"))
+	dir := diskFolder()
+	f, err := os.Open(filepath.Join(dir, diskFile))
 	if err == nil { // by its handle: a folder's list has the size of when it was opened
 		st, e := f.Stat()
 		f.Close()
 		if err = e; err == nil {
 			file = st.Size()
 		}
-	} else if st, e := os.Stat(filepath.Join(Dir(), "disk", "ext4.vhdx")); e == nil {
+	} else if st, e := os.Stat(filepath.Join(dir, diskFile)); e == nil {
 		file, err = st.Size(), nil
 	}
 	if err != nil {
 		return 0, 0, err
 	}
-	free, err = driveFree()
+	free, err = driveFree(dir)
 	return free, file, err
 }
 
-func driveFree() (int64, error) {
+func driveFree(dir string) (int64, error) {
 	var n uint64
-	p, err := windows.UTF16PtrFromString(filepath.VolumeName(Dir()) + `\\`)
+	p, err := windows.UTF16PtrFromString(filepath.VolumeName(dir) + `\\`)
 	if err == nil {
 		err = windows.GetDiskFreeSpaceEx(p, &n, nil, nil)
 	}
@@ -182,14 +183,20 @@ func driveFree() (int64, error) {
 
 // endWSL ends WSL as a whole, where nobody else uses it.
 func endWSL(ctx context.Context) error {
-	out, err := runWSL(ctx, nil, "--list", "--running", "--quiet")
-	if err == nil {
-		if others := running(out); len(others) > 0 {
-			return fmt.Errorf("WSL has to be ended once to give the engine its disk back, and it is in use: %s", strings.Join(others, ", "))
-		}
-	} // it is an error for it that none runs
-	_, err = runWSL(ctx, nil, "--shutdown")
+	if others := othersRun(ctx); len(others) > 0 {
+		return fmt.Errorf("WSL has to be ended once to give the engine its disk back, and it is in use: %s", strings.Join(others, ", "))
+	}
+	_, err := runWSL(ctx, nil, "--shutdown")
 	return err
+}
+
+// othersRun are the distributions that run beside the engine's.
+func othersRun(ctx context.Context) []string {
+	out, err := runWSL(ctx, nil, "--list", "--running", "--quiet")
+	if err != nil { // it is an error for it that none runs
+		return nil
+	}
+	return running(out)
 }
 
 // usual holds Docker's usual address while it is nobody else's.
@@ -374,7 +381,7 @@ func NewComputer(app string) Computer { return computer{app} }
 
 func (computer) Check() (build int, arch string, free int64, err error) {
 	v := windows.RtlGetVersion()
-	free, err = driveFree()
+	free, err = driveFree(diskFolder())
 	arch = goruntime.GOARCH
 	// An x64 program also runs on ARM.
 	var its, machine uint16
@@ -559,8 +566,13 @@ func Remove(ctx context.Context) error {
 		_ = k.DeleteValue(runValue)
 		k.Close()
 	}
+	disk := diskFolder()
 	if _, err := runWSL(ctx, nil, "--unregister", Distro); err != nil && diagnose(err.Error(), nil).Code != NoDistro {
 		return err
+	}
+	if !sameDrive(disk, Dir()) { // it was moved: nothing of it is left there either
+		_ = os.RemoveAll(filepath.Join(filepath.Dir(disk), "before"))
+		(&Installer{Dir: Dir()}).emptied(disk)
 	}
 	if err := editPath(func(l []string) []string { return l }, binDir()); err != nil {
 		return err

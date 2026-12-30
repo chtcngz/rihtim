@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,8 @@ const (
 	removeTask = "Remove Rıhtım's Docker engine"
 	updateTask = "Update Rıhtım's Docker engine"
 	backTask   = "Go back to the Docker before"
+	shrinkTask = "Give Docker's unused room back to Windows"
+	moveTask   = "Move Docker's disk to another drive"
 )
 
 // OwnEngine is what the window knows of it.
@@ -51,6 +54,8 @@ type OwnEngine struct {
 	Version string            `json:"version"` // Docker's: the one that is set up, or would be
 	// The newer version there is for it, the one before it, and one that did not work.
 	Versions *ownengine.Versions `json:"versions,omitempty"`
+	// Its disk on Windows; nil where it is not found.
+	Disk *ownengine.DiskState `json:"disk,omitempty"`
 	// How it reaches the world; nil while it does not run.
 	Network *ownengine.NetworkState `json:"network,omitempty"`
 }
@@ -77,10 +82,15 @@ var ownSystem = struct {
 	way                       func(context.Context, string) error
 	nap                       func(context.Context, int) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
+	disk                      func(used int64) (ownengine.DiskState, error)
+	drives                    func() ([]ownengine.Drive, error)
+	// resize makes the disk smaller, or moves it where a drive is given.
+	resize func(ctx context.Context, to string, show func(ownengine.Setup), log io.Writer) error
 }{
 	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
+	ownengine.DiskHere, ownengine.Drives, resizeOwnEngine,
 }
 
 // OwnEngine tells of it. It asks no engine and starts nothing: the window asks while Docker is away.
@@ -111,6 +121,9 @@ func (a *App) OwnEngine() OwnEngine {
 		o.Version, o.Versions = v.Now, &v
 		o.Status, o.Events = ownSystem.status(ctx), ownengine.History(20)
 		o.Status.Problem = inWords(o.Status.Problem)
+		if d, err := ownSystem.disk(o.Status.Used); err == nil {
+			o.Disk = &d
+		}
 		for i := range o.Events {
 			o.Events[i].Problem = inWords(o.Events[i].Problem)
 		}
@@ -166,6 +179,44 @@ func (a *App) changeOwn(title string, back bool) (string, error) {
 	return a.ownTask(title, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
 		return ownSystem.change(ctx, back, show, log)
 	})
+}
+
+// CompactOwnEngine gives what Docker does not use of its disk back to Windows, as a task.
+func (a *App) CompactOwnEngine() (string, error) { return a.resizeOwn(shrinkTask, "") }
+
+// MoveOwnEngine takes its disk to another drive, D:\ say, as a task.
+func (a *App) MoveOwnEngine(root string) (string, error) {
+	drives, err := a.OwnEngineDrives()
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(drives, func(d ownengine.Drive) bool { return d.Root == root && !d.Here }) {
+		return "", fmt.Errorf("Docker's disk cannot go to %s", root)
+	}
+	return a.resizeOwn(moveTask, root)
+}
+
+// OwnEngineDrives are the drives its disk can be on.
+func (a *App) OwnEngineDrives() ([]ownengine.Drive, error) { return ownSystem.drives() }
+
+func (a *App) resizeOwn(title, to string) (string, error) {
+	if !ownSystem.windows || !ownSystem.installed() {
+		return "", errors.New("Rıhtım's own engine is not on this computer")
+	}
+	return a.ownTask(title, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		return ownSystem.resize(ctx, to, show, log)
+	})
+}
+
+func resizeOwnEngine(ctx context.Context, to string, show func(ownengine.Setup), log io.Writer) error {
+	i, err := ownInstaller(show, log)
+	if err != nil {
+		return err
+	}
+	if to == "" {
+		return i.Compact(ctx)
+	}
+	return i.Move(ctx, to)
 }
 
 // ownTask runs do as a task whose steps the window shows.

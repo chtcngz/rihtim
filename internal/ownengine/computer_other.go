@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"path/filepath"
 )
 
 var errWindows = errors.New("Rıhtım's own engine is for Windows")
@@ -22,5 +23,8 @@ func Launch(context.Context, string) error { return errWindows }
 func Remove(context.Context) error         { return errWindows }
 func NewComputer(string) Computer          { return nil }
 func UsePath()                             {}
+
+func diskFolder() string       { return filepath.Join(Dir(), "disk") }
+func Drives() ([]Drive, error) { return nil, errWindows }
 
 var systemProxy = http.ProxyFromEnvironment

@@ -37,6 +37,8 @@ type Status struct {
 	Crashes []Crash `json:"crashes,omitempty"`
 	// Its disk could not be written, and Linux lets nobody write to it from then on.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// How much of it is taken, in bytes.
+	Used int64 `json:"used,omitempty"`
 }
 
 const (
