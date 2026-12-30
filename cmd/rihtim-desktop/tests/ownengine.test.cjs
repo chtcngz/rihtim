@@ -18,7 +18,7 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async (anyway) => { asked.push(anyway ? "setup anyway" : "setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
   vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
   Object.assign(c, { data, asked, listeners, painted });
@@ -50,6 +50,31 @@ test("without Docker it is offered; nothing is set up until it is asked for", as
   c.data = { ...c.data, begun: true };
   await c.oeLoad();
   assert.match(c.oeHTML("no answer"), /Go on with the setup/);
+});
+
+test("what is in the way is told before anything is set up", async () => {
+  const f = (code, stops, anyway = stops) => ({ code, text: "<said>", stops, anyway });
+  const c = page({ ...base, offer: true, found: [f("asks-admin", false)] });
+  await c.oeLoad();
+  assert.match(c.oeHTML("e"), /Set up Docker|data-oe-setup>/);
+  assert.match(c.oeHTML("e"), /class="" data-oe-found="asks-admin".*administrator's password/s);
+  c.data = { ...c.data, found: [f("wsl-policy", true), f("asks-admin", false)] };
+  await c.oeLoad();
+  let html = c.oeHTML("e");
+  assert.match(html, /cannot be set up on this computer yet.*Nothing was installed.*class="stops" data-oe-found="wsl-policy" title="&lt;said>".*AllowWSL/s);
+  assert.doesNotMatch(html, /data-oe-setup>/);
+  assert.match(html, /data-oe-setup="anyway"/);
+  await c.listeners.click({ target: { closest: () => ({ dataset: { oeSetup: "anyway" } }) } });
+  assert.deepEqual(c.asked, ["setup anyway"]);
+  c.data = { ...c.data, found: [f("wsl-policy", true), f("disk", true, false)] };
+  await c.oeLoad();
+  assert.doesNotMatch(c.oeHTML("e"), /data-oe-setup/, "a full disk is certain");
+  c.data = { ...c.data, found: [] };
+  await c.oeLoad();
+  for (const [code, there] of [["blocked", true], ["network", false], ["windows", false]]) {
+    c.listeners["engine:setup"]({ steps: [], problem: { code, text: "x" } });
+    assert.equal(/data-oe-setup="anyway"/.test(c.oeHTML("e")), there, code);
+  }
 });
 
 test("the setup shows each step, how much came, and why it stopped", async () => {
@@ -103,7 +128,7 @@ test("while Docker is away it is asked again, not all the time", async () => {
 });
 
 test("every reason of the engine has its sentence", () => {
-  const c = page(base), go = ["diagnose.go", "install.go"].map((f) => readFileSync(require.resolve(`../../../internal/ownengine/${f}`), "utf8")).join("\n");
+  const c = page(base), go = ["diagnose.go", "install.go", "check.go"].map((f) => readFileSync(require.resolve(`../../../internal/ownengine/${f}`), "utf8")).join("\n");
   const codes = [...go.matchAll(/^\t[A-Z]\w+ +(?:= )?= "([a-z-]+)"/gm)].map((m) => m[1]).filter((x) => !(x in c.OE_STEPS) || x === "wsl");
   assert.ok(codes.length > 12, codes.join());
   for (const code of codes) assert.ok(c.OE_WHY[code], code);

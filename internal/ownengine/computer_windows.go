@@ -32,6 +32,9 @@ import (
 // HelperFlag is what the app is run with to be the helper.
 const HelperFlag = "--engine-helper"
 
+// TryFlag is what the app is run with to see whether it may run: it ends at once.
+const TryFlag = "--engine-try"
+
 const (
 	runKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
 	runValue = "RihtimEngine"
@@ -99,7 +102,7 @@ func Launch(ctx context.Context, app string) error {
 		cmd.Dir = Dir()
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 		if err := cmd.Start(); err != nil {
-			return err
+			return blocked(err)
 		}
 	}
 	gone := make(chan error, 1)
@@ -382,6 +385,107 @@ func (computer) Check() (build int, arch string, free int64, err error) {
 		arch = "arm64"
 	}
 	return int(v.BuildNumber), arch, free, err
+}
+
+func (computer) Facts() (f Facts) {
+	_, _, c, _ := cpuid(1)
+	if f.Hypervisor = c&(1<<31) != 0; f.Hypervisor {
+		// Hyper-V's own Windows may make virtual machines (CreatePartitions), its guests may not.
+		if most, b, c, d := cpuid(0x40000000); most >= 0x40000003 && b == 0x7263694d && c == 0x666f736f && d == 0x76482074 { // "Microsoft Hv"
+			_, b, _, _ := cpuid(0x40000003)
+			f.Root = b&1 != 0
+		}
+	}
+	const virtFirmwareEnabled = 21
+	f.Firmware = windows.IsProcessorFeaturePresent(virtFirmwareEnabled)
+
+	if v, ok := machineNumber(`Software\Policies\WSL`, "AllowWSL"); ok {
+		f.WSLForbidden = v == 0
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\Microsoft\Windows\CurrentVersion\Lxss\MSI`, registry.QUERY_VALUE); err == nil {
+		f.WSL, _, _ = k.GetStringValue("Version")
+		k.Close()
+	}
+	f.Admin = administrator()
+	if v, ok := machineNumber(`Software\Microsoft\Windows\CurrentVersion\Policies\System`, "ConsentPromptBehaviorUser"); ok {
+		f.Denied = v == 0
+	}
+	return f
+}
+
+func machineNumber(key, name string) (uint64, bool) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, key, registry.QUERY_VALUE)
+	if err != nil {
+		return 0, false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(name)
+	return v, err == nil
+}
+
+// administrator tells whether the user is one, also while this program runs without the rights.
+func administrator() bool {
+	const limited = 3 // TokenElevationTypeLimited: an administrator's token with the rights taken out
+	var kind, n uint32
+	if windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenElevationType, (*byte)(unsafe.Pointer(&kind)), 4, &n) == nil && kind == limited {
+		return true
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return true // not known: nothing is said
+	}
+	is, err := windows.Token(0).IsMember(admins)
+	return is || err != nil
+}
+
+func (computer) TryHelper(ctx context.Context) error { return tryHelper(ctx, Dir()) }
+
+func tryHelper(ctx context.Context, dir string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	to := filepath.Join(dir, "rihtim-engine-try.exe")
+	defer func() {
+		for range 20 { // it is let go of a moment after it ended
+			if err := os.Remove(to); err == nil || os.IsNotExist(err) {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	if err := copyFile(self, to); err != nil {
+		return blocked(err)
+	}
+	short, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err = run.Command(short, to, TryFlag).Run()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if short.Err() != nil {
+		note.Warn("the helper's trial took too long") // looked at closely, and not refused
+		return nil
+	}
+	var ended *exec.ExitError
+	if errors.As(err, &ended) { // it does nothing that could fail
+		return &Problem{Code: Blocked, Text: fmt.Sprintf("%s was ended from outside: %v", to, err)}
+	}
+	return blocked(err)
+}
+
+// blocked names err where Windows did not let a program run.
+func blocked(err error) error {
+	var no syscall.Errno
+	if !errors.As(err, &no) {
+		return err
+	}
+	switch no {
+	case windows.ERROR_ACCESS_DENIED, windows.ERROR_FILE_NOT_FOUND, // taken away as soon as it was written
+		windows.ERROR_VIRUS_INFECTED, windows.ERROR_VIRUS_DELETED, windows.ERROR_ACCESS_DISABLED_BY_POLICY, 4551: // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION
+		return &Problem{Code: Blocked, Text: err.Error()}
+	}
+	return err
 }
 
 func (computer) WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
