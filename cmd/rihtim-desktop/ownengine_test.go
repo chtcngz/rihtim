@@ -33,7 +33,8 @@ func ownComputer(t *testing.T) *bool {
 		t.Error("it was changed")
 		return nil
 	}
-	ownSystem.install = func(context.Context, string, func(ownengine.Setup), io.Writer) error {
+	ownSystem.look = func() []ownengine.Found { return nil }
+	ownSystem.install = func(context.Context, bool, string, func(ownengine.Setup), io.Writer) error {
 		t.Error("it was set up")
 		return nil
 	}
@@ -50,7 +51,7 @@ func TestOwnEngineIsNotOfferedBesideDockerDesktop(t *testing.T) {
 	if o := a.OwnEngine(); o.Offer || o.Installed {
 		t.Errorf("%+v", o)
 	}
-	if _, err := a.SetUpOwnEngine(); err == nil {
+	if _, err := a.SetUpOwnEngine(true); err == nil {
 		t.Error("it is set up beside Docker Desktop")
 	}
 	*desktop = false
@@ -63,6 +64,28 @@ func TestOwnEngineIsNotOfferedBesideDockerDesktop(t *testing.T) {
 	}
 }
 
+// What is in the way is told with the offer, in the window's language; nothing is looked for elsewhere.
+func TestOwnEngineTellsWhatIsInTheWay(t *testing.T) {
+	desktop := ownComputer(t)
+	i18n.SetLang("tr")
+	defer i18n.SetLang("en")
+	ownSystem.answers = func(context.Context, *docker.Client) bool { return false }
+	looked := 0
+	ownSystem.look = func() []ownengine.Found {
+		looked++
+		return []ownengine.Found{{Code: ownengine.NoVirtualization, Text: "the processor's virtualization is turned off", Stops: true}}
+	}
+	a := NewApp()
+	a.ctx = t.Context()
+	if o := a.OwnEngine(); !o.Offer || len(o.Found) != 1 || !o.Found[0].Stops || o.Found[0].Text != "işlemcinin sanallaştırması kapalı" {
+		t.Errorf("%+v", o)
+	}
+	*desktop = true
+	if o := a.OwnEngine(); looked != 1 || o.Found != nil {
+		t.Errorf("%d %+v", looked, o)
+	}
+}
+
 func TestSetUpOwnEngine(t *testing.T) {
 	ownComputer(t)
 	a := NewApp()
@@ -71,7 +94,10 @@ func TestSetUpOwnEngine(t *testing.T) {
 	defer i18n.SetLang("en")
 	step := make(chan bool)
 	fail := true
-	ownSystem.install = func(_ context.Context, _ string, show func(ownengine.Setup), log io.Writer) error {
+	ownSystem.install = func(_ context.Context, anyway bool, _ string, show func(ownengine.Setup), log io.Writer) error {
+		if !anyway {
+			t.Error("it was not told to go on")
+		}
 		p := &ownengine.Problem{Code: ownengine.Declined, Text: "Windows' administrator question was answered with No, or closed"}
 		s := ownengine.Setup{Steps: []ownengine.Step{{ID: ownengine.StepWSL, State: "doing"}}}
 		show(s)
@@ -86,14 +112,14 @@ func TestSetUpOwnEngine(t *testing.T) {
 	}
 	run := func() OwnEngine {
 		t.Helper()
-		if _, err := a.SetUpOwnEngine(); err != nil {
+		if _, err := a.SetUpOwnEngine(true); err != nil {
 			t.Fatal(err)
 		}
 		<-step
 		if o := a.OwnEngine(); !o.Busy || o.Setup == nil || o.Setup.Steps[0].State != "doing" {
 			t.Errorf("%+v", o)
 		}
-		if _, err := a.SetUpOwnEngine(); err == nil {
+		if _, err := a.SetUpOwnEngine(true); err == nil {
 			t.Error("two setups at once")
 		}
 		step <- true
@@ -332,11 +358,14 @@ func TestOwnEngineFromAFile(t *testing.T) {
 		}
 		return chosen, nil
 	}
-	if id, err := a.SetUpOwnEngineFrom(); id != "" || err != nil {
+	if id, err := a.SetUpOwnEngineFrom(true); id != "" || err != nil {
 		t.Error(id, err)
 	}
 	got := make(chan string, 1)
-	ownSystem.install = func(_ context.Context, from string, _ func(ownengine.Setup), _ io.Writer) error {
+	ownSystem.install = func(_ context.Context, anyway bool, from string, _ func(ownengine.Setup), _ io.Writer) error {
+		if !anyway {
+			t.Error("it was not told to go on")
+		}
 		got <- from
 		return nil
 	}
@@ -345,7 +374,7 @@ func TestOwnEngineFromAFile(t *testing.T) {
 		return nil
 	}
 	chosen = `E:\engine.zip`
-	if _, err := a.SetUpOwnEngineFrom(); err != nil || <-got != chosen {
+	if _, err := a.SetUpOwnEngineFrom(true); err != nil || <-got != chosen {
 		t.Error("not set up from the file", err)
 	}
 	a.working.Wait()

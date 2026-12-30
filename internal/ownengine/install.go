@@ -45,7 +45,7 @@ type Setup struct {
 // The steps, in their order. Each looks first whether its work is done already, so a setup that was
 // cut short goes on from where it was.
 const (
-	StepComputer = "computer" // is there room, is Windows new enough
+	StepComputer = "computer" // is anything in the way (check.go)
 	StepWSL      = "wsl"      // the only one that asks for administrator rights
 	StepDownload = "download"
 	StepDistro   = "distro"
@@ -58,6 +58,11 @@ const (
 type Computer interface {
 	// Check tells Windows' build, the processor's kind and what is free on the disk, in bytes.
 	Check() (build int, arch string, free int64, err error)
+	// Facts are read without changing anything.
+	Facts() Facts
+	// TryHelper puts a copy of this program where the helper will be and runs it once: a *Problem where
+	// a security program or a rule does not let it.
+	TryHelper(ctx context.Context) error
 	// WSL runs wsl.exe.
 	WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error)
 	// Read runs wsl.exe and writes what it says to out, byte by byte.
@@ -97,6 +102,8 @@ type Installer struct {
 	// Show is told of every change; Log of what is being done, in words.
 	Show func(Setup)
 	Log  io.Writer
+	// Anyway goes on past what may be in the way (Found.Anyway).
+	Anyway bool
 
 	setup Setup
 	// The distribution is there.
@@ -193,23 +200,6 @@ const (
 	PortFault  = "port"
 	Folder     = "folder"
 )
-
-func (i *Installer) computer(_ context.Context, _ *Step) error {
-	build, arch, free, err := i.Computer.Check()
-	if err != nil {
-		return err
-	}
-	i.say("Windows build %d, %s, %d GB free", build, arch, free>>30)
-	switch {
-	case arch != "amd64":
-		return &Problem{Code: OtherArch, Text: "Rıhtım's engine is for 64-bit Intel and AMD processors, and this one is " + arch}
-	case build < oldestWindows:
-		return &Problem{Code: OldWindows, Text: fmt.Sprintf("Windows build %d is older than %d", build, oldestWindows)}
-	case free < needsFree && i.missing():
-		return &Problem{Code: DiskFull, Text: fmt.Sprintf("%.1f GB is free on the disk, and the engine needs %d GB to begin with", float64(free)/(1<<30), needsFree>>30)}
-	}
-	return nil
-}
 
 func (i *Installer) missing() bool {
 	_, err := os.Stat(filepath.Join(i.disk(), "ext4.vhdx"))

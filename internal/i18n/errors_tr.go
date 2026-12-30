@@ -694,4 +694,13 @@ var trErrors = map[string]string{
 	"%s could not be read, it may not have been copied whole: %v":               "%s okunamadı, tam kopyalanmamış olabilir: %v",
 	"%s is for another version of Rıhtım (it has Docker %s); this one needs %s": "%s, Rıhtım'ın başka bir sürümü için (içinde Docker %s var), bu sürüme %s gerekiyor",
 	"WSL's installer ended with code %d":                                        "WSL'in kurulumu %d koduyla bitti",
+
+	// What is in the way of the engine's setup (ownengine/check.go).
+	"this Windows is a virtual machine itself, and is not given virtualization":         "bu Windows'un kendisi bir sanal makine ve ona sanallaştırma verilmemiş",
+	"the processor's virtualization is turned off":                                      "işlemcinin sanallaştırması kapalı",
+	`AllowWSL is 0 in HKLM\Software\Policies\WSL`:                                       `HKLM\Software\Policies\WSL içinde AllowWSL 0`,
+	"ConsentPromptBehaviorUser is 0: Windows gives this user no way to install WSL":     "ConsentPromptBehaviorUser 0: Windows bu kullanıcıya WSL kurma yolu bırakmıyor",
+	"WSL has to be installed or updated, and this Windows user is not an administrator": "WSL'in kurulması ya da güncellenmesi gerekiyor ve bu Windows kullanıcısı yönetici değil",
+	"Docker's files cannot be downloaded from here":                                     "Docker'ın dosyaları buradan indirilemiyor",
+	"%s was ended from outside: %v":                                                     "%s dışarıdan kapatıldı: %v",
 }

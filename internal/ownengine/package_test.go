@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,7 @@ func newPackage(t *testing.T, b *bench) string {
 func TestSetupFromAPackage(t *testing.T) {
 	b := newBench(t)
 	b.Package = newPackage(t, b)
+	b.shut = http.StatusForbidden
 	if err := b.Run(t.Context()); err != nil {
 		t.Fatal(err, b.log.String())
 	}
@@ -57,7 +59,7 @@ func TestSetupFromAPackage(t *testing.T) {
 		t.Error(got)
 	}
 	calls := strings.Join(b.pc.calls, ",")
-	if b.asked != 0 || strings.Contains(calls, "by windows") || strings.Contains(calls, "admin") {
+	if b.asked+b.heads != 0 || strings.Contains(calls, "by windows") || strings.Contains(calls, "admin") {
 		t.Error("the internet or an administrator was asked", b.asked, calls)
 	}
 	for path, want := range map[string]string{filepath.Join(b.bin(), "docker.exe"): "cli", filepath.Join(b.Plugins, "docker-compose.exe"): "compose"} {
@@ -84,7 +86,7 @@ func TestSetupFromAPackageWithoutWSL(t *testing.T) {
 	if err := b.Run(t.Context()); err != nil {
 		t.Fatal(err, b.log.String())
 	}
-	if b.asked != 0 || strings.Count(strings.Join(b.pc.calls, ","), "admin") != 1 {
+	if b.asked+b.heads != 0 || strings.Count(strings.Join(b.pc.calls, ","), "admin") != 1 {
 		t.Error(b.asked, b.pc.calls)
 	}
 }

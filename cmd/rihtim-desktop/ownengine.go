@@ -38,6 +38,8 @@ type OwnEngine struct {
 	Installed bool `json:"installed"`
 	// This computer has no Docker that Rıhtım knows of: setting one up is offered.
 	Offer bool `json:"offer"`
+	// What is in the way of setting one up on this computer.
+	Found []ownengine.Found `json:"found,omitempty"`
 	// A Mac whose Docker does not answer: "stopped" with Docker Desktop on it, "none" without. The window
 	// tells what to start or install; Rıhtım sets nothing up there.
 	Mac string `json:"mac,omitempty"`
@@ -86,7 +88,8 @@ var ownSystem = struct {
 	installed, begun, desktop func() bool
 	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
-	install                   func(ctx context.Context, from string, show func(ownengine.Setup), log io.Writer) error
+	look                      func() []ownengine.Found
+	install                   func(ctx context.Context, anyway bool, from string, show func(ownengine.Setup), log io.Writer) error
 	versions                  func() ownengine.Versions
 	change                    func(ctx context.Context, back bool, from string, show func(ownengine.Setup), log io.Writer) error
 	launch                    func(ctx context.Context, app string) error
@@ -97,7 +100,7 @@ var ownSystem = struct {
 	nap                       func(context.Context, int) error
 	check                     func(context.Context, string) (ownengine.NetworkCheck, error)
 }{
-	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
+	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, ownengine.Look, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
 }
@@ -141,7 +144,12 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	o.Offer = !ownSystem.desktop() && away()
+	if o.Offer = !ownSystem.desktop() && away(); o.Offer {
+		for _, f := range ownSystem.look() {
+			f.Text = i18n.Error(f.Text)
+			o.Found = append(o.Found, f)
+		}
+	}
 	return o
 }
 
@@ -160,14 +168,15 @@ func answers(ctx context.Context, cl *docker.Client) bool {
 	return err == nil
 }
 
-// SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task.
-func (a *App) SetUpOwnEngine() (string, error) { return a.setUpOwn(false) }
+// SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task. anyway: also where
+// something seems to be in the way.
+func (a *App) SetUpOwnEngine(anyway bool) (string, error) { return a.setUpOwn(anyway, false) }
 
 // SetUpOwnEngineFrom asks for the package and sets it up from that, without internet. "" where none was
 // chosen.
-func (a *App) SetUpOwnEngineFrom() (string, error) { return a.setUpOwn(true) }
+func (a *App) SetUpOwnEngineFrom(anyway bool) (string, error) { return a.setUpOwn(anyway, true) }
 
-func (a *App) setUpOwn(file bool) (string, error) {
+func (a *App) setUpOwn(anyway, file bool) (string, error) {
 	if !ownSystem.windows {
 		return "", errors.New("Rıhtım's own engine is for Windows")
 	}
@@ -179,7 +188,7 @@ func (a *App) setUpOwn(file bool) (string, error) {
 		return "", err
 	}
 	return a.ownTask(setUpTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
-		return ownSystem.install(ctx, from, show, log)
+		return ownSystem.install(ctx, anyway, from, show, log)
 	})
 }
 
@@ -241,12 +250,12 @@ func (a *App) ownTask(title string, do func(context.Context, func(ownengine.Setu
 	})
 }
 
-func installOwnEngine(ctx context.Context, from string, show func(ownengine.Setup), log io.Writer) error {
+func installOwnEngine(ctx context.Context, anyway bool, from string, show func(ownengine.Setup), log io.Writer) error {
 	i, err := ownInstaller(show, log)
 	if err != nil {
 		return err
 	}
-	i.Package = from
+	i.Anyway, i.Package = anyway, from
 	return i.Run(ctx)
 }
 

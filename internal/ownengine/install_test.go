@@ -35,10 +35,14 @@ type fake struct {
 	docker  string
 	calls   []string
 	state   Status
+	facts   Facts
+	blocked error       // what the helper's trial comes to
 	engine  *engineFake // of the tests of an update
 }
 
 func (f *fake) Check() (int, string, int64, error) { return f.build, f.arch, f.free, nil }
+func (f *fake) Facts() Facts                       { return f.facts }
+func (f *fake) TryHelper(context.Context) error    { return f.blocked }
 func (f *fake) Booted() (time.Time, error)         { return f.booted, nil }
 func (f *fake) Read(_ context.Context, out io.Writer, args ...string) error {
 	return f.engine.read(out, args[len(args)-1])
@@ -148,17 +152,24 @@ type bench struct {
 	shown  []Setup
 	served map[string][]byte
 	asked  int
+	heads  int
+	shut   int // the answer to whether a file may be downloaded
 }
 
 // newBench is a setup whose files come from a server of the test.
 func newBench(t *testing.T) *bench {
-	b := &bench{served: map[string][]byte{}}
+	b := &bench{served: map[string][]byte{}, shut: http.StatusOK}
 	var z bytes.Buffer
 	zw := zip.NewWriter(&z)
 	f, _ := zw.Create("docker/docker.exe")
 	io.WriteString(f, "cli")
 	zw.Close()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			b.heads++
+			w.WriteHeader(b.shut)
+			return
+		}
 		b.asked++
 		data, ok := b.served[strings.TrimPrefix(r.URL.Path, "/")]
 		if !ok {
@@ -183,7 +194,8 @@ func newBench(t *testing.T) *bench {
 	program := AgentProgram
 	AgentProgram = func() ([]byte, error) { return []byte("agent"), nil }
 	t.Cleanup(func() { AgentProgram = program })
-	b.pc = &fake{t: t, build: 22631, arch: "amd64", free: 100 << 30, version: "2.6.1.0", booted: time.Now().Add(-time.Hour), distros: map[string][]byte{}, state: Status{State: "running"}}
+	b.pc = &fake{t: t, build: 22631, arch: "amd64", free: 100 << 30, version: "2.6.1.0", booted: time.Now().Add(-time.Hour), distros: map[string][]byte{}, state: Status{State: "running"},
+		facts: Facts{Hypervisor: true, Root: true, WSL: "2.6.1.0", Admin: true}}
 	dir := t.TempDir()
 	b.Installer = &Installer{Dir: filepath.Join(dir, "engine"), Plugins: filepath.Join(dir, "plugins"), Computer: b.pc, Client: srv.Client(),
 		Show: func(s Setup) { b.shown = append(b.shown, s) }, Log: &b.log}

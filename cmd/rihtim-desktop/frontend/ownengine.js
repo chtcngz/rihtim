@@ -16,7 +16,7 @@ const OE = {
 const OE_EVERY = 3000;
 
 const OE_STEPS = {
-  computer: [__("Look at this computer"), __("Windows' version, the processor and free disk space")],
+  computer: [__("Look at this computer"), __("Whether Windows, your company's rules, a security program or the network is in the way")],
   wsl: [__("Windows' Linux part (WSL)"), __("Windows asks for administrator permission only if it is missing or old")],
   download: [__("Download Docker"), __("Docker's own files, each checked to be the right one")],
   distro: [__("Make its place"), __("A small Linux of its own, apart from your other ones")],
@@ -43,6 +43,11 @@ const OE_CHANGE = {
 // Why it does not run, and the way out: [what happened, what to do, the button].
 const OE_WHY = {
   virtualization: [__("Virtualization is turned off on this computer."), __("It is turned on in the computer's BIOS/UEFI settings, where it is called Intel VT-x, AMD-V or SVM. On a company computer, ask your IT department."), "again"],
+  nested: [__("This Windows is itself a virtual machine and cannot run another one in it."), __("Whoever manages the virtual machine has to turn on nested virtualization for it."), "again"],
+  "wsl-policy": [__("Your company does not allow WSL on this computer."), __("Docker runs in WSL, Windows' Linux part. Ask your IT department to allow it: the policy is called AllowWSL."), "again"],
+  "no-admin": [__("WSL is missing or old, and Windows does not let this user install it."), __("Ask your IT department to install it with this command, as administrator: wsl --install --no-distribution"), "again"],
+  "asks-admin": [__("Windows will ask for an administrator's password."), __("WSL is missing or old, and your Windows user is not an administrator. Have somebody with that password at hand."), "again"],
+  blocked: [__("A security program or a company rule does not let Rıhtım's engine run."), __("Ask your IT department to allow the programs in the folder %LOCALAPPDATA%\\Rihtim\\engine."), "again"],
   wsl: [__("Windows' Linux part (WSL) is missing or damaged."), __("Setting up again repairs it. Your images and containers stay."), "setup"],
   restart: [__("Windows has to be restarted to finish installing WSL."), __("Restart the computer and open Rıhtım again: it goes on from here."), "again"],
   "wsl-stopped": [__("WSL was shut down by another program or by Windows."), __("Nothing was lost. The containers that start by themselves come back with it."), "start"],
@@ -165,12 +170,29 @@ function oeMacHTML(d, error) {
     <details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc(error)}</pre></details></div>`;
 }
 
+// What Rıhtım may be wrong about can be tried all the same; not an old Windows or a full disk.
+const OE_ANYWAY = ["virtualization", "nested", "wsl-policy", "no-admin", "blocked"];
+const oeAnywayHTML = () => `<button class="btn" data-oe-setup="anyway">${__("Try anyway")}</button><button class="btn" data-oe-file="anyway">${__("Try from a file anyway…")}</button>`;
+
+// What was found on this computer before anything is installed.
+function oeFoundHTML(list) {
+  return list.length ? `<ul class="oe-found">${list.map((f) => {
+    const [what, how] = oeWhy(f);
+    return `<li class="${f.stops ? "stops" : ""}" data-oe-found="${esc(f.code)}" title="${esc(f.text)}"><b>${what}</b> ${how}</li>`;
+  }).join("")}</ul>` : "";
+}
+
 function oeOfferHTML(d) {
+  const found = d.found || [], stops = found.filter((f) => f.stops);
+  if (stops.length) return `<div class="card oe" data-oe="offer"><h2>${__("Docker cannot be set up on this computer yet")}</h2>
+    <p>${__("Rıhtım looked at this computer first. Nothing was installed.")}</p>${oeFoundHTML(found)}
+    <p class="small dim">${__("Once this is put right, the setup is offered here by itself.")}</p>
+    ${stops.every((f) => f.anyway) ? `<div class="row">${oeAnywayHTML()}</div>` : ""}</div>`;
   return `<div class="card oe" data-oe="offer"><h2>${d.begun ? __("Docker's setup was not finished") : __("There is no Docker on this computer")}</h2>
     <p>${d.begun ? __("Rıhtım goes on from where it was.") : __("Rıhtım can set it up for you: Docker's own engine, in a small Linux that Rıhtım starts, watches and keeps running. Docker Desktop is not needed.")}</p>
     <ul class="oe-facts"><li>${__("About 250 MB is downloaded; it takes a few minutes.")}</li>
       <li>${__("Windows may ask for administrator permission once, and may need a restart.")}</li>
-      <li>${__("If WSL has to be updated, your other Linux distributions close for a moment.")}</li></ul>
+      <li>${__("If WSL has to be updated, your other Linux distributions close for a moment.")}</li></ul>${oeFoundHTML(found)}
     <div class="row"><button class="btn primary" data-oe-setup>${d.begun ? __("Go on with the setup") : __("Set up Docker")}</button>${oeFileButton()}</div>
     ${oeFileHTML()}
     <p class="small dim">${__("If you use Docker Desktop, or a Docker Engine of your own in WSL, start that instead: Rıhtım finds it by itself.")}</p></div>`;
@@ -208,7 +230,7 @@ function oeProblemHTML(p, setup) {
   // From here on it can go without internet.
   const file = act === "file", offline = setup && !oeChanges() && (file || p.code === "network");
   const button = file ? oeFileButton(true) + `<button class="btn" data-oe-setup>${__("Download it instead")}</button>` : !act ? "" : act === "settings" ? `<button class="btn primary" data-dk-tab="settings">${__("Settings")}</button><button class="btn" data-oe-start>${__("Start it again")}</button>`
-    : setup || act === "setup" ? `<button class="btn primary" data-oe-setup>${setup ? __("Try again") : __("Set up again")}</button>`
+    : setup || act === "setup" ? `<button class="btn primary" data-oe-setup>${setup ? __("Try again") : __("Set up again")}</button>${setup && !oeChanges() && OE_ANYWAY.includes(p.code) ? oeAnywayHTML() : ""}`
       : `<button class="btn primary" data-oe-start>${__("Start it again")}</button>`;
   const said = [p.text, ...(p.rows || [])].filter(Boolean).join("\n");
   return `<div class="oe-why" data-oe-why="${esc(p.code)}"><b>${what}</b> ${how}</div>
@@ -349,12 +371,12 @@ function oeSettingsHTML() {
     <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeNetworkHTML()}`;
 }
 
-async function oeSetUp() {
+async function oeSetUp(anyway) {
   if (oeBusy()) return;
   OE.asked = true;
   OE.setup = null;
   oePaint();
-  try { await api().SetUpOwnEngine(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
+  try { await api().SetUpOwnEngine(!!anyway); } catch (e) { toast(__("Could not start"), String(e), "error"); }
   OE.asked = false;
   return oeLoad();
 }
@@ -372,8 +394,8 @@ async function oeFrom(call) {
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart],[data-oe-update],[data-oe-back],[data-oe-file],[data-oe-update-file]");
   if (!el || el.disabled) return;
-  if (el.dataset.oeSetup !== undefined) return oeSetUp();
-  if (el.dataset.oeFile !== undefined) return oeFrom(() => api().SetUpOwnEngineFrom());
+  if (el.dataset.oeSetup !== undefined) return oeSetUp(el.dataset.oeSetup === "anyway");
+  if (el.dataset.oeFile !== undefined) return oeFrom(() => api().SetUpOwnEngineFrom(el.dataset.oeFile === "anyway"));
   if (el.dataset.oeUpdateFile !== undefined) return oeUpdate(false, true);
   if (el.dataset.oeStart !== undefined) return dsRun("Start Docker", () => api().DockerEngine("start", false)).then(oePaint);
   if (el.dataset.oeCheck !== undefined) return oeCheck();
