@@ -19,6 +19,8 @@ const (
 	relayRepo    = "rihtim.local/relay"
 	relayImage   = relayRepo
 	relayArchive = "relayimage/relay.tar.gz"
+	// The same for the other processor than this computer's: a server's may be that.
+	relayOther = "relayimage/relay-other.tar.gz"
 )
 
 //go:embed relayimage
@@ -41,14 +43,18 @@ func (m *Manager) RelayImage(ctx context.Context) (string, error) {
 // ensureRelay makes sure the engine has this version's relay, and drops the ones earlier versions
 // of Rıhtım left (one still running, another Rıhtım's, is kept by the engine).
 func (m *Manager) ensureRelay(ctx context.Context, eng Engine) (string, error) {
-	ref, err := relayVersion(m.relay)
+	archive := relayArchive
+	if e, ok := eng.(interface{ OtherProcessor(context.Context) bool }); ok && e.OtherProcessor(ctx) {
+		archive = relayOther
+	}
+	ref, err := relayVersion(m.relay, archive)
 	if err != nil {
 		return "", err
 	}
 	if eng.ImageExists(ctx, ref) {
 		return ref, nil
 	}
-	f, err := m.relay.Open(relayArchive)
+	f, err := m.relay.Open(archive)
 	if err != nil {
 		return "", err
 	}
@@ -89,8 +95,8 @@ func dropImages(ctx context.Context, eng Engine, repo, keep string) {
 
 // relayVersion is the image the archive holds. The packager writes the manifest first, so this
 // reads only its start.
-func relayVersion(files fs.FS) (string, error) {
-	f, err := files.Open(relayArchive)
+func relayVersion(files fs.FS, archive string) (string, error) {
+	f, err := files.Open(archive)
 	if err != nil {
 		return "", errors.New("this build of Rıhtım has no relay in it: run go run ./tools/relayimage and build the app again")
 	}

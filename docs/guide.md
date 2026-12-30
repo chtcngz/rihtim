@@ -224,9 +224,23 @@ The **Docker** section in the bottom-left manages the entire Docker Engine indep
 
 ### Adding a server
 
-**Docker environment menu › ＋ Add a server…** connects Rıhtım to another Linux computer over SSH. Enter its address, user name and password; Rıhtım then goes through what it needs there and ticks it off: Docker is installed and running, the user may use it without `sudo`, Docker Compose 2.27 or newer, a folder it can write to, free disk space, and SSH tunnels in both directions. A row that is missing opens to what to do, with the commands to copy. Checking changes nothing on the server and installs nothing there.
+**Docker environment menu › ＋ Add a server…** connects Rıhtım to another Linux computer over SSH. Enter its address, user name and password; Rıhtım then goes through what it needs there and ticks it off: Docker is installed and running, the user may use it without `sudo`, Docker Hub is reachable, a folder it can write to, free disk space, SSH tunnels, and the login without a password. A Docker from a snap package, a rootless one, Podman in its place and an old engine are told apart. A row that is missing opens to what to do, with the commands to copy. Checking changes nothing on the server and installs nothing there.
 
 A server seen for the first time shows its fingerprint before the password is sent. The password is not kept: **Set it up for me** adds this computer's SSH key to `~/.ssh/authorized_keys` on the server (a key is made here when there is none), and from then on Rıhtım logs in with it. Windows servers cannot be added yet.
+
+When another machine answers at a known address (it was set up anew), Rıhtım says so and goes on only after you confirm it; the old line in `~/.ssh/known_hosts` is then replaced, and the file as it was is kept as `known_hosts.old`. Add the server again with the same address: the workspaces on it go on, and their files are sent anew.
+
+### A workspace on a server
+
+**New workspace › Runs on** offers the servers that were added. Such a workspace is used like any other; only its containers, volumes and images are on the server.
+
+- **Files** stay on this computer. What the containers mount is copied to `~/rihtim-workspaces/<project>` on the server at a start, and again within seconds when it changes here while the workspace is open. A file that was changed on the server is not overwritten; the output tells of it. A big or often changing folder is better kept in a volume.
+- **Ports** the workspace publishes answer on this computer's `localhost`, as if it ran here. On the server they are open to the server alone, unless the compose file names an address. A port has to be free on both computers.
+- **The switch** works as here: start the service in the IDE, and requests on the server come to it. Only the ports of services with the switch lead to this computer (`host.docker.internal`). When Rıhtım is closed, the containers take over again.
+- **Dropped connections:** when the server cannot be reached, Rıhtım says so, goes on trying and carries on by itself. The containers on the server keep running meanwhile.
+- **Opening** the workspace connects Rıhtım to its server; opening one of this computer goes back to the Docker used before.
+- **Deleting** it removes its containers, volumes, images and copied files from the server too.
+- On the command line `rihtim` works on such a workspace as well, but brings no ports and no switch: that takes the open app.
 
 ### What an operation does
 

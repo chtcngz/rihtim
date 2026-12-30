@@ -54,9 +54,10 @@ test("every fault the checks know has its way out", () => {
   const { c } = load({});
   const go = readFileSync(require.resolve("../../../internal/server/check.go"), "utf8");
   const ids = Object.fromEntries([...go.matchAll(/^\t(\w+)\s+= "(\w+)"/gm)].map((m) => [m[1].toLowerCase(), m[2]]));
-  const whys = [...go.matchAll(/(\w+)\.State, \1\.Why(?:, \1\.\w+)* = Fail, "(\w+)"/g)].map((m) => [m[1], m[2]]).filter(([v]) => v !== "k");
-  assert.ok(whys.length >= 8, `found ${whys.length}`);
-  for (const [v, why] of [...whys, ["ports", "tcp"], ["ports", "socket"], ["switch", ""], ["docker", ""], ["engine", ""], ["key", ""], ["disk", ""]]) {
+  const whys = [...go.matchAll(/(\w+)\.State, \1\.Why(?:, \1\.\w+)* = (?:Fail|Warn|Wait), "(\w+)"/g)].map((m) => [m[1] === "cli" ? "docker" : m[1], m[2]]).filter(([v]) => v !== "k");
+  whys.push(["images", "untried"], ["engine", "snap"]);
+  assert.ok(whys.length >= 14, `found ${whys.length}`);
+  for (const [v, why] of [...whys, ["ports", "tcp"], ["ports", "socket"], ["docker", ""], ["engine", ""], ["key", ""], ["disk", ""]]) {
     assert.ok(c.svHowTo({ id: ids[v] || v, why }).text, `${v}/${why}`);
   }
 });
@@ -76,4 +77,27 @@ test("an answer that comes after the dialog was closed changes nothing, and the 
   await going;
   assert.equal(c.SV.problem, null);
   assert.equal(c.SV.form.password, "");
+});
+
+test("a new workspace can be put on an added server, and a server added from there is picked", async () => {
+  const servers = [{ id: "s1", name: "Lab <1>", host: "dana@10.0.0.5" }];
+  const { c } = load({ WorkspaceServers: async () => servers, SaveServer: async () => { servers.push({ id: "s2", name: "New", host: "x@y" }); return { id: "s2", name: "New" }; } });
+  let painted = 0;
+  c.render = () => painted++;
+  const imp = { opts: {} };
+  c.state = { imp };
+  await vm.runInContext("loadServers()", c);
+  c.imp = imp;
+  const html = () => vm.runInContext("runsOnHTML(imp)", c);
+  assert.match(html(), /value="" checked/);
+  assert.match(html(), /value="s1" >/);
+  assert.doesNotMatch(html(), /Lab <1>/);
+  vm.runInContext("addServerForWorkspace(imp)", c);
+  await c.svSave();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(imp.opts.engine, "s2");
+  assert.equal(painted, 1);
+  assert.match(html(), /value="s2" checked/);
+  vm.runInContext("svOpen()", c);
+  assert.equal(c.SV.added, null);
 });

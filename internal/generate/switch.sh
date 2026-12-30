@@ -191,10 +191,16 @@ EOT
     done)"
   # Without the ports when they are held by now: the names are worth having alone.
   for with in "$publish" ""; do
-    # On the engine's own network first: one of the project's may have no way out (internal).
+    # On the engine's own network first: one of the project's may have no way out (internal). On a
+    # server the developer's machine is Rıhtım's helper, on a network of its own (SWITCH_HOME_NETWORK).
+    if [ -n "${SWITCH_HOME_NETWORK:-}" ]; then
+      set -- --network "$SWITCH_HOME_NETWORK"
+    else
+      set -- --network bridge --add-host "$HOST:host-gateway"
+    fi
     # shellcheck disable=SC2086
-    docker create --rm --name "$name" --network bridge $with \
-      --add-host "$HOST:host-gateway" --label "$STANDIN_LABEL=$PROJECT" --label traefik.enable=false \
+    docker create --rm --name "$name" "$@" $with \
+      --label "$STANDIN_LABEL=$PROJECT" --label traefik.enable=false \
       "$SWITCH_STANDIN_IMAGE" "--entrypoints.service.address=:$target" --providers.file.filename=/standin.yml \
       --global.checknewversion=false --global.sendanonymoususage=false > /dev/null 2> "$dir/err" || break
     docker cp "$dir/standin.yml" "$name:/standin.yml" > /dev/null 2>&1

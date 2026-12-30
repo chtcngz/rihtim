@@ -136,7 +136,7 @@ async function startAll() {
   try { clashes = (await api().CheckStart()) || []; } catch (e) { /* started as before */ }
   // A program holds only the gateway's port: the gateway starts on another one, which is told, not asked.
   if (clashes.length && clashes.every((c) => !c.containerId && c.instead)) {
-    toast(__("Port {0} is in use", clashes[0].port), __("A program on this computer holds it. The gateway starts on port {0} instead.", clashes[0].instead), "warn");
+    toast(__("Port {0} is in use", clashes[0].port), (clashes[0].server ? __("A program on the server holds it. The gateway starts on port {0} instead.", clashes[0].instead) : __("A program on this computer holds it. The gateway starts on port {0} instead.", clashes[0].instead)), "warn");
     return stackTask("Up");
   }
   if (!clashes.length) return stackTask("Up");
@@ -151,8 +151,8 @@ function askPortClash(clashes) {
     el.className = "modal-back";
     const ids = [...new Set(clashes.map((c) => c.containerId).filter(Boolean))];
     const projects = [...new Set(clashes.map((c) => c.project).filter(Boolean))];
-    const programs = clashes.some((c) => !c.containerId);
-    const holders = [...projects, ...(programs ? [__("a program on this computer")] : [])];
+    const programs = clashes.find((c) => !c.containerId);
+    const holders = [...projects, ...(programs ? [programs.server ? __("a program on the server {0}", programs.server) : __("a program on this computer")] : [])];
     const me = esc((state.workspace && state.workspace.project) || __("This workspace"));
     el.innerHTML = `<div class="modal sw-modal">
       <h2>${__("Ports in use")}</h2>

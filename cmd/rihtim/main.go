@@ -24,8 +24,10 @@ import (
 	"github.com/chtcngz/rihtim/internal/anon"
 	"github.com/chtcngz/rihtim/internal/applog"
 	"github.com/chtcngz/rihtim/internal/config"
+	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/report"
+	runner "github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/stack"
 	"github.com/chtcngz/rihtim/internal/workspaces"
 )
@@ -209,6 +211,12 @@ func runCommand(dir, cmd string, args []string, names *anon.Anon) error {
 	}
 	var once sync.Once // its names are not to be in the log
 	s.Loaded = func(c *config.Config) { once.Do(func() { report.Learn(names, c) }) }
+	if err := s.UseItsEngine(); err != nil {
+		return err
+	}
+	// The docker commands go to the engine the rest of Rıhtım asks.
+	runner.SetExtraEnv(func() []string { return docker.DefaultManager().ActiveClient().CLIEnv() })
+	defer docker.DefaultManager().Close()
 	ctx, stop := untilStopped()
 	defer stop()
 	out := os.Stdout

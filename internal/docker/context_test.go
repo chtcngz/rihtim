@@ -67,7 +67,9 @@ func TestClientHostAndCLIEnv(t *testing.T) {
 	if got := clSSH.HostAddress(); got != "192.168.1.50" {
 		t.Fatalf("ssh HostAddress = %q", got)
 	}
-	if env := strings.Join(clSSH.CLIEnv(), ";"); !strings.Contains(env, "DOCKER_HOST=ssh://ubuntu@192.168.1.50:2222") {
+	defer clSSH.Close()
+	// The command uses the client's own login, not one of its own for each request.
+	if env := strings.Join(clSSH.CLIEnv(), ";"); !strings.Contains(env, "DOCKER_HOST=unix://") && !strings.Contains(env, "DOCKER_HOST=npipe://") {
 		t.Fatalf("ssh CLIEnv = %q", env)
 	}
 

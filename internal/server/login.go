@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/files"
 )
 
 // Login is how a server is reached. The password is only ever in memory.
@@ -53,12 +55,17 @@ const (
 	NewHost     = "newhost"     // seen for the first time: the person is asked before the password goes out
 	ChangedHost = "changedhost" // not the server known_hosts has at this address
 	Refused     = "refused"     // user name, password or key
+	NoName      = "noname"      // nobody knows the name
+	Closed      = "closed"      // the computer answers, and nothing listens on the port
+	NoPassword  = "nopassword"  // the server takes keys only
+	Expired     = "expired"     // the password has to be changed first
 )
 
 // Error is a login that did not come about.
 type Error struct {
 	Why         string
 	Fingerprint string // NewHost, ChangedHost
+	Key         string // NoPassword: this computer's key, for the server's list
 	Err         error
 }
 
@@ -87,9 +94,11 @@ func Dial(ctx context.Context, l Login) (*Conn, error) {
 			return nil, err
 		}
 	}
-	c, err := dial(ctx, l, []ssh.AuthMethod{ssh.Password(l.Password),
+	asked := false
+	c, err := dial(ctx, l, []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) { asked = true; return l.Password, nil }),
 		// The same password where the server asks for it as a question (PAM).
 		ssh.KeyboardInteractive(func(_, _ string, questions []string, echos []bool) ([]string, error) {
+			asked = asked || len(questions) > 0
 			answers := make([]string, len(questions))
 			for i := range questions {
 				if !echos[i] {
@@ -98,6 +107,12 @@ func Dial(ctx context.Context, l Login) (*Conn, error) {
 			}
 			return answers, nil
 		})})
+	if e := (*Error)(nil); errors.As(err, &e) && e.Why == Refused && !asked {
+		e.Why = NoPassword
+		if key, err := ownKey(); err == nil {
+			e.Key = strings.TrimSpace(string(authorized(key)))
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +130,15 @@ func dial(ctx context.Context, l Login, auth []ssh.AuthMethod) (*ssh.Client, err
 	var d net.Dialer
 	raw, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, &Error{Why: Unreachable, Err: err}
+		e := &Error{Why: Unreachable, Err: err}
+		var name *net.DNSError
+		switch {
+		case errors.As(err, &name):
+			e.Why = NoName
+		case refusedPort(err):
+			e.Why = Closed
+		}
+		return nil, e
 	}
 	var host *Error
 	authing := false
@@ -127,21 +150,32 @@ func dial(ctx context.Context, l Login, auth []ssh.AuthMethod) (*ssh.Client, err
 		case errors.As(err, &ke) && len(ke.Want) == 0:
 			print := ssh.FingerprintSHA256(key)
 			if l.Trust != print {
-				host = &Error{NewHost, print, err}
+				host = &Error{Why: NewHost, Fingerprint: print, Err: err}
 				return err
 			}
 			if err := remember(name, key); err != nil {
 				return err
 			}
 		default:
-			host = &Error{ChangedHost, ssh.FingerprintSHA256(key), err}
-			return err
+			print := ssh.FingerprintSHA256(key)
+			if ke == nil || l.Trust != print { // a key that was withdrawn is never taken
+				host = &Error{Why: ChangedHost, Fingerprint: print, Err: err}
+				return err
+			}
+			// The person said that the server was set up anew: its old keys are forgotten.
+			if err := errors.Join(forget(ke.Want), remember(name, key)); err != nil {
+				return err
+			}
 		}
 		authing = true
 		return nil
 	}
 	cfg := &ssh.ClientConfig{User: l.user(), Auth: auth, HostKeyCallback: check,
 		HostKeyAlgorithms: docker.SSHHostKeyAlgorithms(known, addr, raw.RemoteAddr())}
+	if cfg.HostKeyAlgorithms == nil { // a new server: the key that ssh would ask about too
+		algos := ssh.SupportedAlgorithms().HostKeys
+		cfg.HostKeyAlgorithms = append([]string{ssh.KeyAlgoED25519}, slices.DeleteFunc(algos, func(a string) bool { return a == ssh.KeyAlgoED25519 })...)
+	}
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
 	if !stop() {
@@ -185,6 +219,37 @@ func knownHosts() (ssh.HostKeyCallback, error) {
 		return knownhosts.New()
 	}
 	return knownhosts.New(file)
+}
+
+// forget takes lines out of known_hosts, which is kept beside as known_hosts.old, as ssh-keygen -R does.
+func forget(lines []knownhosts.KnownKey) error {
+	byFile := map[string]map[int]bool{}
+	for _, k := range lines {
+		if byFile[k.Filename] == nil {
+			byFile[k.Filename] = map[int]bool{}
+		}
+		byFile[k.Filename][k.Line] = true
+	}
+	for file, drop := range byFile {
+		old, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file+".old", old, 0o600); err != nil {
+			return err
+		}
+		var kept strings.Builder
+		n := 0
+		for line := range strings.Lines(string(old)) {
+			if n++; !drop[n] {
+				kept.WriteString(line)
+			}
+		}
+		if err := files.Replace(file, []byte(kept.String()), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // remember writes the server's key where the ssh command looks for it too.

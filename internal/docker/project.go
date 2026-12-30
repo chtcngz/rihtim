@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -83,13 +84,42 @@ func RemoveProject(ctx context.Context, project string, before func(id string)) 
 		if n.Project != project || n.Builtin {
 			continue
 		}
-		if err := RemoveNetwork(ctx, n.ID); err != nil && !strings.Contains(err.Error(), "No such network") {
+		err := RemoveNetwork(ctx, n.ID)
+		if err != nil && detachHelpers(ctx, n.ID) {
+			err = RemoveNetwork(ctx, n.ID)
+		}
+		if err != nil && !strings.Contains(err.Error(), "No such network") {
 			errs = append(errs, fmt.Errorf("network %s: %w", n.Name, err))
 			continue
 		}
 		res.Networks = append(res.Networks, n.Name)
 	}
 	return res, errors.Join(errs...)
+}
+
+// detachHelpers takes Rıhtım's own helpers off a network, such as a datacc that a killed Rıhtım left
+// running, and tells whether there were any.
+func detachHelpers(ctx context.Context, network string) bool {
+	cl := DefaultManager().ActiveClient()
+	if cl == nil {
+		return false
+	}
+	var on struct{ Containers map[string]any }
+	if err := cl.DoJSON(ctx, http.MethodGet, "/networks/"+network, nil, &on); err != nil {
+		return false
+	}
+	did := false
+	for id := range on.Containers {
+		var ct struct {
+			Config struct{ Labels map[string]string }
+		}
+		if err := cl.DoJSON(ctx, http.MethodGet, "/containers/"+id+"/json", nil, &ct); err != nil || !isInternal(ct.Config.Labels) {
+			continue
+		}
+		err := cl.DoJSON(ctx, http.MethodPost, "/networks/"+network+"/disconnect", map[string]any{"Container": id, "Force": true}, nil)
+		did = did || err == nil
+	}
+	return did
 }
 
 // ProjectPurged is what PurgeProject removed.
@@ -109,8 +139,9 @@ func PurgeProject(ctx context.Context, project string, before func(id string)) (
 	res.ProjectRemoved = removed
 	errs := []error{err}
 	if err != nil && len(removed.Containers) == 0 && len(removed.Networks) == 0 {
-		// Docker could not be reached at all.
-		return res, err
+		if _, gone := Networks(ctx); gone != nil {
+			return res, err // Docker cannot be reached at all
+		}
 	}
 	vols, verr := ProjectVolumes(ctx, project)
 	errs = append(errs, verr)
