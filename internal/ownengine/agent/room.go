@@ -10,6 +10,8 @@ type Disk interface {
 	// and has for a while.
 	Leave(free, file int64, runs bool) error
 	ReadOnly() bool
+	// Used is how much of it is taken, in bytes; 0 where that is not known.
+	Used() int64
 }
 
 // spare is what is still left then for the engine to start, and to be cleaned up.

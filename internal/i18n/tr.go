@@ -384,6 +384,8 @@ var tr = map[string]string{
 	"Restore Rıhtım's Docker engine from a backup":                "Rıhtım'ın Docker motorunu yedekten geri yükle",
 	"Finish what was cut short in Rıhtım's Docker engine":         "Rıhtım'ın Docker motorunda yarıda kalanı tamamla",
 	"Backup of the Docker engine (%s)":                            "Docker motorunun yedeği (%s)",
+	"Give Docker's unused room back to Windows":                   "Docker'ın kullanmadığı yeri Windows'a geri ver",
+	"Move Docker's disk to another drive":                         "Docker'ın diskini başka sürücüye taşı",
 	"Remove Rıhtım's Docker engine":                               "Rıhtım'ın Docker motorunu kaldır",
 	"Start Docker":                                                "Docker'ı başlat",
 	"Stop Docker":                                                 "Docker'ı durdur",

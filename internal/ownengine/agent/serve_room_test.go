@@ -12,6 +12,7 @@ type toldDisk struct{ runs []bool }
 
 func (d *toldDisk) Leave(_, _ int64, runs bool) error { d.runs = append(d.runs, runs); return nil }
 func (d *toldDisk) ReadOnly() bool                    { return false }
+func (d *toldDisk) Used() int64                       { return 7 << 30 }
 
 // What is kept from the containers is there for the engine while it starts, and it is not reckoned anew
 // from what was free a while ago each time somebody asks how it is.

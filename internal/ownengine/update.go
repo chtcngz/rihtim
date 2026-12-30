@@ -112,8 +112,11 @@ func versionsIn(dir string) Versions {
 func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 
 // kept is the copy of Docker's data; it has this name only when it is whole.
-func (i *Installer) kept() string { return filepath.Join(i.Dir, "before", "docker.tar") }
-func (i *Installer) part() string { return filepath.Join(i.Dir, "before", "docker.tar.part") }
+// It is beside the disk: whoever moved that did so because the other drive has little room.
+func (i *Installer) kept() string {
+	return filepath.Join(filepath.Dir(i.Computer.Disk()), "before", "docker.tar")
+}
+func (i *Installer) part() string { return i.kept() + ".part" }
 
 type step struct {
 	id string

@@ -36,12 +36,14 @@ type Step struct {
 // Setup is how far it is.
 type Setup struct {
 	// "" for the first one; KindUpdate and KindBack for a change of the version, to To; KindBackup and
-	// KindRestore, whose file To is.
+	// KindRestore, whose file To is; KindCompact, and KindMove to the drive To.
 	Kind  string `json:"kind,omitempty"`
 	To    string `json:"to,omitempty"`
 	Steps []Step `json:"steps"`
 	// What did not go well though the whole did.
-	Notes   []string `json:"notes,omitempty"`
+	Notes []string `json:"notes,omitempty"`
+	// How much Windows got back from the engine's disk, in bytes.
+	Freed   int64    `json:"freed,omitempty"`
 	Problem *Problem `json:"problem,omitempty"`
 }
 
@@ -85,6 +87,19 @@ type Computer interface {
 	AddPath(dir string) error
 	// Launch puts the helper in its place, has it start with Windows, and starts it.
 	Launch(ctx context.Context) error
+	// Disk is the folder the distribution's disk is in, or would be.
+	Disk() string
+	// User is the name of whoever is signed in, as a folder can be called.
+	User() string
+	// Others is a Problem where other distributions run, which would be closed with WSL.
+	Others(ctx context.Context) error
+	// CloseWSL ends the engine's distribution and WSL, so that Windows can have the disk; it refuses as
+	// Others does.
+	CloseWSL(ctx context.Context) error
+	// Compact takes the empty parts out of the disk's file.
+	Compact(ctx context.Context, file string, tell func(done, total int64)) error
+	// Private makes a folder only this user can look into, where there is none.
+	Private(dir string) error
 	// Ask speaks to the helper.
 	Ask(ctx context.Context, method, path string, into any) error
 }
@@ -153,6 +168,7 @@ func (i *Installer) mark(do func(*marker)) error {
 
 var replaceFile = files.Replace
 
+// disk is where the engine's disk is made; Computer.Disk tells where it is.
 func (i *Installer) disk() string  { return filepath.Join(i.Dir, "disk") }
 func (i *Installer) cache() string { return filepath.Join(i.Dir, "download") }
 func (i *Installer) bin() string   { return filepath.Join(i.Dir, "bin") }
@@ -202,7 +218,7 @@ const (
 )
 
 func (i *Installer) missing() bool {
-	_, err := os.Stat(filepath.Join(i.disk(), "ext4.vhdx"))
+	_, err := os.Stat(filepath.Join(i.Computer.Disk(), diskFile))
 	return err != nil
 }
 

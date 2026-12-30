@@ -43,6 +43,8 @@ func updateChild(what string) error {
 		return i.Backup(context.Background(), u.Path)
 	case KindRestore:
 		return i.Restore(context.Background(), u.Path)
+	case KindMove:
+		return i.Move(context.Background(), u.Path)
 	}
 	DockerVersion, engineFile = u.Version, u.File
 	return i.Update(context.Background())
@@ -123,7 +125,7 @@ func (h *hard) free() int64 {
 
 func (h *hard) note(format string, args ...any) {
 	vhdx := int64(0)
-	if st, err := os.Stat(filepath.Join(h.disk(), "ext4.vhdx")); err == nil {
+	if st, err := os.Stat(filepath.Join(h.Computer.Disk(), diskFile)); err == nil {
 		vhdx = st.Size()
 	}
 	h.Logf("%7.1f s  %s  [free %.1f GB, the engine's disk %.1f GB]", time.Since(h.begun).Seconds(), fmt.Sprintf(format, args...), float64(h.free())/(1<<30), float64(vhdx)/(1<<30))

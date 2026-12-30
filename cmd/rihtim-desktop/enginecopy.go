@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/disk"
-
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/enginecopy"
 	"github.com/chtcngz/rihtim/internal/i18n"
@@ -66,11 +64,8 @@ var copySystem = struct {
 	},
 	start: func(ctx context.Context) error { return ownengine.Start(ctx, version) },
 	free: func() (int64, error) {
-		u, err := disk.Usage(ownengine.Dir())
-		if err != nil {
-			return 0, err
-		}
-		return int64(u.Free), nil
+		d, err := ownengine.DiskHere(0) // it may be on another drive than Rıhtım's folder
+		return d.Free, err
 	},
 	journal: func() string { return filepath.Join(ownengine.Dir(), "copy.json") },
 	lacks: func() (bool, error) {

@@ -428,3 +428,45 @@ func TestOwnEngineFinishesAJob(t *testing.T) {
 		t.Errorf("%d %+v", done, list)
 	}
 }
+
+func TestOwnEngineDisk(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	ownSystem.drives = func() ([]ownengine.Drive, error) {
+		return []ownengine.Drive{{Root: `C:\`, Here: true}, {Root: `D:\`, Free: 9}}, nil
+	}
+	var asked []string
+	ownSystem.resize = func(_ context.Context, to string, _ func(ownengine.Setup), _ io.Writer) error {
+		asked = append(asked, "to "+to)
+		return nil
+	}
+	a := NewApp()
+	a.ctx = t.Context()
+	if _, err := a.CompactOwnEngine(); err == nil {
+		t.Error("there is none")
+	}
+	ownSystem.installed = func() bool { return true }
+	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: "stopped", Used: 3} }
+	ownSystem.disk = func(used int64) (ownengine.DiskState, error) {
+		return ownengine.DiskState{Folder: `C:\x`, File: 7, Used: used}, nil
+	}
+	if o := a.OwnEngine(); o.Disk == nil || o.Disk.File != 7 || o.Disk.Used != 3 {
+		t.Errorf("%+v", o.Disk)
+	}
+	for _, root := range []string{`C:\`, `X:\`, `D:\..`, ""} {
+		if _, err := a.MoveOwnEngine(root); err == nil {
+			t.Error("moved to", root)
+		}
+	}
+	if _, err := a.CompactOwnEngine(); err != nil {
+		t.Error(err)
+	}
+	a.working.Wait()
+	if _, err := a.MoveOwnEngine(`D:\`); err != nil {
+		t.Error(err)
+	}
+	a.working.Wait()
+	if len(asked) != 2 || asked[0] != "to " || asked[1] != `to D:\` {
+		t.Error(asked)
+	}
+}

@@ -64,7 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		st := s.Engine.Status()
 		if s.Disk != nil {
-			st.ReadOnly = s.Disk.ReadOnly()
+			st.ReadOnly, st.Used = s.Disk.ReadOnly(), s.Disk.Used()
 			_ = s.leaveRoom(false)
 		}
 		tell(w, st)

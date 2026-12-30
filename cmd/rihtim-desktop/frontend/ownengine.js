@@ -235,7 +235,7 @@ function oeStepHTML(s) {
   const [name, what] = (oeJob() ? oeJob().steps : oeChanges() ? OE_CHANGE : OE_STEPS)[s.id] || [s.id, ""];
   const mark = { done: "✓", failed: "✕", doing: `<span class="spinner"></span>`, todo: "" }[s.state] || "";
   const size = ["download", "keep", "copy", "verify", "unpack"].includes(s.id) && s.state === "doing" && s.total
-    ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : "";
+    ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : s.id === "compact" && s.state === "doing" && s.total ? `<div class="oe-load">${meter(s.done || 0, s.total)}</div>` : "";
   return `<li class="oe-step ${esc(s.state)}" data-oe-step="${esc(s.id)}"><span class="oe-mark" aria-hidden="true">${mark}</span>
     <div><b>${name}</b><div class="small dim">${what}</div>${size}</div></li>`;
 }
@@ -270,7 +270,7 @@ function oeDownHTML(d) {
   if (s.state === "asleep") return `<div class="card oe" data-oe="asleep"><h2>${__("Docker is asleep")}</h2>
     <p>${__("Nobody used it for a while, so it was closed and its memory given back to Windows. It opens by itself with the next docker command, or when you start something in Rıhtım.")}</p>
     <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Open it now")}</button></div></div>`;
-  if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>`;
+  if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>${s.problem.code === "disk" ? edHTML() : ""}`;
   return `<div class="card oe" data-oe="stopped"><h2>${__("Docker is stopped")}</h2>
     <p>${__("Your containers, images and volumes are kept.")}</p>
     <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Start")}</button></div>${oeEventsHTML(d)}</div>`;
@@ -337,7 +337,7 @@ async function oeUpdate(back) {
 
 // Everything in it in one file, and back. How the last one went stays until the next one, or until it was read.
 function oeBackupHTML() {
-  const job = oeJob(), off = ds.task || oeBusy() || (OE.data.status || {}).state !== "running" ? "disabled" : "";
+  const job = oeJob() && !oeJob().disk && oeJob(), off = ds.task || oeBusy() || (OE.data.status || {}).state !== "running" ? "disabled" : "";
   if (oeBusy() && job) return oeSetupHTML(OE.data);
   const p = job && OE.setup.problem, notes = (job && OE.setup.notes) || [];
   const why = p && p.code !== "crash" && OE_WHY[p.code] ? OE_WHY[p.code].slice(0, 2).join(" ") : "";
@@ -432,7 +432,7 @@ function oeSettingsHTML() {
   return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
     <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
     ${oeVersionHTML()}${oeOutHTML()}${oeNapHTML()}${oeEventsHTML(OE.data)}
-    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeBackupHTML()}${oeNetworkHTML()}`;
+    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${edHTML()}${oeBackupHTML()}${oeNetworkHTML()}`;
 }
 
 async function oeSetUp(anyway) {
@@ -478,7 +478,7 @@ if (window.runtime) {
     oePaint();
   });
   window.runtime.EventsOn("task:done", (t) => {
-    if (!["Set up Docker", "Copy to Rıhtım's Docker engine", "Set up the docker command", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Back up Rıhtım's Docker engine", "Restore Rıhtım's Docker engine from a backup", "Finish what was cut short in Rıhtım's Docker engine", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
+    if (!["Set up Docker", "Copy to Rıhtım's Docker engine", "Set up the docker command", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Back up Rıhtım's Docker engine", "Restore Rıhtım's Docker engine from a backup", "Finish what was cut short in Rıhtım's Docker engine", "Give Docker's unused room back to Windows", "Move Docker's disk to another drive", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
     oeLoad().then(() => { if (typeof dsLoad === "function" && dk.tab === "settings") dsLoad(); dkLoadInfo().then(oePaint); });
   });
 }
