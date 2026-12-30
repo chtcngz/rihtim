@@ -94,7 +94,7 @@ func serverHere(t *testing.T) {
 // A workspace on a server, from its first start until it is deleted: its files are there and follow what
 // changes here, its gateway answers, and what it keeps there goes with it.
 func TestE2EWorkspaceOnAServer(t *testing.T) {
-	const image = "nginx:1.27.3-alpine"
+	const image = "node:22-bookworm-slim"
 	if exec.Command("docker", "image", "inspect", image).Run() != nil {
 		t.Skip("missing image: " + image)
 	}
@@ -116,7 +116,14 @@ func TestE2EWorkspaceOnAServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("docker-compose.yml", fmt.Sprintf("services:\n  web:\n    image: %s\n    ports: [\"%d:80\"]\n    volumes: [\"./page:/usr/share/nginx/html:ro\"]\n", image, port))
+	write("docker-compose.yml", fmt.Sprintf(`services:
+  web:
+    image: %s
+    init: true
+    command: ["node","-e","require('http').createServer((q,s)=>s.end(require('fs').readFileSync('/page/index.html'))).listen(80)"]
+    ports: ["%d:80"]
+    volumes: ["./page:/page:ro"]
+`, image, port))
 	write("rihtim.yaml", fmt.Sprintf("project: %s\ncompose: {files: [docker-compose.yml]}\ngateway: {kind: none}\n", project))
 	write("page/index.html", "first")
 	s, err := Open(root)
@@ -195,6 +202,129 @@ func TestE2EWorkspaceOnAServer(t *testing.T) {
 	if _, err := os.Stat(copied); !os.IsNotExist(err) {
 		t.Errorf("the copy is still there: %v", err)
 	}
+}
+
+// The IDE here is reached from the containers of a workspace on a server, while something listens there,
+// and nothing of the helper stays when the workspace stops.
+func TestE2EBringHome(t *testing.T) {
+	for _, image := range []string{"node:22-bookworm-slim", "docker:27-cli", "traefik:v3.6"} {
+		if exec.Command("docker", "image", "inspect", image).Run() != nil {
+			t.Skip("missing image: " + image)
+		}
+	}
+	serverHere(t)
+	relay := relayForTest(t)
+	port := func() int {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		return l.Addr().(*net.TCPAddr).Port
+	}
+	web, dash := port(), port()
+	ide, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = http.Serve(ide, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "the IDE") }))
+	}()
+	t.Cleanup(func() { ide.Close() })
+	root := t.TempDir()
+	project := fmt.Sprintf("home-%d", time.Now().UnixNano())
+	for name, text := range map[string]string{
+		"docker-compose.yml": `services:
+  api:
+    image: node:22-bookworm-slim
+    init: true
+    command: ["node","-e","require('http').createServer((q,s)=>s.end('container')).listen(3000)"]
+  caller:
+    image: node:22-bookworm-slim
+    init: true
+    command: ["sleep","600"]
+`,
+		"rihtim.yaml": fmt.Sprintf(`project: %s
+compose: {files: [docker-compose.yml]}
+gateway: {port: %d, dashboard_port: %d}
+switch: {grace: 2, stop_timeout: 1}
+services:
+  api: {port: 3000, local_port: %d, route: /, switch: true}
+`, project, web, dash, ide.Addr().(*net.TCPAddr).Port),
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Update(func(st *state.State) { st.Engine = "lab" }); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", homeHelper(project), project+"-api-local").Run()
+		_ = exec.Command("docker", "compose", "-p", project, "down", "-v", "-t", "1").Run()
+		_ = exec.Command("docker", "network", "rm", homeHelper(project)).Run()
+	})
+	image := func(context.Context) (string, error) { return relay, nil }
+	if err := s.BringHome(ctx, image); err != nil {
+		t.Fatalf("before the workspace runs: %v", err)
+	}
+	var log strings.Builder
+	if err := s.Up(ctx, &log); err != nil {
+		t.Fatal(err, log.String())
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- s.BringHome(ctx, image) }()
+	ask := "fetch('http://api:3000/').then(r=>r.text()).then(t=>console.log(t),e=>console.log('error '+e.cause))"
+	got := ""
+	for end := time.Now().Add(60 * time.Second); got != "the IDE" && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		out, _ := exec.Command("docker", "exec", project+"-caller-1", "node", "-e", ask).CombinedOutput()
+		got = strings.TrimSpace(string(out))
+	}
+	if got != "the IDE" {
+		logs, _ := exec.Command("docker", "logs", project+"-switch-1").CombinedOutput()
+		t.Fatalf("the service's name is answered by %q\n%s", got, logs)
+	}
+	if err := s.Down(ctx, &log); err != nil {
+		t.Fatal(err, log.String())
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the helper's keeper goes on after the workspace stopped")
+	}
+	if err := s.DeleteServerCopy(ctx); err != nil {
+		t.Error(err)
+	}
+	if exec.Command("docker", "network", "inspect", homeHelper(project)).Run() == nil {
+		t.Error("the helper's network is left behind")
+	}
+}
+
+// relayForTest is an image with cmd/relay, as the desktop app brings it.
+func relayForTest(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, "relay"), "github.com/chtcngz/rihtim/cmd/relay")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	name := fmt.Sprintf("rihtim-relay-test:%d", time.Now().UnixNano())
+	load := exec.Command("sh", "-c", `tar -C "$1" -c relay | docker import --change 'ENTRYPOINT ["/relay"]' --change 'USER 65532:65532' - "$2"`, "sh", dir, name)
+	if out, err := load.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", name).Run() })
+	return name
 }
 
 func TestPublishedBy(t *testing.T) {
