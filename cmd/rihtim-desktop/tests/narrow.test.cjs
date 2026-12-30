@@ -47,7 +47,7 @@ test("a row with room keeps its icons and has no menu; every tab of the app has 
   const keys = { "data-tab": ["logs", "spring", "frontend", "perf", "terminal", "env", "switch", "build", "files", "yaml", "traefik", "routes", "captures", "client", "traces", "history", "health"],
     "data-en-tab": ["logs", "terminal", "overview", "env", "mounts", "ports", "labels", "containers"], "data-dk-dtab": ["overview", "logs", "env", "mounts", "ports", "labels"],
     "data-dk-tab": ["overview", "computer", "containers", "images", "volumes", "networks", "search", "builds", "terminal", "settings"],
-    "data-act-tab": ["tasks", "audit"], "data-config-tab": ["rihtim", "env", "example", "file:a.env"], "data-pf-tab": ["general", "appearance", "keymap"], "data-tl-tool": ["cert", "images", "lab"], "data-pm-tab": ["services", "connections", "queries"] };
+    "data-act-tab": ["tasks", "audit", "app"], "data-config-tab": ["rihtim", "env", "example", "file:a.env"], "data-pf-tab": ["general", "appearance", "keymap"], "data-tl-tool": ["cert", "images", "lab"], "data-pm-tab": ["services", "connections", "queries"] };
   const rows = Object.entries(keys).map(([a, l]) => l.map((k) => `<div class="tabs"><button class="tab" ${a}="${k}">${k}</button></div>`).join("")).join("");
   const result = await runPage(t, page(rows + tabsJS, `
     watchTabs(document);

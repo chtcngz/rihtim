@@ -54,7 +54,7 @@ const state = {
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
   unseenTasks: 0,
-  activityTab: "tasks",   // tasks | audit
+  activityTab: "tasks",   // tasks | audit | app (applogs.js)
   audit: [],
   auditFilter: { action: "", search: "" },
   auditLoaded: false,
@@ -1948,24 +1948,32 @@ function auditTableHTML() {
   </table>`;
 }
 
+const actTasksLabel = () => `${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}`;
+
 function renderActivity(main) {
   state.unseenTasks = 0;
   renderSidebar();
-  const isAudit = state.activityTab === "audit";
+  const isAudit = state.activityTab === "audit", isApp = state.activityTab === "app";
+  if (isApp && olShown()) { // it paints itself; a task began or ended
+    const tab = main.querySelector("[data-act-tab=tasks]"), html = actTasksLabel();
+    if (tab.innerHTML !== html) tab.innerHTML = html;
+    return;
+  }
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
   // The task shown stays in place, with where it is scrolled to, when tasks start or end.
-  const shown = !isAudit && t && main.querySelector("#live-task");
+  const shown = !isAudit && !isApp && t && main.querySelector("#live-task");
   if (shown && shown.dataset.task === t.id) {
     main.querySelector("[data-act-tab=tasks] .tab-count").textContent = state.tasks.length;
     return livePaint();
   }
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isApp ? __("What Rıhtım itself did, and what went wrong in it. The containers' logs are on their own pages.") : isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
     <div class="tabs">
-      <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
+      <button class="tab ${!isAudit && !isApp ? "active" : ""}" data-act-tab="tasks">${actTasksLabel()}</button>
       <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">${__("Audit Log")}</button>
+      <button class="tab ${isApp ? "active" : ""}" data-act-tab="app">${__("App Logs")}</button>
     </div>
-    ${isAudit ? `<div class="toolbar audit-bar">
+    ${isApp ? olHTML() : isAudit ? `<div class="toolbar audit-bar">
       <input type="search" id="audit-search" placeholder="${__("Search actions, targets, details…")}" value="${esc(state.auditFilter.search)}">
       <div class="stack-chips">${AUDIT_CATS.map(([k, lbl]) => `<button class="chip ${state.auditFilter.action === k ? "on" : ""}" data-audit-cat="${k}">${lbl}</button>`).join("")}</div>
       <span class="spacer"></span>
@@ -1973,7 +1981,8 @@ function renderActivity(main) {
     </div>
     <div class="scroll" id="audit-body">${auditTableHTML()}</div>` : `
     ${liveTab(t)}`}`;
-  if (isAudit) loadAudit();
+  if (isApp) olStart();
+  else if (isAudit) loadAudit();
   else if (t) { livePaint(); liveLoad(t); }
 }
 
