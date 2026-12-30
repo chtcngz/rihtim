@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,9 @@ func TestHardOffline(t *testing.T) {
 	}
 
 	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self) // the firewall takes no RUNNER~1
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
