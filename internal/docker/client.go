@@ -43,6 +43,11 @@ type Client struct {
 
 	here sshLocal // what of an engine over SSH answers on this computer
 
+	portsHere struct { // PortsAreHere
+		sync.Mutex
+		known, are bool
+	}
+
 	helperSwept atomic.Bool // log-size helpers left behind are removed, see sweepHelpers
 }
 

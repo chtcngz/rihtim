@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -101,6 +102,14 @@ func serverHome(ctx context.Context, cl *docker.Client) (string, error) {
 	return home, nil
 }
 
+// modelCommand reads the project with this computer's paths: they tell what has to be copied.
+func modelCommand(ctx context.Context, c *config.Config, base []string) *exec.Cmd {
+	cmd := run.Command(ctx, "docker", append(base, "config", "--format", "json")...)
+	cmd.Dir = c.Root
+	cmd.Env = config.ReadingEnv(composeEnv(ctx, c))
+	return cmd
+}
+
 // forServer changes the project that base (docker compose and its files) reads for the server, and
 // returns the compose arguments that read the changed one.
 func forServer(ctx context.Context, cl *docker.Client, c *config.Config, base []string) ([]string, error) {
@@ -108,10 +117,7 @@ func forServer(ctx context.Context, cl *docker.Client, c *config.Config, base []
 	if err != nil {
 		return nil, err
 	}
-	cmd := run.Command(ctx, "docker", append(base, "config", "--format", "json")...)
-	cmd.Dir = c.Root
-	cmd.Env = composeEnv(ctx, c)
-	data, err := cmd.Output()
+	data, err := modelCommand(ctx, c, base).Output()
 	if err != nil {
 		return nil, run.Error("docker compose", []string{"config"}, err, stderrOf(err))
 	}
@@ -269,6 +275,9 @@ func bringPorts(ctx context.Context, cl *docker.Client, c *config.Config) ([]Por
 	var clashes []PortClash
 	for port, addr := range want {
 		if _, err := cl.Forward(port, addr); err != nil {
+			if cl.PortsAreHere(ctx) { // what holds it here is that port itself
+				continue
+			}
 			reason := err.Error()
 			if _, after, ok := strings.Cut(reason, "bind: "); ok {
 				reason = after
@@ -302,7 +311,7 @@ func publishedBy(list []docker.Container, project string) (map[int]string, map[i
 			if want[p.Public] == "" || host == "127.0.0.1" {
 				want[p.Public] = net.JoinHostPort(host, strconv.Itoa(p.Public))
 			}
-			names[p.Public] = ct.Service
+			names[p.Public] = cmp.Or(ct.Service, strings.TrimSuffix(strings.TrimPrefix(ct.Name, project+"-"), "-local")) // a stand-in has none
 		}
 	}
 	return want, names

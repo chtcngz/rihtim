@@ -134,9 +134,11 @@ func portClashes(containers []docker.Container, project string, ports map[int]st
 			}
 			reason := programHolds(port)
 			if cl != nil {
-				if reason = cannotBring(port); reason == "" && cl.HeldThere(context.Background(), port) {
+				if cl.HeldThere(context.Background(), port) {
 					out = append(out, PortClash{Port: port, Service: svc, Server: cl.Context().Name})
+					continue
 				}
+				reason = cannotBring(port)
 			}
 			if reason != "" {
 				out = append(out, PortClash{Port: port, Service: svc, Reason: reason})

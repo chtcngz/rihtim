@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -171,13 +172,13 @@ func TestE2EWorkspaceOnAServer(t *testing.T) {
 	}
 	answers("first")
 
-	// The server is this computer, so the port it publishes cannot be brought here as well.
+	// The server is this computer, as a Linux in WSL is: the port it publishes answers here already.
 	write("page/index.html", "second")
 	clashes, err := s.FollowServer(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(clashes) != 1 || clashes[0].Port != port || clashes[0].Service != "web" {
+	if len(clashes) != 0 {
 		t.Errorf("clashes: %+v", clashes)
 	}
 	answers("second")
@@ -335,10 +336,20 @@ func TestPublishedBy(t *testing.T) {
 		{Project: "shop", Service: "web", State: "running", Ports: []docker.Port{port("0.0.0.0", 80, "tcp"), port("::", 80, "tcp"), port("10.0.0.5", 81, "tcp"), port("", 53, "udp")}},
 		{Project: "shop", Service: "old", State: "exited", Ports: []docker.Port{port("", 82, "tcp")}},
 		{Project: "other", Service: "db", State: "running", Ports: []docker.Port{port("", 5432, "tcp")}},
-		{Service: "api", State: "running", Labels: map[string]string{standinProject: "shop"}, Ports: []docker.Port{port("127.0.0.1", 90, "tcp")}},
+		{Service: "api", Name: "shop-api-local", State: "running", Labels: map[string]string{standinProject: "shop"}, Ports: []docker.Port{port("127.0.0.1", 90, "tcp")}},
 	}, "shop")
-	if fmt.Sprint(addr) != "map[80:127.0.0.1:80 81:10.0.0.5:81 90:127.0.0.1:90]" || names[80] != "web" {
+	if fmt.Sprint(addr) != "map[80:127.0.0.1:80 81:10.0.0.5:81 90:127.0.0.1:90]" || names[80] != "web" || names[90] != "api" {
 		t.Errorf("%v %v", addr, names)
+	}
+}
+
+// With COMPOSE_CONVERT_WINDOWS_PATHS compose would write D:\shop\web as /d/shop/web, which looks like
+// a folder of the server: nothing would be copied.
+func TestTheProjectIsReadWithThePathsOfThisComputer(t *testing.T) {
+	t.Setenv("COMPOSE_CONVERT_WINDOWS_PATHS", "1")
+	env := modelCommand(t.Context(), &config.Config{Root: t.TempDir()}, []string{"compose"}).Env
+	if slices.Contains(env, "COMPOSE_CONVERT_WINDOWS_PATHS=1") || !slices.Contains(env, "COMPOSE_CONVERT_WINDOWS_PATHS=0") {
+		t.Error("the setting reaches compose")
 	}
 }
 

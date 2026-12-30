@@ -117,6 +117,55 @@ func (c *Client) Forward(port int, addr string) (int, error) {
 	return port, nil
 }
 
+// PortsAreHere tells whether the ports of the engine's computer are this one's too: the server is this
+// computer, or a Linux in its WSL, whose ports Windows brings to localhost by itself. It is tried with
+// a port that is open there for a moment, once for each client.
+func (c *Client) PortsAreHere(ctx context.Context) bool {
+	c.portsHere.Lock()
+	defer c.portsHere.Unlock()
+	if c.portsHere.known {
+		return c.portsHere.are
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	sc, err := c.SSH(ctx)
+	if err != nil {
+		return false // asked again next time
+	}
+	l, err := sc.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.portsHere.known = true // the server allows no such port
+		return false
+	}
+	defer l.Close()
+	came := make(chan struct{}, 1)
+	go func() {
+		if conn, err := l.Accept(); err == nil {
+			_ = conn.Close()
+			came <- struct{}{}
+		}
+	}()
+	for {
+		// WSL takes a moment to bring a new port.
+		if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", l.Addr().String()); err == nil {
+			select {
+			case <-came: // not another program that has the number here
+				c.portsHere.are = true
+			case <-time.After(time.Second):
+			}
+			_ = conn.Close()
+			c.portsHere.known = true
+			return c.portsHere.are
+		}
+		select {
+		case <-ctx.Done():
+			c.portsHere.known = true
+			return false
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
 // HeldThere tells whether something answers on port at the engine's computer.
 func (c *Client) HeldThere(ctx context.Context, port int) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
