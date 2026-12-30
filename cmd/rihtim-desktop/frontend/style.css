@@ -2611,6 +2611,10 @@ textarea { border-radius: 11px; }
 .sp-tag.re { color: var(--muted); }
 .sp-tag.re::before { border: 1.5px solid var(--amber); background: none; box-sizing: border-box; }
 .sp-note small { display: block; margin-top: 4px; color: var(--muted); }
+.sp-config { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
+.sp-config .mono { overflow-wrap: anywhere; }
+.sp-val:has(.sp-lost) { flex-wrap: wrap; row-gap: 3px; }
+.sp-lost { flex-basis: 100%; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .sp-sets { margin-top: 14px; }
 @media (max-width: 1000px) {
   .sp-sets .sp-row.set.set { grid-template-columns: minmax(0, 1fr) 130px; row-gap: 3px; }

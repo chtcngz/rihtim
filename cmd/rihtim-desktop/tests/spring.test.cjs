@@ -225,6 +225,40 @@ test("the settings: values, secrets, and what may be done with them", () => {
   assert.match(changed, /data-sp-drop="a.b"/);
 });
 
+test("the settings: what came from a config server, also where another value counts", () => {
+  const { SP, spHTML } = page();
+  SP.pane = "settings";
+  const config = { uses: true, at: ["http://config:8888"], given: 3, lost: 1 };
+  const list = [setting("shop.local", "yes"), setting("shop.max", "5", { from: "config", name: "orders.yml", given: { value: "5", name: "orders.yml" } }),
+    setting("shop.region", "izmir", { from: "env", name: "SHOP_REGION", given: { value: "t<r", name: "application.yml" } }),
+    setting("shop.pwd", "", { secret: true, from: "env", name: "SHOP_PWD", given: { value: "", secret: true, name: "orders.yml" } })];
+  const html = (o, more) => spHTML(service(), app(ready(), { set: settings({ config, list, server: "config", ...o }), revealed: {}, ...more }));
+  const all = html();
+  assert.match(all, /http:\/\/config:8888[\s\S]*data-select="config"[\s\S]*3 settings came from it · 1 of them overridden/);
+  assert.match(all, /orders\.yml \(config server\)</);
+  assert.match(all, /izmir[\s\S]*the config server \(application\.yml\) gave <span class="mono">t&lt;r</);
+  assert.match(all, /\(orders\.yml\) gave <span class="mono">••••••••</);
+  assert.match(all, /shop\.local/);
+  assert.doesNotMatch(html({}, { setAll: "config" }), /shop\.local/);
+  // Made again without it: its list is not left empty.
+  const none = html({ config: { uses: false, at: [], given: 0, lost: 0 }, list: list.slice(0, 1) }, { setAll: "config" });
+  assert.match(none, /shop\.local/);
+  assert.doesNotMatch(none, /onfig server/);
+  assert.match(html({ config: { uses: true, at: [], given: 0, lost: 0 } }), /nothing came from it/);
+  // What outranks the variables cannot be saved over, only changed while it runs.
+  const above = [setting("shop.max", "5", { from: "config", above: true, live: true })];
+  assert.doesNotMatch(html({ list: above }), /data-sp-edit/);
+  const edit = html({ list: above, live: true }, { edit: { key: "shop.max", value: "6" } });
+  assert.match(edit, /name="now"/);
+  assert.doesNotMatch(edit, /name="save"/);
+});
+
+test("a config server is named as one", () => {
+  const { spHTML } = page();
+  assert.match(spHTML(service(), app(ready({ serves: true }))), /sp-meta">Config server · Spring Boot/);
+  assert.doesNotMatch(spHTML(service(), app(ready())), /Config server/);
+});
+
 test("a changed log level can be kept, in Docker", () => {
   const { SP, spHTML } = page();
   SP.pane = "levels";
