@@ -3493,6 +3493,8 @@ const I18N_TR = {
   "Whether this Docker can read the backup, and free disk space": "Bu Docker yedeği okuyabiliyor mu, diskte yer var mı",
   "Check the backup": "Yedeği kontrol et",
   "The whole file is read once, to see that it is not damaged": "Bozuk olmadığını görmek için dosyanın tamamı bir kez okunur",
+  "Change over to the backup": "Yedeğe geç",
+  "Closing Rıhtım cuts this short: Docker is started again when Rıhtım is opened next, and the backup has to be made anew.": "Rıhtım'ı kapatırsan işlem yarıda kalır: Rıhtım bir daha açıldığında Docker yeniden başlatılır, yedeği baştan alman gerekir.",
   "Unpack the backup": "Yedeği aç",
   "Beside what is there now. Docker still runs": "Şu anki verilerin yanına açılır. Docker hâlâ çalışıyor",
   "Docker is stopped and started with the backup's data": "Docker durdurulur ve yedekteki verilerle başlatılır",

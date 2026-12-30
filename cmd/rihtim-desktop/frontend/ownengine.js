@@ -42,6 +42,7 @@ const OE_JOBS = {
   backup: {
     busy: __("Docker is being backed up"), failed: __("The backup was not made."), kept: __("Docker runs as before."),
     cut: __("The backup was cut short"), finish: __("Docker has to be started again, with the containers that ran. Then make the backup once more."),
+    closing: __("Closing Rıhtım cuts this short: Docker is started again when Rıhtım is opened next, and the backup has to be made anew."),
     steps: {
       computer: [__("Look at this computer"), __("How much there is in Docker, and whether the file can be written")],
       copy: [__("Copy everything to the file"), __("Docker is stopped meanwhile, so that the data of a database fits together")],
@@ -55,7 +56,7 @@ const OE_JOBS = {
       computer: [__("Look at this computer"), __("Whether this Docker can read the backup, and free disk space")],
       verify: [__("Check the backup"), __("The whole file is read once, to see that it is not damaged")],
       unpack: [__("Unpack the backup"), __("Beside what is there now. Docker still runs")],
-      switch: [__("Change over"), __("Docker is stopped and started with the backup's data")],
+      switch: [__("Change over to the backup"), __("Docker is stopped and started with the backup's data")],
       try: [__("Try it"), __("A container, a folder of Windows and a port")],
       again: [__("Start the containers"), __("Those that ran when the backup was made")],
       undo: [__("Bring back what was there"), __("Docker runs with the data it had before")],
@@ -221,7 +222,7 @@ function oeSetupHTML(d) {
   const title = oeJob() ? (p ? oeJob().failed : oeJob().busy) : !k ? (p ? __("Docker's setup stopped") : __("Docker is being set up")) : p ? __("Docker's version was not changed") : k === "back" ? __("Docker goes back to {0}", esc(setup.to)) : __("Docker is being updated to {0}", esc(setup.to));
   return `<div class="card oe" data-oe="setup"><h2>${title}</h2>
     <ol class="oe-steps">${(setup.steps || []).map(oeStepHTML).join("")}</ol>
-    ${p ? oeProblemHTML(p, true) : `<p class="small dim">${k ? __("Closing Rıhtım cuts this short; it is finished when Rıhtım is opened next.") : __("You can go on working in Rıhtım meanwhile. Closing it cuts the setup short; it goes on from there next time.")} <button class="link small" data-view="activity">${__("Activity")}</button></p>`}</div>`;
+    ${p ? oeProblemHTML(p, true) : `<p class="small dim">${oeJob()?.closing ? oeJob().closing : k ? __("Closing Rıhtım cuts this short; it is finished when Rıhtım is opened next.") : __("You can go on working in Rıhtım meanwhile. Closing it cuts the setup short; it goes on from there next time.")} <button class="link small" data-view="activity">${__("Activity")}</button></p>`}</div>`;
 }
 
 // A problem's sentence, its way out and, folded, what was said word for word.
