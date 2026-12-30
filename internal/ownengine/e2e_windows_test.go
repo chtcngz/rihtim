@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == TryFlag {
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == updateFlag {
 		if err := updateChild(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
