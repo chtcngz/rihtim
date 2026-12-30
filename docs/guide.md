@@ -266,7 +266,9 @@ Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where
 
 ### Windows without Docker
 
-Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing changes by itself; how to move over from Docker Desktop is below.
+Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop, Rancher Desktop or an engine in WSL is found, nothing changes by itself; how to move over from Docker Desktop is below.
+
+**Rancher Desktop** on Windows works too, with **dockerd (moby)** as its container engine. **Docker → Settings** stops, starts and restarts it as a whole; its `daemon.json` is changed in Rancher Desktop itself. Containers reach a service in your IDE through Rancher Desktop's own `host.docker.internal`.
 
 - A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed, and is closed while nobody uses it (below). `docker`, Compose and Buildx work in every terminal opened afterwards.
 - **Without internet.** Each release has a file for that, `rihtim-docker-engine-<Docker's version>-windows-amd64.zip` (about 520 MB). Download it on another computer, together with the same version of Rıhtım, bring it over and choose **Set up from a file…**; do not unpack it. Docker, Compose, Buildx and WSL itself are in it, and nothing is downloaded. Rıhtım checks that every part is the very file it would have downloaded; a file of another version or a copy that is not whole is refused. If Windows has to be restarted for WSL, the setup goes on afterwards without the file. A newer Docker comes the same way: **Update from a file…** in Docker Settings. For your projects' images, see *Offline bundle*.

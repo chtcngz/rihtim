@@ -363,7 +363,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 			"image":       c.Gateway.Image,
 			"restart":     "unless-stopped",
 			"ports":       []string{fmt.Sprintf("%d:80", c.Gateway.Port)},
-			"extra_hosts": []string{hostGateway},
+			"extra_hosts": withHostGateway(nil),
 			"volumes":     []any{bind(filepath.Dir(files.Caddyfile), "/etc/caddy")},
 			// Caddy reads its config once: a new one recreates the container.
 			"labels": map[string]string{"dev.config": gatewayHash},
@@ -397,7 +397,7 @@ func Compose(c *config.Config, st state.State, gatewayHash, switchHash string) (
 		"image":       c.Switch.Image,
 		"restart":     "unless-stopped",
 		"entrypoint":  []string{"sh", "/switch/switch.sh"},
-		"extra_hosts": []string{hostGateway},
+		"extra_hosts": withHostGateway(nil),
 		"volumes":     switchVolumes,
 		"environment": switchEnv,
 		"labels":      map[string]string{"dev.config": switchHash},
@@ -484,16 +484,29 @@ func bind(source, target string) map[string]any {
 	return map[string]any{"type": "bind", "source": source, "target": target, "read_only": true}
 }
 
+// NamesHost tells whether the engine's containers know host.docker.internal by themselves and
+// host-gateway leads elsewhere (Rancher Desktop on Windows). Set by stack.Open.
+var NamesHost = func() bool { return false }
+
 func withHostGateway(existing any) []any {
-	out := []any{hostGateway}
+	out := []any{}
+	if !NamesHost() {
+		out = append(out, hostGateway)
+	}
 	if list, ok := existing.([]any); ok {
 		for _, item := range list {
-			if item != hostGateway {
+			if !isHostGateway(item) {
 				out = append(out, item)
 			}
 		}
 	}
 	return out
+}
+
+// isHostGateway tells of hostGateway, in either of compose's spellings.
+func isHostGateway(item any) bool {
+	s, _ := item.(string)
+	return strings.Replace(s, "=", ":", 1) == hostGateway
 }
 
 // dependencies are what s waits for, without the services that are off (dropped) and those away on

@@ -383,6 +383,8 @@ var trErrors = map[string]string{
 	"multiple running gateways for this project":                                         "bu projenin birden çok çalışan ağ geçidi var",
 	"named pipes are Windows'":                                                           "adlandırılmış borular (named pipe) yalnızca Windows'ta var",
 	"neither Docker Desktop nor Docker Engine was found on this computer":                "bu bilgisayarda ne Docker Desktop ne Docker Engine bulundu",
+	"Rancher Desktop.exe was not found":                                                  "Rancher Desktop.exe bulunamadı",
+	"Rıhtım cannot change the daemon.json of this engine":                                "Rıhtım bu motorun daemon.json dosyasını değiştiremez",
 	"neither PostgreSQL nor Redis":                                                       "PostgreSQL de Redis de değil",
 	"network %s: %w":                                                                     "ağ %s: %w",
 	"no %s here or in a parent directory":                                                "burada ya da üst klasörlerde %s yok",

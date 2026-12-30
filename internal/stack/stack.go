@@ -79,6 +79,7 @@ func Open(root string) (*Stack, error) {
 		}
 	}
 	socketOnce.Do(func() {
+		generate.NamesHost = docker.NamesHost
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if sock := docker.Socket(ctx); sock != "" {

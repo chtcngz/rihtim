@@ -670,6 +670,10 @@ test("Stop names the engine Rıhtım is connected to, and is not there for one i
   const ctx = engineHead();
   ctx.ds.data = { kind: "wsl", distro: "Ubuntu", running: true };
   assert.match(ctx.settingsToolbarHTML(), /Docker in Ubuntu[\s\S]*data-ds-engine="stop"/);
+  ctx.ds.data = { kind: "rancher", running: true };
+  assert.match(ctx.settingsToolbarHTML(), /Rancher Desktop[\s\S]*data-ds-engine="stop"/);
+  ctx.ds.data.running = false;
+  assert.match(ctx.settingsToolbarHTML(), /Rancher Desktop[\s\S]*data-ds-engine="start"/);
   for (const d of [{ kind: "other", host: "tcp://build:2375", running: true }, { kind: "wsl", distroError: "in none", host: "tcp://build:2375", running: true }]) {
     ctx.ds.data = d;
     const html = ctx.settingsToolbarHTML();

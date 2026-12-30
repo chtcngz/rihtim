@@ -47,6 +47,51 @@ func render(t *testing.T, c *config.Config, st state.State) (composeDoc, []strin
 	return doc, warnings
 }
 
+// On Rancher Desktop host-gateway does not lead to this computer: nothing generated has it.
+func TestComposeWithoutHostGateway(t *testing.T) {
+	namesHost(t)
+	doc, _ := render(t, repositoryConfig(t), state.State{})
+	for name, svc := range doc.Services {
+		if hosts := fmt.Sprint(svc["extra_hosts"]); strings.Contains(hosts, "host-gateway") {
+			t.Errorf("%s: %s", name, hosts)
+		}
+	}
+}
+
+func namesHost(t *testing.T) {
+	t.Helper()
+	was := NamesHost
+	NamesHost = func() bool { return true }
+	t.Cleanup(func() { NamesHost = was })
+}
+
+func TestOverrideHosts(t *testing.T) {
+	list := []any{"host.docker.internal=host-gateway", "db=10.0.0.1"}
+	if got := overrideHosts(list); got != nil {
+		t.Errorf("the project's own is enough: %v", got)
+	}
+	if got := fmt.Sprint(overrideHosts([]any{"db=10.0.0.1"})); got != "[host.docker.internal:host-gateway]" {
+		t.Error(got)
+	}
+	namesHost(t)
+	for _, c := range []struct {
+		name    string
+		project any
+		want    string
+	}{
+		{"none", nil, "<nil>"},
+		{"another name", []any{"db=10.0.0.1"}, "<nil>"},
+		{"an address of its own", []any{"host.docker.internal:10.0.0.9"}, "<nil>"},
+		{"a list", list, "{!override [db=10.0.0.1]}"},
+		{"alone", []any{"host.docker.internal:host-gateway"}, "{!override []}"},
+		{"a map", map[string]any{"host.docker.internal": []any{"host-gateway"}, "db": "10.0.0.1"}, "{!override [db=10.0.0.1]}"},
+	} {
+		if got := fmt.Sprint(overrideHosts(c.project)); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestComposeOfTheRepositoryConfig(t *testing.T) {
 	c := repositoryConfig(t)
 	doc, warnings := render(t, c, state.State{})
