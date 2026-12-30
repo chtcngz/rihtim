@@ -42,7 +42,7 @@ class PetMind {
   constructor({ spec, prefs, rand = Math.random, now = 0 }) {
     this.rand = rand; this.now = now; this.trips = 0; this.epoch = 0; this.queue = null; this.resting = false; this.active = true; this.inactiveAt = null;
     this.mouse = { x: -1e4, y: -1e4, t: -1e9, speed: 0 }; this.following = null; this.noFollowUntil = this.quietUntil = 0; this.tired = 0; this.leaving = false;
-    this.p = { x: 0, y: 0, dir: 1, surfaceId: null, frameId: "idle_sit_0", flip: false, tilt: 0, bob: 0, head: 0, drawX: 0, lift: 0, slip: 0, side: 0, look: 0, shut: false, phase: 0, sway: 0, fromId: null, mix: 1 };
+    this.p = { x: 0, y: 0, dir: 1, surfaceId: null, frameId: "idle_sit_0", flip: false, tilt: 0, bob: 0, head: 0, drawX: 0, lift: 0, slip: 0, side: 0, look: 0, turned: 0, bent: 0, nod: 0, shut: false, phase: 0, sway: 0, fromId: null, mix: 1 };
     this.state = { name: "away", phase: "", since: now, until: Infinity, epoch: 0, data: {} };
     this.world = { safe: { top: 0, left: 0, right: 1200, bottom: 800 }, surfaces: [{ id: "floor", x0: 0, x1: 1200, y: 800, kind: "floor" }], mode: "app" };
     this.gaze = new M.Gaze(); this.tail = new M.Tail(rand);
@@ -92,13 +92,15 @@ class PetMind {
     this.state = { name, phase: data.phase || "", since: this.now, until: this.now + (data.watchdog ?? WATCHDOG[name]), epoch: ++this.epoch, data };
     this.enter(this.state);
     // sent somewhere else as it walks: it goes on from the step it is in, not from the first one again
-    if (steps && name === "walk") Object.assign(this.state.data, { s: steps.s, v: steps.v, look: steps.look, stood: steps.stood, behind: steps.behind }), this.p.look = this.look0 || 0;
+    if (steps && name === "walk") Object.assign(this.state.data, { s: steps.s, v: steps.v, stood: steps.stood, behind: steps.behind });
     this.emit?.("state", this.state);
     return true;
   }
   enter(s) {
     const d = s.data, now = this.now, p = this.p;
-    p.tilt = 0; p.lift = 0; p.flip = false; p.sway = 0; p.mix = 1; this.look0 = p.look; p.look = 0; p.shut = false;
+    p.tilt = 0; p.lift = 0; p.flip = false; p.sway = 0; p.mix = 1; p.shut = false;
+    // called away as it looked at the user: that picture of it fades out, its head is not ahead from one frame to the next
+    if (s.name !== "walk") this.fade();
     if (s.name !== "walk") p.drawX = p.x;
     if (/^(sit|watch)$/.test(s.name) && !/^(sit|watch|reach|pet)$/.test(this.from)) this.gaze = new M.Gaze(); // up from something else, its head begins in the middle
     switch (s.name) {
@@ -128,6 +130,8 @@ class PetMind {
       case "away": this.show("idle_sit_0"); break;
     }
   }
+  // fade: its head is not ahead, and what it does next has one of its own
+  fade() { const p = this.p; if (!p.turned && !p.bent) return; Object.assign(p, { fromLook: p.look, fromNod: p.nod, fromId: p.frameId, mix: 0, turned: 0, look: 0, bent: 0, nod: 0 }); this.stare = this.book = null; }
   show(id) { this.p.frameId = S.resolve(this.spec.frames, id) || "idle_sit_0"; }
 
   // ---- asked from outside ----
@@ -252,7 +256,9 @@ class PetMind {
   // reaches: can it leap from a to b? Up and to the side by its longest jump, down from farther
   reaches(a, b) {
     const far = max(this.prefs.movement.max_jump_distance_px, this.size * 2), up = a.y - b.y;
-    return a.id !== b.id && up <= far && -up <= far * 1.5 && b.x0 - a.x1 <= far && a.x0 - b.x1 <= far;
+    const gap = max(b.x0 - a.x1, a.x0 - b.x1, 0);
+    // no farther than a cat leaps, and with room over it for the arch that takes
+    return a.id !== b.id && up <= far && -up <= far * 1.5 && gap <= min(far, this.size * 3.5) && (gap < this.size || min(a.y, b.y) - this.b.minY >= P.archOf(gap, 0) * 0.6);
   }
   // routeTo: on its way to that surface, by the fewest leaps over others; false when there is no way
   routeTo(goal, mx) {
@@ -269,6 +275,8 @@ class PetMind {
     const s = this.size, p = this.p, here = this.surface(); if (!here || !this.prefs.movement.jump_enabled) return false;
     // from where it is when that is near enough: no steps back first, only to come forward again
     const near = s * (abs(q.y - p.y) > s * 1.5 ? 1.2 : 2.5), xa = this.hold(clamp(p.x, x1 - near, x1 + near), here);
+    // it lands on the near part of it and walks on from there, rather than fly to the far end
+    if (abs(x1 - xa) > near) x1 = P.clampX(xa + sign(x1 - xa) * near, q, this.b, this.footHalf()) ?? x1;
     const leap = { name: "leap", to: q.id, x1, y1: q.y };
     if (abs(xa - p.x) < 2) return this.transition(leap);
     return this.transition({ name: "walk", to: xa, intent: "hop", hurry: true, then: leap });
@@ -446,7 +454,7 @@ class PetMind {
     g.step(dt); p.sway = g.x * p.dir * s * 0.035;
     if (!show) return;
     const was = p.frameId, id = g.frame(p.dir); this.show(id);
-    if (p.frameId !== was) { p.fromId = was; p.mix = 0; }
+    if (p.frameId !== was) { p.fromId = was; p.fromLook = p.fromNod = 0; p.mix = 0; }
   }
   lookingAt() {
     if (this.state.data.work) { const w = this.work?.(); return w ? { x: w.x, y: this.p.y - this.size } : null; }
@@ -473,19 +481,20 @@ class PetMind {
     if (this.state.phase === "stop") { const f = M.at(M.anim(this.spec, "sit"), d.t); this.show(f.id); if (f.done) { this.satAt = this.now; this.transition(d.then || { name: "sit" }, true); } return; }
     if (this.state.phase === "turn") { const f = M.turnAt(d.t); this.show(f.id); p.flip = f.flipped; p.drawX = p.x; if (!f.done) return; p.dir = -p.dir; p.flip = false; d.s = 0; d.behind = d.stood = null; this.turnedAt = this.now; this.state.phase = "go"; d.t = 0; }
     const done = abs(left) < 1 || (d.until && d.until());
+    if (done && !this.ahead(dt)) { p.bob = p.head = d.v = 0; return; }
     if (done) return this.arrive(d);
     const chasing = typeof d.to === "function";
     if (sign(left) !== p.dir) {
-      p.look = 0; d.look = null; p.shut = false;
       // the other way: standing first, and only once that is still so a moment later (a mouse going to and fro)
       d.behind ??= this.now;
       const again = this.now - (this.turnedAt ?? -1e9) < M.R.turnRest;
-      if (abs(left) > 3 && !again && (!chasing || this.now - d.behind >= M.R.turnWait)) { this.state.phase = "turn"; d.t = 0; } else if (abs(left) <= 3) return this.arrive(d);
+      if (abs(left) > 3 && !p.turned && !again && (!chasing || this.now - d.behind >= M.R.turnWait)) { this.state.phase = "turn"; d.t = 0; } else if (abs(left) <= 3) return this.arrive(d);
       // after the mouse it slows down first: from a step to standing in one frame and back again looked like a paw trembling
-      if (chasing && d.v > 1) { d.v = max(0, d.v - M.walkSpeed(this.spec, s, d.cycle) * 6 * dt); const x = this.hold(p.x + p.dir * d.v * dt); d.s += abs(x - p.x); p.x = p.drawX = x; const w = M.walkPose(this.spec, s, d.s); this.show(w.id); p.phase = w.phase; p.bob = M.bob(w.phase, s); return; }
-      p.bob = p.head = 0; p.drawX = p.x; d.v = 0; d.stood ??= this.now; this.show("stand_0"); return;
+      if (chasing && d.v > 1 && !p.bent) { d.v = max(0, d.v - M.walkSpeed(this.spec, s, d.cycle) * 6 * dt); this.brake(d, dt); return; }
+      p.bob = p.head = 0; p.drawX = p.x; d.v = 0; d.stood ??= this.now; if (this.ahead(dt)) this.show("stand_0"); return;
     }
     d.behind = null;
+    if (this.read(d, dt, abs(left))) return;
     if (d.stood && this.now - d.stood < 0.3) return; // it stood still: a moment before it goes on
     d.stood = null;
     // its speed goes up and down by degrees, whatever its target does
@@ -497,18 +506,55 @@ class PetMind {
     p.bob = M.bob(w.phase, s); p.head = M.headBob(w.phase, this.spec); this.glance(d, dt, abs(left));
     if (!d.off) { const q = this.surface(); if (q && (p.x < q.x0 - 0.5 || p.x > q.x1 + 0.5)) this.transition({ name: "fall" }, true); }
   }
-  // glance: on a walk of its own it turns its head to the user now and then, softly there and back, and shuts its
-  // eyes at them for a moment; only where there is way enough left to look ahead again before it stops
+  // glance: on a walk of its own it turns its head to the user now and then, looks at them a good while, shutting its
+  // eyes once, and turns it back; only where there is way enough left to look ahead again before it stops. Whatever
+  // comes between, the head goes back the way it came: turned is how far it is, and it changes only by degrees
   glance(d, dt, left) {
-    const p = this.p; if (d.hurry || d.off || typeof d.to === "function" || !this.spec.looks) return;
-    this.nextGlance = (this.nextGlance ?? M.between(this.rand, [1, 3])) - dt;
-    if (!d.look) { if (this.nextGlance > 0 || left < d.v * (M.R.look * 2 + 1.4)) return; const v = left / max(1, d.v) - M.R.look * 2; d.look = { t: 0, stay: min(v, M.between(this.rand, [1.2, 2.4])) }; }
-    const k = d.look; k.t += dt; const u = clamp(k.t < M.R.look + k.stay ? k.t / M.R.look : 1 - (k.t - M.R.look - k.stay) / M.R.look, 0, 1);
-    p.look = u * u * u * (u * (u * 6 - 15) + 10); const eyes = k.t - M.R.look - k.stay * 0.45; p.shut = u === 1 && eyes > 0 && eyes < 0.22;
-    if (k.t >= M.R.look * 2 + k.stay) { p.look = 0; d.look = null; this.nextGlance = M.between(this.rand, [3, 8]); }
+    const p = this.p, R = M.R, own = !d.hurry && !d.off && typeof d.to !== "function" && !!this.spec.looks;
+    if (own) {
+      this.nextGlance = (this.nextGlance ?? M.between(this.rand, [1, 3])) - dt;
+      if (!this.stare && !p.turned && this.nextGlance <= 0 && left >= d.v * (R.look * 2 + R.stare[0])) this.stare = { t: 0, stay: min(left / max(1, d.v) - R.look * 2, M.between(this.rand, R.stare)) };
+    }
+    const k = this.stare; if (k && (!own || (k.t += dt) >= R.look + k.stay)) { this.stare = null; this.nextGlance = M.between(this.rand, [4, 9]); }
+    this.turnHead(this.stare ? dt : -dt);
+    const eyes = k ? k.t - R.look - k.stay * 0.45 : 0; p.shut = !!this.stare && p.turned === 1 && eyes > 0 && eyes < 0.22;
+  }
+  turnHead(by) { const p = this.p, u = p.turned = clamp(p.turned + by / M.R.look, 0, 1); p.look = u * u * (3 - 2 * u); }
+  // ahead: is its head ahead again? What it does next has a head of its own, so it waits for that where it stands
+  ahead(dt) { const p = this.p; this.stare = null; p.shut = false; this.book = null; if (!p.turned && !p.bent) return true;
+    if (p.turned) this.turnHead(-dt * 1.6); if (p.bent) this.bend(-dt * 1.6); return !p.turned && !p.bent; }
+  // read: on a line of the page it stops now and then, bends its head to what is written there and goes along the
+  // lines with it; then its head up, and on it walks
+  read(d, dt, left) {
+    const p = this.p, R = M.R, on = this.surface(), own = d.intent === "wander" && !d.hurry && !d.off && !!on && on.kind !== "floor" && this.spec.frames.has("read_0");
+    if (own && !this.book && !this.stare && !p.turned && !p.bent) {
+      this.nextRead = (this.nextRead ?? M.between(this.rand, [3, 9])) - dt;
+      if (this.nextRead <= 0 && left > this.size * 0.6) this.book = { t: 0, T: M.between(this.rand, R.read) };
+    }
+    const k = this.book; if (k && !own) this.book = null;
+    if (!this.book && !p.bent) return false;
+    if (d.v > 1) { this.brake(d, dt); return true; }
+    d.v = 0; p.bob = p.head = 0; p.drawX = p.x; this.change("read_0");
+    if (this.book && (k.t += dt) >= k.T) this.book = null;
+    if (!this.book) this.nextRead = M.between(this.rand, [12, 28]);
+    this.bend(this.book ? dt : -dt);
+    if (!p.bent) { this.change(M.walkPose(this.spec, this.size, d.s).id); return false; }
+    return true;
+  }
+  // bend: its head down by degrees; down there it goes slowly along a line and sooner back to the next one
+  bend(by) {
+    const p = this.p, t = this.lineT = (p.bent ? this.lineT : 0) + abs(by), u = p.bent = clamp(p.bent + by / M.R.bend, 0, 1), down = u * u * (3 - 2 * u), v = (t / M.R.line) % 1, along = v < 0.75 ? v / 0.75 : 1 - (v - 0.75) / 0.25;
+    p.nod = down * (0.88 + 0.12 * (0.5 + 0.5 * Math.cos(Math.PI * along)));
+  }
+  // change: another picture of the same stance, the one fading into the other
+  change(id) { const p = this.p; if (p.frameId === id) return; p.fromId = p.frameId; p.fromLook = p.look; p.fromNod = p.nod; p.mix = 0; this.show(id); }
+  // brake: from walking to standing in a few steps
+  brake(d, dt) {
+    const p = this.p, s = this.size; d.v = max(0, d.v - M.walkSpeed(this.spec, s, d.cycle) * 6 * dt); const x = this.hold(p.x + p.dir * d.v * dt); d.s += abs(x - p.x); p.x = p.drawX = x;
+    const w = M.walkPose(this.spec, s, d.s); this.show(w.id); p.phase = w.phase; p.bob = M.bob(w.phase, s);
   }
   arrive(d) {
-    const p = this.p; p.bob = 0; p.head = 0;
+    const p = this.p; p.bob = 0; p.head = 0; this.fade();
     if (d.intent === "leave" && d.off) { this.gone(); return; }
     if (d.intent === "enter") { d.off = false; this.state.data.off = false; this.setWorld(this.world); if (this.state.data !== d) return; } // what it came in on may be gone: it falls
     if (!d.off) p.x = this.hold(p.x); p.drawX = p.x;
@@ -525,7 +571,7 @@ class PetMind {
       if (d.t < 0.18) return;
       const q = this.surface(d.to);
       if (!q) return this.transition({ name: "sit" }, true);
-      d.arc = P.solveArc({ x0: p.x, y0: p.y, x1: this.hold(d.x1, q), y1: q.y, arc: min(this.prefs.movement.jump_arc_height_px, 12 + hypot(d.x1 - p.x, q.y - p.y) * 0.28), b: this.b, wallMargin: 0 });
+      d.arc = P.solveArc({ x0: p.x, y0: p.y, x1: this.hold(d.x1, q), y1: q.y, arc: P.archOf(d.x1 - p.x, min(this.prefs.movement.jump_arc_height_px, 12 + hypot(d.x1 - p.x, q.y - p.y) * 0.28)), b: this.b, wallMargin: 0 });
       if (!d.arc) return this.transition({ name: "sit" }, true);
       s.phase = "air"; d.t = 0; p.surfaceId = null;
     }
@@ -555,7 +601,7 @@ class PetMind {
     if (s.phase === "wiggle") {
       const n = Math.floor(d.t * d.hz * 2); this.show(n % 2 ? "crouch_2" : "crouch_1");
       if (d.t < d.wiggles / d.hz) return;
-      d.arc = P.solveArc({ x0: p.x, y0: p.y, x1: d.x1, y1: p.y, arc: d.arc, b: this.b, T: d.air });
+      d.arc = P.solveArc({ x0: p.x, y0: p.y, x1: d.x1, y1: p.y, arc: P.archOf(d.x1 - p.x, d.arc), b: this.b, T: d.air });
       if (!d.arc) return this.transition({ name: "sit" }, true);
       d.to = p.surfaceId; s.phase = "air"; d.t = 0;
     }

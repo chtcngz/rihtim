@@ -798,9 +798,9 @@ test("on a walk of its own it looks at the user now and then: softly there and b
       m.transition({ name: "walk", to: m.p.x < 600 ? 1100 : 100, intent: "wander" }, true);
       w.run(60, () => { const v = m.p.look; step = Math.max(step, Math.abs(v - was)); if (v > 0.99 && was <= 0.99) looks++; if (m.p.shut) shut++; was = v; if (m.state.name !== "walk") { assert.equal(v, 0); return true; } if (m.state.phase === "stop") assert.equal(v, 0, "it stops with its head turned"); });
     }
-    assert.ok(looks >= 6, `${looks} looks, ${step}, at ${m.p.x} ${w.t} ${m.state.name}`); assert.ok(shut > 0); assert.ok(step < 0.08, `its head turned ${step} in one frame`);
+    assert.ok(looks >= 6, `${looks} looks, ${step}, at ${m.p.x} ${w.t} ${m.state.name}`); assert.ok(shut > 0); assert.ok(step < 0.04, `its head turned ${step} in one frame`);
     m.transition({ name: "walk", to: m.p.x < 600 ? 1100 : 100, hurry: true, intent: "wander" }, true); w.run(20, () => { assert.equal(m.p.look, 0, "it runs looking ahead"); return m.state.name !== "walk"; });
-    const spec = SPECS[mascot]; assert.equal(spec.looks, 9); assert.equal(spec.headShut, 9); assert.ok(spec.walk.every((id) => spec.frames.get(id).headless));
+    const spec = SPECS[mascot]; assert.equal(spec.looks, 21); assert.equal(spec.headShut, 21); assert.ok(spec.walk.every((id) => spec.frames.get(id).headless));
   }
 });
 
@@ -808,7 +808,7 @@ test("its walking body wears the head for how far it is turned", async () => {
   const { p } = petOn({ prefs: [["movement.follow_mouse_enabled", false]] }); await new Promise((r) => setImmediate(r));
   const g = p.render.g, k = p.atlas.scale * p.spec.cell, at = (more) => { p.render.drawn = ""; p.render.draw({ ...p.mind.p, frameId: "walk_3", mix: 1, ...more }, null, 1); return [g.calls.length, Math.round(g.calls.at(-1)[1] / k - 0.5), Math.round(g.calls.at(-1)[2] / k - 0.5)]; };
   const cell = (i) => { const h = p.spec.heads[i]; return [2, h.col, h.row]; };
-  assert.deepEqual(at({ look: 0 }).slice(0, 1), [2]); assert.deepEqual(at({ look: 0 }), cell(0)); assert.deepEqual(at({ look: 0.5 }), cell(4)); assert.deepEqual(at({ look: 1 }), cell(8)); assert.deepEqual(at({ look: 1, shut: true }), cell(9));
+  assert.deepEqual(at({ look: 0 }).slice(0, 1), [2]); assert.deepEqual(at({ look: 0 }), cell(0)); assert.deepEqual(at({ look: 0.5 }), cell(10)); assert.deepEqual(at({ look: 1 }), cell(20)); assert.deepEqual(at({ look: 1, shut: true }), cell(21));
 });
 
 // clicked every so often for 4 s, at one place or all around it, whatever it was doing: what its legs do meanwhile
@@ -852,4 +852,45 @@ test("the mouse gone, it sits a moment before it goes for a walk of its own", ()
   const w = mind({ prefs: settings(...PLAYFUL, ["size_px", 96]), world: FLOOR }), m = w.on("floor", 600);
   w.run(4, () => { m.moved(690, H - 40, w.t); }); m.nextIdleAt = 0; m.moved(100, 100, w.t);
   w.run(1.3, () => { assert.notEqual(m.state.name, "walk", `off after ${w.t - 4} s`); });
+});
+
+test("it looks at the user a good while, and its head never jumps, whatever calls it away meanwhile", () => {
+  const w = mind({ prefs: settings(["size_px", 96]), world: FLOOR }), m = w.on("floor", 100); m.nextIdleAt = Infinity;
+  m.nextGlance = 0; m.transition({ name: "walk", to: 1100, intent: "wander" }, true); let full = 0; w.run(12, () => { if (m.p.look > 0.99) full++; return m.state.name !== "walk"; }); assert.ok(full > 2.5 * 60, `${full} frames`);
+  for (const [what, call] of Object.entries({ click: (q) => q.called(q.p.x + 400, H - 40), back: (q) => q.called(q.p.x - 300, H - 40), mouse: (q, t) => q.moved(q.p.x - 150, H - 40, t), pet: (q) => q.request("pet"), alarm: (q) => q.request("alarm"), leap: (q) => q.called(q.p.x, H - 250) })) for (const after of [0.5, 1, 2]) {
+    const v = mind({ prefs: settings(["size_px", 96]), world: FLOOR }), n = v.on("floor", 500); n.nextIdleAt = Infinity; n.transition({ name: "walk", to: 1100, intent: "wander" }, true); n.nextGlance = 0;
+    v.run(5, () => n.p.look > 0); v.run(after); const was = n.p.look; assert.ok(was > 0.2, `${what}: ${was}`); let last = was, first = true;
+    v.run(4, () => { if (first) { call(n, v.t); first = false; n.tick(v.t); } const q = n.p; if (q.mix < 1 && /^(walk|read)_/.test(q.fromId)) last = 0; else { assert.ok(Math.abs(q.look - last) < 0.07, `${what} after ${after}: ${last} to ${q.look} in ${n.state.name}:${n.state.phase}`); last = q.look; } });
+  }
+});
+
+test("on a line of the page it stops now and then and bends down to read; not on the floor, and up again softly when called", () => {
+  const text = { ...WORLD, surfaces: [WORLD.surfaces[0], { id: "t", x0: 50, x1: 1150, y: 500, kind: "ledge", soft: true }] };
+  const run = (on) => { const w = mind({ prefs: settings(["size_px", 96], ["movement.follow_mouse_enabled", false]), world: text }), m = w.on(on, 100); m.nextIdleAt = Infinity; let read = 0, step = 0, was = 0, x = 0, moved = 0;
+    for (let i = 0; i < 5; i++) { m.transition({ name: "walk", to: m.p.x < 600 ? 1050 : 150, intent: "wander" }, true); w.run(60, () => { const p = m.p; step = Math.max(step, Math.abs(p.nod - was)); if (p.nod > 0.85) { read++; moved = Math.max(moved, Math.abs(p.x - x)); assert.equal(p.frameId, "read_0"); assert.equal(p.look, 0); } was = p.nod; x = p.x; return m.state.name !== "walk"; }); }
+    return { read, step, moved, m, w }; };
+  const t = run("t"); assert.ok(t.read > 6 * 60, `${t.read} frames`); assert.ok(t.step < 0.06, `${t.step}`); assert.equal(t.moved, 0, "it reads standing"); assert.equal(run("floor").read, 0);
+  const { w, m } = t; m.prefs.movement.follow_mouse_enabled = true; m.transition({ name: "walk", to: m.p.x < 600 ? 1050 : 150, intent: "wander" }, true); m.nextRead = 0; m.book = null; w.run(20, () => m.p.nod > 0.85); assert.ok(m.p.nod > 0.85); let was = m.p.nod;
+  m.called(m.p.x + 300 * m.p.dir, 460); w.run(2, () => { assert.ok(was - m.p.nod < 0.09, `${was} to ${m.p.nod}`); was = m.p.nod; }); assert.equal(m.p.nod, 0);
+});
+
+test("a leap goes in an arch as high as it is far, never flat like an arrow; it lands near and walks on", () => {
+  const P = C.PetPhysics;
+  for (const size of [48, 72, 96]) for (const [gap, drop] of [[60, 0], [150, 10], [260, -20], [200, 40]]) {
+    const world = { ...WORLD, surfaces: [WORLD.surfaces[0], { id: "l", x0: 60, x1: 400, y: 500, kind: "ledge" }, { id: "r", x0: 400 + gap, x1: 1190, y: 500 + drop, kind: "ledge" }] };
+    const w = mind({ prefs: settings(["size_px", size]), world }), m = w.on("l", 300); m.nextIdleAt = Infinity; const far = gap <= size * 3.5;
+    assert.equal(m.reaches(m.surface("l"), m.surface("r")), far, `${size} px over ${gap}`); if (!far) continue;
+    m.hopTo(m.surface("r"), 1100); let arc = null; w.run(20, () => { arc = m.state.data.arc || arc; return arc; }); const dx = Math.abs(arc.x1 - arc.x0), up = Math.min(arc.y0, arc.y1) - arc.apexY;
+    assert.ok(up >= dx * 0.29, `${size} px over ${gap}: ${up} high, ${dx} far`); assert.ok(dx <= Math.max(size * 2.5, gap + size * 1.2) + 2, `${dx} far`); assert.ok(Math.abs(arc.vx) < 700, `${arc.vx} px/s`);
+  }
+  for (const dx of [80, 200]) { const w = mind({ prefs: settings(["size_px", 96]), world: FLOOR }), m = w.on("floor", 300); m.transition({ name: "pounce", x1: 300 + dx, arc: 20, face: 1 }, true); let arc = null; w.run(6, () => { arc = m.state.data.arc || arc; return arc && typeof arc === "object"; }); assert.ok(arc.y0 - arc.apexY >= dx * 0.29); }
+  assert.equal(P.archOf(-100, 10), 30);
+});
+
+test("its head is as large whatever it does", () => {
+  for (const { id, sprites } of MASCOTS) {
+    const f = new Map(sprites.frames.map((q) => [q.id, q])), wide = (k) => f.get(k).head[2] / f.get("stand_0").head[2];
+    for (const k of ["idle_sit_0", "blink_0", "turn_0", "turn_1", "lick_0", "lick_2", "rub_0", "curious_watch_0", "yawn_0", "yawn_1", "dismiss_wave_0", "crouch_0"]) assert.ok(wide(k) > 0.9 && wide(k) < 1.25, `${id} ${k}: ${wide(k)} of the head it walks with`);
+    const tall = sprites.heads.slice(0, sprites.heads_shut).map((h) => h.crop[3] - h.crop[1]); assert.ok(Math.max(...tall) / Math.min(...tall) < 1.12, `${id}: turning its head ${Math.min(...tall)} to ${Math.max(...tall)}`);
+  }
 });

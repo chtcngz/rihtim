@@ -62,6 +62,8 @@ function solveArc({ x0, y0, x1, y1, arc = 40, b, wallMargin = 0, T }) {
   const vy = -Math.sqrt(2 * g * h0);
   return { x0, y0, x1, y1, vx: (x1 - x0) / T, vy, g, T, apexY };
 }
+// archOf: how high its leap goes over the higher end: by how far it goes at least. Far and flat it flew like an arrow
+const archOf = (dx, arc = 0) => Math.max(arc, Math.abs(dx) * 0.3);
 // arcAt: where it is t seconds into the arc
 function arcAt(a, t) {
   if (t >= a.T) return { x: a.x1, y: a.y1, vy: a.vy + a.g * a.T, done: true };
@@ -112,5 +114,5 @@ function reclamp(p, b, surfaces, footHalf = 0) {
   return { x: x ?? p.x, y: s.y, action: "ground", surface: s };
 }
 
-self.PetPhysics = { clamp, bounds, roomy, clampX, usable, surfaceBelow, wallDist, solveArc, arcAt, rearc, fallStep, clampDrag, release, reclamp, G_MIN, G_MAX, T_MIN, T_MAX, V_MAX };
+self.PetPhysics = { clamp, bounds, roomy, clampX, usable, surfaceBelow, wallDist, solveArc, archOf, arcAt, rearc, fallStep, clampDrag, release, reclamp, G_MIN, G_MAX, T_MIN, T_MAX, V_MAX };
 })();

@@ -4,6 +4,7 @@
 "use strict";
 
 (() => {
+const NECK = [0.641, 0.448], NOD = 0.8; // where its head turns when it bends down, of its cell, and how far
 class PetRender {
   constructor({ doc = document, atlas }) {
     this.doc = doc; this.atlas = atlas;
@@ -34,7 +35,7 @@ class PetRender {
     const place = X + "," + Y;
     if (place !== this.placed) { this.placed = place; this.el.style.transform = `translate3d(${X}px,${Y}px,0)`; }
     const bm = this.atlas.bitmap; if (!bm) return false;
-    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${(pose.sway || 0).toFixed(1)}|${Math.round((pose.look || 0) * 32)}${pose.shut ? "s" : ""}|${pose.mix < 1 ? pose.fromId + pose.mix.toFixed(2) : ""}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
+    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${(pose.sway || 0).toFixed(1)}|${Math.round((pose.look || 0) * (this.spec.looks - 1))}${pose.shut ? "s" : ""}|${(pose.nod || 0).toFixed(3)}|${pose.mix < 1 ? pose.fromId + pose.mix.toFixed(2) : ""}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
     if (key === this.drawn) return false;
     this.drawn = key;
     const t0 = self.performance?.now?.() ?? 0;
@@ -54,13 +55,13 @@ class PetRender {
     // its head turning: one frame fades into the next
     if (pose.mix < 1 && pose.fromId) {
       // each whole on a canvas of its own first: head and body lie over one another a little, and half to be seen that would show
-      const one = (frame, alpha) => {
+      const one = (frame, alpha, as = pose) => {
         const c = this.half ||= this.doc.createElement("canvas"), h = c.getContext("2d");
         if (c.width !== this.pic.width || c.height !== this.pic.height) { c.width = this.pic.width; c.height = this.pic.height; }
         h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, c.width, c.height); h.imageSmoothingQuality = "high"; h.setTransform(...at);
-        this.body(frame, pose, h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = opacity * alpha; g.drawImage(c, 0, 0);
+        this.body(frame, as, h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = opacity * alpha; g.drawImage(c, 0, 0);
       };
-      one(PetSpec.frame(sp, pose.fromId), 1 - pose.mix); g.globalCompositeOperation = "lighter"; one(f, pose.mix); g.globalCompositeOperation = "source-over";
+      one(PetSpec.frame(sp, pose.fromId), 1 - pose.mix, { ...pose, look: pose.fromLook, nod: pose.fromNod, shut: false }); g.globalCompositeOperation = "lighter"; one(f, pose.mix); g.globalCompositeOperation = "source-over";
     } else this.body(f, pose);
     g.globalAlpha = 1;
   }
@@ -70,8 +71,11 @@ class PetRender {
   // head: the one its walking body wears now: ahead, turned to the user, or between
   head(pose, g) {
     const sp = this.spec, h = sp.heads[pose.shut && sp.headShut >= 0 ? sp.headShut : Math.round((pose.look || 0) * (sp.looks - 1))]; if (!h) return;
-    const s = this.size, k = sp.cell * this.atlas.scale, [c0, c1, c2, c3] = h.crop;
+    const s = this.size, k = sp.cell * this.atlas.scale, [c0, c1, c2, c3] = h.crop, nod = pose.nod || 0;
+    // bent down: turned about its neck, and a little lower
+    if (nod) { const [x, y] = [(NECK[0] - 0.5) * s, (NECK[1] - 1) * s]; g.save(); g.translate(x + nod * 0.012 * s, y + nod * 0.038 * s); g.rotate(nod * NOD); g.translate(-x, -y); }
     g.drawImage(this.atlas.bitmap, (h.col + c0) * k, (h.row + c1) * k, (c2 - c0) * k, (c3 - c1) * k, (c0 - 0.5) * s, (c1 - 1) * s + (pose.head || 0), (c2 - c0) * s, (c3 - c1) * s);
+    if (nod) g.restore();
   }
   figure(f, pose, g) {
     const s = this.size, bm = this.atlas.bitmap, k = this.spec.cell * this.atlas.scale;

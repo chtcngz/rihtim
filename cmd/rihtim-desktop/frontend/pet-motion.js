@@ -10,7 +10,7 @@ const count = (rand, [a, b]) => a + Math.floor(rand() * (b - a + 1));
 
 // The ranges every timing is picked from, seconds unless named otherwise
 const R = {
-  cycle: [0.68, 0.84], hurry: 0.62, turnFrame: 0.09, turnWait: 0.35, turnRest: 1.2, look: 0.55, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
+  cycle: [0.68, 0.84], hurry: 0.62, turnFrame: 0.09, turnWait: 0.35, turnRest: 1.2, look: 0.95, stare: [2.6, 4.6], read: [3.8, 6.5], bend: 0.75, line: 1.5, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
   tailTwitch: [0.18, 0.3], tailWatch: [0.7, 1.3], lickRate: [2.0, 2.8], licks: [3, 6], lickPause: [0.2, 0.4], rubs: [2, 4],
   rub: [0.45, 0.65], focus: [0.25, 0.45], crouch: [0.2, 0.3], wiggles: [2, 4], wiggleHz: [5, 7], air: [0.35, 0.55],
   land: [0.1, 0.15], settle: [0.2, 0.35], blink: [3, 7], curl: [1.2, 1.8], peek: [1.2, 2.5],
@@ -88,7 +88,7 @@ const LIES = {
   low: [174, 172, 178, 190, 220], up: [190, 235, 278, 265, 225], walk: [222, 262, 272, 271, 264], round: [262, 268, 270, 274, 282],
   crouch: [165, 175, 183, 192, 215], leap: [150, 162, 178, 192, 208], down: [230, 245, 255, 250, 230],
 };
-const lieOf = (id) => (/^walk|^stand|^stretch|^land_recover/.test(id) ? "walk" : id === "turn_1" ? "round" : /^turn|^curious|^peek|^reach/.test(id) ? "up" : /^crouch|^land_squash/.test(id) ? "crouch" : id === "leap_up_0" ? "leap" : id === "leap_down_0" ? "down" : "low");
+const lieOf = (id) => (/^walk|^read|^stand|^stretch|^land_recover/.test(id) ? "walk" : id === "turn_1" ? "round" : /^turn|^curious|^peek|^reach/.test(id) ? "up" : /^crouch|^land_squash/.test(id) ? "crouch" : id === "leap_up_0" ? "leap" : id === "leap_down_0" ? "down" : "low");
 const deg = (a) => a * Math.PI / 180;
 // Tail: its mode (gait, rest, watch, alert) and what it does at a time. At rest it is wholly still for 4–12 s:
 // sample() then gives the same key, and nothing is drawn.
