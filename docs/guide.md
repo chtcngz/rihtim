@@ -535,6 +535,7 @@ The **Errors** tab of a service lists its errors, and its warnings: one that cam
 
 **Ask the AI** on a row, on the box over the log, or beside lines selected in the log has the error explained: what happened, why, and what to do. Rıhtım has no AI of its own. It asks the [Claude CLI](https://code.claude.com/docs) installed on this computer, with the server, the key and the model that CLI is set up with (`~/.claude/settings.json`), so also a company's own server. Without the CLI there is no such button.
 
+- **Which model.** The one the CLI is set up with, until you choose another at the top of the panel. The list comes from the CLI's own server; a model it does not list can be written by name. The choice is Rıhtım's alone, the CLI's settings stay as they are.
 - **What is sent.** The error, the lines around it and what Rıhtım found out by itself; of a long stack trace each "Caused by" with its first frames. The AI may read more of the workspace with the same tools as below, and the panel says what it looked at. It cannot change anything.
 - **What is hidden.** Passwords, keys and tokens Rıhtım knows or recognises are written as `[secret]`. Names of services, addresses and what your programs log about customers are not. **See what was sent** shows every word.
 - Nothing is sent before you press the button.

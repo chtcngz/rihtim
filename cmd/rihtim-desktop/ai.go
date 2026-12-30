@@ -46,18 +46,38 @@ func (a *App) ServiceWhy(name string) (stack.Why, error) {
 // AIReady tells whether the Claude CLI is installed here: without it the window has no AI buttons.
 func (a *App) AIReady() bool { return askai.Find() != "" }
 
+// AIModels are the models of the server the Claude CLI is set up with. The names are only for choosing:
+// nothing is written into the CLI's settings.
+func (a *App) AIModels() askai.Models {
+	setup, err := askai.ReadSetup()
+	if err != nil {
+		return askai.Models{Names: []string{}, Error: i18n.Error(err.Error())}
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	defer cancel()
+	m, err := askai.ListModels(ctx, setup)
+	if err != nil {
+		aiLog.Warn("the models are not listed", "err", err)
+		m.Error = i18n.Error(err.Error())
+	}
+	return m
+}
+
 // AISent is what went out for a question: every word of it, and how many secrets were hidden in it.
 type AISent struct {
 	Text   string `json:"text"`
 	Hidden int    `json:"hidden"`
 }
 
-// AskAI asks the Claude CLI of this computer about a service. The answer comes as ai:event events of id
+// AskAI asks the Claude CLI of this computer about a service. model: "" takes the one of its settings. The answer comes as ai:event events of id
 // ({text}, {tool, about} or {retry}), then ai:end with the whole of it or an error. StopLogs(id) ends it.
-func (a *App) AskAI(id string, q askai.Question) (AISent, error) {
+func (a *App) AskAI(id, model string, q askai.Question) (AISent, error) {
 	s, err := a.current()
 	if err != nil {
 		return AISent{}, err
+	}
+	if model != "" && !askai.ValidModel(model) {
+		return AISent{}, errors.New("this is not a name a model can have")
 	}
 	cli := askai.Find()
 	if cli == "" {
@@ -73,7 +93,7 @@ func (a *App) AskAI(id string, q askai.Question) (AISent, error) {
 		cancel()
 		return AISent{}, err
 	}
-	ask := askai.Ask{CLI: cli, System: askai.System(i18n.Lang()), Text: sent.Text,
+	ask := askai.Ask{CLI: cli, Model: model, System: askai.System(i18n.Lang()), Text: sent.Text,
 		Tools: &askai.Tools{Command: self, Args: []string{aiToolsFlag, s.Root}, Env: map[string]string{}}}
 	// The tools look at the engine in use here, not at the one a terminal would.
 	for _, kv := range run.ExtraEnv() {

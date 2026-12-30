@@ -67,7 +67,7 @@ func TestAskAISendsWhatItShows(t *testing.T) {
 	if !a.AIReady() {
 		t.Fatal("the CLI is not found")
 	}
-	sent, err := a.AskAI("ai-1", aiQuestion)
+	sent, err := a.AskAI("ai-1", "", aiQuestion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestAskAISendsWhatItShows(t *testing.T) {
 func TestAskAIIsStopped(t *testing.T) {
 	a := aiApp(t)
 	asked := fakeCLI(t, "sleep 60")
-	if _, err := a.AskAI("ai-2", aiQuestion); err != nil {
+	if _, err := a.AskAI("ai-2", "", aiQuestion); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the CLI was not asked", func() bool { _, err := os.Stat(asked); return err == nil })
@@ -106,7 +106,7 @@ func TestAskAIWithoutTheCLI(t *testing.T) {
 	if a.AIReady() {
 		t.Skip("a Claude CLI is installed for the whole computer")
 	}
-	if _, err := a.AskAI("ai-3", aiQuestion); err == nil || !strings.Contains(err.Error(), "not installed") {
+	if _, err := a.AskAI("ai-3", "", aiQuestion); err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Errorf("got %v", err)
 	}
 }
