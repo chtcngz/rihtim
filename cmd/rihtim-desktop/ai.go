@@ -63,10 +63,79 @@ func (a *App) AIModels() askai.Models {
 	return m
 }
 
+// AICLI is the Claude CLI of this computer.
+type AICLI struct {
+	Path    string `json:"path"` // "" when there is none
+	Version string `json:"version"`
+}
+
+func (a *App) AIVersion() AICLI {
+	cli := askai.Find()
+	if cli == "" {
+		return AICLI{}
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	return AICLI{Path: cli, Version: askai.Version(ctx, cli)}
+}
+
+// AISettings is the CLI's settings file, with its keys covered unless show.
+func (a *App) AISettings(show bool) (askai.Settings, error) {
+	return aiSettings(askai.UserSettings().Read(show))
+}
+
+// AIEditSettings puts single settings into a draft of that file, or covers and shows its keys. It writes nothing.
+func (a *App) AIEditSettings(draft, stamp string, fields map[string]string, show bool) (askai.Settings, error) {
+	return aiSettings(askai.UserSettings().Edit(draft, stamp, fields, show))
+}
+
+// AISaveSettings writes the draft, and gives the name of the old file's copy.
+func (a *App) AISaveSettings(draft, stamp string) (string, error) {
+	backup, err := askai.UserSettings().Save(draft, stamp)
+	if err != nil {
+		return "", err
+	}
+	aiLog.Info("the settings of the CLI were saved")
+	return backup, nil
+}
+
+// AITryServer asks the server of a draft for its models, before the draft is saved.
+func (a *App) AITryServer(draft, stamp string) askai.Models {
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	defer cancel()
+	m, err := askai.UserSettings().Try(ctx, draft, stamp)
+	if m.Names == nil {
+		m.Names = []string{}
+	}
+	if err != nil {
+		aiLog.Warn("the models are not listed", "err", err)
+		m.Error = i18n.Error(err.Error())
+	}
+	return m
+}
+
+func aiSettings(s askai.Settings, err error) (askai.Settings, error) {
+	s.Error = i18n.Error(s.Error)
+	return s, err
+}
+
 // AISent is what went out for a question: every word of it, and how many secrets were hidden in it.
 type AISent struct {
 	Text   string `json:"text"`
 	Hidden int    `json:"hidden"`
+}
+
+// AIPreview is the question as AskAI will send it by the same id, for somebody to look at first.
+func (a *App) AIPreview(id string, q askai.Question) (AISent, error) {
+	s, err := a.current()
+	if err != nil {
+		return AISent{}, err
+	}
+	sent := aiText(a.ctx, s, q)
+	a.mu.Lock()
+	a.aiShown.id, a.aiShown.sent = id, sent
+	a.mu.Unlock()
+	return sent, nil
 }
 
 // AskAI asks the Claude CLI of this computer about a service. model: "" takes the one of its settings. The answer comes as ai:event events of id
@@ -86,8 +155,12 @@ func (a *App) AskAI(id, model string, q askai.Question) (AISent, error) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.mu.Lock()
 	a.logs[id] = cancel
+	sent, seen := a.aiShown.sent, a.aiShown.id == id
+	a.aiShown.id, a.aiShown.sent = "", AISent{}
 	a.mu.Unlock()
-	sent := aiText(ctx, s, q)
+	if !seen {
+		sent = aiText(ctx, s, q)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		cancel()

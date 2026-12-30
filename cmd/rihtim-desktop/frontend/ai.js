@@ -9,11 +9,14 @@ const AI = {
   asked: 0,
   model: "",        // the one chosen here, "" for the one the CLI is set up with; kept on this computer only
   models: null,     // {server, names, default, error}, once they were asked for
+  first: false,     // show what goes out before it does (App Settings › AI)
   menu: null,       // the open menu of them: {query, busy, typing, bad}
 };
 const AI_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,199}$/; // as askai.ValidModel
 const AI_MODEL = "rihtim.aiModel";
 try { AI.model = localStorage.getItem(AI_MODEL) || ""; } catch { /* the CLI's own */ }
+const AI_FIRST = "rihtim.aiShowFirst";
+try { AI.first = localStorage.getItem(AI_FIRST) === "1"; } catch { /* off */ }
 const AI_TURNS = 6; // questions and answers sent along with the next question
 
 const AI_ICONS = Object.fromEntries(Object.entries({
@@ -62,8 +65,17 @@ async function aiSend(chat, asked) {
   chat.turns = chat.turns.filter((t) => t.text && !t.error).concat(turn);
   aiPaint(true);
   const { sent: _, ...q } = chat.question;
+  const full = { ...q, talk, now: asked };
   try {
-    const sent = await api().AskAI(turn.id, turn.model, { ...q, talk, now: asked });
+    if (AI.first) {
+      const seen = await api().AIPreview(turn.id, full);
+      if (turn.over) return;
+      if (!await aiAgree(seen) || turn.over) {
+        Object.assign(turn, { over: true, stopped: true, unsent: true });
+        return aiPaint();
+      }
+    }
+    const sent = await api().AskAI(turn.id, turn.model, full);
     Object.assign(chat, { sent: sent.text, hidden: sent.hidden });
     if (turn.stopped) api().StopLogs(turn.id); // stopped before it had begun
   } catch (e) {
@@ -226,7 +238,7 @@ function aiTurnHTML(t, last) {
   const looks = t.looks.map((l, i) => `<div class="ai-src">${t.text || t.over || i < t.looks.length - 1 ? AI_ICONS.check : '<span class="spinner"></span>'}${esc(l)}</div>`).join("");
   const wait = !t.over && !t.text ? `<div class="ai-src">${t.looks.length ? "" : `<span class="spinner"></span>${t.retry ? __("The AI server did not answer, trying again ({0})", t.retry) : __("The AI is thinking…")}`}</div>` : "";
   const fail = t.error ? `<div class="note error">${esc(t.error)}</div><div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Try again")}</button></div>`
-    : t.stopped ? `<div class="ai-src">${__("Stopped.")}</div>${t.text ? "" : `<div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Try again")}</button></div>`}` : "";
+    : t.stopped ? `<div class="ai-src">${t.unsent ? __("Nothing was sent.") : __("Stopped.")}</div>${t.text ? "" : `<div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Try again")}</button></div>`}` : "";
   const copy = t.over && t.text && !t.error ? `<div class="ai-row"><button class="btn small-btn ghost" data-ai-copy="${esc(t.id)}">${__("Copy the answer")}</button></div>` : "";
   // Another model was chosen since.
   const other = last && copy && AI.model && AI.model !== t.model && AI.model !== t.by ? `<div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Ask {0} the same", esc(AI.model))}</button></div>` : "";
@@ -283,7 +295,37 @@ function aiShowSent(chat) {
   el.querySelector("[data-ai=close-sent]").focus();
 }
 
-const aiCloseSent = () => { const el = $("#ai-sent-box"); if (el) el.remove(); return !!el; };
+// aiAgree shows a question before it goes out; true once it may.
+function aiAgree(seen) {
+  aiCloseSent();
+  return new Promise((done) => {
+    const el = document.createElement("div");
+    el.id = "ai-sent-box";
+    el.className = "modal-back";
+    el.innerHTML = aiAgreeHTML(seen);
+    el.agreed = done;
+    document.body.append(el);
+    el.querySelector("[data-ai=agree]").focus();
+  });
+}
+
+const aiAgreeHTML = (seen) => `<div class="modal ai-sent-modal" role="dialog" aria-modal="true" aria-label="${__("Send this to the AI?")}"><h2>${__("Send this to the AI?")}</h2>
+    <p class="small dim">${__("It goes to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].")}${seen.hidden ? ` ${seen.hidden === 1 ? __("1 secret hidden") : __("{0} secrets hidden", seen.hidden)}.` : ""}</p>
+    <pre tabindex="0">${esc(seen.text)}</pre>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-ai="close-sent">${__("Don't send")}</button><button class="btn primary" data-ai="agree">${__("Send")}</button></div></div>`;
+
+function aiSetFirst(on) {
+  AI.first = on;
+  try { if (on) localStorage.setItem(AI_FIRST, "1"); else localStorage.removeItem(AI_FIRST); } catch { /* for this run only */ }
+}
+
+const aiCloseSent = (agreed = false) => {
+  const el = $("#ai-sent-box");
+  if (!el) return false;
+  el.remove();
+  if (el.agreed) el.agreed(agreed);
+  return true;
+};
 
 // --- lines picked in the log
 
@@ -354,7 +396,7 @@ document.addEventListener("click", async (ev) => {
     await api().CopyText(lines.map((l) => l.text).join("\n") + "\n");
     return toast(__("Copied"));
   }
-  if (what === "close-sent") return aiCloseSent();
+  if (what === "close-sent" || what === "agree") return aiCloseSent(what === "agree");
   if (!chat) return;
   if (what === "copy-sent") {
     await api().CopyText(chat.sent);
@@ -400,6 +442,7 @@ document.addEventListener("keydown", (ev) => {
 function aiReset() {
   for (const chat of AI.chats.values()) aiStop(chat);
   AI.chats.clear();
+  aiCloseSent();
   AI.open = "";
   ET.why.clear();
 }

@@ -71,41 +71,62 @@ func ReadSetup() (Setup, error) {
 }
 
 func readSetup(environ []string, files ...string) (Setup, error) {
+	s := setupOf(environ)
+	for _, f := range files {
+		if err := s.takeFile(f); err != nil {
+			return s, err
+		}
+	}
+	return s.done(), nil
+}
+
+func setupOf(environ []string) Setup {
 	s := Setup{Env: map[string]string{}}
 	for _, kv := range environ {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			s.Env[k] = v
 		}
 	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return s, err
-		}
-		var got struct {
-			Env    map[string]any
-			Model  string
-			Helper string `json:"apiKeyHelper"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &got); err != nil {
-			// Not err itself: it may quote the file, and the key is in there.
-			return s, fmt.Errorf("the Claude CLI's settings file is not valid JSON: %s", f)
-		}
-		for k, v := range got.Env {
-			s.Env[k] = fmt.Sprint(v)
-		}
-		if got.Model != "" {
-			s.Default = got.Model
-		}
-		s.Helper = s.Helper || got.Helper != ""
+	return s
+}
+
+func (s *Setup) takeFile(path string) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	return s.take(b, path)
+}
+
+// take lays a settings file over what is known.
+func (s *Setup) take(b []byte, path string) error {
+	var got struct {
+		Env    map[string]any
+		Model  string
+		Helper string `json:"apiKeyHelper"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &got); err != nil {
+		// Not err itself: it may quote the file, and the key is in there.
+		return fmt.Errorf("the Claude CLI's settings file is not valid JSON: %s", path)
+	}
+	for k, v := range got.Env {
+		s.Env[k] = fmt.Sprint(v)
+	}
+	if got.Model != "" {
+		s.Default = got.Model
+	}
+	s.Helper = s.Helper || got.Helper != ""
+	return nil
+}
+
+func (s Setup) done() Setup {
 	if m := s.Env["ANTHROPIC_MODEL"]; m != "" {
 		s.Default = m
 	}
-	return s, nil
+	return s
 }
 
 // ListModels asks the server the CLI is set up with for its models. The key goes to that server only.

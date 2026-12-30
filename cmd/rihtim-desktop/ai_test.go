@@ -86,6 +86,76 @@ func TestAskAISendsWhatItShows(t *testing.T) {
 	waitFor(t, "the question is not over", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.logs) == 0 })
 }
 
+// Looked at first, that text goes out and no other, though the service's state has changed since.
+func TestAIPreviewIsWhatGoesOut(t *testing.T) {
+	a := aiApp(t)
+	asked := fakeCLI(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'`)
+	seen, err := a.AIPreview("ai-p", aiQuestion)
+	if err != nil || strings.Contains(seen.Text, "Hidden-In-Log-3") || seen.Hidden != 1 {
+		t.Fatalf("%+v, %v", seen, err)
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Fatal("it was sent before it was agreed to")
+	}
+	other := aiQuestion
+	other.Lines = []string{"something else"}
+	sent, err := a.AskAI("ai-p", "", other)
+	if err != nil || sent != seen {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+	waitFor(t, "the CLI was not asked", func() bool { _, err := os.Stat(asked); return err == nil })
+	if got, _ := os.ReadFile(asked); string(got) != seen.Text {
+		t.Errorf("shown:\n%s\nsent:\n%s", seen.Text, got)
+	}
+	if again, err := a.AskAI("ai-q", "", other); err != nil || !strings.Contains(again.Text, "something else") {
+		t.Errorf("the next question: %+v, %v", again, err)
+	}
+	waitFor(t, "the questions are not over", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.logs) == 0 })
+}
+
+func TestAISettings(t *testing.T) {
+	a := aiApp(t)
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	const key = "sk-only-here-0123456789-ab12"
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1","ANTHROPIC_AUTH_TOKEN":"`+key+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.AISettings(false)
+	if err != nil || strings.Contains(s.Text+s.Key, "only-here") || s.URL != "http://127.0.0.1:1" {
+		t.Fatalf("%+v, %v", s, err)
+	}
+	if s, _ := a.AISettings(true); s.Key != key {
+		t.Errorf("shown: %+v", s)
+	}
+	if m := a.AITryServer(s.Text, s.Stamp); m.Error == "" || m.Names == nil {
+		t.Errorf("a server that is not there: %+v", m)
+	}
+	d, err := a.AIEditSettings(s.Text, s.Stamp, map[string]string{"model": "m1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := a.AISaveSettings(d.Text, d.Stamp)
+	if err != nil || backup == "" {
+		t.Fatalf("%q, %v", backup, err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), key) || !strings.Contains(string(b), `"model": "m1"`) {
+		t.Errorf("wrote %s", b)
+	}
+	if _, err := a.AISaveSettings(`{"x":`, d.Stamp); err == nil {
+		t.Error("a draft of the old file was saved")
+	}
+}
+
+func TestAIVersion(t *testing.T) {
+	a := aiApp(t)
+	fakeCLI(t, "echo '2.1.358 (Claude Code)'")
+	if v := a.AIVersion(); v.Version != "2.1.358" || v.Path == "" {
+		t.Errorf("%+v", v)
+	}
+}
+
 func TestAskAIIsStopped(t *testing.T) {
 	a := aiApp(t)
 	asked := fakeCLI(t, "sleep 60")

@@ -5,7 +5,7 @@
 "use strict";
 
 const PF = {
-  tab: "general", // general | appearance | keymap
+  tab: "general", // general | appearance | keymap | ai
   q: "",          // the search in the actions' names
   byKey: "",      // the key the list is filtered by ("Find by shortcut")
   folded: new Set(),
@@ -13,7 +13,7 @@ const PF = {
   finding: false, // recording the key to filter by
 };
 
-const PF_TABS = [["general", __("General")], ["appearance", __("Appearance")], ["keymap", __("Keymap")]];
+const PF_TABS = [["general", __("General")], ["appearance", __("Appearance")], ["keymap", __("Keymap")], ["ai", __("AI")]];
 
 function renderPrefs(main) {
   main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("App Settings")}</h1><span class="full-name">${__("Desktop preferences, appearance and keyboard shortcuts kept on this computer")}</span></div></div>
@@ -26,6 +26,7 @@ function renderPrefs(main) {
   if (PF.tab === "general" && typeof htLoadShells === "function") {
     htLoadShells();
   }
+  if (PF.tab === "ai") asOpen();
 }
 
 function paintPrefs() {
@@ -33,7 +34,7 @@ function paintPrefs() {
   if (!body || state.view !== "settings") return;
   const focus = document.activeElement && document.activeElement.id === "pf-q";
   const sc = body.querySelector(".scroll"), top = sc ? sc.scrollTop : 0;
-  body.innerHTML = PF.tab === "general" ? pfGeneral() : PF.tab === "appearance" ? pfAppearance() : pfKeymap();
+  body.innerHTML = PF.tab === "general" ? pfGeneral() : PF.tab === "appearance" ? pfAppearance() : PF.tab === "ai" ? pfAI() : pfKeymap();
   const s = body.querySelector(".scroll");
   if (s) s.scrollTop = top;
   if (focus) { const q = document.getElementById("pf-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }

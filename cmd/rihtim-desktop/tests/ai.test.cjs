@@ -21,12 +21,12 @@ function world({ texts = [], container = {}, ready = true, docker = {}, where = 
     localStorage: { getItem: () => null, setItem: (k, v) => { x.kept = v; }, removeItem: () => { x.kept = ""; } },
     state: { view: "service", tab: "errors", selected: "api", logs: { service: "api", stream: 1, held: [], older: "start", settled: true } },
     dockerContainerOf: () => docker, paintLogNote() {}, liveLines: (l) => l.lines,
-    api: () => ({ AskAI: async (id, model, q) => { asked.push({ id, model, q: plain(q) }); return x.answer ? x.answer() : { text: "sent text", hidden: 2 }; }, StopLogs: (id) => stopped.push(id), ServiceWhy: async () => x.why, AIReady: async () => true, AIModels: async () => x.models }),
+    api: () => ({ AskAI: async (id, model, q) => { asked.push({ id, model, q: plain(q) }); return x.answer ? x.answer() : { text: "sent text", hidden: 2 }; }, StopLogs: (id) => stopped.push(id), ServiceWhy: async () => x.why, AIReady: async () => true, AIModels: async () => x.models, AIPreview: async (id) => { x.previewed = id; return { text: "all <of> it", hidden: 1 }; } }),
   });
   x.service = { name: "api", label: "Api", where, container: { id: "c1", state: "exited", ...container } };
   x.svc = (name) => ({ api: x.service, db: { name: "db", label: "Database" } }[name]);
   vm.runInContext(parser + read("errors.js") + read("errtab.js") + read("ai.js")
-    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME });", x);
+    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME, aiSetFirst, aiAgreeHTML });\naiAgree = (seen) => { this.seen = seen; return this.agree(); };", x);
   x.AI.ready = ready;
   x.lines = (list) => { x.state.logs.lines = x.parseLines(list.map((t, i) => `2026-12-30T10:00:${String(i % 60).padStart(2, "0")}.000000000Z ${t}`), ""); };
   x.lines(texts);
@@ -200,4 +200,23 @@ test("the menu: the CLI's default on top, what is typed filters, one not on the 
   await x.aiLoadModels();
   assert.deepEqual([x.AI.models.names.length, x.AI.models.error], [7, "gone"], "the list of before is lost");
   for (const [name, ok] of [["openai/gpt-oss:120b", true], ["x[1m]", true], ["a b", false], ["-p", false], ['a"', false]]) assert.equal(x.AI_NAME.test(name), ok, name);
+});
+
+test("shown before it is sent: nothing goes out until it is agreed to", async () => {
+  const x = world({ texts: LOG });
+  x.aiSetFirst(true);
+  assert.equal(x.kept, "1");
+  x.agree = async () => { assert.equal(x.asked.length, 0); return false; };
+  await x.aiAskLines(x.state.logs.lines.slice(0, 1));
+  const [t] = chat(x).turns;
+  assert.deepEqual([x.asked.length, t.over, t.unsent, plain(x.seen)], [0, true, true, { text: "all <of> it", hidden: 1 }]);
+  assert.match(x.aiTurnHTML(t, true), /Nothing was sent\..*Try again/);
+  x.agree = async () => true;
+  await x.aiSend(chat(x), "");
+  assert.deepEqual([x.asked.length, x.asked[0].id], [1, x.previewed]);
+  // Closed while it was looked at.
+  x.agree = async () => { x.aiStop(chat(x)); return true; };
+  await x.aiSend(chat(x), "more");
+  assert.equal(x.asked.length, 1);
+  assert.match(x.aiAgreeHTML({ text: "<b>x</b>", hidden: 2 }), /2 secrets hidden[^]*&lt;b&gt;x[^]*Don't send/);
 });
