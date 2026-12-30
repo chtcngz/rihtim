@@ -106,7 +106,7 @@ func TestHardOffline(t *testing.T) {
 		t.Error("not the package's WSL", err, out)
 	}
 	docker(now, "version", "--format", "{{.Server.Version}}")
-	docker("v", "compose", "version", "--short")
+	docker("5.", "compose", "version", "--short")
 	if err := Remove(ctx); err != nil {
 		t.Error(err)
 	}
