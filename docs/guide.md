@@ -236,7 +236,7 @@ Rıhtım uses the Docker your Mac has: Docker Desktop, OrbStack or Colima. Where
 
 ### Windows without Docker
 
-Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing is offered and nothing changes.
+Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one up: Docker's own engine in a small WSL distribution (`rihtim-engine`), about 250 MB to download. Docker Desktop is not needed. Where Docker Desktop or an engine in WSL is found, nothing changes by itself; how to move over from Docker Desktop is below.
 
 - A helper starts with Windows and keeps the engine running; it goes on when Rıhtım's window is closed, and is closed while nobody uses it (below). `docker`, Compose and Buildx work in every terminal opened afterwards.
 - When the engine does not run, the Docker screen says why in one sentence (disk full, port taken, WSL closed, a mistake in `daemon.json`…), with the engine's own words and the last events below.
@@ -250,6 +250,19 @@ Where Rıhtım finds no Docker on Windows, the Docker screen offers to set one u
 - **Updates.** Rıhtım looks once a day on Docker's download site for a new version and tells you when there is one. It comes with a newer Rıhtım, and is put in only when you say so, in Docker Settings. The new version is downloaded and checked while the old one runs; then Docker stops, changes over, is tried, and the containers that ran are started again. If any of that fails, the version before comes back by itself and the settings tell why. Before a new main version (28 → 29) Docker's data is copied, which needs as much free space as the data takes. **Go back** returns to the version before, except across main versions. Closing Rıhtım or a power cut in the middle is no harm: it is finished when Rıhtım is opened next.
 - **A full disk.** Rıhtım leaves 1 GB of the drive Docker is on free. Beyond that a container's write fails with "no space left on device", as on any disk, the other containers go on, and Rıhtım tells you. If another program fills the drive to the last byte, Docker stops with the reason and comes back by itself once there is room; only when other Linux distributions run in WSL does it ask you to close them first.
 - Docker Settings removes it again. Its images, containers and volumes go with it.
+
+### From Docker Desktop to Rıhtım's engine
+
+Rıhtım works with Docker Desktop as it is, and nobody has to move. If you would rather do without it, *Docker → Settings → Do without Docker Desktop* leads over in steps, and you can stop after each:
+
+1. **Set up** Rıhtım's engine beside Docker Desktop. Docker Desktop keeps the `docker` command and its address.
+2. **Copy** the images and volumes you choose. Containers that use a chosen volume are stopped in Docker Desktop while the volumes are copied, and started again afterwards, also when Rıhtım is closed in the middle. Each volume is read back and compared. Nothing is taken from Docker Desktop, so what you copy needs its room on the disk a second time.
+3. **Try it.** Rıhtım alone changes over, and back again. Terminals and IDEs stay with Docker Desktop. Stop your containers there first: two engines cannot open the same port.
+4. **Remove Docker Desktop** yourself, in Windows' settings, only if you want to. That deletes what it has. Keep Rıhtım open: a few minutes later `docker`, Compose and Buildx work in every terminal again, on Rıhtım's engine.
+
+- Not copied: containers (Compose makes them again; those started by hand you start again), the build cache, volumes without a name, and volumes whose data a Docker plugin keeps.
+- A volume Rıhtım's engine already has is replaced only when you choose it and confirm.
+- Of extended file attributes only file capabilities come along; times are kept to the second.
 
 ### Linux Notes
 
