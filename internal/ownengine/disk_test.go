@@ -300,3 +300,24 @@ func TestDiskWorkCutShort(t *testing.T) {
 		}
 	}
 }
+
+// WSL takes the folder of a distribution it removes away by itself, and only that one.
+func TestEmptied(t *testing.T) {
+	b, _, d := newDisk(t)
+	user := filepath.Join(d, "Rihtim", "Şeyma")
+	if err := os.MkdirAll(user, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.emptied(filepath.Join(user, "disk"))
+	if list, _ := os.ReadDir(d); len(list) != 0 {
+		t.Error("left:", list)
+	}
+	other := filepath.Join(d, "Rihtim", "Ali")
+	if err := errors.Join(os.MkdirAll(user, 0o755), os.MkdirAll(other, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	b.emptied(filepath.Join(user, "disk"))
+	if _, err := os.Stat(other); err != nil {
+		t.Error("another user's folder is gone:", err)
+	}
+}

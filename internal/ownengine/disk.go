@@ -324,10 +324,10 @@ func (i *Installer) leftover(to string) {
 }
 
 // emptied takes away the folder the disk was in, and those above it that were made for it: each only
-// when nothing is in it.
+// when nothing is in it. WSL may have taken the first away itself.
 func (i *Installer) emptied(dir string) {
 	for ; !strings.EqualFold(dir, i.Dir); dir = filepath.Dir(dir) {
-		if os.Remove(dir) != nil || strings.EqualFold(filepath.Base(dir), "Rihtim") {
+		if err := os.Remove(dir); err != nil && !os.IsNotExist(err) || strings.EqualFold(filepath.Base(dir), "Rihtim") {
 			return
 		}
 	}
