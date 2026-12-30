@@ -707,4 +707,14 @@ var trErrors = map[string]string{
 	"the backup was not unpacked to its end":                                            "yedek sonuna kadar açılamadı",
 	"the backup did not work, and what was there before did not come back either: %w":   "yedek çalışmadı, önceki veriler de geri gelmedi: %w",
 	"it could not be written down, nothing was changed: %w":                             "kaydedilemedi, hiçbir şey değiştirilmedi: %w",
+
+	// The engine's disk (ownengine/disk.go).
+	"the engine's disk is on %s already":                         "motorun diski zaten %s sürücüsünde",
+	"there is no free folder for the engine's disk in %s":        "%s içinde motorun diski için boş bir klasör yok",
+	"%.1f GB is free on %s, and the engine's disk needs %.1f GB": "%[2]s sürücüsünde %[1].1f GB boş, motorun diski için %[3].1f GB gerekiyor",
+	"WSL says the engine's disk is in %s instead of %s":          "WSL, motorun diskinin %[2]s yerine %[1]s klasöründe olduğunu söylüyor",
+	"running in WSL: %s":                                         "WSL'de çalışan: %s",
+	"the engine's disk could not be opened: %w":                  "motorun diski açılamadı: %w",
+	"the engine's disk could not be made smaller: %w":            "motorun diski küçültülemedi: %w",
+	"Docker's disk cannot go to %s":                              "Docker'ın diski %s sürücüsüne taşınamaz",
 }

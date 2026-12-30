@@ -37,6 +37,7 @@ func (d *drive) Leave(free, _ int64, _ bool) error {
 	return nil
 }
 func (d *drive) ReadOnly() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.ro }
+func (d *drive) Used() int64    { return 3 << 30 }
 func (d *drive) told(free int64) func() bool {
 	return func() bool { d.mu.Lock(); defer d.mu.Unlock(); return slices.Contains(d.left, free) }
 }

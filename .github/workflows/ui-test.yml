@@ -6,7 +6,7 @@ on:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
       categories: {description: "Categories, comma separated (empty: all; own-hard: Rıhtım's own engine under hard conditions, hours)", default: ""}
-      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn","Backup"]'}
+      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn","Backup","Move"]'}
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}-${{ inputs.parts }}", cancel-in-progress: true}
 env:
@@ -165,7 +165,7 @@ jobs:
             wsl) tests ${CATEGORIES:+--category "$CATEGORIES"} ;;
             none)
               bad=0; export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
-              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1; tests --category own --only "own engine, a backup" || bad=1; tests --category own --only "own engine, it closes" || bad=1
+              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1; tests --category own --only "own engine, a backup" || bad=1; tests --category own --only "own engine, its disk" || bad=1; tests --category own --only "own engine, it closes" || bad=1
               # A project on it: the core, and what stops and starts any engine.
               tests --category core || bad=1; tests --category docker --only "engine, Docker Desktop's or another" || bad=1
               tests --category own --only "own engine, at the end" || bad=1; exit $bad ;;
@@ -178,7 +178,7 @@ jobs:
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
           # The app of the tests before is still open: it would start its services again whenever this engine comes back.
           powershell -NoProfile -Command "Stop-Process -Name ui-test -Force -ErrorAction SilentlyContinue" || true
-          cd src && go test -count=1 -v -timeout 30m -run TestE2EOwnEngine ./internal/ownengine
+          cd src && go test -count=1 -v -timeout 45m -run TestE2EOwnEngine ./internal/ownengine
       - name: The result
         if: always()
         shell: bash

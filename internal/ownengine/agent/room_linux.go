@@ -99,6 +99,14 @@ func (d *ext4) Leave(free, file int64, runs bool) error {
 	return os.WriteFile(d.reserved, []byte(strconv.FormatInt(max(keep, d.usual), 10)), 0o644)
 }
 
+func (d *ext4) Used() int64 {
+	var st syscall.Statfs_t
+	if d.reserved == "" || syscall.Statfs(d.path, &st) != nil {
+		return 0
+	}
+	return (int64(st.Blocks) - int64(st.Bfree)) * int64(st.Bsize)
+}
+
 // ReadOnly tries it: since Linux 6.15 a disk that was taken away after an error has no flag that says so.
 func (d *ext4) ReadOnly() bool {
 	f, err := os.OpenFile(filepath.Join(d.path, ".rihtim-writable"), os.O_CREATE|os.O_WRONLY, 0o600)
