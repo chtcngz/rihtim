@@ -7,8 +7,8 @@ const vm = require("node:vm");
 const read = (f) => readFileSync(require.resolve("../frontend/" + f), "utf8");
 const app = read("app.js"), explorer = read("explorer.js");
 const context = vm.createContext({ document: { addEventListener() {} }, __: (s) => s, jsonLogLine: () => null });
-vm.runInContext(app.slice(app.indexOf("const LOG_TIME"), app.indexOf("// Adds lines of a source")) + read("logsql.js") + "\nObject.assign(this, { parseLines, logSQL, lqRecord });", context);
-const { parseLines, logSQL, lqRecord } = context;
+vm.runInContext(app.slice(app.indexOf("const LOG_TIME"), app.indexOf("// Adds lines of a source")) + read("logsql.js") + "\nObject.assign(this, { parseLines, logSQL, lqRecord, lqError, lqThread });", context);
+const { parseLines, logSQL, lqRecord, lqError, lqThread } = context;
 const plain = (x) => x && JSON.parse(JSON.stringify(x));
 const spring = (logger, msg) => `2026-12-30T20:16:26.210Z  INFO 1 --- [nio-8080-exec-1] ${logger.padEnd(40)} : ${msg}`;
 // As Docker gives them: its own time before each.
@@ -73,6 +73,39 @@ test("Hibernate's show-sql", () => {
   const log = [spring("com.example.Shop", "hello"), "Hibernate: select a from b where c=?", "Hibernate: insert into b(a) values (1)"].join("\n");
   assert.deepEqual([at(log, 1).sql, at(log, 1).open, at(log, 2).sql], ["select a from b where c=?", true, "insert into b(a) values (1)"]);
   assert.equal(at(log, 0), null);
+});
+
+const err = (thread, msg) => `2026-12-30T20:16:26.210Z ERROR 1 --- [nio-8080-exec-${thread}] o.a.c.c.C.[.[.[/].[dispatcherServlet]    : ${msg}`;
+const errorAt = (text, i) => plain(lqError(parseLines(text.split("\n").map((l) => (/^\d{4}\S+Z \d{4}-/.test(l) ? l : `2026-12-30T20:16:26.210000000Z ${l}`)), ""), i));
+
+test("an error of the database leads to the query of its own thread", () => {
+  const trace = "org.postgresql.util.PSQLException: ERROR: duplicate key value violates unique constraint \"users_email_key\"\n\tat org.postgresql.core.v3.QueryExecutorImpl.receiveErrorResponse(QueryExecutorImpl.java:2734)";
+  const log = [spring("p6spy", "1ms | statement | connection 1 | select 1 from users"), spring("p6spy", "4ms | statement | connection 1 | insert into users (email) values ('a@b.com')"),
+    other("p6spy", "2ms | statement | connection 2 | select * from orders"), spring("com.example.Shop", "hello"), err(1, "Servlet.service() threw exception"), trace, spring("com.example.Shop", "bye")].join("\n");
+  for (const i of [4, 5, 6]) assert.deepEqual([errorAt(log, i).sql, errorAt(log, i).at, errorAt(log, i).from], ["insert into users (email) values ('a@b.com')", 1, 4]);
+  for (const i of [1, 3, 7]) assert.equal(errorAt(log, i), null);
+  assert.equal(errorAt(log.replace("exec-1] o.a", "exec-9] o.a"), 4).sql, "", "a thread without a query");
+  assert.equal(errorAt([spring("p6spy", "1ms | statement | select 1 from users"), err(1, "NullPointerException")].join("\n"), 1), null);
+});
+
+test("a query that cannot be the one is not shown", () => {
+  const q = (sql) => spring("p6spy", `1ms | statement | connection 1 | ${sql}`), missing = err(1, "PSQLException: ERROR: relation \"stok\" does not exist");
+  assert.equal(errorAt([q("select 1 from users"), missing].join("\n"), 1).sql, "");
+  assert.equal(errorAt([q("select 1 from stok"), q("select 1 from users"), missing].join("\n"), 2).at, 0);
+  const old = `2026-12-30T20:10:00.000000000Z ${q("select 1 from stok")}`;
+  assert.equal(errorAt([old, missing].join("\n"), 1).sql, "", "of an earlier request");
+  // Named by Spring itself: with its values where the log has it, else without.
+  const said = err(1, "bad SQL grammar [select ad from stok where id = ?]; nested exception is org.postgresql.util.PSQLException: ERROR: x");
+  assert.deepEqual([errorAt(said, 0).sql, errorAt(said, 0).at, errorAt(said, 0).open], ["select ad from stok where id = ?", -1, true]);
+  assert.equal(errorAt([q("select ad from stok where id = 7"), q("select 2 from b"), said].join("\n"), 2).sql, "select ad from stok where id = 7");
+});
+
+test("the thread, with an application's name and a trace beside it", () => {
+  const of = (text) => lqThread({ text });
+  assert.equal(of("2026-12-30T20:16:26.210Z  INFO 1 --- [shop] [nio-8080-exec-1] [64f0c1d2e3f4a5b6c7d8e9f0a1b2c3d4-9a1b2c3d4e5f6a7b] p6spy : x"), "nio-8080-exec-1");
+  assert.equal(of("2026-12-30T20:16:26.210Z  INFO 1 --- [           main] p6spy : x"), "main");
+  assert.equal(of("20:16:26.210 [http-nio-8080-exec-4] ERROR p6spy - x"), "http-nio-8080-exec-4");
+  assert.equal(of('{"level":"ERROR","thread_name":"exec-2","message":"x"}'), "exec-2");
 });
 
 test("a JSON line", () => {

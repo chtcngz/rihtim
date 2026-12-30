@@ -1,4 +1,6 @@
-// A query in a service's log runs in datacc: with the mouse on it, a button shows at its first line.
+// A query in a service's log runs in datacc: with the mouse on it, a button shows at its first line. On an
+// error of the database, it leads to the query that failed. All of it is worked out for the line under the
+// mouse only: nothing is done for the lines that come, so the log is as fast as without it.
 // The PostgreSQL it ran on is found by the address in the log or the service's settings (LogSQLTargets).
 "use strict";
 
@@ -84,7 +86,17 @@ function lqRecord(lines, i) {
 }
 
 // What a Spring log line has between its time and its logger: the thread, which tells whose values follow.
-const lqThread = (line) => (/ --- (\[.*?\](?: \[.*?\])?) /.exec(line.text) || ["", ""])[1];
+// Spring Boot may write the application's name before it and a trace after it, which differs from
+// query to query.
+function lqThread(line) {
+  if (line.text.startsWith("{")) {
+    const json = /"(?:thread_name|thread|process\.thread\.name)"\s*:\s*"([^"]+)"/.exec(line.text);
+    return json ? json[1] : "";
+  }
+  const at = line.text.slice(0, 400), boot = / --- ((?:\[[^\]]*\] ?)+)/.exec(at);
+  if (!boot) return (/\[([^\]\s][^\]]*-\d+|main)\]/.exec(at) || ["", ""])[1];
+  return (boot[1].match(/[^[\]]+/g) || []).map((x) => x.trim()).filter((x) => x && !/^[0-9a-f]{16,32}([-,]|$)/.test(x)).pop() || "";
+}
 
 // Hibernate 6 and later, Hibernate 5, and JdbcTemplate (StatementCreatorUtils).
 const LQ_VALUES = [
@@ -131,10 +143,48 @@ function lqLiteral(type, value) {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
+const LQ_ERROR = /\bSQLState\b|\bSQL\w*Exception\b|\bPSQLException\b|\bSqlExceptionHelper\b|\bDataIntegrityViolationException\b|\bBatchUpdateException\b|\bbad SQL grammar\b/;
+// How far back the query of an error is looked for: a thread is used again by the next request.
+const LQ_BACK = 3000, LQ_BACK_MS = 60000;
+
+// What the database's message names must be in the query: relation "x", column "x"… A constraint's name
+// tells nothing.
+const lqNamed = (text) => [...text.matchAll(/\b(?:relation|table|column|function) "?([\w.]+)"?(?= does not exist| of relation| violates|\(| already)|\bof relation "([\w.]+)"|\bcolumn "([\w.]+)"/g)].map((m) => (m[1] || m[2] || m[3]).split(".").pop().toLowerCase());
+const lqFlat = (sql) => sql.replace(/\s+/g, " ").trim().toLowerCase();
+
+// lqError is what is known of the query behind the error at i: { error, from, to, sql, at }, null when the
+// record at i is no error of a database. at is the query's line, -1 when only the error itself has it; no
+// sql: it cannot be told.
+function lqError(lines, i) {
+  let from = i, to = i + 1;
+  while (from > 0 && i - from < 500 && !lqHead(lines[from])) from--;
+  while (to < lines.length && to - from < 1000 && !lqHead(lines[to])) to++;
+  const head = lines[from];
+  if (head.note || !lqHead(head) || !/^(error|warn|fatal)$/i.test(head.level || "")) return null;
+  const text = lines.slice(from, to).map((l) => l.text).join("\n");
+  if (!LQ_ERROR.test(text)) return null;
+  // Spring and Hibernate may name it themselves, without its values.
+  const said = /\[((?:select|insert|update|delete|with|merge)\s[^\n]*?)\](?=;|\s*$|\s\[|\n|\sviolates)/im.exec(text);
+  const told = said ? lqFlat(said[1]).split("?")[0] : "", named = lqNamed(text);
+  const thread = lqThread(head), at = Date.parse(head.at), error = { error: true, from, to, sql: "", at: -1 };
+  for (let j = from - 1, seen = 0; thread && j >= 0 && from - j <= LQ_BACK && seen < 5; j--) {
+    if (!lqHead(lines[j])) continue;
+    if (at - Date.parse(lines[j].at) > LQ_BACK_MS) break;
+    if (lines[j].note === "started") break;
+    if (lines[j].note || lqThread(lines[j]) !== thread) continue;
+    const q = lqRecord(lines, j);
+    if (!q) continue;
+    seen++;
+    const sql = lqFlat(q.sql);
+    if (told ? sql.startsWith(told) : named.every((n) => sql.includes(n))) return { ...error, sql: q.sql, open: q.open, url: q.url, at: j };
+  }
+  return said ? { ...error, sql: said[1], open: said[1].includes("?"), url: "" } : error;
+}
+
 function lqButton() {
   let b = document.getElementById("log-sql");
   if (!b) {
-    b = document.createElement("button");
+    b = document.createElement("div");
     b.id = "log-sql";
     b.className = "log-sql hidden";
   }
@@ -149,16 +199,16 @@ function lqHide() {
 function lqShow(row) {
   const l = state.logs, rows = row.parentElement, line = rows.lines && rows.lines[[...rows.children].indexOf(row)];
   const all = line && (l.old && l.old.includes(line) ? l.old : l.lines), at = line ? all.indexOf(line) : -1;
-  const found = at >= 0 ? lqRecord(all, at) : null;
-  if (!found) return lqHide();
-  Object.assign(LQ, { row, found: { ...found, service: l.service, root: state.workspace.root } });
+  const found = at >= 0 ? lqRecord(all, at) || lqError(all, at) : null;
+  if (!found || !found.sql) return lqHide();
+  Object.assign(LQ, { row, found: { ...found, line: found.error && all[found.at], service: l.service, root: state.workspace.root } });
   // At the first of its lines that is in view.
   const log = $("#log"), top = log.getBoundingClientRect().top;
   let first = row;
   for (let r = row; r && all.indexOf(rows.lines[[...rows.children].indexOf(r)]) >= found.from && r.getBoundingClientRect().top >= top; r = r.previousElementSibling) first = r;
-  const b = lqButton(), run = found.reads && !found.open;
-  b.innerHTML = `${EXP_KINDS.postgres.icon}${run ? __("Run in datacc") : __("Open in datacc")}`;
-  b.title = found.open ? __("The log does not have the values of this query: fill in the question marks there") : run ? found.sql.slice(0, 600) : __("It changes data, so it is only written into a console. You run it there.");
+  const b = lqButton(), run = found.reads && !found.open && !found.error;
+  b.innerHTML = `${found.error && found.at >= 0 ? `<button data-lq="show">${__("Show its SQL")}</button>` : ""}<button data-lq="open">${EXP_KINDS.postgres.icon}${run ? __("Run in datacc") : __("Open in datacc")}</button>`;
+  b.lastElementChild.title = found.error ? `${__("The query that failed. It is only written into a console.")}\n${found.sql.slice(0, 600)}` : found.open ? __("The log does not have the values of this query: fill in the question marks there") : run ? found.sql.slice(0, 600) : __("It changes data, so it is only written into a console. You run it there.");
   if (b.parentElement !== log.parentElement) log.parentElement.append(b);
   b.style.top = `${Math.max(0, first.getBoundingClientRect().top - log.parentElement.getBoundingClientRect().top)}px`;
   b.style.right = `${log.offsetWidth - log.clientWidth + 10}px`;
@@ -197,8 +247,12 @@ document.addEventListener("click", (ev) => {
     LQ.picks[`${found.root}\n${found.service}`] = list[Number(pick.dataset.lqPick)].id;
     return lqOpen(found, list[Number(pick.dataset.lqPick)]);
   }
-  const b = ev.target.closest("#log-sql");
-  if (b && LQ.found) return lqRun(LQ.found, b.getBoundingClientRect());
+  const b = ev.target.closest("#log-sql button"), found = LQ.found;
+  if (!b || !found) return;
+  if (b.dataset.lq === "open") return lqRun(found, b.getBoundingClientRect());
+  // The log stops there: it would go on under the eyes.
+  lqHide();
+  goToLine(state.logs, found.line);
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || !LQ.over) return;
@@ -232,7 +286,7 @@ async function lqRun(found, at) {
 
 async function lqOpen(found, target) {
   await openExplorer(target.id);
-  const answer = await xpSendSQL(target.id, { sql: found.sql, database: target.database, run: found.reads && !found.open });
+  const answer = await xpSendSQL(target.id, { sql: found.sql, database: target.database, run: !!found.reads && !found.open && !found.error });
   if (answer !== "old") return;
   await api().CopyText(found.sql);
   toast(__("The query was copied"), __("The datacc in use cannot take a query from the log yet. Paste it into a console there, or update datacc under Tools → Service UI Images."));

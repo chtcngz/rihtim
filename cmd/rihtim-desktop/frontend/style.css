@@ -2671,9 +2671,10 @@ button.sp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .sq-key input { flex: 0 1 380px; min-width: 160px; }
 .sq-save { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; margin-bottom: 12px; border-color: var(--accent); }
 .lq-list { display: flex; flex-direction: column; gap: 6px; }
-.log-sql { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; height: calc(var(--log-line) + 4px); margin-top: -2px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel); color: var(--accent); font: 600 calc(11.5px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.log-sql { position: absolute; z-index: 2; display: flex; gap: 6px; margin-top: -2px; }
+.log-sql button { display: flex; align-items: center; gap: 6px; height: calc(var(--log-line) + 4px); padding: 0 10px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel); color: var(--accent); font: 600 calc(11.5px * var(--fs)) var(--sans); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
 .log-sql.hidden { display: none; }
-.log-sql:hover { background: var(--accent); color: var(--on-accent); }
+.log-sql button:hover { background: var(--accent); color: var(--on-accent); }
 .log-sql .ic { width: 13px; height: 13px; }
 .log.sp-log .l-logger { cursor: pointer; }
 .log.sp-log .l-logger:hover { text-decoration: underline; }

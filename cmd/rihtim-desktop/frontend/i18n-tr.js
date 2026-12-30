@@ -3974,6 +3974,8 @@ const I18N_TR = {
   "The log does not have the values of this query: fill in the question marks there": "Logda bu sorgunun değerleri yok: soru işaretlerini orada doldur",
   "The log does not say where this query ran.": "Logda bu sorgunun hangisinde çalıştığı yazmıyor.",
   "The project's own list has {0} entries, whose values Spring hides. What you save here takes their place.": "Projenin kendi listesinde {0} kayıt var, Spring değerlerini gizliyor. Burada kaydettiğin liste onların yerine geçer.",
+  "Show its SQL": "SQL'ini göster",
+  "The query that failed. It is only written into a console.": "Hata veren sorgu. Yalnızca konsola yazılır.",
   "The query was copied": "Sorgu kopyalandı",
   "The service does not have this setting now. If nothing changes after you save, check its name.": "Serviste şu anda bu ayar yok. Kaydettikten sonra bir şey değişmezse adını kontrol et.",
   "Use it": "Kullan",
