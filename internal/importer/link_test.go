@@ -197,7 +197,7 @@ func TestLinkEditsTheProjectsFiles(t *testing.T) {
 			t.Errorf("%s changed %v in the project, want %v", name, got, want)
 		}
 		got := changed(own, tree(t, s.Root))
-		if touched := slices.Contains(got, "rihtim.yaml"); touched != (want == nil) {
+		if touched := slices.Contains(got, "rihtim.yaml"); touched != (name == "rihtim.yaml's entry") {
 			t.Errorf("%s: rihtim.yaml changed: %v", name, touched)
 		}
 	}
@@ -266,13 +266,28 @@ func TestLinkedVariantAndBundle(t *testing.T) {
 	if _, err := bundle.Extract(zip, into, false); err != nil {
 		t.Fatal(err)
 	}
-	c, err := config.Load(into)
-	if err != nil {
+	onlyTheProject := func(dir string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(dir, "docker-compose.yml")); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "rihtim.yaml")); err == nil {
+			t.Errorf("rihtim.yaml is in %s", dir)
+		}
+		if out, err := exec.Command("docker", "compose", "--project-directory", dir, "config", "-q").CombinedOutput(); err != nil {
+			t.Errorf("docker compose does not read it: %s", out)
+		}
+	}
+	onlyTheProject(into)
+	// A variant's is the project it was made from.
+	if _, _, err := bundle.ExportZip(variant, zip, "test", bundle.ZipOptions{WithEnv: true}); err != nil {
 		t.Fatal(err)
 	}
-	if c.Root != into || c.Service("web") == nil {
-		t.Errorf("the bundle still reads %s", c.Root)
+	into = filepath.Join(t.TempDir(), "variant")
+	if _, err := bundle.Extract(zip, into, false); err != nil {
+		t.Fatal(err)
 	}
+	onlyTheProject(into)
 
 	c, st, err := s.Load()
 	if err != nil {
@@ -282,13 +297,7 @@ func TestLinkedVariantAndBundle(t *testing.T) {
 	if _, err := bundle.ExportCompose(c, st, plain); err != nil {
 		t.Fatal(err)
 	}
-	text, _ := os.ReadFile(filepath.Join(plain, bundle.ComposeFile))
-	if strings.Contains(string(text), project) || strings.Contains(string(text), s.Root) {
-		t.Errorf("the exported project names this computer's folders:\n%s", text)
-	}
-	if out, err := exec.Command("docker", "compose", "-f", filepath.Join(plain, bundle.ComposeFile), "config", "-q").CombinedOutput(); err != nil {
-		t.Errorf("docker compose does not read it: %s", out)
-	}
+	onlyTheProject(plain)
 }
 
 func TestLinkedSnapshot(t *testing.T) {

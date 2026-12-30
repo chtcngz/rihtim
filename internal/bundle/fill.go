@@ -29,7 +29,8 @@ func unescapeURL(s string) string {
 	return s
 }
 
-// ReadManifest is a zip's description of itself; nil: it is no rihtim bundle.
+// ReadManifest is what a zip needs filled in: its description of itself, or what the words in its
+// files say; nil: nothing.
 func ReadManifest(zipPath string) (*Manifest, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -51,7 +52,7 @@ func ReadManifest(zipPath string) (*Manifest, error) {
 		}
 		return parseManifest(data), nil
 	}
-	return nil, nil
+	return needsOf(zr.File)
 }
 
 // parseManifest reads a manifest, which came from somebody else: only words of ours, and only files
@@ -86,7 +87,6 @@ func Fill(root string, m *Manifest, values map[string]string) error {
 	if m == nil {
 		return nil
 	}
-	envPath := filepath.Join(root, config.EnvFile)
 	byFile := map[string][]Need{}
 	kind := map[string]string{}
 	for _, n := range m.Needs {
@@ -103,14 +103,8 @@ func Fill(root string, m *Manifest, values map[string]string) error {
 		}
 	}
 	if len(byFile[config.EnvFile]) > 0 {
-		if _, err := os.Stat(envPath); os.IsNotExist(err) {
-			data, err := os.ReadFile(filepath.Join(root, config.EnvExample))
-			if err != nil {
-				return err
-			}
-			if err := os.WriteFile(envPath, data, 0o600); err != nil {
-				return err
-			}
+		if err := EnvFromExample(root); err != nil {
+			return err
 		}
 	}
 	files := make([]string, 0, len(byFile))
@@ -311,8 +305,8 @@ func envValue(v string) string {
 // Unfilled are the values an unpacked bundle still waits for: the needs whose word is in one of
 // their files, each with those files only.
 func Unfilled(root string) []Need {
-	data, err := os.ReadFile(filepath.Join(root, ManifestName))
-	if err != nil {
+	m := readNeeds(root)
+	if m == nil {
 		return nil
 	}
 	texts := map[string]string{}
@@ -324,7 +318,7 @@ func Unfilled(root string) []Need {
 		texts[file] = string(data)
 		return texts[file]
 	}
-	needs := parseManifest(data).Needs
+	needs := m.Needs
 	used := map[string]bool{}
 	for _, n := range needs {
 		used[n.Name] = true

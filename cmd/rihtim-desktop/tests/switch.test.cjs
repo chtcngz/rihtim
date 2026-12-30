@@ -9,7 +9,7 @@ const context = vm.createContext({
   __: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]),
   esc: (s) => String(s ?? ""), IC: {}, state: { workspace: { file: "rihtim.yaml" } }, document: { addEventListener() {} },
 });
-vm.runInContext(src + "\nthis.html = (s, data, draft, view) => { Object.assign(SW, { service: s.name, data, file: '/w/.rihtim/env/api.env', draft: { ...swFromData(data), ...draft }, filter: 'all', query: '', steps: null, shown: new Set(), open: new Set(), ...view }); return switchHTML(s); };\nObject.assign(this, { SW, swBases, swSetBase, swChanges, swFromData });", context);
+vm.runInContext(src + "\nthis.html = (s, data, draft, view) => { Object.assign(SW, { service: s.name, data, file: '/w/.rihtim/env/api.env', draft: { ...swFromData(data), ...draft }, filter: 'all', query: '', steps: null, shown: new Set(), open: new Set(), ...view }); return switchHTML(s); };\nObject.assign(this, { SW, swBases, swSetBase, swChanges, swFromData, swBackToFile, swInput });", context);
 
 const env = (key, docker, suggest = "", host = "") => ({ key, docker, inDocker: true, suggest, host, inHost: host !== "" });
 const data = (more) => ({ service: "api", switch: true, localPort: 0, defaultPort: 8081, port: 8081, route: "/api", auto: true, published: {}, taken: {}, reach: [], needs: [],
@@ -135,4 +135,16 @@ test("a service on this machine shows no steps", () => {
   const html = context.html(service({ where: "host", listening: true }), data());
   assert.doesNotMatch(html, /sw-steps|data-sw="steps"/);
   assert.match(html, /data-sw-copy="intellij"/);
+});
+
+test("saving names no file of the project; what was set here goes back to rihtim.yaml's", () => {
+  assert.doesNotMatch(context.html(service(), data()), /data-sw="file"/);
+  const d = data({ localPort: 9000, env: [env("DB_USER", "shop", "", "me"), { key: "MINE", docker: "", inDocker: false, suggest: "", host: "1", inHost: true }],
+    file: { switch: false, localPort: 8085, env: [{ key: "DB_USER", value: "you" }, { key: "LOCAL", value: "2" }] } });
+  const html = context.html(service(), d);
+  assert.match(html, /data-sw="file"/);
+  assert.doesNotMatch(html, /Save to|services\.api/);
+  context.swBackToFile(d.file);
+  const { switch: on, localPort, env: kept } = JSON.parse(JSON.stringify(context.swInput()));
+  assert.deepEqual({ on, localPort, kept }, { on: false, localPort: 8085, kept: [{ key: "DB_USER", value: "you" }, { key: "LOCAL", value: "2" }] });
 });

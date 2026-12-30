@@ -53,6 +53,7 @@ func importCmd(args []string) error {
 		return errors.New("import: --link keeps the project's data, --fresh does not go with it")
 	}
 
+	var unpacked *bundle.Manifest
 	if bundle.IsZip(source) {
 		target := *to
 		if target == "" {
@@ -83,7 +84,11 @@ func importCmd(args []string) error {
 			fmt.Printf("Workspace ready: rihtim -C %s up\n", target)
 			return nil
 		}
-		// A zip of a compose project: imported where it was unpacked (a copy already).
+		// A compose project: imported where it was unpacked (a copy already).
+		if err := bundle.EnvFromExample(target); err != nil {
+			return err
+		}
+		unpacked = m
 		source, *to, *inPlace = target, "", true
 	}
 
@@ -127,6 +132,7 @@ func importCmd(args []string) error {
 	if err := workspaces.Add(plan.Name, root, false); err != nil {
 		return err
 	}
+	printMissing(root, unpacked)
 	fmt.Printf("\nWritten %s\nStart it: rihtim -C %s up   (or open it in the app)\n", filepath.Join(root, "rihtim.yaml"), plan.Name)
 	return nil
 }
@@ -277,7 +283,7 @@ func exportCmd(s *stack.Stack, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Written to %s: docker compose -f %s up -d\nIt runs as it is: your .env and every password are in it.\n", args[1], bundle.ComposeFile)
+		fmt.Printf("Written to %s: %s\nIt runs as it is: your .env and every password are in it.\n", args[1], bundle.RunCommand(c))
 		return nil
 	}
 	return fmt.Errorf("export %s: zip or compose", args[0])
