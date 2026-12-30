@@ -13,7 +13,9 @@ import (
 )
 
 // Everything in one file and back: over data that was changed since, and on another computer.
-func TestE2EOwnEngineBackup(t *testing.T) { newHard(t, DockerVersion, engineFile).backups(1, 2000, false) }
+func TestE2EOwnEngineBackup(t *testing.T) {
+	newHard(t, DockerVersion, engineFile).backups(1, 2000, false)
+}
 
 // The same with much data, and with the computer going off in the middle.
 func TestHardBackup(t *testing.T) { newHard(t, DockerVersion, engineFile).backups(8, 60000, true) }

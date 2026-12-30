@@ -370,17 +370,17 @@ func TestHardCut(t *testing.T) {
 		at   func() bool
 		runs string // what does after it
 	}{
-		{"while the data was copied", updateTo{"29.99.0", bad}, h.copying(300), "28.5.2"},
-		{"when it was just turned over", updateTo{"29.99.0", bad}, func() bool { return !h.change().Switched.IsZero() }, "28.5.2"},
-		{"while the copy was put back", updateTo{"29.99.0", bad}, func() bool {
+		{"while the data was copied", updateTo{Version: "29.99.0", File: bad}, h.copying(300), "28.5.2"},
+		{"when it was just turned over", updateTo{Version: "29.99.0", File: bad}, func() bool { return !h.change().Switched.IsZero() }, "28.5.2"},
+		{"while the copy was put back", updateTo{Version: "29.99.0", File: bad}, func() bool {
 			if !h.change().Restoring {
 				return false
 			}
 			time.Sleep(4 * time.Second)
 			return true
 		}, "28.5.2"},
-		{"between the note and the deed", updateTo{last, file}, func() bool { return !h.change().Switched.IsZero() }, ""},
-		{"when the new one had just started", updateTo{last, file}, func() bool {
+		{"between the note and the deed", updateTo{Version: last, File: file}, func() bool { return !h.change().Switched.IsZero() }, ""},
+		{"when the new one had just started", updateTo{Version: last, File: file}, func() bool {
 			at := h.change().Switched
 			e := h.events().Last(1)
 			return !at.IsZero() && len(e) == 1 && e[0].Kind == "started" && e[0].At.After(at)
