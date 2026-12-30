@@ -1,11 +1,10 @@
-// Package bundle moves workspaces between machines and tools: a workspace exported as a zip
-// (rihtim.yaml with every file it uses, its passwords and keys taken out unless asked) that another developer imports
-// as it is, and a workspace exported as a plain docker compose project that runs without rihtim.
+// Package bundle moves workspaces between machines and tools: a workspace's project exported as a zip,
+// its passwords and keys taken out unless asked, and as a folder that runs with docker compose as it
+// is. Neither has anything of Rıhtım's in it (plain.go).
 package bundle
 
 import (
 	"archive/zip"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +22,8 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// ManifestName is the zip's description of itself.
+// ManifestName is the zip's description of itself: of an older workspace's, and in zips made before
+// they were the project alone.
 const ManifestName = "rihtim-bundle.json"
 
 type Manifest struct {
@@ -55,7 +55,7 @@ type ZipOptions struct {
 // ErrChanged: the workspace is not as it was when its report was shown.
 var ErrChanged = errors.New("the workspace changed since this list was made: look at it again")
 
-// ExportZip writes the workspace at root into a zip at dest, its passwords and keys taken out
+// ExportZip writes the project of the workspace at root into a zip at dest, its passwords and keys taken out
 // (strip.go) unless WithEnv: .env stays behind, .env.example stands in for it, and the importer asks
 // for the values. The report says what was taken out.
 func ExportZip(root, dest, version string, opts ZipOptions) (Manifest, Report, error) {
@@ -104,7 +104,7 @@ func ExportZip(root, dest, version string, opts ZipOptions) (Manifest, Report, e
 			break
 		}
 	}
-	if err == nil {
+	if err == nil && !c.IsCompose() {
 		err = addBytes(zw, ManifestName, m.marshal())
 	}
 	if closeErr := zw.Close(); err == nil {
@@ -167,7 +167,8 @@ func IsZip(path string) bool {
 
 // Extract unpacks a zip into target, which must be empty or missing. A zip of a single folder is
 // unpacked without it. deleteVolumes: the workspace's first start deletes the volumes its compose
-// project has in Docker (state.Fresh). Returns the manifest when it is a rihtim bundle.
+// project has in Docker (state.Fresh). Returns what is to be filled in, nil when there is
+// nothing.
 func Extract(zipPath, target string, deleteVolumes bool) (*Manifest, error) {
 	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty", target)
@@ -212,6 +213,16 @@ func Extract(zipPath, target string, deleteVolumes bool) (*Manifest, error) {
 			manifest = parseManifest(data)
 		}
 	}
+	if manifest == nil {
+		if manifest, err = needsOf(zr.File); err != nil {
+			return nil, err
+		}
+		if manifest != nil {
+			if err := keepNeeds(target, manifest); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// The caller's first-start policy takes precedence over any state in the archive.
 	if _, err := state.NewStore(target).Update(func(st *state.State) { st.Fresh = deleteVolumes }); err != nil {
 		return manifest, err
@@ -238,30 +249,26 @@ func commonFolder(files []*zip.File) string {
 
 // --- plain compose ---------------------------------------------------------------------------------
 
-// ComposeFile is the name of the compose file an exported folder runs with.
+// ComposeFile is the name of the compose file an older workspace's exported folder runs with.
 const ComposeFile = "rihtim-compose.yaml"
 
-// ExportCompose writes the workspace into dest as a docker compose project that needs no rihtim:
-// the workspace's files, the generated compose file with every path made relative, the gateway's
-// configuration and the switch. docker compose -f rihtim-compose.yaml up -d runs it.
+// ExportCompose writes the workspace into dest as a docker compose project that needs no Rıhtım
+// (RunCommand runs it): the project's own files as they are. An older workspace, whose services are in
+// rihtim.yaml, has no compose file of its own: it gets the generated one with every path made relative,
+// the gateway's configuration and the switch.
 func ExportCompose(c *config.Config, st state.State, dest string) ([]string, error) {
 	if entries, err := os.ReadDir(dest); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty", dest)
+	}
+	if c.IsCompose() {
+		return nil, exportProject(c, dest)
 	}
 	warnings, err := generate.Write(c, st)
 	if err != nil {
 		return nil, err
 	}
 	files := generate.FilesOf(c.HomeDir())
-	var data []byte
-	if c.IsCompose() {
-		// The project's files with rihtim's override merged over them, as compose runs them.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		data, err = c.Merged(ctx, files.Override)
-	} else {
-		data, err = os.ReadFile(files.Compose)
-	}
+	data, err := os.ReadFile(files.Compose)
 	if err != nil {
 		return nil, err
 	}

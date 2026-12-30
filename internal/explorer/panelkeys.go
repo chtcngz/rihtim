@@ -8,15 +8,25 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/chtcngz/rihtim/internal/pet"
 )
 
 // Rıhtım's shortcuts in a panel. The panel is an iframe of the proxy's origin, whose key presses
-// Rıhtım's window never sees. The proxy puts a small script of its own (panelkeys.js) into the
+// (and mouse, for the mascot) Rıhtım's window never sees. The proxy puts a small script of its own (panelkeys.js) into the
 // tools' pages, which hands Rıhtım's own shortcuts over to the window. No tool has to know of it, so
 // it works with every version of datacc too.
 
 //go:embed panelkeys.js
 var panelKeysJS []byte
+
+// The mascot's part (panelpet.js): the mouse and the focus in the panel, told to Rıhtım's window while it asks.
+//
+//go:embed panelpet.js
+var panelPetJS []byte
+
+// panelScript is what panelKeysPath serves: the scripts in one answer, put into the page by one tag.
+var panelScript = bytes.Join([][]byte{panelKeysJS, pet.StandJS, panelPetJS}, []byte("\n"))
 
 // panelKeysPath is the script's address under a session's base path. The proxy answers it.
 const panelKeysPath = "/__rihtim/panelkeys.js"
@@ -43,7 +53,7 @@ var pageTags = []*regexp.Regexp{
 func servePanelKeys(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(panelKeysJS)
+	_, _ = w.Write(panelScript)
 }
 
 // wantsPage: the request is a page's load, whose answer panelKeys has to be able to read.

@@ -30,6 +30,7 @@ services:
     build: {repo: ../backoffice, context: app, ref: develop}
 ```
 
+- **The Switch tab:** what you set there (`switch`, `local_port`, `host_env`) is kept in Rıhtım's own `.rihtim/state.json` and goes over `rihtim.yaml`, which the app does not write. Only what differs is kept, so an edit of `rihtim.yaml` still counts for the rest; **Back to what rihtim.yaml says** on the tab drops it.
 - **Services opened by a host name:** A service whose Traefik labels are more than one plain `PathPrefix` rule (`Host(...)`, several routers, middlewares of its own labels) needs no `route`: give it a `local_port` and `switch: true`, and its routers lead to your machine while it runs there. A Vite dev server also has to allow the name (`server.allowedHosts`).
 - **Profiles:** Standard Compose `profiles` are toggled from the sidebar or via `rihtim profile on|off <profile>` (a service's own enable/disable toggle takes precedence; `COMPOSE_PROFILES` is ignored).
 - **Groups:** Automatically inferred from Compose files (`core` for the main file, filename for included files).
@@ -66,8 +67,10 @@ services:
 
 | Command | Output |
 |---|---|
-| `rihtim export zip <file.zip> [--with-env] [--leave-out <id>] [--keep <id>]` | Portable bundle with the workspace's files, without its passwords and keys ([below](#what-a-bundle-leaves-out)). `.rihtim/`, `.git`, `node_modules` and `target` are excluded. `--with-env` puts everything in as it is, `.env` and passwords included. Open anywhere with `rihtim import <file.zip>`. |
-| `rihtim export compose <folder>` | Standalone Compose project (`rihtim-compose.yaml` with relative paths, gateway config, switch, and files) that runs with plain `docker compose -f rihtim-compose.yaml up -d` — no Rıhtım required. It runs as it is, so your `.env` and passwords are in it. |
+| `rihtim export zip <file.zip> [--with-env] [--leave-out <id>] [--keep <id>]` | The project's own files, without their passwords and keys ([below](#what-a-bundle-leaves-out)). `.git`, `node_modules` and `target` are excluded. `--with-env` puts everything in as it is, `.env` and passwords included. Open with `rihtim import <file.zip>`, or unpack it and use it without Rıhtım. |
+| `rihtim export compose <folder>` | The project's own files as they are, in a new folder. The command to run them is printed (`docker compose up -d`, with `-f` where the compose files have names of their own). Your `.env` and passwords are in it. |
+
+Neither has anything of Rıhtım's in it: no `rihtim.yaml`, no `.rihtim/`, no gateway or switch, and not what you set in the app (environment overrides, services turned off, the Switch tab). A service that is only reached through a route of `rihtim.yaml` has no route in the exported project. An older workspace, whose services are written in `rihtim.yaml` itself, is the exception: its bundle has that file, and `export compose` writes a generated `rihtim-compose.yaml`.
 
 ### What a bundle leaves out
 

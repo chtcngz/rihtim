@@ -24,6 +24,7 @@ type Settings struct {
 	Live    bool            `json:"live"`  // and it takes such changes
 	List    []Setting       `json:"list"`
 	Changes []SettingChange `json:"changes"`
+	Config  ConfigServer    `json:"config"`
 }
 
 // Setting is one of them. A Secret's value is not told here: Manager.Secret gives it.
@@ -32,11 +33,13 @@ type Setting struct {
 	Value  string `json:"value"`
 	Masked bool   `json:"masked"` // by the service itself
 	Secret bool   `json:"secret"`
-	From   string `json:"from"`  // file | env | json | live | command | system | other
+	From   string `json:"from"`  // file | config | env | json | live | command | system | other
 	Name   string `json:"name"`  // of the file or the variable
 	Own    bool   `json:"own"`   // the application's, not Java's or the system's
 	Live   bool   `json:"live"`  // may change while it runs
 	Fixed  bool   `json:"fixed"` // not changed from here
+	Above  bool   `json:"above"` // it outranks the variables: saving another value would do nothing
+	Given  *Given `json:"given"` // by the config server, whether it counts or not
 }
 
 // SettingChange is a value given from here to the running service.
@@ -130,6 +133,9 @@ func flatten(prefix string, v any, out map[string]string) {
 			flatten(k, x, out)
 		}
 	case []any:
+		if len(t) == 0 { // as Spring Boot reads it: it takes the place of a list below
+			out[prefix] = ""
+		}
 		for i, x := range t {
 			flatten(fmt.Sprintf("%s[%d]", prefix, i), x, out)
 		}
@@ -285,7 +291,15 @@ func (s *service) read(ctx context.Context) (Settings, map[string]string, map[st
 	}
 	out.Open = true
 	values, live := map[string]string{}, map[string]bool{}
-	out.List = list(sources, values)
+	out.List, out.Config = list(sources, values), configServer(sources)
+	for _, x := range out.List {
+		if x.Given != nil {
+			out.Config.Given++
+			if x.From != "config" {
+				out.Config.Lost++
+			}
+		}
+	}
 	for _, x := range sources {
 		for _, p := range x.properties {
 			out.Shown = out.Shown || p.value != masked && x.own()
@@ -313,6 +327,7 @@ func takesChanges(sources []source) bool {
 type source struct {
 	name       string
 	properties []property
+	config     bool // it came from a config server
 }
 
 type property struct{ key, value string }
@@ -342,10 +357,14 @@ func parseSources(body []byte) ([]source, error) {
 		slices.SortFunc(x.properties, func(a, b property) int { return strings.Compare(a.key, b.key) })
 		out = append(out, x)
 	}
+	markConfig(out)
 	return out, nil
 }
 
 func (x source) from() string {
+	if x.config {
+		return "config"
+	}
 	switch x.name {
 	case "manager":
 		return "live"
@@ -357,18 +376,21 @@ func (x source) from() string {
 		return "system"
 	case "commandLineArgs":
 		return "command"
-	case "server.ports", "servletContextInitParams", "servletConfigInitParams", "random", "applicationInfo", "Management Server", "defaultProperties", "springCloudClientHostInfo":
+	case "server.ports", "servletContextInitParams", "servletConfigInitParams", "random", "applicationInfo", "Management Server", "defaultProperties", "springCloudClientHostInfo", "configClient", bootstrapSign:
 		return "other"
 	}
 	return "file"
 }
 
 func (x source) own() bool {
-	return slices.Contains([]string{"file", "json", "live", "command"}, x.from())
+	return slices.Contains([]string{"file", "config", "json", "live", "command"}, x.from())
 }
 
 // file is the last file named: "Config resource 'class path resource [application.yml]' via …".
 func (x source) file() string {
+	if x.config {
+		return configFile(x.name)
+	}
 	if m := inBrackets.FindStringSubmatch(x.name); m != nil {
 		return path.Base(strings.TrimPrefix(strings.ReplaceAll(m[1], `\`, "/"), "classpath:"))
 	}
@@ -391,6 +413,7 @@ func list(sources []source, values map[string]string) []Setting {
 		at int
 	}
 	first, variables, named := map[string]winner{}, map[string]winner{}, map[string]property{}
+	given, env := map[string]*Given{}, slices.IndexFunc(sources, func(x source) bool { return x.from() == "env" })
 	var order []string
 	for i, x := range sources {
 		for _, p := range x.properties {
@@ -402,6 +425,13 @@ func list(sources []source, values map[string]string) []Setting {
 			if _, ok := first[id]; !ok {
 				first[id] = winner{x, p, i}
 				order = append(order, id)
+			}
+			if given[id] == nil && x.config {
+				g := &Given{Value: p.value, Masked: p.value == masked, Name: x.file()}
+				if g.Secret = !g.Masked && Secretive(p.key, p.value); g.Secret || g.Masked {
+					g.Value = ""
+				}
+				given[id] = g
 			}
 			// Named as in the application's file, whatever overrides it.
 			if _, ok := named[id]; !ok && x.own() {
@@ -422,15 +452,16 @@ func list(sources []source, values map[string]string) []Setting {
 	for _, id := range order {
 		w := first[id]
 		p, own := named[id]
-		row := Setting{Key: w.key, From: w.from(), Own: own}
+		row := Setting{Key: w.key, From: w.from(), Own: own, Given: given[id]}
 		if own {
 			row.Key = p.key
 		} else if row.From == "env" {
 			row.Own = !used[id] && w.key != JSONKey && bound.MatchString(w.key)
 		}
 		switch row.From {
-		case "file":
+		case "file", "config":
 			row.Name = w.file()
+			row.Above = w.at < env
 		case "env":
 			row.Name = w.key
 		}

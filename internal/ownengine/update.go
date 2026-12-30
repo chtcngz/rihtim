@@ -79,8 +79,9 @@ type Versions struct {
 	Refused *Refusal `json:"refused,omitempty"`
 	// Docker released a newer one than this Rıhtım has: it comes with a newer Rıhtım.
 	Out string `json:"out,omitempty"`
-	// An update was cut short: it is to be finished.
-	Unfinished bool `json:"unfinished,omitempty"`
+	// An update, or the Job of this kind, was cut short: it is to be finished.
+	Unfinished bool   `json:"unfinished,omitempty"`
+	Job        string `json:"job,omitempty"`
 }
 
 func (m marker) version() string {
@@ -95,7 +96,10 @@ func VersionsHere() Versions { return versionsIn(Dir()) }
 
 func versionsIn(dir string) Versions {
 	m := readMarker(filepath.Join(dir, "setup.json"))
-	v := Versions{Now: m.version(), Back: m.Before, Unfinished: m.Change != nil, Out: readNews(dir).out()}
+	v := Versions{Now: m.version(), Back: m.Before, Unfinished: m.Change != nil || m.Job != nil, Out: readNews(dir).out()}
+	if m.Job != nil {
+		v.Job = m.Job.Kind
+	}
 	if older(v.Now, DockerVersion) {
 		v.To, v.Major = DockerVersion, major(v.Now) != major(DockerVersion)
 		if m.Refused != nil && m.Refused.Version == v.To {
@@ -108,8 +112,11 @@ func versionsIn(dir string) Versions {
 func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 
 // kept is the copy of Docker's data; it has this name only when it is whole.
-func (i *Installer) kept() string { return filepath.Join(i.Dir, "before", "docker.tar") }
-func (i *Installer) part() string { return filepath.Join(i.Dir, "before", "docker.tar.part") }
+// It is beside the disk: whoever moved that did so because the other drive has little room.
+func (i *Installer) kept() string {
+	return filepath.Join(filepath.Dir(i.Computer.Disk()), "before", "docker.tar")
+}
+func (i *Installer) part() string { return i.kept() + ".part" }
 
 type step struct {
 	id string
@@ -167,11 +174,14 @@ func (i *Installer) Update(ctx context.Context) error {
 		return errors.New("Rıhtım's Docker engine is up to date")
 	}
 	i.setup = Setup{Kind: KindUpdate, To: v.To}
-	if err := i.steps(ctx, []step{
-		{StepComputer, func(ctx context.Context, _ *Step) error { return i.room(ctx, v.Major) }},
-		{StepDownload, func(ctx context.Context, s *Step) error { return i.bring(ctx, s, i.newer()) }},
+	room := step{StepComputer, func(ctx context.Context, _ *Step) error { return i.room(ctx, v.Major) }}
+	list := []step{room, {StepDownload, func(ctx context.Context, s *Step) error { return i.bring(ctx, s, i.newer()) }}}
+	if i.Package != "" { // first: the copy of the data may need a program that is in it
+		list = []step{i.fromPackage(func(context.Context) []File { return i.newer() }), room}
+	}
+	if err := i.steps(ctx, append(list, []step{
 		{StepPlace, func(ctx context.Context, _ *Step) error { return i.place(ctx, v.To) }},
-	}); err != nil {
+	}...)); err != nil {
 		return i.failed(err)
 	}
 	return i.change(ctx, v.Now, v.To, v.Major)
@@ -214,14 +224,7 @@ func (i *Installer) ours(f File) bool {
 }
 
 func (i *Installer) room(ctx context.Context, major bool) error {
-	var st Status
-	err := i.Computer.Ask(ctx, http.MethodGet, "/status", &st)
-	if err == nil && st.State == Asleep {
-		if err = WaitRunning(ctx, i.Computer.Ask); err == nil {
-			st.State = agent.Running
-		}
-	}
-	if err != nil || st.State != agent.Running {
+	if !i.runs(ctx) {
 		return errors.New("Rıhtım's Docker engine has to run to be updated: start it first")
 	}
 	_, _, free, err := i.Computer.Check()
@@ -230,25 +233,45 @@ func (i *Installer) room(ctx context.Context, major bool) error {
 	}
 	needs := int64(updateFree)
 	if major {
-		// Its own tar; by Windows, as the setup does.
-		if err := i.Computer.ByWindows(ctx, "sh", "-c", "tar --version 2>/dev/null | grep -q GNU || apk add --no-cache tar"); err != nil {
+		if err := i.measure(ctx); err != nil {
 			return err
 		}
-		out, err := i.inside(ctx, nil, "du -skx "+dockerData)
-		if err != nil {
-			return err
-		}
-		size, _, _ := strings.Cut(strings.TrimSpace(out), "\t")
-		kb, err := strconv.ParseInt(size, 10, 64)
-		if err != nil {
-			return err
-		}
-		i.data = kb << 10
 		needs += i.data
 	}
 	if free < needs {
 		return &Problem{Code: DiskFull, Text: fmt.Sprintf("%.1f GB is free on the disk, and the update needs %.1f GB", float64(free)/(1<<30), float64(needs)/(1<<30))}
 	}
+	return nil
+}
+
+// runs tells whether the engine does; one that sleeps is woken.
+func (i *Installer) runs(ctx context.Context) bool {
+	var st Status
+	err := i.Computer.Ask(ctx, http.MethodGet, "/status", &st)
+	if err == nil && st.State == Asleep {
+		if err = WaitRunning(ctx, i.Computer.Ask); err == nil {
+			st.State = agent.Running
+		}
+	}
+	return err == nil && st.State == agent.Running
+}
+
+// measure has GNU's tar there and i.data tell how much Docker's data is.
+func (i *Installer) measure(ctx context.Context) error {
+	// By Windows, as the setup does.
+	if err := i.add(ctx, "tar --version 2>/dev/null | grep -q GNU"); err != nil {
+		return err
+	}
+	out, err := i.inside(ctx, nil, "du -skx "+dockerData)
+	if err != nil {
+		return err
+	}
+	size, _, _ := strings.Cut(strings.TrimSpace(out), "\t")
+	kb, err := strconv.ParseInt(size, 10, 64)
+	if err != nil {
+		return err
+	}
+	i.data = kb << 10
 	return nil
 }
 
@@ -465,9 +488,13 @@ func (i *Installer) back(ctx context.Context, c *Change, why error) error {
 	return i.failed(p)
 }
 
-// Resume finishes a change that was cut short: Rıhtım was closed, or the computer went off.
+// Resume finishes a change or a job that was cut short: Rıhtım was closed, or the computer went off.
 func (i *Installer) Resume(ctx context.Context) error {
-	c := readMarker(i.marker()).Change
+	m := readMarker(i.marker())
+	if m.Job != nil {
+		return i.resumeJob(ctx, m.Job)
+	}
+	c := m.Change
 	if c == nil {
 		return nil
 	}
@@ -608,18 +635,13 @@ func (i *Installer) keep(ctx context.Context, s *Step) error {
 	if err := os.MkdirAll(filepath.Dir(i.part()), 0o755); err != nil {
 		return err
 	}
-	s.Total = i.data
-	i.say("%s (%d MB)", i.kept(), s.Total>>20)
+	i.say("%s (%d MB)", i.kept(), i.data>>20)
 	out, err := os.Create(i.part())
 	if err != nil {
 		return err
 	}
 	defer os.Remove(i.part())
-	w := &counted{w: out, tell: func(n int64) { s.Done = min(n, s.Total); i.show() }}
-	err = i.Computer.Read(ctx, w, "-d", Distro, "-u", "root", "-e", "sh", "-c", pack(dockerData))
-	if w.err != nil { // else it is only said that tar could not go on
-		err = w.err
-	}
+	err = i.copyData(ctx, s, out)
 	if err == nil {
 		err = out.Sync()
 	}
@@ -627,6 +649,17 @@ func (i *Installer) keep(ctx context.Context, s *Step) error {
 		return err
 	}
 	return os.Rename(i.part(), i.kept())
+}
+
+// copyData writes all of Docker's data to out, as a tar; the engine is stopped. i.data is how much it is.
+func (i *Installer) copyData(ctx context.Context, s *Step, out io.Writer) error {
+	s.Total = i.data
+	w := &counted{w: out, tell: func(n int64) { s.Done = min(n, s.Total); i.show() }}
+	err := i.Computer.Read(ctx, w, "-d", Distro, "-u", "root", "-e", "sh", "-c", pack(dockerData))
+	if w.err != nil { // else it is only said that tar could not go on
+		return w.err
+	}
+	return err
 }
 
 // counted tells now and then how much was written.

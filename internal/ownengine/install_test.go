@@ -35,10 +35,15 @@ type fake struct {
 	docker  string
 	calls   []string
 	state   Status
+	facts   Facts
+	blocked error       // what the helper's trial comes to
 	engine  *engineFake // of the tests of an update
+	disks               // of its disk
 }
 
 func (f *fake) Check() (int, string, int64, error) { return f.build, f.arch, f.free, nil }
+func (f *fake) Facts() Facts                       { return f.facts }
+func (f *fake) TryHelper(context.Context) error    { return f.blocked }
 func (f *fake) Booted() (time.Time, error)         { return f.booted, nil }
 func (f *fake) Read(_ context.Context, out io.Writer, args ...string) error {
 	return f.engine.read(out, args[len(args)-1])
@@ -75,6 +80,17 @@ func (f *fake) Elevated(_ context.Context, args ...string) error {
 	return f.refuse
 }
 
+func (f *fake) InstallWSL(_ context.Context, msi, sum string) (bool, error) {
+	f.calls = append(f.calls, "admin msi")
+	if got, err := sumOf(msi); err != nil || got != sum {
+		f.t.Error("the installer is not the file it should be", got, err)
+	}
+	if f.refuse == nil {
+		f.version = "3.0.5.0"
+	}
+	return f.restart, f.refuse
+}
+
 func (f *fake) Roots() ([]byte, error) { return []byte("the company's"), nil }
 
 func (f *fake) ByWindows(_ context.Context, args ...string) error {
@@ -104,6 +120,8 @@ func (f *fake) WSL(_ context.Context, stdin io.Reader, args ...string) (string, 
 			out += d + "\r\n"
 		}
 		return out, nil
+	case "--manage":
+		return f.manage(args[3])
 	case "--import":
 		data, err := os.ReadFile(args[3])
 		if err != nil {
@@ -137,17 +155,24 @@ type bench struct {
 	shown  []Setup
 	served map[string][]byte
 	asked  int
+	heads  int
+	shut   int // the answer to whether a file may be downloaded
 }
 
 // newBench is a setup whose files come from a server of the test.
 func newBench(t *testing.T) *bench {
-	b := &bench{served: map[string][]byte{}}
+	b := &bench{served: map[string][]byte{}, shut: http.StatusOK}
 	var z bytes.Buffer
 	zw := zip.NewWriter(&z)
 	f, _ := zw.Create("docker/docker.exe")
 	io.WriteString(f, "cli")
 	zw.Close()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			b.heads++
+			w.WriteHeader(b.shut)
+			return
+		}
 		b.asked++
 		data, ok := b.served[strings.TrimPrefix(r.URL.Path, "/")]
 		if !ok {
@@ -172,10 +197,12 @@ func newBench(t *testing.T) *bench {
 	program := AgentProgram
 	AgentProgram = func() ([]byte, error) { return []byte("agent"), nil }
 	t.Cleanup(func() { AgentProgram = program })
-	b.pc = &fake{t: t, build: 22631, arch: "amd64", free: 100 << 30, version: "2.6.1.0", booted: time.Now().Add(-time.Hour), distros: map[string][]byte{}, state: Status{State: "running"}}
+	b.pc = &fake{t: t, build: 22631, arch: "amd64", free: 100 << 30, version: "2.6.1.0", booted: time.Now().Add(-time.Hour), distros: map[string][]byte{}, state: Status{State: "running"},
+		facts: Facts{Hypervisor: true, Root: true, WSL: "2.6.1.0", Admin: true}}
 	dir := t.TempDir()
 	b.Installer = &Installer{Dir: filepath.Join(dir, "engine"), Plugins: filepath.Join(dir, "plugins"), Computer: b.pc, Client: srv.Client(),
 		Show: func(s Setup) { b.shown = append(b.shown, s) }, Log: &b.log}
+	b.pc.where = b.disk()
 	b.Docker = b.docker(t)
 	return b
 }
@@ -456,5 +483,35 @@ func TestPlace(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(filepath.Dir(to)); len(left) != 1 {
 		t.Error(fmt.Sprint(left))
+	}
+}
+
+// Beside Docker Desktop its command and plugins are used; once it is gone, Rıhtım brings them.
+func TestSetupBesideDockerDesktop(t *testing.T) {
+	b := newBench(t)
+	b.pc.docker, b.Beside = `C:\Program Files\Docker\Docker\resources\bin\docker.exe`, true
+	if b.LacksCommand() {
+		t.Error("Docker Desktop's command is not seen")
+	}
+	if err := b.Run(t.Context()); err != nil {
+		t.Fatal(err, b.log.String())
+	}
+	if list, _ := os.ReadDir(b.Plugins); len(list) > 0 || b.asked != 2 {
+		t.Errorf("%d plugins would be taken before Docker Desktop's, %d downloads", len(list), b.asked)
+	}
+	b.pc.docker, b.Beside = "", false
+	if !b.LacksCommand() {
+		t.Fatal("the missing command is not noticed")
+	}
+	if err := b.BringCommand(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(b.bin(), "docker.exe"), filepath.Join(b.Plugins, "docker-compose.exe"), filepath.Join(b.Plugins, "docker-buildx.exe")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Error(err)
+		}
+	}
+	if b.LacksCommand() || !strings.Contains(strings.Join(b.pc.calls, ","), "path") {
+		t.Error("it is not found afterwards")
 	}
 }

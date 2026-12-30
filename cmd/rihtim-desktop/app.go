@@ -30,6 +30,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/importer"
 	"github.com/chtcngz/rihtim/internal/lab"
+	"github.com/chtcngz/rihtim/internal/pet"
 	"github.com/chtcngz/rihtim/internal/plugins"
 	"github.com/chtcngz/rihtim/internal/pull"
 	"github.com/chtcngz/rihtim/internal/run"
@@ -52,6 +53,7 @@ type App struct {
 	// See daemon.
 	wslDaemon wslDaemon
 	own       ownSetup
+	copying   engineCopy
 	diag      diagnosis // diag.go
 	ctx       context.Context
 
@@ -63,6 +65,7 @@ type App struct {
 	saving   sync.Mutex // one write of the settings file at a time (saveSettings)
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
+	logEnd   logEnd
 	nextID   int
 	snaps    snapshotWork // snapshots.go; protected by mu
 	changing int          // the changes under way outside the tasks (beginChange); protected by mu
@@ -107,6 +110,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.dockerOK.check(ctx)
 	go a.keepOwnEngine(ctx)
 	go a.watchRoom(ctx, 15*time.Second)
+	go a.watchDesktop(ctx, 15*time.Second)
 	go a.watchDocker(ctx, 2*time.Minute, time.Hour)
 	if err := runtime.InitializeNotifications(ctx); err != nil {
 		runtime.LogWarningf(ctx, "notifications unavailable: %v", err)
@@ -163,7 +167,10 @@ func (a *App) startup(ctx context.Context) {
 		go a.browser.Close()
 		// The tools ran on the engine left: their sessions end with it.
 		if a.explorers != nil {
-			go a.explorers.CloseAll()
+			go func() {
+				a.explorers.CloseAll()
+				cleanupOrphans(a.ctx, a.explorers) // of the engine now in use
+			}()
 		}
 		a.collector.ResetForContext()
 		a.guardrails.NotifyContextChanged()
@@ -183,6 +190,8 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.watcher = newWatcher(a)
 	go a.watcher.run(ctx)
+	go a.followServer(ctx)
+	go a.bringHome(ctx)
 	go a.followExtensions()
 }
 
@@ -209,6 +218,7 @@ func (a *App) forwardSnapshots(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	defer a.diagEnd()
+	a.endEngineCopy(30 * time.Second)
 	a.stopWatch()
 	a.chaos.Close()
 	a.spring.Close()
@@ -295,6 +305,9 @@ func (a *App) open(root string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.engineFor(s); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	before := ""
 	if a.stack != nil {
@@ -377,6 +390,9 @@ type WorkspaceInfo struct {
 	Interrupted bool `json:"interrupted"`
 	// The project's own folder, where the workspace is linked to it (nothing of Rıhtım's is in it).
 	Dir string `json:"dir"`
+	// The server it runs on (onserver.go): its Docker environment and name; empty for this computer.
+	Server     string `json:"server"`
+	ServerName string `json:"serverName"`
 }
 
 func (a *App) Workspace() WorkspaceInfo {
@@ -392,6 +408,7 @@ func (a *App) Workspace() WorkspaceInfo {
 	info.Root = s.Root
 	info.Interrupted = interrupted(s.Root)
 	info.Dir = config.LinkedDir(s.Root)
+	info.Server, info.ServerName = a.serverName(s)
 	// Docker is asked while the configuration is read: neither waits for the other.
 	dockerErr := make(chan error, 1)
 	go func() { dockerErr <- a.dockerOK.check(a.ctx) }()
@@ -494,6 +511,15 @@ func (a *App) SetTextSize(size, editorZoom, logZoom int) {
 	if changed {
 		a.saveSettings()
 	}
+}
+
+// SetPet keeps the mascot's settings (pet.js), within what they can be.
+func (a *App) SetPet(c pet.Config) {
+	c = c.Within()
+	a.mu.Lock()
+	a.settings.Pet = &c
+	a.mu.Unlock()
+	a.saveSettings()
 }
 
 // SetKeymap keeps the keys changed in the keymap (keymap.js), all of them.
@@ -1448,6 +1474,49 @@ func (a *App) StartLogs(id, name string, tail int) error {
 	if err != nil {
 		return err
 	}
+	a.followLog(s, id, name, tail, stack.LogPlace{})
+	return nil
+}
+
+// GoOnLogs streams the log that ended as after on, now named id, from its last line: its container
+// was started again. It answers "on" then, "wait" when the container was not started since, and "new"
+// when the service has another container, whose log StartLogs reads; with keep (somebody reads what is
+// there) that one's lines follow too.
+func (a *App) GoOnLogs(id, after, name string, keep bool) (string, error) {
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	end := a.logEnd
+	a.mu.Unlock()
+	if end.id != after {
+		return "new", nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	switch s.LogNext(ctx, end.place) {
+	case stack.LogWaits:
+		return "wait", nil
+	case stack.LogIsNew:
+		if !keep {
+			return "new", nil
+		}
+		if c, err := s.LogContainer(ctx, name); err != nil || c == "" || c == end.place.Container {
+			return "wait", err
+		}
+	}
+	a.followLog(s, id, name, 1000, end.place)
+	return "on", nil
+}
+
+// logEnd is the last service log that ended by itself, and how far it was read (GoOnLogs).
+type logEnd struct {
+	id    string
+	place stack.LogPlace
+}
+
+func (a *App) followLog(s *stack.Stack, id, name string, tail int, from stack.LogPlace) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.mu.Lock()
 	a.logs[id] = cancel
@@ -1455,11 +1524,14 @@ func (a *App) StartLogs(id, name string, tail int) error {
 	go func() {
 		out := newEventWriter(a.ctx, "logs:output", id, 0)
 		out.max = maxLogBatch
-		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, Timestamps: true, NoPrefix: true}, name)
+		place, err := s.FollowLog(ctx, out, name, tail, from)
 		out.Close()
 		ended := ctx.Err() == nil
 		a.mu.Lock()
 		delete(a.logs, id)
+		if ended {
+			a.logEnd = logEnd{id, place}
+		}
 		a.mu.Unlock()
 		cancel()
 		if ended {
@@ -1470,7 +1542,6 @@ func (a *App) StartLogs(id, name string, tail int) error {
 			emit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
 		}
 	}()
-	return nil
 }
 
 type LogPage struct {
@@ -1763,6 +1834,8 @@ type Settings struct {
 	Notifications bool   `json:"notifications"`
 	// Docker's own view was chosen over the workspaces: the next start opens none.
 	DockerView bool `json:"dockerView,omitempty"`
+	// The Docker environment in use before a workspace on a server was opened (onserver.go).
+	EngineBefore string `json:"engineBefore,omitempty"`
 	// Closing the window hides it in the tray (where there is one); on unless turned off.
 	KeepInTray bool `json:"keepInTray"`
 	// The notification telling where the hidden window went was sent once.
@@ -1778,6 +1851,8 @@ type Settings struct {
 	TextSize   int `json:"textSize,omitempty"`
 	EditorZoom int `json:"editorZoom,omitempty"`
 	LogZoom    int `json:"logZoom,omitempty"`
+	// The mascot that walks on the window, once something of it was changed.
+	Pet *pet.Config `json:"pet,omitempty"`
 	// The keys changed in the keymap (keymap.js), by action; an empty list is an action without a key.
 	Keymap map[string][]string `json:"keymap,omitempty"`
 	// The interface's language (i18n.js): en or tr; "" until the window tells it.
@@ -1873,7 +1948,15 @@ func (a *App) PlanDeleteWorkspace(root string) (WorkspaceDeletion, error) {
 	}
 	ctx, cancel := a.withTimeout(15 * time.Second)
 	defer cancel()
+	on, err := a.deletedOn(&d)
+	if err != nil {
+		return WorkspaceDeletion{Deletion: d}, err
+	}
 	plan := WorkspaceDeletion{Deletion: d, Open: a.isOpen(d.Root), Running: runningOf(ctx, d)}
+	if on != nil {
+		_, plan.ServerName = a.serverName(on)
+		plan.ServerCopy = on.ServerCopy()
+	}
 	if s, err := snapshot.For(d.Root); err == nil {
 		list, _ := s.List()
 		plan.Snapshots = len(list)
@@ -1893,6 +1976,9 @@ type WorkspaceDeletion struct {
 	// How many snapshots and backups of its databases it has: deleted with it.
 	Snapshots       int `json:"snapshots"`
 	DatabaseBackups int `json:"databaseBackups"`
+	// The server it runs on, and its files' copy there: deleted with it.
+	ServerName string `json:"serverName,omitempty"`
+	ServerCopy string `json:"serverCopy,omitempty"`
 }
 
 // isOpen tells whether root is the open workspace.
@@ -1983,6 +2069,10 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 	}
 	ctx, cancel := a.withTimeout(10 * time.Minute)
 	defer cancel()
+	on, err := a.deletedOn(&d)
+	if err != nil {
+		return res, err
+	}
 	defer func() {
 		if a.watcher != nil {
 			a.watcher.poke()
@@ -2050,6 +2140,12 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		}
 	}
 
+	if on != nil {
+		step(i18n.T("Deleting the copy on the server…"))
+		if err := on.DeleteServerCopy(ctx); err != nil {
+			res.Warnings = append(res.Warnings, i18n.Error(err.Error()))
+		}
+	}
 	if d.WholeFolder {
 		step(i18n.T("Deleting the folder…"))
 	} else {
@@ -2068,6 +2164,9 @@ func (a *App) DeleteWorkspace(root string) (WorkspaceDeleted, error) {
 		detail += "; " + strings.Join(res.Warnings, "; ")
 	}
 	a.recordAudit("delete", "workspace:"+d.Name, status, time.Since(started), detail)
+	if on != nil {
+		_ = a.engineFor(nil)
+	}
 	res.Workspace = a.Workspace()
 	return res, err
 }
@@ -2237,9 +2336,15 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 					return a.Workspace(), err
 				}
 			}
+			if err := makeOn(opts.Target, opts.Engine); err != nil {
+				return a.Workspace(), err
+			}
 			return a.openImported(opts.Target, begin, end)
 		}
-		// A zip of a compose project: imported where it was unpacked (a copy already).
+		// A compose project: imported where it was unpacked (a copy already).
+		if err := bundle.EnvFromExample(opts.Target); err != nil {
+			return a.Workspace(), err
+		}
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
 	opts.NoPreview = true
@@ -2269,6 +2374,9 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 		return a.Workspace(), err
 	}
 	end("")
+	if err := makeOn(root, opts.Engine); err != nil {
+		return a.Workspace(), err
+	}
 	return a.openImported(root, begin, end)
 }
 
@@ -2336,20 +2444,26 @@ func (a *App) ExportZip(seen string, choices map[string]bool) (string, error) {
 	return path, nil
 }
 
+// ComposeExport is an exported compose project: its folder ("": none chosen), and what runs it there.
+type ComposeExport struct {
+	Dir     string `json:"dir"`
+	Command string `json:"command"`
+}
+
 // ExportCompose writes the workspace as a plain docker compose project into a new folder under
-// the one the developer picks; returns that folder.
-func (a *App) ExportCompose() (string, error) {
+// the one the developer picks.
+func (a *App) ExportCompose() (ComposeExport, error) {
 	s, err := a.current()
 	if err != nil {
-		return "", err
+		return ComposeExport{}, err
 	}
 	c, st, err := s.Load()
 	if err != nil {
-		return "", err
+		return ComposeExport{}, err
 	}
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("Where to write the compose project (a new folder is made in it)"), CanCreateDirectories: true})
 	if err != nil || dir == "" {
-		return "", err
+		return ComposeExport{}, err
 	}
 	dest := filepath.Join(dir, c.Project+"-compose")
 	for i := 2; ; i++ {
@@ -2359,7 +2473,7 @@ func (a *App) ExportCompose() (string, error) {
 		dest = filepath.Join(dir, fmt.Sprintf("%s-compose-%d", c.Project, i))
 	}
 	_, err = bundle.ExportCompose(c, st, dest)
-	return dest, err
+	return ComposeExport{Dir: dest, Command: bundle.RunCommand(c)}, err
 }
 
 // RevealPath opens a folder (or a file's folder) in the file manager.
@@ -2417,7 +2531,7 @@ func writeSettings(s Settings) {
 
 // --- switch: how a service runs on the developer's machine ------------------------------------------
 
-// LocalRun is a service's switch, local_port and host_env, as its entry in rihtim.yaml has them.
+// LocalRun is a service's switch, local_port and host_env: rihtim.yaml's, with the Switch tab's over them.
 func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 	s, err := a.current()
 	if err != nil {
@@ -2426,8 +2540,8 @@ func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 	return s.LocalRun(name)
 }
 
-// SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
-// for a change of rihtim.yaml made anywhere else.
+// SaveLocalRun keeps them in Rıhtım's own state, over rihtim.yaml, which is not written; the watcher
+// brings a running stack up to it, as it does for a change of rihtim.yaml.
 func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) error {
 	done, busy := a.beginChange()
 	if busy != nil {

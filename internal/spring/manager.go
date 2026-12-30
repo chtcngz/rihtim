@@ -18,6 +18,7 @@ type View struct {
 	Loggers []Logger `json:"loggers"`
 	Topics  []Topic  `json:"topics"`
 	Changes []Change `json:"changes"`
+	Serves  bool     `json:"serves"` // it is a config server itself
 }
 
 // Change is a level given from here, and what the logger had before ("": its parent's).
@@ -39,7 +40,8 @@ type Manager struct {
 	services map[string]*service
 	life     context.Context // ends with Close
 	end      context.CancelFunc
-	apps     map[string]App // by container
+	apps     map[string]App     // by container
+	programs map[string]Program // by container and its start
 }
 
 type service struct {
@@ -163,13 +165,15 @@ func (s *service) look(ctx context.Context, t Target, way func() Way) (View, err
 func (s *service) view(list []Logger) View {
 	now := map[string]string{}
 	s.cloud = false
+	serves := false
 	for _, l := range list {
 		now[l.Name] = l.Configured
 		s.cloud = s.cloud || l.Name == "org.springframework.cloud.context"
+		serves = serves || l.Name == serverLogger
 	}
 	// A program that started again in the meantime, or was told otherwise elsewhere, no longer has it.
 	s.changes = slices.DeleteFunc(s.changes, func(c Change) bool { return now[c.Name] != c.Level })
-	return View{State: Ready, Port: s.at.port, Loggers: list, Topics: Topics(list), Changes: append([]Change{}, s.changes...)}
+	return View{State: Ready, Port: s.at.port, Loggers: list, Topics: Topics(list), Changes: append([]Change{}, s.changes...), Serves: serves}
 }
 
 // change does what with the loggers as they are now, and gives them as they are after it.

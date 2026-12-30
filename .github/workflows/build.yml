@@ -86,6 +86,8 @@ jobs:
       # The second one: our copy of the desktop window's WebView2 binding (third_party).
       - run: go test -timeout 3m ./internal/hostterm github.com/wailsapp/go-webview2/pkg/edge
       - run: go test -timeout 5m -run 'MCP|Why|Tool|Settings|Workspace' ./internal/mcpserver ./cmd/rihtim
+      # What would stop Rıhtım's own engine is read of a real Windows.
+      - run: go test -v -timeout 3m -run 'TestTryHelper|TestBlocked|TestFacts' ./internal/ownengine
 
   binaries:
     needs: [test, test-windows, version]
@@ -259,9 +261,32 @@ jobs:
           | **Installer** | `rihtim-windows-amd64-setup.exe`: for your user only, no administrator rights, with a Start menu entry. Run a newer one to update. |
           | **Portable** | `rihtim-windows-amd64.zip`: unzip and run `rihtim-desktop.exe`, nothing is installed. |
 
+          `rihtim-docker-engine-*.zip` is only for a Windows with neither Docker nor internet: Rıhtım sets up Docker from it. It is added a little later.
+
           Linux and macOS: the zip of your system. The macOS one may be added a little later.
           NOTES
           gh release create "$TAG" release/*.exe release/*.zip --repo "$REPO" --target "$SHA" --title "Rıhtım $TAG" --notes-file notes.md --generate-notes
+
+  # What Rıhtım's own Docker engine is set up from on a Windows without internet, 520 MB. After the release, as a
+  # site of Alpine's, Docker's or GitHub's that does not answer is no reason to hold it: "Re-run failed jobs" adds it.
+  release-engine-package:
+    if: needs.version.outputs.release == 'true'
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run ./tools/enginepackage package
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" package/*.zip --repo "$REPO" --clobber
 
   # After the release, whenever the macOS build is done. --clobber: a re-run replaces its own file.
   release-macos:

@@ -174,8 +174,8 @@ type sidecar struct {
 }
 
 // parseCompose reads rihtim.yaml of a compose workspace (doc: interpolated already) and the project
-// it names.
-func parseCompose(doc *yaml.Node, root string, vars map[string]string) (*Config, error) {
+// it names. added are the services that are not in the file, only in the Switch tab's settings.
+func parseCompose(doc *yaml.Node, root string, vars map[string]string, added map[string]bool) (*Config, error) {
 	var sc sidecar
 	var buf bytes.Buffer
 	if err := yaml.NewEncoder(&buf).Encode(doc); err != nil {
@@ -212,6 +212,12 @@ func parseCompose(doc *yaml.Node, root string, vars map[string]string) (*Config,
 	model, err := readComposeModel(c)
 	if err != nil {
 		return nil, err
+	}
+	for name := range sc.Services {
+		// One the project lost since: nothing in rihtim.yaml to tell the developer of.
+		if added[name] && mapOf(model.Resolved["services"])[name] == nil {
+			delete(sc.Services, name)
+		}
 	}
 	if err := c.fromModel(model, sc.Services); err != nil {
 		return nil, err
@@ -553,6 +559,12 @@ func ComposeVersion(ctx context.Context) (string, error) {
 		composeVersionOK.Unlock()
 	}
 	return v, err
+}
+
+// ComposeIsOld tells whether a docker compose of that version (docker compose version --short) is older
+// than Rıhtım needs, and which it needs.
+func ComposeIsOld(version string) (bool, string) {
+	return versionLess(strings.TrimPrefix(strings.TrimSpace(version), "v"), minComposeVersion), minComposeVersion
 }
 
 func validateComposeVersion(raw string) (string, error) {

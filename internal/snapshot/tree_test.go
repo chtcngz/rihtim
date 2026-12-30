@@ -42,7 +42,7 @@ func link(name, to string, kind byte) entry {
 func TestTreeIdentity(t *testing.T) {
 	id := func(entries ...entry) string {
 		t.Helper()
-		got, err := readTree(tarOf(t, entries...))
+		got, err := ReadTree(tarOf(t, entries...))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func TestTreeRefuses(t *testing.T) {
 		"cut short": bytes.NewBuffer(whole[:515]),
 		"lost link": tarOf(t, link("a", "b", tar.TypeLink)),
 	} {
-		if _, err := readTree(b); err == nil {
+		if _, err := ReadTree(b); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

@@ -120,6 +120,7 @@ const XP_ASKED = {
     // Of several, one that is open already.
     return openTool(ids.find((id) => panelOf(id)) || ids[0], msg.engine);
   },
+  "sql-opened": (msg) => { if (msg.id === xpSQL.asked) xpSQL.asked = ""; },
   "kafka-load": (msg, s, say) => xpCluster(msg) && say({ type: "kafka-settings", cluster: msg.cluster, prefs: xpKept(xpCluster(msg)) }),
   "kafka-save": (msg) => { if (xpCluster(msg)) xpKeep(xpCluster(msg), msg.prefs, 65536); },
   "nats-endpoints-load": (msg, s, say) => say({ type: "nats-endpoints", list: natsEndpoints(xpKept(XP_KEEP.nats)) }),
@@ -144,8 +145,30 @@ const XP_ASKED = {
     for (const frame of panelKeyFrames()) if (frame.dataset.xpFrame !== s.id) frame.contentWindow?.postMessage({ type: "http-store", store: msg.store }, new URL(frame.src).origin);
   },
 };
+// xpSendSQL gives an SQL text to a container's datacc, once its page is up: sent again until it answers. An
+// older datacc never does ("old"); "gone": the panel was closed, or has a fault or a question to show.
+const xpSQL = { asked: "", n: 0 };
+async function xpSendSQL(container, { sql, database, run }, pause = 400, patience = 25000) {
+  const id = `${Date.now().toString(36)}-${++xpSQL.n}`;
+  xpSQL.asked = id;
+  for (let waited = 0; waited < patience;) {
+    const s = panelOf(container);
+    if (!s || ["error", "login", "closed"].includes(s.phase)) return "gone";
+    const frame = panelKeyFrames().find((f) => f.dataset.xpFrame === s.id);
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ type: "sql-open", id, sql, database, run }, new URL(frame.src).origin);
+      waited += pause;
+    }
+    await new Promise((done) => setTimeout(done, pause));
+    if (xpSQL.asked !== id) return "taken"; // or another one was asked for meanwhile
+  }
+  return "old";
+}
+
 const xpCluster = (msg) => (typeof msg.cluster === "string" && msg.cluster && msg.cluster.length <= 256 ? "rihtim.kafka.ui." + msg.cluster : "");
 window.addEventListener("message", (event) => {
+  // the mouse and the focus in a panel, for the mascot (pet-world.js; internal/explorer/panelpet.js)
+  if (typeof petBridgeMessage === "function" && petBridgeMessage(event)) return;
   if (panelKeyMessage(event)) return;
   const type = event.data?.type;
   if (typeof type !== "string" || !Object.hasOwn(XP_ASKED, type)) return;

@@ -67,7 +67,8 @@ function contextSwitcherHTML() {
         </div>`;
       }).join("")}
       <div class="ctx-menu-foot">
-        <button class="btn small-btn primary" data-ctx-add style="width:100%">${__("＋ Add environment…")}</button>
+        <button class="btn small-btn primary" data-sv-open>${__("＋ Add a server…")}</button>
+        <button class="btn small-btn" data-ctx-add>${__("Other connection…")}</button>
       </div>
     </div>` : ""}
   </div>`;
@@ -341,4 +342,11 @@ document.addEventListener("keydown", (ev) => {
 
 window.addEventListener("DOMContentLoaded", () => {
   ctxLoad();
+});
+
+// Rıhtım itself went to another engine: Docker Desktop was removed, or its own engine.
+if (window.runtime) window.runtime.EventsOn("docker:context", async () => {
+  await ctxLoad();
+  await oeLoad();
+  if (state.view === "docker" && dk.tab === "settings") dsLoad();
 });

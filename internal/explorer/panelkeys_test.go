@@ -70,7 +70,7 @@ func TestPanelKeysScriptIsServedToTheSessionOnly(t *testing.T) {
 	base := "http://" + u.Host + strings.TrimSuffix(u.Path, "/")
 	resp := do(t, "GET", base+panelKeysPath, map[string]string{"Sec-Fetch-Site": "same-origin"})
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || string(body) != string(panelKeysJS) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") {
+	if resp.StatusCode != 200 || string(body) != string(panelScript) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 	if resp = do(t, "GET", base+"0"+panelKeysPath, nil); resp.StatusCode != http.StatusForbidden {
@@ -78,5 +78,19 @@ func TestPanelKeysScriptIsServedToTheSessionOnly(t *testing.T) {
 	}
 	if resp = do(t, "GET", base+panelKeysPath, map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("another site got %d", resp.StatusCode)
+	}
+}
+
+// The mascot's script comes in the same answer as the keys' one, after it, each its own whole: the page gets one tag.
+func TestPanelScriptHasTheKeysAndTheMascot(t *testing.T) {
+	body := string(panelScript)
+	keys, pet := strings.Index(body, string(panelKeysJS)), strings.Index(body, string(panelPetJS))
+	if keys != 0 || pet <= len(panelKeysJS) || !strings.Contains(body[:max(pet, 0)], "__rihtimStand = ") {
+		t.Fatalf("keys at %d, mascot at %d, %d bytes", keys, pet, len(body))
+	}
+	for _, want := range []string{`"rihtim-pet-on"`, `"rihtim-pet-off"`, `"rihtim-pet-ask"`, "pointermove", "removeEventListener"} {
+		if !strings.Contains(string(panelPetJS), want) {
+			t.Errorf("panelpet.js has no %s", want)
+		}
 	}
 }

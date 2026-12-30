@@ -34,7 +34,7 @@ On a Mac: `ui-test-macos` there; `macos-window.mjs` walks the screens of the rea
 - SKIP: the screen is locked, and Windows then gives no clipboard. Unlock it and run those again.
 - `lib.mjs`: the helpers (`S.open`, `S.datacc`, `S.sql`, `S.windows`…). `windows/`: native dialogs and the clipboard.
 - `own-hard` is no category of the window: it has Rıhtım's own engine (`internal/ownengine/hard_windows_test.go`) under hard
-  conditions on GitHub's Windows: 20 GB of data, a full disk, updates cut short, hours of nothing to do. Never part of
+  conditions on GitHub's Windows: 20 GB of data, a full disk, updates cut short, hours of nothing to do, no internet and no WSL (`Offline`). Never part of
   "all"; see the skill `ui-test`.
 - `impact.test.mjs`: `node --test impact.test.mjs`.
 

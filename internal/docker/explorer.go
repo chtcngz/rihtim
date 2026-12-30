@@ -304,6 +304,9 @@ func (c *Client) HelperHostPort(ctx context.Context, id, port string) (int, erro
 		}
 		for _, b := range raw.NetworkSettings.Ports[port+"/tcp"] {
 			if n, err := strconv.Atoi(b.HostPort); err == nil && n > 0 && (b.HostIP == "127.0.0.1" || b.HostIP == "") {
+				if c.OverSSH() { // published there: brought here, on a port that is free
+					return c.Forward(0, "127.0.0.1:"+b.HostPort)
+				}
 				return n, nil
 			}
 		}

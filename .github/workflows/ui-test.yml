@@ -6,7 +6,7 @@ on:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
       categories: {description: "Categories, comma separated (empty: all; own-hard: Rıhtım's own engine under hard conditions, hours)", default: ""}
-      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn"]'}
+      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn","Backup","Move","Offline"]'}
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}-${{ inputs.parts }}", cancel-in-progress: true}
 env:
@@ -14,10 +14,23 @@ env:
   CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
+  # The file the engine is set up from without internet, for the part Offline.
+  package:
+    if: inputs.categories == 'own-hard' && contains(inputs.parts, 'Offline')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.REF }}"}
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: go run ./tools/enginepackage package
+      - uses: actions/upload-artifact@v4
+        with: {name: engine-package, path: package, compression-level: 0, retention-days: 1}
   # Much data, a full disk, an update cut short, hours of nobody using it (internal/ownengine/hard_windows_test.go).
   hard:
     name: own engine, ${{ matrix.part }}
-    if: inputs.categories == 'own-hard'
+    needs: package
+    if: ${{ !cancelled() && inputs.categories == 'own-hard' }}
     runs-on: windows-2025
     timeout-minutes: 355
     strategy:
@@ -39,10 +52,14 @@ jobs:
           New-Item -ItemType Directory -Force D:\Local | Out-Null; "LOCALAPPDATA=D:\Local" >> $env:GITHUB_ENV
           if ('${{ matrix.part }}' -eq 'Vpn') { choco install wireguard -y --no-progress | Select-Object -Last 3 }
           exit 0
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'Offline'
+        with: {name: engine-package, path: "D:/package"}
       - name: The tests
         shell: bash
         env: {RIHTIM_TEST_OWN_ENGINE: "1", RIHTIM_TEST_IDLE: "160m"}
         run: |
+          export RIHTIM_TEST_PACKAGE="$(cygpath -m /d/package/*.zip 2>/dev/null || true)"
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
           go run ./tools/engineagent
           go test -count=1 -v -timeout 345m -run 'TestHard${{ matrix.part }}$' ./internal/ownengine
@@ -55,7 +72,8 @@ jobs:
       fail-fast: false
       # Docker Desktop: only what it alone has (its disk image), and stopping and starting it. It takes longer to install.
       # none: a Windows without Docker, where Rıhtım sets up an engine of its own and works with that.
-      matrix: {engine: [wsl, desktop, none]}
+      # beside: only Docker Desktop's machine, where Rıhtım's own engine is set up beside it and takes over.
+      matrix: {engine: "${{ fromJSON(inputs.categories == 'beside' && '[\"desktop\"]' || '[\"wsl\",\"desktop\",\"none\"]') }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -71,6 +89,10 @@ jobs:
         run: |
           Invoke-WebRequest https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe -OutFile $env:RUNNER_TEMP\dd.exe
           Stop-Service docker -Force; Set-Service docker -StartupType Disabled
+          # The machine's own commands go: a computer with Docker Desktop has Docker Desktop's, and loses them with it.
+          Get-Command docker, docker-compose -All -ErrorAction SilentlyContinue | ForEach-Object { Rename-Item $_.Source ($_.Source + '.off') -ErrorAction Continue }
+          if (Test-Path "$env:ProgramData\docker\cli-plugins") { Rename-Item "$env:ProgramData\docker\cli-plugins" cli-plugins.off }
+          $env:PATH += ";$env:ProgramFiles\Docker\Docker\resources\bin"; "$env:ProgramFiles\Docker\Docker\resources\bin" >> $env:GITHUB_PATH
           Start-Process $env:RUNNER_TEMP\dd.exe -ArgumentList 'install','--quiet','--accept-license','--backend=wsl-2' -Wait
           Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
           foreach ($i in 1..60) { Start-Sleep 5; $v = docker --context desktop-linux version --format '{{.Server.Platform.Name}} {{.Server.Version}}' 2>&1; if ($LASTEXITCODE -eq 0) { break } }
@@ -161,11 +183,14 @@ jobs:
         run: |
           tests() { node scripts/ui-test/run.mjs --exe ui-test.exe --root "$RUNNER_TEMP/ui" --name rihtim-ui --cli "$PWD/rihtim.exe" --datacc-dir "$PWD/datacc" --keep --own-engine "$@" | tee -a result.txt; return "${PIPESTATUS[0]}"; }
           case "${{ matrix.engine }}" in
-            desktop) tests --category docker --only "Docker Desktop" ;;
+            desktop)
+              bad=0; [ "$CATEGORIES" = beside ] || tests --category docker --only "Docker Desktop" || bad=1
+              # Last: it removes Docker Desktop.
+              tests --category beside || bad=1; exit $bad ;;
             wsl) tests ${CATEGORIES:+--category "$CATEGORIES"} ;;
             none)
               bad=0; export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
-              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1; tests --category own --only "own engine, it closes" || bad=1
+              tests --category own --only "own engine, a computer" || bad=1; tests --category own --only "own engine, stop" || bad=1; tests --category own --only "own engine, a daemon" || bad=1; tests --category own --only "own engine, the network" || bad=1; tests --category own --only "own engine, wsl" || bad=1; tests --category own --only "own engine, an update" || bad=1; tests --category own --only "own engine, a backup" || bad=1; tests --category own --only "own engine, its disk" || bad=1; tests --category own --only "own engine, it closes" || bad=1
               # A project on it: the core, and what stops and starts any engine.
               tests --category core || bad=1; tests --category docker --only "engine, Docker Desktop's or another" || bad=1
               tests --category own --only "own engine, at the end" || bad=1; exit $bad ;;
@@ -178,7 +203,7 @@ jobs:
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
           # The app of the tests before is still open: it would start its services again whenever this engine comes back.
           powershell -NoProfile -Command "Stop-Process -Name ui-test -Force -ErrorAction SilentlyContinue" || true
-          cd src && go test -count=1 -v -timeout 30m -run TestE2EOwnEngine ./internal/ownengine
+          cd src && go test -count=1 -v -timeout 45m -run TestE2EOwnEngine ./internal/ownengine
       - name: The result
         if: always()
         shell: bash

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/explorer"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/spring"
@@ -130,6 +132,12 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 	if err != nil {
 		return v, err
 	}
+	if s.Where == "container" && slices.Contains([]string{spring.Closed, spring.Login, spring.Missing}, v.State) {
+		// Its loggers do not tell: its libraries do.
+		if p, err := a.spring.Program(a.ctx, s.container); err == nil {
+			v.Serves = p.Serves
+		}
+	}
 	v.Opened = springOpened(s.state.Env[name])
 	v.CanAdd = s.Where == "container" && !v.Added && spring.CanAdd(s.container, a.spring.Of(a.ctx, s.container))
 	v.Values = map[string]string{}
@@ -164,6 +172,7 @@ type SpringSettings struct {
 	Saved    []SpringSaved `json:"saved"`
 	CanSave  bool          `json:"canSave"`
 	CanAllow bool          `json:"canAllow"` // its Actuator has a port nobody else is led to
+	Server   string        `json:"server"`   // the service of the workspace that is its config server
 }
 
 // SpringSaved is a setting kept for the service: it starts with it.
@@ -191,6 +200,10 @@ func (s springService) settings(v spring.Settings) (SpringSettings, error) {
 	out.CanAllow = s.Where == "container" && springApart(s.container.Env, s.service.ContainerPorts())
 	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
 	out.CanSave = s.Where == "container" && (own || s.container.Env[spring.JSONKey] == "")
+	if s.Where == "container" && !v.Shown {
+		out.Config = v.Config.With(s.container.Env)
+	}
+	out.Server = configService(s.config, s.service.Name, s.Where == "ide", out.Config.At)
 	saved, err := spring.Saved(kept)
 	if err != nil {
 		out.CanSave = false
@@ -203,6 +216,35 @@ func (s springService) settings(v spring.Settings) (SpringSettings, error) {
 		out.Saved = append(out.Saved, x)
 	}
 	return out, nil
+}
+
+// configService is the workspace's service at one of the addresses: by its name among containers, by
+// its port on this computer.
+func configService(c *config.Config, own string, inIDE bool, at []string) string {
+	for _, a := range at {
+		u, err := url.Parse(a)
+		if err != nil {
+			continue
+		}
+		host := u.Hostname()
+		here := host == "host.docker.internal" || inIDE && (host == "localhost" || host == "127.0.0.1")
+		if !here {
+			if name := c.HostNames()[host]; name != "" && name != own {
+				return name
+			}
+			continue
+		}
+		port, _ := strconv.Atoi(u.Port())
+		for _, s := range c.Services {
+			if port == 0 || s.Name == own {
+				continue
+			}
+			if s.LocalPort == port || slices.ContainsFunc(s.ContainerPorts(), func(p int) bool { return s.Published(p) == port }) {
+				return s.Name
+			}
+		}
+	}
+	return ""
 }
 
 // springApart: the Actuator has a port of its own, which the workspace leads nobody to.
@@ -266,6 +308,85 @@ func (a *App) SpringAllow(root, name, what string, on bool) (string, error) {
 		return a.SetEnv(s.service.Name, spring.Changing(on, s.container.Env))
 	}
 	return "", errors.New("nothing to allow: " + what)
+}
+
+// SpringSQL is what the tab needs to turn the logs of a service's queries on, for all or some of its classes.
+type SpringSQL struct {
+	spring.Program
+	On      string            `json:"on"`      // what is kept for the service or in its variables: "true" | "false" | ""
+	Saved   map[string]string `json:"saved"`   // the settings kept for it, without the secret ones
+	Project map[string]string `json:"project"` // what the project's own files say, without the secret ones
+	CanSave bool              `json:"canSave"`
+}
+
+// SpringSQL reads the classes of the service's program and whether p6spy is in it. It needs no Actuator.
+func (a *App) SpringSQL(root, name string) (SpringSQL, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	s, err := a.springService(ctx, root, name)
+	if err != nil {
+		return SpringSQL{}, err
+	}
+	if s.container.ID == "" {
+		return SpringSQL{}, errors.New(i18n.F("%s has no container", s.service.Name))
+	}
+	p, err := a.spring.Program(ctx, s.container)
+	if err != nil {
+		return SpringSQL{}, err
+	}
+	out := s.sql()
+	out.take(p)
+	return out, a.labStill(root)
+}
+
+// take adds what the program itself has.
+func (v *SpringSQL) take(p spring.Program) {
+	v.Program, v.Project = p, map[string]string{}
+	for k, x := range p.Settings {
+		if !spring.Secretive(k, x) {
+			v.Project[k] = x
+		}
+	}
+	if v.On == "" {
+		v.On = p.Settings[spring.DecoratorKey]
+	}
+}
+
+func (s springService) sql() SpringSQL {
+	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
+	out := SpringSQL{Saved: map[string]string{}, CanSave: own || s.container.Env[spring.JSONKey] == ""}
+	saved, err := spring.Saved(kept)
+	if err != nil {
+		out.CanSave = false
+	}
+	for k, v := range saved {
+		if !spring.Secretive(k, v) {
+			out.Saved[k] = v
+		}
+	}
+	out.On = saved[spring.DecoratorKey]
+	if out.On == "" {
+		out.On = s.container.Env["DECORATOR_DATASOURCE_ENABLED"]
+	}
+	return out
+}
+
+// LogSQLTargets are the PostgreSQL containers a query in a service's log may have run on; address is the
+// one its log names, "" for none.
+func (a *App) LogSQLTargets(root, name, address string) ([]explorer.SQLTarget, error) {
+	if a.explorers == nil {
+		return nil, errors.New("service explorers are unavailable")
+	}
+	ctx, cancel := a.withTimeout(20 * time.Second)
+	defer cancel()
+	s, err := a.springService(ctx, root, name)
+	if err != nil {
+		return nil, err
+	}
+	if s.container.ID == "" {
+		return nil, errors.New(i18n.F("%s has no container", s.service.Name))
+	}
+	return a.explorers.SQLTargets(ctx, s.container, address)
 }
 
 // SpringThreads reads what the service's threads do now.

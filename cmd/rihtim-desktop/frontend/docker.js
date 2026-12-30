@@ -24,6 +24,7 @@ const dk = {
   busiestStack: "",         // "" = all, "__standalone__" = no project, else project name
   quickLinks: null,
   hostAddress: "localhost",
+  brought: [], // a server's ports that answer on localhost here
   local: true,              // the engine is this computer's, its WSL included
   host: null, hostError: "", hostHistory: { cpu: [], mem: [], rx: [], tx: [] }, hostPolling: false,
   filters: {},              // tab -> its filter text: each tab keeps its own
@@ -164,6 +165,7 @@ function applyDockerSnapshot(snap) {
   if (snap.security) dk.security = snap.security;
   if (snap.logRotation) dkSetLogRotation(snap.logRotation);
   if (snap.hostAddress) dk.hostAddress = snap.hostAddress;
+  dk.brought = snap.brought || [];
   if (snap.local !== undefined) dk.local = snap.local;
   if (snap.domains) { dk.domains = snap.domains; dk.domainsDirect = !!snap.domainsDirect; }
   if (typeof paintContextSwitcher === "function") paintContextSwitcher();
@@ -592,13 +594,15 @@ function matches(...fields) {
   return !f || fields.some((x) => String(x || "").toLowerCase().includes(f));
 }
 
+// Where a published port answers: a server's own address, or here when Rıhtım brought it.
+const portHost = (port) => dk.brought.includes(Number(port)) ? "localhost" : dk.hostAddress || "localhost";
+
 // A running container's published ports open in the browser; a stopped one's are only shown, since
 // nothing answers on them.
 function portLinks(c) {
-  const host = dk.hostAddress || "localhost";
   const on = c.state === "running";
   return (c.ports || []).filter((p) => p.public).map((p) => p.protocol === "tcp" && on
-    ? `<button class="link mono small" data-open="http://${esc(host)}:${p.public}" title="Open http://${esc(host)}:${p.public} (${p.private} in the container)">${p.public}↗</button>`
+    ? `<button class="link mono small" data-open="http://${esc(portHost(p.public))}:${p.public}" title="Open http://${esc(portHost(p.public))}:${p.public} (${p.private} in the container)">${p.public}↗</button>`
     : `<span class="mono small dim"${on ? "" : ` title="Not running: nothing answers on ${p.public}"`}>${p.public}/${esc(p.protocol)}</span>`).join(" ");
 }
 
@@ -1028,7 +1032,7 @@ function paintDetailModal(host) {
 
 // A published port: a link to it when it is TCP.
 function portHTML(key, p) {
-  const host = !p.HostIp || p.HostIp === "0.0.0.0" || p.HostIp === "::" ? (dk.hostAddress || "localhost") : p.HostIp;
+  const host = !p.HostIp || p.HostIp === "0.0.0.0" || p.HostIp === "::" || dk.brought.includes(Number(p.HostPort)) ? portHost(p.HostPort) : p.HostIp;
   const url = `http://${host.includes(":") ? `[${host}]` : host}:${p.HostPort}`;
   return /\/tcp$/.test(key)
     ? `<button class="link mono small" data-open="${esc(url)}" title="${__("Open {0}", esc(url))}">${esc(p.HostIp && p.HostIp !== "0.0.0.0" ? `${p.HostIp}:` : "")}${esc(p.HostPort)}↗</button>`

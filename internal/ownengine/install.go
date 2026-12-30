@@ -35,17 +35,22 @@ type Step struct {
 
 // Setup is how far it is.
 type Setup struct {
-	// "" for the first one; KindUpdate and KindBack for a change of the version, to To.
-	Kind    string   `json:"kind,omitempty"`
-	To      string   `json:"to,omitempty"`
-	Steps   []Step   `json:"steps"`
+	// "" for the first one; KindUpdate and KindBack for a change of the version, to To; KindBackup and
+	// KindRestore, whose file To is; KindCompact, and KindMove to the drive To.
+	Kind  string `json:"kind,omitempty"`
+	To    string `json:"to,omitempty"`
+	Steps []Step `json:"steps"`
+	// What did not go well though the whole did.
+	Notes []string `json:"notes,omitempty"`
+	// How much Windows got back from the engine's disk, in bytes.
+	Freed   int64    `json:"freed,omitempty"`
 	Problem *Problem `json:"problem,omitempty"`
 }
 
 // The steps, in their order. Each looks first whether its work is done already, so a setup that was
 // cut short goes on from where it was.
 const (
-	StepComputer = "computer" // is there room, is Windows new enough
+	StepComputer = "computer" // is anything in the way (check.go)
 	StepWSL      = "wsl"      // the only one that asks for administrator rights
 	StepDownload = "download"
 	StepDistro   = "distro"
@@ -58,6 +63,11 @@ const (
 type Computer interface {
 	// Check tells Windows' build, the processor's kind and what is free on the disk, in bytes.
 	Check() (build int, arch string, free int64, err error)
+	// Facts are read without changing anything.
+	Facts() Facts
+	// TryHelper puts a copy of this program where the helper will be and runs it once: a *Problem where
+	// a security program or a rule does not let it.
+	TryHelper(ctx context.Context) error
 	// WSL runs wsl.exe.
 	WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error)
 	// Read runs wsl.exe and writes what it says to out, byte by byte.
@@ -69,6 +79,9 @@ type Computer interface {
 	Roots() ([]byte, error)
 	// Elevated runs wsl.exe as administrator, which Windows asks the person about.
 	Elevated(ctx context.Context, args ...string) error
+	// InstallWSL runs WSL's installer as administrator and turns on what of Windows it needs; restart
+	// tells whether that works only after Windows is started again.
+	InstallWSL(ctx context.Context, msi, sum string) (restart bool, err error)
 	// Booted is when the computer was started.
 	Booted() (time.Time, error)
 	// Command tells where the docker command is; "" when there is none but Rıhtım's.
@@ -77,6 +90,19 @@ type Computer interface {
 	AddPath(dir string) error
 	// Launch puts the helper in its place, has it start with Windows, and starts it.
 	Launch(ctx context.Context) error
+	// Disk is the folder the distribution's disk is in, or would be.
+	Disk() string
+	// User is the name of whoever is signed in, as a folder can be called.
+	User() string
+	// Others is a Problem where other distributions run, which would be closed with WSL.
+	Others(ctx context.Context) error
+	// CloseWSL ends the engine's distribution and WSL, so that Windows can have the disk; it refuses as
+	// Others does.
+	CloseWSL(ctx context.Context) error
+	// Compact takes the empty parts out of the disk's file.
+	Compact(ctx context.Context, file string, tell func(done, total int64)) error
+	// Private makes a folder only this user can look into, where there is none.
+	Private(dir string) error
 	// Ask speaks to the helper.
 	Ask(ctx context.Context, method, path string, into any) error
 }
@@ -86,12 +112,19 @@ type Installer struct {
 	Dir      string // %LOCALAPPDATA%\Rihtim\engine
 	Plugins  string // ~\.docker\cli-plugins
 	Computer Computer
-	Client   *http.Client
+	// Docker Desktop is on this computer: it has the docker command's plugins, and those in the user's
+	// folder would be taken before its own.
+	Beside bool
+	Client *http.Client
+	// Package is a file that has everything in it (package.go): nothing is downloaded. "" without one.
+	Package string
 	// Docker runs the docker command against the new engine.
 	Docker func(ctx context.Context, stdin io.Reader, args ...string) (string, error)
 	// Show is told of every change; Log of what is being done, in words.
 	Show func(Setup)
 	Log  io.Writer
+	// Anyway goes on past what may be in the way (Found.Anyway).
+	Anyway bool
 
 	setup Setup
 	// The distribution is there.
@@ -113,6 +146,8 @@ type marker struct {
 	// A change of the version under way.
 	Change  *Change  `json:"change,omitempty"`
 	Refused *Refusal `json:"refused,omitempty"`
+	// Other work under way that has the engine stopped.
+	Job *Job `json:"job,omitempty"`
 }
 
 func (i *Installer) marker() string { return filepath.Join(i.Dir, "setup.json") }
@@ -138,6 +173,7 @@ func (i *Installer) mark(do func(*marker)) error {
 
 var replaceFile = files.Replace
 
+// disk is where the engine's disk is made; Computer.Disk tells where it is.
 func (i *Installer) disk() string  { return filepath.Join(i.Dir, "disk") }
 func (i *Installer) cache() string { return filepath.Join(i.Dir, "download") }
 func (i *Installer) bin() string   { return filepath.Join(i.Dir, "bin") }
@@ -156,10 +192,13 @@ func (i *Installer) Run(ctx context.Context) error {
 	if err := os.MkdirAll(i.Dir, 0o755); err != nil {
 		return err
 	}
-	if err := i.steps(ctx, []step{
-		{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}, {StepDistro, i.distro},
-		{StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
-	}); err != nil {
+	list := []step{{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}}
+	if i.Package != "" { // WSL's installer may be needed from it
+		list = []step{{StepComputer, i.computer}, i.fromPackage(i.needed), {StepWSL, i.wsl}}
+	}
+	if err := i.steps(ctx, append(list, []step{
+		{StepDistro, i.distro}, {StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
+	}...)); err != nil {
 		return i.failed(err)
 	}
 	if err := i.mark(func(m *marker) { m.Done, m.WSL = time.Now(), time.Time{} }); err != nil {
@@ -186,25 +225,8 @@ const (
 	Folder     = "folder"
 )
 
-func (i *Installer) computer(_ context.Context, _ *Step) error {
-	build, arch, free, err := i.Computer.Check()
-	if err != nil {
-		return err
-	}
-	i.say("Windows build %d, %s, %d GB free", build, arch, free>>30)
-	switch {
-	case arch != "amd64":
-		return &Problem{Code: OtherArch, Text: "Rıhtım's engine is for 64-bit Intel and AMD processors, and this one is " + arch}
-	case build < oldestWindows:
-		return &Problem{Code: OldWindows, Text: fmt.Sprintf("Windows build %d is older than %d", build, oldestWindows)}
-	case free < needsFree && i.missing():
-		return &Problem{Code: DiskFull, Text: fmt.Sprintf("%.1f GB is free on the disk, and the engine needs %d GB to begin with", float64(free)/(1<<30), needsFree>>30)}
-	}
-	return nil
-}
-
 func (i *Installer) missing() bool {
-	_, err := os.Stat(filepath.Join(i.disk(), "ext4.vhdx"))
+	_, err := os.Stat(filepath.Join(i.Computer.Disk(), diskFile))
 	return err != nil
 }
 
@@ -236,12 +258,24 @@ func (i *Installer) wsl(ctx context.Context, _ *Step) error {
 			return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
 		}
 	}
-	out, err := i.Computer.WSL(ctx, nil, "--version")
-	v := wslVersion(out)
-	if err == nil && v != "" && !older(v, oldestWSL) && i.works(ctx) {
-		i.say("WSL %s", v)
+	if i.goodWSL(ctx) {
 		return nil
 	}
+	// Brought by a package, now or before the restart.
+	if msi := filepath.Join(i.cache(), wslFile.Name); wslFile.whole(msi) {
+		i.say("msiexec /i %s, dism /enable-feature VirtualMachinePlatform (as administrator)", wslFile.Name)
+		restart, err := i.Computer.InstallWSL(ctx, msi, wslFile.Sum)
+		if err != nil {
+			return err
+		}
+		_ = i.mark(func(m *marker) { m.WSL = time.Now() })
+		if restart || !i.works(ctx) {
+			return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
+		}
+		return nil
+	}
+	out, err := i.Computer.WSL(ctx, nil, "--version")
+	v := wslVersion(out)
 	args := []string{"--install", "--no-distribution"}
 	if err == nil && v != "" && i.works(ctx) {
 		// Other distributions go on: Windows ends WSL for a moment only once it takes the new one.
@@ -258,6 +292,16 @@ func (i *Installer) wsl(ctx context.Context, _ *Step) error {
 	return nil
 }
 
+func (i *Installer) goodWSL(ctx context.Context) bool {
+	out, err := i.Computer.WSL(ctx, nil, "--version")
+	v := wslVersion(out)
+	if err != nil || v == "" || older(v, oldestWSL) || !i.works(ctx) {
+		return false
+	}
+	i.say("WSL %s", v)
+	return true
+}
+
 // works tells whether WSL can run a distribution: its status says what is missing in Windows.
 func (i *Installer) works(ctx context.Context) bool {
 	_, err := i.Computer.WSL(ctx, nil, "--status")
@@ -271,15 +315,45 @@ func (i *Installer) wanted() []File {
 	} else {
 		out = append(out, rootFile) // the last step makes its container of it
 	}
+	return append(out, i.commands(false)...)
+}
+
+// commands are the files of the docker command and its plugins that are missing here. A setup brings
+// Rıhtım's own command again; with lacking it is one of what is there.
+func (i *Installer) commands(lacking bool) []File {
+	var out []File
 	if i.Computer.Command() == "" {
-		out = append(out, cliFile)
+		if _, err := os.Stat(filepath.Join(i.bin(), "docker.exe")); err != nil || !lacking {
+			out = append(out, cliFile)
+		}
 	}
-	for _, f := range []File{composeFile, buildxFile} {
+	for _, f := range i.plugged() {
 		if _, err := os.Stat(filepath.Join(i.Plugins, f.Name)); err != nil {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func (i *Installer) plugged() []File {
+	if i.Beside {
+		return nil
+	}
+	return []File{composeFile, buildxFile}
+}
+
+// LacksCommand tells whether the docker command or a plugin of it is missing: Docker Desktop brought
+// them, and took them along when it was removed.
+func (i *Installer) LacksCommand() bool { return len(i.commands(true)) > 0 }
+
+// BringCommand downloads them and puts them in their place.
+func (i *Installer) BringCommand(ctx context.Context) error {
+	i.setup = Setup{}
+	defer os.RemoveAll(i.cache())
+	if err := i.bring(ctx, &Step{}, i.commands(true)); err != nil {
+		return err
+	}
+	return i.command(ctx, nil)
 }
 
 func (i *Installer) download(ctx context.Context, s *Step) error {
@@ -299,20 +373,13 @@ func (i *Installer) bring(ctx context.Context, s *Step, list []File) error {
 	if client == nil {
 		client = webClient()
 	}
-	shown := time.Time{}
 	for _, f := range list {
 		i.say("%s (%d MB)", f.URL, f.Size>>20)
 		had := s.Done
 		var err error
 		for try := 0; try < 3; try++ {
 			s.Done = had
-			if err = f.fetch(ctx, client, i.cache(), func(n int64) {
-				s.Done += n
-				if time.Since(shown) > 200*time.Millisecond {
-					shown = time.Now()
-					i.show()
-				}
-			}); err == nil || ctx.Err() != nil {
+			if err = f.fetch(ctx, client, i.cache(), i.adding(s)); err == nil || ctx.Err() != nil {
 				break
 			}
 			i.say("%v", err)
@@ -326,6 +393,18 @@ func (i *Installer) bring(ctx context.Context, s *Step, list []File) error {
 		}
 	}
 	return nil
+}
+
+// adding shows now and then how much of a step came.
+func (i *Installer) adding(s *Step) func(int64) {
+	shown := time.Time{}
+	return func(n int64) {
+		s.Done += n
+		if time.Since(shown) > 200*time.Millisecond {
+			shown = time.Now()
+			i.show()
+		}
+	}
 }
 
 // there tells whether WSL has the engine's distribution.
@@ -343,20 +422,19 @@ func (i *Installer) there(ctx context.Context) bool {
 }
 
 func (i *Installer) distro(ctx context.Context, _ *Step) error {
+	i.imported = i.there(ctx) // with a package it was not known before WSL was there
 	if !i.imported {
 		if err := i.importDistro(ctx); err != nil {
 			return err
 		}
 	}
 	// What Docker needs of Alpine beside its own files; iptables is how ports and networks are made.
-	i.say("apk add iptables")
 	if roots, err := i.Computer.Roots(); err != nil {
 		i.say("Windows' certificates: %v", err)
 	} else if _, err := i.Computer.WSL(ctx, bytes.NewReader(roots), "-d", Distro, "-u", "root", "-e", "/"+agentPath, "roots"); err != nil {
 		i.say("Windows' certificates: %v", err)
 	}
-	return i.Computer.ByWindows(ctx, "sh", "-c",
-		"command -v iptables >/dev/null && command -v ip6tables >/dev/null || apk add --no-cache iptables ip6tables ca-certificates")
+	return i.add(ctx, "command -v iptables >/dev/null && command -v ip6tables >/dev/null")
 }
 
 func (i *Installer) importDistro(ctx context.Context) error {
@@ -398,14 +476,16 @@ func (i *Installer) importDistro(ctx context.Context) error {
 
 func (i *Installer) command(_ context.Context, _ *Step) error {
 	if i.Computer.Command() == "" {
-		if err := unzip(filepath.Join(i.cache(), cliFile.Name), "docker.exe", filepath.Join(i.bin(), "docker.exe")); err != nil {
-			return err
+		if zip := filepath.Join(i.cache(), cliFile.Name); cliFile.whole(zip) {
+			if err := unzip(zip, "docker.exe", filepath.Join(i.bin(), "docker.exe")); err != nil {
+				return err
+			}
 		}
 		if err := i.Computer.AddPath(i.bin()); err != nil {
 			return err
 		}
 	}
-	for _, f := range []File{composeFile, buildxFile} {
+	for _, f := range i.plugged() {
 		to := filepath.Join(i.Plugins, f.Name)
 		if _, err := os.Stat(to); err == nil {
 			continue

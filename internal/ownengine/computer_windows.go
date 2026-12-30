@@ -32,6 +32,9 @@ import (
 // HelperFlag is what the app is run with to be the helper.
 const HelperFlag = "--engine-helper"
 
+// TryFlag is what the app is run with to see whether it may run: it ends at once.
+const TryFlag = "--engine-try"
+
 const (
 	runKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
 	runValue = "RihtimEngine"
@@ -99,7 +102,7 @@ func Launch(ctx context.Context, app string) error {
 		cmd.Dir = Dir()
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 		if err := cmd.Start(); err != nil {
-			return err
+			return blocked(err)
 		}
 	}
 	gone := make(chan error, 1)
@@ -154,26 +157,27 @@ func RunHelper(app string, desktop func() bool) error {
 
 // diskRoom looks at the drive the engine's disk is on.
 func diskRoom() (free, file int64, err error) {
-	f, err := os.Open(filepath.Join(Dir(), "disk", "ext4.vhdx"))
+	dir := diskFolder()
+	f, err := os.Open(filepath.Join(dir, diskFile))
 	if err == nil { // by its handle: a folder's list has the size of when it was opened
 		st, e := f.Stat()
 		f.Close()
 		if err = e; err == nil {
 			file = st.Size()
 		}
-	} else if st, e := os.Stat(filepath.Join(Dir(), "disk", "ext4.vhdx")); e == nil {
+	} else if st, e := os.Stat(filepath.Join(dir, diskFile)); e == nil {
 		file, err = st.Size(), nil
 	}
 	if err != nil {
 		return 0, 0, err
 	}
-	free, err = driveFree()
+	free, err = driveFree(dir)
 	return free, file, err
 }
 
-func driveFree() (int64, error) {
+func driveFree(dir string) (int64, error) {
 	var n uint64
-	p, err := windows.UTF16PtrFromString(filepath.VolumeName(Dir()) + `\\`)
+	p, err := windows.UTF16PtrFromString(filepath.VolumeName(dir) + `\\`)
 	if err == nil {
 		err = windows.GetDiskFreeSpaceEx(p, &n, nil, nil)
 	}
@@ -182,14 +186,20 @@ func driveFree() (int64, error) {
 
 // endWSL ends WSL as a whole, where nobody else uses it.
 func endWSL(ctx context.Context) error {
-	out, err := runWSL(ctx, nil, "--list", "--running", "--quiet")
-	if err == nil {
-		if others := running(out); len(others) > 0 {
-			return fmt.Errorf("WSL has to be ended once to give the engine its disk back, and it is in use: %s", strings.Join(others, ", "))
-		}
-	} // it is an error for it that none runs
-	_, err = runWSL(ctx, nil, "--shutdown")
+	if others := othersRun(ctx); len(others) > 0 {
+		return fmt.Errorf("WSL has to be ended once to give the engine its disk back, and it is in use: %s", strings.Join(others, ", "))
+	}
+	_, err := runWSL(ctx, nil, "--shutdown")
 	return err
+}
+
+// othersRun are the distributions that run beside the engine's.
+func othersRun(ctx context.Context) []string {
+	out, err := runWSL(ctx, nil, "--list", "--running", "--quiet")
+	if err != nil { // it is an error for it that none runs
+		return nil
+	}
+	return running(out)
 }
 
 // usual holds Docker's usual address while it is nobody else's.
@@ -374,7 +384,7 @@ func NewComputer(app string) Computer { return computer{app} }
 
 func (computer) Check() (build int, arch string, free int64, err error) {
 	v := windows.RtlGetVersion()
-	free, err = driveFree()
+	free, err = driveFree(diskFolder())
 	arch = goruntime.GOARCH
 	// An x64 program also runs on ARM.
 	var its, machine uint16
@@ -382,6 +392,107 @@ func (computer) Check() (build int, arch string, free int64, err error) {
 		arch = "arm64"
 	}
 	return int(v.BuildNumber), arch, free, err
+}
+
+func (computer) Facts() (f Facts) {
+	_, _, c, _ := cpuid(1)
+	if f.Hypervisor = c&(1<<31) != 0; f.Hypervisor {
+		// Hyper-V's own Windows may make virtual machines (CreatePartitions), its guests may not.
+		if most, b, c, d := cpuid(0x40000000); most >= 0x40000003 && b == 0x7263694d && c == 0x666f736f && d == 0x76482074 { // "Microsoft Hv"
+			_, b, _, _ := cpuid(0x40000003)
+			f.Root = b&1 != 0
+		}
+	}
+	const virtFirmwareEnabled = 21
+	f.Firmware = windows.IsProcessorFeaturePresent(virtFirmwareEnabled)
+
+	if v, ok := machineNumber(`Software\Policies\WSL`, "AllowWSL"); ok {
+		f.WSLForbidden = v == 0
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\Microsoft\Windows\CurrentVersion\Lxss\MSI`, registry.QUERY_VALUE); err == nil {
+		f.WSL, _, _ = k.GetStringValue("Version")
+		k.Close()
+	}
+	f.Admin = administrator()
+	if v, ok := machineNumber(`Software\Microsoft\Windows\CurrentVersion\Policies\System`, "ConsentPromptBehaviorUser"); ok {
+		f.Denied = v == 0
+	}
+	return f
+}
+
+func machineNumber(key, name string) (uint64, bool) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, key, registry.QUERY_VALUE)
+	if err != nil {
+		return 0, false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(name)
+	return v, err == nil
+}
+
+// administrator tells whether the user is one, also while this program runs without the rights.
+func administrator() bool {
+	const limited = 3 // TokenElevationTypeLimited: an administrator's token with the rights taken out
+	var kind, n uint32
+	if windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenElevationType, (*byte)(unsafe.Pointer(&kind)), 4, &n) == nil && kind == limited {
+		return true
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return true // not known: nothing is said
+	}
+	is, err := windows.Token(0).IsMember(admins)
+	return is || err != nil
+}
+
+func (computer) TryHelper(ctx context.Context) error { return tryHelper(ctx, Dir()) }
+
+func tryHelper(ctx context.Context, dir string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	to := filepath.Join(dir, "rihtim-engine-try.exe")
+	defer func() {
+		for range 20 { // it is let go of a moment after it ended
+			if err := os.Remove(to); err == nil || os.IsNotExist(err) {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	if err := copyFile(self, to); err != nil {
+		return blocked(err)
+	}
+	short, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err = run.Command(short, to, TryFlag).Run()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if short.Err() != nil {
+		note.Warn("the helper could not be tried in time") // looked at closely, and not refused
+		return nil
+	}
+	var ended *exec.ExitError
+	if errors.As(err, &ended) { // it does nothing that could fail
+		return &Problem{Code: Blocked, Text: fmt.Sprintf("%s was ended from outside: %v", to, err)}
+	}
+	return blocked(err)
+}
+
+// blocked names err where Windows did not let a program run.
+func blocked(err error) error {
+	var no syscall.Errno
+	if !errors.As(err, &no) {
+		return err
+	}
+	switch no {
+	case windows.ERROR_ACCESS_DENIED, windows.ERROR_FILE_NOT_FOUND, // taken away as soon as it was written
+		windows.ERROR_VIRUS_INFECTED, windows.ERROR_VIRUS_DELETED, windows.ERROR_ACCESS_DISABLED_BY_POLICY, 4551: // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION
+		return &Problem{Code: Blocked, Text: err.Error()}
+	}
+	return err
 }
 
 func (computer) WSL(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
@@ -400,20 +511,43 @@ func (computer) Read(ctx context.Context, out io.Writer, args ...string) error {
 	return nil
 }
 
-// Elevated has Windows ask the person, and waits for wsl.exe to end.
 func (computer) Elevated(ctx context.Context, args ...string) error {
+	code, err := elevated(ctx, "wsl.exe", strings.Join(args, " "))
+	if err != nil {
+		return err
+	}
+	if code != 0 && code != rebootRequired {
+		return &Problem{Code: NoWSL, Text: fmt.Sprintf("wsl %s ended with code %d", strings.Join(args, " "), int32(code))}
+	}
+	return nil
+}
+
+func (computer) InstallWSL(ctx context.Context, msi, sum string) (bool, error) {
+	code, err := elevated(ctx, `WindowsPowerShell\v1.0\powershell.exe`, `-NoProfile -NonInteractive -Command "`+installWSL(msi, sum)+`"`)
+	if err != nil {
+		return false, err
+	}
+	if code != 0 && code != rebootRequired {
+		return false, &Problem{Code: NoWSL, Text: fmt.Sprintf("WSL's installer ended with code %d", int32(code))}
+	}
+	return code == rebootRequired, nil
+}
+
+// elevated runs a program of Windows' system folder as administrator: Windows asks the person. It waits
+// for its end and gives its code.
+func elevated(ctx context.Context, program, args string) (uint32, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	verb, _ := windows.UTF16PtrFromString("runas")
-	file, err := windows.UTF16PtrFromString(filepath.Join(system, "wsl.exe"))
+	file, err := windows.UTF16PtrFromString(filepath.Join(system, program))
 	if err != nil {
-		return err
+		return 0, err
 	}
-	line, err := windows.UTF16PtrFromString(strings.Join(args, " "))
+	line, err := windows.UTF16PtrFromString(args)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	const waits, noConsole, noDialog = 0x40, 0x8000, 0x400 // SEE_MASK_NOCLOSEPROCESS, _NO_CONSOLE, _FLAG_NO_UI
 	info := struct {
@@ -436,29 +570,24 @@ func (computer) Elevated(ctx context.Context, args ...string) error {
 	info.size = uint32(unsafe.Sizeof(info))
 	if ok, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return &Problem{Code: Declined, Text: "Windows' administrator question was answered with No, or closed"}
+			return 0, &Problem{Code: Declined, Text: "Windows' administrator question was answered with No, or closed"}
 		}
-		return err
+		return 0, err
 	}
 	defer windows.CloseHandle(info.process)
 	for {
 		if s, err := windows.WaitForSingleObject(info.process, 300); err != nil {
-			return err
+			return 0, err
 		} else if s == windows.WAIT_OBJECT_0 {
 			break
 		}
 		if ctx.Err() != nil {
-			return ctx.Err() // it goes on by itself: a program of the administrator's is not ended from here
+			return 0, ctx.Err() // it goes on by itself: a program of the administrator's is not ended from here
 		}
 	}
 	var code uint32
-	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
-		return err
-	}
-	if code != 0 && code != uint32(windows.ERROR_SUCCESS_REBOOT_REQUIRED) {
-		return &Problem{Code: NoWSL, Text: fmt.Sprintf("wsl %s ended with code %d", strings.Join(args, " "), int32(code))}
-	}
-	return nil
+	err = windows.GetExitCodeProcess(info.process, &code)
+	return code, err
 }
 
 var shellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
@@ -559,8 +688,13 @@ func Remove(ctx context.Context) error {
 		_ = k.DeleteValue(runValue)
 		k.Close()
 	}
+	disk := diskFolder()
 	if _, err := runWSL(ctx, nil, "--unregister", Distro); err != nil && diagnose(err.Error(), nil).Code != NoDistro {
 		return err
+	}
+	if !sameDrive(disk, Dir()) { // it was moved: nothing of it is left there either
+		_ = os.RemoveAll(filepath.Join(filepath.Dir(disk), "before"))
+		(&Installer{Dir: Dir()}).emptied(disk)
 	}
 	if err := editPath(func(l []string) []string { return l }, binDir()); err != nil {
 		return err

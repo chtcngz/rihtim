@@ -33,6 +33,10 @@ Rıhtım carries the newest **published** datacc inside, taken while it is built
 1. In `chtcngz/datacc`, merging to `main` publishes nothing: it opens or updates the pull request `chore(main): release X.Y.Z`.
    "datacc has a new version" may mean only that; check.
 2. A new datacc installs itself in Rıhtıms that are already out. It must work with those too, not only with the coming one.
+   Try it before the merge: on a branch at the last release's tag, a temporary step in `ui-test.yml` before the programs are built,
+   `docker build --build-arg VERSION=X.Y.Z -t getccapps/datacc:latest "https://github.com/chtcngz/datacc.git#main"`, and a run with that
+   tag as `inputs[ref]` and the categories `datacc,postgres,redis,kafka-nats,settings` (about 25 minutes). Leave `cleanup` out: it puts
+   the published datacc back, and the tests after it run against that.
 3. With the OK, merge that pull request. Publishing takes about 9 minutes.
 4. Go on only when this names the new version:
 
@@ -58,6 +62,8 @@ Skip this part when datacc has nothing new.
 ## 4. Check what came out
 
 Windows and Linux come first; `rihtim-macos-arm64.zip` is added later by the same run. Don't wait for it.
+So is `rihtim-docker-engine-<Docker>-windows-amd64.zip` (520 MB, a few minutes later), from which the own engine is set up
+without internet. If its job `release-engine-package` failed, re-run the failed jobs: without the file the window leads to nothing.
 
 ```bash
 V=v0.0.0                                                        # the new version

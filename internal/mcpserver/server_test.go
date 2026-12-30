@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/chtcngz/rihtim/internal/bundle"
 	"github.com/chtcngz/rihtim/internal/stack"
 )
 
@@ -84,6 +85,18 @@ func workspaceIn(t *testing.T) *stack.Stack {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// A password given on the Switch tab is in Rıhtım's own state, not in a file of the workspace.
+func TestSwitchTabsPasswordsAreKnown(t *testing.T) {
+	s := workspaceIn(t)
+	if err := s.SaveLocalRun("api", stack.LocalRunInput{LocalPort: 18123, Env: []stack.LocalEnvPair{{Key: "DB_PASSWORD", Value: "Local-Word-55"}}}); err != nil {
+		t.Fatal(err)
+	}
+	clean := (&server{secrets: map[string]*bundle.Redactor{}}).cleaner(s)
+	if text := clean.text("login failed with Local-Word-55"); strings.Contains(text, "Local-Word") {
+		t.Error(text)
+	}
 }
 
 func TestSettingsHaveNoPasswords(t *testing.T) {

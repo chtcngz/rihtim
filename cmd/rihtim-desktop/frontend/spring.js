@@ -4,7 +4,7 @@
 // apps: by service, what is known of it: { key, app, view, error, loading, query, wait, over, set, threads }.
 const SP = { root: "", apps: {}, pop: null, timer: 0, pane: "overview", tick: 0 };
 
-const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), settings: __("Settings"), threads: __("Threads") };
+const SP_PANES = { overview: __("Overview"), levels: __("Log levels"), sql: "SQL", settings: __("Settings"), threads: __("Threads") };
 
 const SP_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 // Rows of a search shown at once: a service has a thousand loggers or more.
@@ -48,7 +48,8 @@ async function spAsk(name, a, again) {
   try { app = await api().SpringApp(root, name); } catch { app = null; }
   if (SP.root !== root || a.key !== key) return;
   if (app) a.app = app;
-  a.view = a.over = a.set = a.threads = null;
+  a.view = a.over = a.set = a.threads = a.sql = null;
+  a.sqlError = "";
   a.edit = null;
   a.revealed = {};
   if (state.view !== "service" || state.selected !== name) return;
@@ -90,6 +91,11 @@ function spPaint(name) {
     spTick(name);
     const a = spOf(name);
     if (SP.pane === "settings" && a.view && a.view.state === "ready" && !a.set && !a.setError) spSettings(name);
+    if (SP.pane === "sql" && a.view && a.view.where === "container") {
+      if (!a.sql && !a.sqlError) sqLoad(name);
+      // Its settings tell what the project says of it.
+      if (a.view.state === "ready" && !a.set && !a.setError) spSettings(name);
+    }
     if (SP.pane === "threads" && a.view && a.view.state === "ready" && !a.threads && !a.threadsError) spThreads(name);
   }
   if (SP.pop && SP.pop.name === name) spPopPaint();
@@ -328,6 +334,7 @@ const SP_KEY = /^[A-Za-z][\w.\-[\]$]*\.[\w.\-[\]$]*[\w\]]$/;
 
 function spFrom(s, saved) {
   if (s.from === "json" && saved.has(s.key)) return __("saved in Rıhtım");
+  if (s.from === "config") return spOf(state.selected).setAll === "config" ? s.name : __("{0} (config server)", s.name);
   return { live: __("given while it runs"), json: "SPRING_APPLICATION_JSON", command: __("the command line"), system: __("Java"), other: "Spring" }[s.from] || s.name;
 }
 
@@ -336,16 +343,29 @@ const spTag = (live) => `<span class="sp-tag ${live ? "" : "re"}">${live ? __("A
 function spSetting(a, x, saved) {
   const set = a.set, live = set.live && x.live, edit = a.edit && a.edit.key === x.key ? a.edit : null;
   const open = x.key in a.revealed, value = open ? a.revealed[x.key] : x.value;
-  const can = !x.fixed && (live || set.canSave);
+  // What outranks the variables outranks what is saved here too.
+  const save = set.canSave && !x.above, can = !x.fixed && (live || save);
   if (edit) {
     return `<form class="sp-row set edit" id="sp-edit"><span class="mono" title="${esc(x.key)}">${esc(x.key)}</span>
       <input type="text" id="sp-value" class="mono" value="${esc(edit.value)}" placeholder="${__("New value")}" aria-label="${esc(__("Value of {0}", x.key))}" autocomplete="off" spellcheck="false">
-      <span class="acts">${live ? `<button class="btn small primary" name="now">${__("Apply now")}</button>` : ""}${set.canSave ? `<button class="btn small ${live ? "" : "primary"}" name="save">${__("Save and restart")}</button>` : ""}<button type="button" class="btn small ghost" data-sp="cancel">${__("Cancel")}</button></span></form>`;
+      <span class="acts">${live ? `<button class="btn small primary" name="now">${__("Apply now")}</button>` : ""}${save ? `<button class="btn small ${live ? "" : "primary"}" name="save">${__("Save and restart")}</button>` : ""}<button type="button" class="btn small ghost" data-sp="cancel">${__("Cancel")}</button></span></form>`;
   }
   const text = x.masked ? `<i class="faint">${__("hidden")}</i>` : x.secret && !open ? "••••••••" : value === "" ? `<i class="faint">${__("empty")}</i>` : esc(value);
+  const g = x.from !== "config" && x.given;
+  const lost = g ? `<small class="sp-lost">${__("the config server ({0}) gave", esc(g.name))} <span class="mono">${g.masked ? __("hidden") : g.secret ? "••••••••" : g.value === "" ? __("empty") : esc(g.value)}</span></small>` : "";
   return `<div class="sp-row set"><span class="mono" title="${esc(x.key)}">${esc(x.key)}</span>
-    <span class="sp-val">${can ? `<button class="mono" data-sp-edit="${esc(x.key)}" title="${esc(x.secret && !open ? __("Change") : value || __("Change"))}">${text}</button>` : `<span class="mono" title="${esc(x.secret && !open ? "" : value)}">${text}</span>`}${x.secret && !open ? ` <button class="link" data-sp-reveal="${esc(x.key)}">${__("Show")}</button>` : ""}</span>
+    <span class="sp-val">${can ? `<button class="mono" data-sp-edit="${esc(x.key)}" title="${esc(x.secret && !open ? __("Change") : value || __("Change"))}">${text}</button>` : `<span class="mono" title="${esc(x.secret && !open ? "" : value)}">${text}</span>`}${x.secret && !open ? ` <button class="link" data-sp-reveal="${esc(x.key)}">${__("Show")}</button>` : ""}${lost}</span>
     <span class="dim" title="${esc(x.name)}">${esc(spFrom(x, saved))}</span>${set.live ? `<span>${x.fixed ? "" : spTag(live)}</span>` : ""}</div>`;
+}
+
+// Where the service takes settings from as it starts, and whether any came.
+function spConfig(set) {
+  const c = set.config;
+  if (!c || !c.uses) return "";
+  const at = c.at.length ? ` <span class="mono">${esc(c.at.join(", "))}</span>` : "";
+  const link = set.server ? ` <button class="link" data-select="${esc(set.server)}">${esc(set.server)}</button>` : "";
+  if (!c.given) return `<div class="note sp-note">${__("The service is set to use a config server, but nothing came from it.")}${at}${link}<small>${__("It did not answer when the service started, or has no file for this service's name and profile. Look for \"config server\" in the service's log.")}</small></div>`;
+  return `<div class="sp-config"><b>${__("Config server")}</b>${at}${link}<span class="dim">${__("{0} settings came from it", c.given)}${c.lost ? ` · ${__("{0} of them overridden", c.lost)}` : ""}</span></div>`;
 }
 
 function spSettingsPane(a) {
@@ -353,7 +373,9 @@ function spSettingsPane(a) {
   if (!set) return a.setError ? `<div class="note error">${esc(a.setError)}</div><div>${spAgain()}</div>` : loadingNote(__("Reading the settings…"));
   if (!set.open) return `<div class="note">${__("The service does not list its settings.")} ${!inIDE && !a.view.opened ? `<button class="link" data-sp="open" ${off}>${__("Open them and restart the service")}</button>` : __("Add <span class=\"mono\">env</span> to its <span class=\"mono\">management.endpoints.web.exposure.include</span> setting.")}</div>${spFoot(a)}`;
   const saved = new Set(set.saved.map((s) => s.key)), q = (a.setQuery || "").trim(), low = q.toLowerCase();
-  const all = set.list.filter((x) => (a.setAll || q ? true : x.own) && (!q || x.key.toLowerCase().includes(low) || (!x.secret && x.value.toLowerCase().includes(low))));
+  // One made again may have none of a config server.
+  const given = set.config && set.config.given, from = a.setAll === "config" && !given ? "" : a.setAll || "";
+  const all = set.list.filter((x) => (from === "config" ? x.given : from || q ? true : x.own) && (!q || x.key.toLowerCase().includes(low) || (!x.secret && x.value.toLowerCase().includes(low))));
   const shown = all.slice(0, SP_ROWS);
   if (SP_KEY.test(q) && !set.list.some((x) => x.key === q)) shown.unshift({ key: q, value: "", name: __("not set in the service"), from: "new", live: !/^(spring|logging|management|server|eureka|encrypt|java|sun|jdk)\./i.test(q) });
   const notes = [];
@@ -363,8 +385,8 @@ function spSettingsPane(a) {
   if (set.cloud && !set.live && set.canAllow) notes.push(`${__("The service has Spring Cloud: your own settings can change while it runs.")} <button class="link" data-sp-allow="live" data-on="1" ${off}>${__("Allow it and restart the service")}</button><small>${__("Meanwhile the workspace's other containers could change its settings too, and with an older Spring Cloud take the service over. Allow it only where you trust them.")}</small>`);
   const changes = set.changes.map((c) => `<div class="sp-changed"><span class="mono">${esc(c.key)}</span><span class="sp-tag">${c.secret ? __("changed") : esc(c.undo ? __("{0}, it was {1}", c.value || __("empty"), c.was || __("empty")) : c.value)}</span><span class="spacer"></span>${set.canSave && !c.secret ? spKeep({ [c.key]: c.value }) : ""}${c.undo ? `<button class="btn small" data-sp-back="${esc(c.key)}">${__("Undo")}</button>` : ""}</div>`).join("");
   const kept = set.saved.map((s) => `<div class="sp-changed"><span class="mono">${esc(s.key)}</span><span class="dim mono">${s.secret ? "••••••••" : esc(s.value)}</span><span class="spacer"></span><button class="btn small" data-sp-drop="${esc(s.key)}" ${off} title="${__("The service starts again without it")}">${__("Remove")}</button></div>`).join("");
-  return `${notes.map((n) => `<div class="note sp-note">${n}</div>`).join("")}
-  <div class="sp-find first"><input type="search" id="sp-set-query" value="${esc(a.setQuery || "")}" placeholder="${__("Find a setting, or write a new one's name")}"><div class="seg"><button data-sp-all="" class="${a.setAll ? "" : "on"}">${__("The application's own")}</button><button data-sp-all="1" class="${a.setAll ? "on" : ""}">${__("All")}</button></div></div>
+  return `${spConfig(set)}${notes.map((n) => `<div class="note sp-note">${n}</div>`).join("")}
+  <div class="sp-find first"><input type="search" id="sp-set-query" value="${esc(a.setQuery || "")}" placeholder="${__("Find a setting, or write a new one's name")}"><div class="seg"><button data-sp-all="" class="${from ? "" : "on"}">${__("The application's own")}</button>${given ? `<button data-sp-all="config" class="${from === "config" ? "on" : ""}">${__("From the config server")}</button>` : ""}<button data-sp-all="1" class="${from && from !== "config" ? "on" : ""}">${__("All")}</button></div></div>
   ${changes ? `<h3>${__("Changed by you")} <small>${__("lasts until the service starts again")}</small></h3>${changes}<p class="dim">${__("What reads its setting only as it starts (most @Value fields, records, pool sizes) takes it with a restart.")}</p>` : ""}
   ${kept ? `<h3>${__("Saved for this service")} <small>${__("on this computer, your files do not change")}</small></h3>${kept}` : ""}
   <div class="sp-sets ${set.live ? "live" : ""}"><div class="sp-row set head"><span>${__("Setting")}</span><span>${__("Value")}</span><span>${__("Comes from")}</span>${set.live ? `<span>${__("When changed")}</span>` : ""}</div>
@@ -426,11 +448,15 @@ function spThreadsPane(a) {
   ${spFoot(a)}`;
 }
 
+// The SQL pane reads the container's files: not of a service in the IDE, and also without an Actuator.
+const spPane = (a) => SP.pane === "sql" && a.app.where !== "container" ? "overview" : SP.pane;
+const spNav = (a, about) => `<div class="sp-nav">${Object.entries(SP_PANES).filter(([id]) => id !== "sql" || a.app.where === "container").map(([id, name]) => `<button data-sp-pane="${id}" ${id === spPane(a) ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc([a.view.serves && __("Config server"), about].filter(Boolean).join(" · "))}</span></div>`;
+
 function spReady(a) {
   const o = a.over || {}, java = /^(1\.)?(\d+)/.exec(o.java || "");
   const about = [a.app.version && `Spring Boot ${a.app.version}`, java && `Java ${java[2]}`, o.started > 0 && __("started in {0}", spTime(o.started))].filter(Boolean).join(" · ");
-  return `<div class="sp-nav">${Object.entries(SP_PANES).map(([id, name]) => `<button data-sp-pane="${id}" ${id === SP.pane ? 'class="on" aria-current="page"' : ""}>${name}</button>`).join("")}<span class="spacer"></span><span class="sp-meta">${esc(about)}</span></div>
-  ${{ levels: spLevelsPane, settings: spSettingsPane, threads: spThreadsPane }[SP.pane]?.(a) ?? spOverviewPane(a)}`;
+  return `${spNav(a, about)}
+  ${{ levels: spLevelsPane, sql: (x) => springSQLPane(x), settings: spSettingsPane, threads: spThreadsPane }[spPane(a)]?.(a) ?? spOverviewPane(a)}`;
 }
 
 // --- what keeps it from being read -------------------------------------------------------------------
@@ -483,13 +509,15 @@ function spHTML(s, a) {
   if (a.error) return `<div class="note error">${esc(a.error)}</div><div>${spAgain()}</div>`;
   if (!v) return loadingNote(__("Reading the service…"));
   if (v.state === "ready") return spReady(a);
+  if (v.where === "container" && ["closed", "login", "missing"].includes(v.state) && !spWaiting(a)) return `${spNav(a, a.app.version ? `Spring Boot ${a.app.version}` : "")}${SP.pane === "sql" ? springSQLPane(a) : spShut(s, a)}`;
   if (spWaiting(a)) return loadingNote(__("Waiting for the service to start…"));
   if (!v.where) return spEmpty(__("The service is not running"), `<p>${__("Its state and log levels can be read while it runs.")}</p>${v.added ? `<div class="acts"><button class="btn" data-sp="take" ${busy(s.name) ? "disabled" : ""}>${__("Take the added Actuator away")}</button></div>` : ""}`);
   if (v.state === "starting") return loadingNote(__("Waiting for the service to start…"));
-  if (v.state === "closed") return spClosed(s, a);
-  if (v.state === "login") return spLoginForm();
-  return spMissing(s, a);
+  return spShut(s, a);
 }
+
+// Why its Actuator cannot be read, and what to do.
+const spShut = (s, a) => a.view.state === "closed" ? spClosed(s, a) : a.view.state === "login" ? spLoginForm() : spMissing(s, a);
 
 // --- changing ----------------------------------------------------------------------------------------
 
@@ -631,13 +659,13 @@ document.addEventListener("click", async (ev) => {
     a.edit = null;
     spPaint(name);
   } else if (d.spAll !== undefined) {
-    a.setAll = d.spAll === "1";
+    a.setAll = d.spAll;
     spPaint(name);
   } else if (d.spPane) {
     SP.pane = d.spPane;
     spPaint(name);
   } else if (d.sp === "look") {
-    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "", threads: null, threadsError: "" });
+    Object.assign(a, { view: null, error: "", over: null, overError: "", set: null, setError: "", threads: null, threadsError: "", sql: null, sqlError: "" });
     spLook(name);
     spPaint(name);
   } else if (d.sp === "add" || d.sp === "take") await spOpen(name, d.sp === "add", "SpringAdd");

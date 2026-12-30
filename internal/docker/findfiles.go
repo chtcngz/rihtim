@@ -83,3 +83,14 @@ func (e *engine) findByArchive(ctx context.Context, id, dir, ext string, left *i
 	}
 	return list
 }
+
+// FilesUnder are the files with the extension in a folder of a container, however deep. The folder is one
+// known to hold them, so more of it is read than in a search.
+func FilesUnder(ctx context.Context, id, dir, ext string) []string {
+	e, err := newEngine(ctx)
+	if err != nil {
+		return nil
+	}
+	left := int64(16 * findBytes)
+	return e.findByArchive(ctx, id, dir, ext, &left)
+}

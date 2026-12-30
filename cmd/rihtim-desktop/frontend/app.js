@@ -54,7 +54,7 @@ const state = {
   taskOutput: {},         // id -> text (live)
   selectedTask: null,
   unseenTasks: 0,
-  activityTab: "tasks",   // tasks | audit
+  activityTab: "tasks",   // tasks | audit | app (applogs.js)
   audit: [],
   auditFilter: { action: "", search: "" },
   auditLoaded: false,
@@ -291,6 +291,7 @@ function renderWorkspaceSwitcher() {
   const name = ws.project || (ws.root ? baseName(ws.root) : __("Docker"));
   const subParts = [];
   if (ws.baseProject) subParts.push(`${__("from {0}", ws.baseProject)}`);
+  if (ws.serverName) subParts.push(__("on {0}", ws.serverName));
   if (ws.error) subParts.push(__("cannot load"));
   else if (!state.statusLoaded && ws.root) subParts.push(__("loading…"));
   else if (enabled.length) subParts.push(__("{0}/{1} running", up, enabled.length));
@@ -971,8 +972,11 @@ function renderLogs(body, s) {
 }
 
 function logNote(s) {
-  return s.where === "host" && s.switch
-    ? `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`
+  if (s.where === "host" && s.switch) return `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`;
+  // From the third time on: until then its state changes back and forth, and the note would too.
+  const c = dockerContainerOf(s);
+  return c && c.crashLoop && c.restartCount >= 3
+    ? `<div class="note warn row" id="log-loop" style="margin:12px 24px"><span style="flex:1">${__("It stops with an error and Docker starts it again: {0} times so far.", c.restartCount)}</span><button class="btn small-btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop it")}</button></div>`
     : "";
 }
 
@@ -985,7 +989,7 @@ async function startLogs(name) {
   const stream = l.stream + 1;
   // Named here: a stopped container's log is over before StartLogs answers.
   const id = `log-${Date.now().toString(36)}-${stream}`;
-  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null, of: name });
+  Object.assign(l, { id, over: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null, of: name });
   // The lines from before show until the new ones are read.
   const kept = keptTake("logs", name);
   l.stale = !!kept;
@@ -1015,6 +1019,46 @@ async function startLogs(name) {
   }
 }
 
+// The log ended: its container stopped. It goes on once that runs again.
+function logEnded(id, error) {
+  const l = state.logs;
+  if (id !== l.id) return;
+  if (l.rest && !l.pending) receiveLog("\n");
+  if (!l.pending) keptLogOver(l);
+  Object.assign(l, { error: error || "", ended: true, id: null, over: id });
+  paintLogEnd(l);
+  const { service: name, stream } = l;
+  let asking = false;
+  const retry = setInterval(async () => {
+    if (l.service !== name || l.stream !== stream || l.over !== id || !l.ended) return clearInterval(retry);
+    const s = svc(name);
+    // One that fails at once is hardly ever seen running, only restarting.
+    if (asking || !s || !s.container || !["running", "restarting"].includes(s.container.state)) return;
+    asking = true;
+    await logsGoOn();
+    asking = false;
+  }, 2000);
+}
+
+// logsGoOn follows the ended log on from its last line. The lines, the pause and the place read stay as
+// they are; only another container's log takes their place, and not under somebody who reads up in them.
+async function logsGoOn() {
+  const l = state.logs, { service: name, stream, over } = l;
+  // Named here: its first lines can come before the answer.
+  const id = `log-${Date.now().toString(36)}-${stream}-on`;
+  l.id = id;
+  let how = "wait";
+  try { how = await api().GoOnLogs(id, over, name, !!l.lines.length && (l.paused || !l.follow)); } catch { /* asked again */ }
+  // Another log meanwhile, or this one is over again already.
+  if (l.stream !== stream || l.id !== id) return how === "on" && l.over !== id ? api().StopLogs(id) : undefined;
+  if (how === "on") {
+    l.ended = false;
+    return paintLogEnd(l);
+  }
+  l.id = null;
+  if (how === "new") logsAgain();
+}
+
 // logsAgain reads the ended log again: now where it is in view, else when it is opened.
 function logsAgain() {
   const name = state.logs.service;
@@ -1023,10 +1067,10 @@ function logsAgain() {
 }
 
 // A service that fails as soon as it is started is never seen running: once the task that may have
-// started it is over, its ended log is read again. Not under somebody who reads up in it.
-function logsTaskDone(t) {
+// started it is over, its ended log is asked for again.
+async function logsTaskDone(t) {
   const l = state.logs;
-  if (l.ended && l.service && (l.follow || !l.lines.length) && (t.service === "*" || t.service === l.service)) logsAgain();
+  if (l.ended && !l.id && l.service && (t.service === "*" || t.service === l.service)) await logsGoOn();
 }
 
 // The heads of the log lines the stack's images write, each as parts that cover the whole line. The
@@ -1141,8 +1185,14 @@ function cutLine(line) {
 }
 
 // Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.
+// Between two runs of the container the backend puts a line of its own (stack.StartMark), with the exit
+// code of the one before: a note, and what comes after it is no rest of an error above it.
 function parseLines(raws, before) {
   return raws.map((raw) => {
+    if (raw.startsWith("\x1erihtim:started")) {
+      before = "";
+      return { note: "again", code: raw.slice(16).trim(), text: "", level: "", next: "", at: "", parts: [] };
+    }
     // compose clears the line (ESC[K) even with --no-color.
     const clean = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "");
     const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)(?: |$)/.exec(clean);
@@ -1170,7 +1220,8 @@ const LOG_CONTEXTS = [0, 1, 2, 3, 5, 10];
 // A line shown when no filter is typed: its container's are shown, it is at the level chosen.
 function lineBase(l, line) {
   if (l.hidden && l.hidden[line.src]) return false;
-  if (line.note) return true;
+  // Among the lines a search found, a restart in between says nothing.
+  if (line.note) return line.note !== "again" || !l.filter;
   return !l.level || (LEVEL_RANK[line.level] ?? 2) >= LEVEL_RANK[l.level];
 }
 
@@ -1291,7 +1342,8 @@ function lineHTML(l, line) {
 // A note is a line too: lines are dropped and added by their count.
 function noteHTML(l, line, src) {
   if (line.note === "gap") return `<div class="line l-note n-gap">${l.time ? `<span class="l-at"></span>` : ""}···</div>`;
-  const text = line.note === "started" ? (l.multi ? __("started") : __("the container started"))
+  const text = line.note === "again" ? (line.code ? __("the container stopped with exit code {0} and started again", line.code) : __("the container started again"))
+    : line.note === "started" ? (l.multi ? __("started") : __("the container started"))
     : line.note === "stopped" ? (l.multi ? __("stopped: its lines go on here when it runs again") : __("the container stopped: its lines go on here when it runs again"))
     : line.note === "skipped" ? (l.multi ? __("{0} lines left out: the logs write faster than they can be shown", line.skipped) : __("{0} lines left out: the log writes faster than they can be shown", line.skipped))
     : line.note === "between" ? __("{0} more lines match between these", line.skipped.toLocaleString())
@@ -1319,7 +1371,7 @@ function paintLog(l = state.logs, to = null) {
   makeView(l);
   paintFound(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
-    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "")
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + `<div id="${l.box}-end">${logEndHTML(l)}</div>`
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
   paintRows(l);
@@ -1327,6 +1379,17 @@ function paintLog(l = state.logs, to = null) {
   paintLogCount(l);
   if (to) showLine(l, to);
   fillLog(l);
+}
+
+const logEndHTML = (l) => l.error ? `<div class="marker">${esc(l.error)}</div>`
+  : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "";
+
+// The words under the last line changed: the lines above stay where they are read.
+function paintLogEnd(l) {
+  const end = $(`#${l.box}-end`);
+  if (!end) return paintLog(l);
+  end.innerHTML = logEndHTML(l);
+  if (l.follow && !l.paused) scheduleRows(l);
 }
 
 // Rows past the view on each side, in pixels: a scroll shows them before the next frame does.
@@ -1604,7 +1667,7 @@ function prependLog(raws, l = state.logs) {
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
   const changed = [];
   for (const line of l.lines) {
-    if (line.more) break; // cut: what it was read as whole holds
+    if (line.more || line.note) break; // cut: what it was read as whole holds
     const now = { ...parseLine(line.text, before), at: line.at, src: line.src };
     if (now.level === line.level && now.next === line.next) break;
     if (line === l.found) l.found = now;
@@ -1948,24 +2011,32 @@ function auditTableHTML() {
   </table>`;
 }
 
+const actTasksLabel = () => `${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}`;
+
 function renderActivity(main) {
   state.unseenTasks = 0;
   renderSidebar();
-  const isAudit = state.activityTab === "audit";
+  const isAudit = state.activityTab === "audit", isApp = state.activityTab === "app";
+  if (isApp && olShown()) { // it paints itself; a task began or ended
+    const tab = main.querySelector("[data-act-tab=tasks]"), html = actTasksLabel();
+    if (tab.innerHTML !== html) tab.innerHTML = html;
+    return;
+  }
   if (!isAudit && !state.selectedTask && state.tasks.length) state.selectedTask = state.tasks[0].id;
   const t = state.tasks.find((x) => x.id === state.selectedTask);
   // The task shown stays in place, with where it is scrolled to, when tasks start or end.
-  const shown = !isAudit && t && main.querySelector("#live-task");
+  const shown = !isAudit && !isApp && t && main.querySelector("#live-task");
   if (shown && shown.dataset.task === t.id) {
     main.querySelector("[data-act-tab=tasks] .tab-count").textContent = state.tasks.length;
     return livePaint();
   }
-  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
+  main.innerHTML = `<div class="head"><div class="title-row"><h1>${__("Activity")}</h1><span class="full-name">${isApp ? __("What Rıhtım itself did, and what went wrong in it. The containers' logs are on their own pages.") : isAudit ? __("Persistent action history across environments") : __("Running tasks and the latest 50 completed tasks")}</span></div></div>
     <div class="tabs">
-      <button class="tab ${!isAudit ? "active" : ""}" data-act-tab="tasks">${__("Live Tasks")}${state.tasks.length ? ` <span class="tab-count">${state.tasks.length}</span>` : ""}</button>
+      <button class="tab ${!isAudit && !isApp ? "active" : ""}" data-act-tab="tasks">${actTasksLabel()}</button>
       <button class="tab ${isAudit ? "active" : ""}" data-act-tab="audit">${__("Audit Log")}</button>
+      <button class="tab ${isApp ? "active" : ""}" data-act-tab="app">${__("App Logs")}</button>
     </div>
-    ${isAudit ? `<div class="toolbar audit-bar">
+    ${isApp ? olHTML() : isAudit ? `<div class="toolbar audit-bar">
       <input type="search" id="audit-search" placeholder="${__("Search actions, targets, details…")}" value="${esc(state.auditFilter.search)}">
       <div class="stack-chips">${AUDIT_CATS.map(([k, lbl]) => `<button class="chip ${state.auditFilter.action === k ? "on" : ""}" data-audit-cat="${k}">${lbl}</button>`).join("")}</div>
       <span class="spacer"></span>
@@ -1973,7 +2044,8 @@ function renderActivity(main) {
     </div>
     <div class="scroll" id="audit-body">${auditTableHTML()}</div>` : `
     ${liveTab(t)}`}`;
-  if (isAudit) loadAudit();
+  if (isApp) olStart();
+  else if (isAudit) loadAudit();
   else if (t) { livePaint(); liveLoad(t); }
 }
 
@@ -2039,11 +2111,11 @@ async function renderConfig(main) {
           <div class="pop-menu right ${state.cfgExportOpen ? "" : "hidden"}" id="cfg-export-menu" role="menu">
             <button class="pop-item" data-action="export-zip">
               <span class="pt">${IC.download}${__("Export .zip bundle…")}</span>
-              <span class="ps">${__("Portable workspace without its passwords and keys: you see what is taken out before you save")}</span>
+              <span class="ps">${__("The project's files without passwords, keys or anything of Rıhtım's: you see what is taken out before you save")}</span>
             </button>
             <button class="pop-item" data-action="export-compose">
               <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
-              <span class="ps">${__("Plain docker compose project that runs without Rıhtım. Your .env and passwords are in it")}</span>
+              <span class="ps">${__("The project's own files as they are, nothing of Rıhtım's. Your .env and passwords are in it")}</span>
             </button>
             ${bundleMenuHTML()}
           </div>
@@ -3104,6 +3176,7 @@ async function deleteWorkspace(root) {
     lines.push(`${__("• The compose project {0}: its containers, networks, volumes (their data) and the images built for it", plan.project)}`);
     lines.push(__("• Its backup jobs (backup files already made are kept)"));
   }
+  if (plan.serverCopy) lines.push(__("• The copy of its files on the server {0} ({1}), with what the containers wrote there", plan.serverName, plan.serverCopy));
   if (plan.snapshots) lines.push(__("• Its {0} snapshots, with the data in them", plan.snapshots));
   if (plan.databaseBackups) lines.push(__("• Its {0} database backups", plan.databaseBackups));
   lines.push(__("• Its place in the workspaces list"));
@@ -3145,6 +3218,7 @@ function homeLine(home) {
 
 async function loadHome() {
   try { state.home = await api().WorkspacesHome(); } catch (e) { /* older build */ }
+  await loadServers();
 }
 
 function newImport() {
@@ -3341,6 +3415,7 @@ function renderImport(main) {
       <div class="field"><span>${__("Unpack into")}</span><div class="row"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1"><button class="btn" data-imp-target>${__("Choose…")}</button></div></div>
       <div class="field"><span></span><span class="small dim">${homeLine(src.home)}</span></div>
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" placeholder="${__("the bundle's own (give another to run it next to the original)")}"></div>
+      ${runsOnHTML(imp)}
       ${bundleNeedsHTML(src, o.values || {})}
       ${imp.error ? `<div class="note error">${esc(imp.error)}</div>` : ""}
       <div class="row" style="margin-top:16px"><button class="btn primary" data-imp-apply ${imp.applying ? "disabled" : ""}>${imp.applying ? __("Unpacking…") : __("Unpack and open")}</button><button class="btn" data-imp-reset>${__("Back")}</button></div>`;
@@ -3368,7 +3443,8 @@ function renderImport(main) {
       <div class="field"><span>${__("Project name")}</span><input type="text" id="imp-name" value="${esc(o.name)}" spellcheck="false" placeholder="${esc(d.name)}"></div>
       ${imp.mode === "link" ? `<div class="field"><span></span><span class="small dim">${__("The name docker compose runs the project under. Keep it, so that its containers and data are recognised; with another name a second copy of the containers is started.")}</span></div>`
         : `<div class="field"><span></span><span class="small dim">${__("The compose project: its containers are named after it ({0}-postgres-1…). Give another to run the same project twice.", esc(o.name || d.name))}</span></div>`}
-      <div class="field" style="align-items:start"><span>${__("Where")}</span><div>
+      ${runsOnHTML(imp)}
+      <div class="field" style="align-items:start"><span>${__("Files")}</span><div>
         <label class="radio"><input type="radio" name="imp-mode" value="link" ${imp.mode === "link" ? "checked" : ""}> <span>${__("<b>From its own folder</b>: nothing is copied or added there; every edit in Rıhtım changes the project's own files")}</span></label>
         ${imp.mode === "link" ? `<div class="small dim" style="margin:4px 0 2px 22px">${__("Rıhtım's own files (rihtim.yaml, .rihtim) go to:")}</div>
           <div class="row" style="margin:0 0 8px 22px"><input type="text" id="imp-target" value="${esc(o.target)}" style="flex:1" spellcheck="false"><button class="btn" data-imp-target>${__("Choose…")}</button></div>` : ""}
@@ -3521,6 +3597,7 @@ async function openDockerView() {
 // The switch's question. Resolves to {stopCurrent, stop: [container ids]}, or null to stay.
 // Who holds a port: a container (with its project), or a program on this computer.
 function heldBy(c) {
+  if (c.server) return __("a program on the server {0}", esc(c.server));
   if (!c.containerId) return `${__("a program on this computer")}${c.reason ? ` <span class="dim small">· ${esc(c.reason)}</span>` : ""}`;
   return `<span class="mono">${esc(c.container)}</span>${c.project ? ` <span class="chip">${esc(c.project)}</span>` : ""}`;
 }
@@ -3550,7 +3627,7 @@ function askSwitch(chk) {
       </div>` : ""}
       ${clashes.length ? `<div class="sw-block warn">
         <div class="sw-title"><span class="hi-icon">!</span><b>${__("Port clash")}</b> <span class="dim">${__("· {0} port", clashes.length)}${clashes.length > 1 ? "s" : ""}</span></div>
-        <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
+        <p>${__("{0} publishes ports that are held{1}. Its services that need them, and those that depend on them, will not start until they are free.", target, clashes.some((c) => c.server) ? __(" (a program on the server: stop it there, or give the service another port)") : clashes.some((c) => !c.containerId) ? __(" (a program on this computer: stop it, or give the service another port)") : "")}</p>
         ${gatewayMoves(clashes)}
         <table class="grid sw-ports"><tr><th>${__("Port")}</th><th>${__("{0} needs it for", target)}</th><th>${__("Held by")}</th></tr>
           ${clashes.map((c) => `<tr><td class="mono">${c.port}</td><td>${esc(c.service)}</td><td>${heldBy(c)}</td></tr>`).join("")}
@@ -3593,6 +3670,7 @@ async function onStatus(services, root) {
   if (root && root !== state.workspace?.root) return;
   // The state was read: Docker answers.
   if ($("#banner").dataset.kind === "docker") setBanner("");
+  if (typeof petStatus === "function") petStatus(state.statusLoaded ? state.services : null, services || []);
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
   state.statusLoaded = true;
@@ -3889,6 +3967,7 @@ document.addEventListener("click", async (ev) => {
   if (d.impOpen) { state.imp = null; return openWorkspace(d.impOpen); }
   if ("impReset" in d) { newImport(); return render(); }
   if ("impApply" in d) return applyImport();
+  if ("impServer" in d) return addServerForWorkspace(state.imp);
   if ("impTarget" in d) {
     const dir = await api().ChooseFolder(state.imp.source && state.imp.source.zip ? __("Where to unpack the bundle") : __("The workspace folder"));
     if (dir) {
@@ -3917,8 +3996,8 @@ document.addEventListener("click", async (ev) => {
       state.cfgExportOpen = false;
       paintCfgExport();
       try {
-        const dir = await api().ExportCompose();
-        if (dir) toast(__("Compose project written"), dir + __(" — docker compose -f rihtim-compose.yaml up -d"));
+        const out = await api().ExportCompose();
+        if (out.dir) toast(__("Compose project written"), `${out.dir} — ${out.command}`);
       } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }
@@ -4095,6 +4174,7 @@ document.addEventListener("change", (ev) => {
     render();
     return replan();
   }
+  if (t.name === "imp-engine" && state.imp) { state.imp.opts.engine = t.value; return render(); }
   if (t.id === "imp-overwrite" && state.imp) { state.imp.opts.overwrite = t.checked; return replan(); }
   if (t.id === "pf-lang" && t.value !== LANG) return i18nSetLang(t.value);
   if (t.id === "notif") { api().SetNotifications(t.checked); state.workspace.notifications = t.checked; }
@@ -4255,32 +4335,15 @@ async function boot() {
   on("status:error", (e) => setBanner(e, "docker"));
   on("config:changed", onConfigChanged);
   // Docker answers again: what the banner said is over.
+  on("server:trouble", (text) => { if (text) toast(__("The workspace on the server"), text, "error"); });
   on("status:ok", () => refreshWorkspace().catch(() => setBanner("")));
   on("task:start", onTaskStart);
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);
   if (typeof snapListen === "function") snapListen();
-  on("logs:output", ({ id, text }) => { if (id === state.logs.id) receiveLog(text); });
+  on("logs:output", ({ id, text }) => { if (id === state.logs.id || id === state.logs.over) receiveLog(text); }); // its end can come first (Wails' development server)
   on("logs:search", onSearchProgress);
-  on("logs:end", ({ id, error }) => {
-    if (id !== state.logs.id) return;
-    if (state.logs.rest && !state.logs.pending) receiveLog("\n");
-    if (!state.logs.pending) keptLogOver(state.logs);
-    state.logs.error = error || "";
-    state.logs.ended = true;
-    state.logs.id = null;
-    paintLog();
-    // Reconnects once the container runs again.
-    const { service: name, stream } = state.logs;
-    const retry = setInterval(() => {
-      const s = svc(name);
-      if (state.logs.service !== name || stream !== state.logs.stream) return clearInterval(retry);
-      if (s && s.container && s.container.state === "running") {
-        clearInterval(retry);
-        logsAgain();
-      }
-    }, 2000);
-  });
+  on("logs:end", ({ id, error }) => logEnded(id, error));
   on("notice", ({ title, body }) => toast(title, body));
   // The tray: its Start all when ports are held (the question is the window's), its checkbox, the
   // window hidden in it and back.

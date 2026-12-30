@@ -23,6 +23,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/desktop"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/ownengine"
+	"github.com/chtcngz/rihtim/internal/pet"
 	"github.com/chtcngz/rihtim/internal/report"
 )
 
@@ -44,6 +45,10 @@ var trayPNG []byte
 var version = "dev"
 
 func main() {
+	// Run once before the engine is set up, to see whether this computer lets it (ownengine.TryHelper).
+	if len(os.Args) == 2 && os.Args[1] == ownengine.TryFlag {
+		return
+	}
 	// The helper of Rıhtım's own Docker engine is this program too, without a window (ownengine.go).
 	if len(os.Args) == 2 && os.Args[1] == ownengine.HelperFlag {
 		report.Start(report.HelperLog, version)
@@ -85,7 +90,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 			Middleware: func(next http.Handler) http.Handler {
-				return app.savedHandler(docker.StreamHandler(app.collector, next))
+				return app.savedHandler(pet.Handler(docker.StreamHandler(app.collector, next)))
 			},
 		},
 		OnStartup:  app.startup,

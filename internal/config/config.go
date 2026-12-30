@@ -18,6 +18,9 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 const (
@@ -445,8 +448,29 @@ func Vars(dotenv map[string]string, environ []string) map[string]string {
 	return vars
 }
 
-// Parse reads rihtim.yaml's content, expanding variables in every value (not in keys).
+// Parse reads rihtim.yaml's content, expanding variables in every value (not in keys), with what the
+// Switch tab set over it (.rihtim/state.json). Settings that do not go with rihtim.yaml any more (it
+// was edited since, and gives another service the same port) are left aside with a warning: they are
+// not in a file the developer would look at.
 func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
+	local, err := state.ReadLocal(root)
+	if err != nil {
+		return nil, err
+	}
+	c, err := ParseWith(data, root, vars, local)
+	if err == nil || len(local) == 0 {
+		return c, err
+	}
+	bare, bareErr := ParseWith(data, root, vars, nil)
+	if bareErr != nil {
+		return nil, bareErr
+	}
+	bare.Warnings = append(bare.Warnings, i18n.F("The settings of the Switch tab do not fit %s and are left aside: %v", FileName, err))
+	return bare, nil
+}
+
+// ParseWith is Parse with the Switch tab's settings given.
+func ParseWith(data []byte, root string, vars map[string]string, local map[string]state.Local) (*Config, error) {
 	var doc yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
@@ -454,6 +478,7 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
+	added := applyLocal(&doc, local)
 	lookup := func(name string) (string, bool) {
 		v, ok := vars[name]
 		return v, ok
@@ -462,7 +487,7 @@ func Parse(data []byte, root string, vars map[string]string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
 	if hasKey(&doc, "compose") {
-		return parseCompose(&doc, root, vars)
+		return parseCompose(&doc, root, vars, added)
 	}
 	c := &Config{}
 	if err := doc.Decode(c); err != nil {
