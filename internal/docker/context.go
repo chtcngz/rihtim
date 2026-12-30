@@ -263,6 +263,17 @@ func (m *ContextManager) ActiveClient() *Client {
 	return m.Client(m.ActiveID())
 }
 
+// Use makes a context the active one for this process only: nothing is saved, nobody is told.
+func (m *ContextManager) Use(id string) error {
+	if _, ok := m.Get(id); !ok {
+		return fmt.Errorf("unknown docker context %q", id)
+	}
+	m.mu.Lock()
+	m.activeID = id
+	m.mu.Unlock()
+	return nil
+}
+
 // Switch changes the active context and notifies registered listeners.
 func (m *ContextManager) Switch(id string) (DockerContext, error) {
 	m.mu.Lock()

@@ -33,12 +33,21 @@ func main() {
 		dir = os.Args[1]
 	}
 	check(os.MkdirAll(dir, 0755))
+	other := map[string]string{"amd64": "arm64"}[runtime.GOARCH]
+	if other == "" {
+		other = "amd64"
+	}
+	image(dir, "relay.tar.gz", runtime.GOARCH)
+	image(dir, "relay-other.tar.gz", other) // a server may have the other processor
+}
+
+func image(dir, file, arch string) {
 	tmp, err := os.MkdirTemp("", "rihtim-relay")
 	check(err)
 	defer os.RemoveAll(tmp)
 	path := filepath.Join(tmp, "relay")
 	cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", path, "./cmd/relay")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	cmd.Stderr = os.Stderr
 	check(cmd.Run())
 	bin, err := os.ReadFile(path)
@@ -47,11 +56,11 @@ func main() {
 	l := tar.NewWriter(&layer)
 	put(l, "relay", bin, 0755)
 	check(l.Close())
-	config := []byte(fmt.Sprintf(`{"architecture":"%s","os":"linux","config":{"User":"65532:65532","Entrypoint":["/relay"]},"rootfs":{"type":"layers","diff_ids":["sha256:%x"]}}`, runtime.GOARCH, sha256.Sum256(layer.Bytes())))
+	config := []byte(fmt.Sprintf(`{"architecture":"%s","os":"linux","config":{"User":"65532:65532","Entrypoint":["/relay"]},"rootfs":{"type":"layers","diff_ids":["sha256:%x"]}}`, arch, sha256.Sum256(layer.Bytes())))
 	name := fmt.Sprintf("%x.json", sha256.Sum256(config))
 	manifest, err := json.Marshal([]map[string]any{{"Config": name, "RepoTags": []string{fmt.Sprintf("rihtim.local/relay:%x", sha256.Sum256(config))}, "Layers": []string{"layer.tar"}}})
 	check(err)
-	out, err := os.Create(filepath.Join(dir, "relay.tar.gz"))
+	out, err := os.Create(filepath.Join(dir, file))
 	check(err)
 	gz := gzip.NewWriter(out)
 	w := tar.NewWriter(gz)

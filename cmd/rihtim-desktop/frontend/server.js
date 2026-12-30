@@ -4,7 +4,7 @@
 // Uses app.js's and contexts.js's helpers.
 "use strict";
 
-const SV_ORDER = ["system", "docker", "engine", "access", "compose", "folder", "disk", "ports", "switch", "key"];
+const SV_ORDER = ["system", "docker", "engine", "access", "images", "folder", "disk", "ports", "key"];
 
 const SV = {
   open: false,
@@ -12,6 +12,7 @@ const SV = {
   phase: "form",  // form, login, trust, checks, done
   trust: "",      // the fingerprint said yes to
   print: "",      // the one asked about
+  changed: false, // another one was known at this address
   problem: null,  // { why, detail } of a login that did not come about
   checks: {},     // by name
   report: null,
@@ -25,11 +26,10 @@ const svTitle = (id) => ({
   docker: __("Docker is installed"),
   engine: __("Docker is running"),
   access: __("Permission to use Docker without sudo"),
-  compose: __("Docker Compose"),
+  images: __("Reaching Docker Hub for images"),
   folder: __("Folder for the workspaces"),
   disk: __("Free disk space"),
   ports: __("Opening the server's ports on this computer"),
-  switch: __("Switch: bringing requests to the IDE on this computer"),
   key: __("Login without the password"),
 }[id]);
 
@@ -44,12 +44,20 @@ function svHowTo(k) {
     case "engine/": return { text: __("Docker is installed but does not answer. Start it, and have it start with the computer:"), code: ["sudo systemctl enable --now docker"], after: __("If it still does not start, this shows why:"), code2: ["sudo journalctl -u docker -n 50 --no-pager"] };
     case "access/group": return { text: __("The user {0} may not use Docker yet. Add it to the docker group:", `<b>${esc(user)}</b>`), code: [`sudo usermod -aG docker ${svShell(user)}`], after: __("It counts from the next login on; Rıhtım logs in anew when you check again. Members of this group can do everything on that computer, as an administrator can.") };
     case "access/elsewhere": return { text: __("This user's Docker is on yet another computer ({0}). Rıhtım needs the server's own: remove DOCKER_HOST from the user's settings, or go back to Docker's default context:", `<span class="mono">${esc(k.detail || "")}</span>`), code: ["docker context use default"] };
-    case "compose/missing": return { text: __("Docker is there without Compose. Where Docker came from Docker's own packages:"), code: ["sudo apt-get update && sudo apt-get install -y docker-compose-plugin"], after: __("Where it came from Ubuntu's packages (docker.io):"), code2: ["sudo apt-get update && sudo apt-get install -y docker-compose-v2"] };
-    case "compose/old": return { text: __("Compose {0} is on the server; Rıhtım needs {1} or newer. Where Docker came from Docker's own packages:", esc(k.found), esc(k.needs)), code: ["sudo apt-get update && sudo apt-get install -y --only-upgrade docker-compose-plugin"], after: __("Where it came from Ubuntu's packages (docker.io):"), code2: ["sudo apt-get update && sudo apt-get install -y --only-upgrade docker-compose-v2"] };
+    case "docker/podman": return { ...install, text: __("The docker command on the server is Podman's. Rıhtım needs Docker itself. Remove the package podman-docker, then install Docker:"), code: ["sudo apt-get remove -y podman-docker", "curl -fsSL https://get.docker.com | sudo sh"] };
+    case "docker/snap": return { text: __("Docker comes from a snap package here. It works, but it sees only the files in home folders and restarts by itself when the snap is updated. Docker's own package is the safer choice. Its containers and volumes do not move by themselves, so change it only if there is nothing to keep:"), code: ["sudo snap remove docker\ncurl -fsSL https://get.docker.com | sudo sh"] };
+    case "engine/snap": return { text: __("Docker is installed from a snap package but does not answer. Start it:"), code: ["sudo snap start --enable docker"], after: __("If it still does not start, this shows why:"), code2: ["sudo snap logs docker -n=50"] };
+    case "engine/old": return { text: __("Docker {0} is old: today's docker command speaks to version {1} and newer. You can go on, and it works if the docker command on this computer is old too. Where Docker came from Docker's own packages, this updates it (containers restart):", esc(k.found), esc(k.needs)), code: ["sudo apt-get update && sudo apt-get install -y --only-upgrade docker-ce docker-ce-cli containerd.io"] };
+    case "engine/linger": return { text: __("Docker runs as this user only (rootless), and stops when the user's last login ends. This keeps it running:"), code: [`sudo loginctl enable-linger ${svShell(user)}`] };
+    case "access/rootless": return { text: __("This user has a Docker of its own (rootless), but the docker command asks another one. Point it there:"), code: ["docker context use rootless"], after: __("If there is no such context, make it first:"), code2: [`docker context create rootless --docker "host=unix://$XDG_RUNTIME_DIR/docker.sock"`] };
+    case "access/snapgroup": return { text: __("The user {0} may not use Docker yet. With the snap package the group has to be made first, and Docker started again:", `<b>${esc(user)}</b>`), code: [`sudo addgroup --system docker\nsudo usermod -aG docker ${svShell(user)}\nsudo snap disable docker && sudo snap enable docker`], after: __("It counts from the next login on; Rıhtım logs in anew when you check again. Members of this group can do everything on that computer, as an administrator can.") };
+    case "images/closed": return { text: __("The server does not reach Docker Hub. You can go on: images that are on the server, or in a registry it reaches, work. Others cannot be downloaded there. This shows what is in the way:"), code: ["curl -v https://registry-1.docker.io/v2/"], after: __("Behind a proxy, Docker needs it in its own settings:"), link: ["https://docs.docker.com/engine/daemon/proxy/", __("Docker's own instructions")] };
+    case "images/untried": return { text: __("Whether the server reaches Docker Hub could not be tried: it has neither curl nor wget. You can go on. If images do not download, look at its internet connection.") };
+    case "disk/full": return { text: __("Less than 1 GB is free: images cannot be unpacked and databases stop. Make room first. This shows what Docker takes, and does not delete anything:"), code: ["docker system df", "df -h"] };
     case "folder/readonly": return { text: __("The user cannot write into its home folder {0}, where the workspaces go. Give the folder to the user:", `<span class="mono">${esc(k.found)}</span>`), code: [`sudo chown ${svShell(user)} "$HOME"`] };
     case "folder/tar": return { text: __("The tar command is missing. The workspaces' files are copied with it:"), code: ["sudo apt-get update && sudo apt-get install -y tar"] };
     case "disk/": return { text: __("Less than 10 GB is free. You can go on, but images and databases fill that quickly. This shows what Docker takes, and does not delete anything:"), code: ["docker system df"] };
-    case "ports/tcp": case "ports/socket": case "switch/": return {
+    case "ports/tcp": case "ports/socket": return {
       text: __("The server's SSH settings forbid tunnels. In the file /etc/ssh/sshd_config, and in those under /etc/ssh/sshd_config.d/, these lines have to be so:"),
       code: ["AllowTcpForwarding yes\nAllowStreamLocalForwarding yes\nDisableForwarding no"], after: __("Then load the settings again; open logins stay:"), code2: ["sudo systemctl reload ssh"] };
     case "key/": return { text: __("Rıhtım does not keep your password. Instead the server lets in this computer's SSH key. Rıhtım can set that up now: it adds one line to the file ~/.ssh/authorized_keys on the server, and makes a key here if there is none."), fix: true };
@@ -63,7 +71,7 @@ const svShell = (s) => (/^[\w.-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'
 function svFound(k) {
   if (k.state === "wait") return __("after the ones above");
   if (k.id === "disk" && k.found) return bytes(Number(k.found) * 1024);
-  if (k.id === "compose" && k.state === "fail") return k.found ? __("{0}, needs {1}", k.found, k.needs) : __("needs {0} or newer", k.needs || "2.27");
+  if (k.id === "images") return k.state === "ok" ? "" : __("optional");
   return k.found || "";
 }
 
@@ -71,10 +79,13 @@ function svProblemHTML() {
   const p = SV.problem;
   if (!p) return "";
   const said = {
-    unreachable: __("Nothing answers at this address. Check the address and the port, that the server is on, and that this computer is in the same network or VPN."),
+    unreachable: __("Nothing answers at this address. Check the address, that the server is on, and that this computer is in the same network or VPN. A firewall that drops connections looks the same, and so does a server that blocks this computer for a while after wrong passwords."),
+    noname: __("No computer is known by this name. Check the spelling, or enter the IP address."),
+    closed: __("The computer is there, but SSH does not answer on this port. Check the address and the port. If SSH is not installed on it, run this on the server itself:") + svCodeHTML("sudo apt-get update && sudo apt-get install -y openssh-server\nsudo systemctl enable --now ssh") + __("If its firewall (ufw) is on, this lets SSH through:") + svCodeHTML("sudo ufw allow OpenSSH"),
     notssh: __("Something answers at this address, but it is not an SSH server. Check the port."),
-    refused: __("The server refused the login. Check the user name and the password. Some servers take no passwords, only an SSH key."),
-    changedhost: __("This is not the server this computer knows at this address. If it was set up anew, remove its old line from the file ~/.ssh/known_hosts on this computer and try again. If not, do not go on: somebody may be in between."),
+    refused: __("The server refused the login. Check the user name and the password. Ubuntu does not let root in with a password: use your own user there."),
+    nopassword: __("This server takes no passwords, only SSH keys. Log in to it the way you do now and run this there; it lets this computer's key in. Then connect again, without a password:") + (p.key ? svCodeHTML(`mkdir -p ~/.ssh && chmod 700 ~/.ssh\necho '${p.key}' >> ~/.ssh/authorized_keys\nchmod 600 ~/.ssh/authorized_keys`) : ""),
+    expired: __("The password of this user has to be changed before it can be used. Log in to the server once with ssh, choose a new one, and connect again with it."),
     passphrase: __("This computer's SSH key has a passphrase, so Rıhtım cannot use it by itself. Add the key to the SSH agent and check again."),
   }[p.why];
   return `<div class="note error sv-problem selectable" role="alert">${said || esc(p.detail)}${said && p.detail ? `<details><summary>${__("Details")}</summary><span class="mono small">${esc(p.detail)}</span></details>` : ""}</div>`;
@@ -98,10 +109,11 @@ function svFormHTML() {
 }
 
 function svTrustHTML() {
-  return `<p>${__("This computer meets {0} for the first time. The password is sent only after you say that it is your server.", `<b class="mono">${esc(SV.form.host.trim())}</b>`)}</p>
+  const again = SV.changed;
+  return `${again ? `<div class="note warn">${__("Another server answers at {0} than before. That is so when the machine was set up anew. If nobody did that, do not go on: somebody may be in between.", `<b class="mono">${esc(SV.form.host.trim())}</b>`)}</div>` : `<p>${__("This computer meets {0} for the first time. The password is sent only after you say that it is your server.", `<b class="mono">${esc(SV.form.host.trim())}</b>`)}</p>`}
     <div class="sv-print"><span class="small dim">${__("The server's fingerprint")}</span><span class="mono selectable">${esc(SV.print)}</span></div>
-    <p class="small dim">${__("To be sure, compare it with what this command shows on the server:")}</p>${svCodeHTML("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")}
-    ${svFootHTML(`<button class="btn primary" data-sv-trust>${__("It is my server, go on")}</button>`, true)}`;
+    <p class="small dim">${__("To be sure, compare it with this command on the server, one of its lines has to show the same:")}</p>${svCodeHTML("for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done")}
+    ${svFootHTML(`<button class="btn primary" data-sv-trust>${again ? __("It was set up anew, go on") : __("It is my server, go on")}</button>`, true)}`;
 }
 
 function svCodeHTML(code) {
@@ -170,7 +182,8 @@ function svPaint() {
   (same || back.querySelector(SV.phase === "form" ? `[data-sv-in="${(SV.problem || {}).why === "refused" ? "password" : "host"}"]` : "[data-sv-close]"))?.focus();
 }
 
-function svOpen() {
+function svOpen(added = null) {
+  SV.added = added; // told of the server once it is saved
   Object.assign(SV, { open: true, phase: "form", problem: null, checks: {}, report: null, shown: "", busy: "", trust: "", turn: SV.turn + 1 });
   svPaint();
 }
@@ -196,7 +209,7 @@ async function svCheck() {
   let a;
   try { a = await api().CheckServer(svLogin()); } catch (e) { a = { why: "error", detail: String(e) }; }
   if (mine !== SV.turn) return;
-  if (a.why === "newhost") Object.assign(SV, { phase: "trust", print: a.fingerprint });
+  if (a.why === "newhost" || a.why === "changedhost") Object.assign(SV, { phase: "trust", print: a.fingerprint, changed: a.why === "changedhost" });
   else if (a.why) Object.assign(SV, { phase: "form", problem: a });
   else Object.assign(SV, { phase: "done", report: a.report, checks: Object.fromEntries(a.report.checks.map((k) => [k.id, k])) });
   svPaint();
@@ -221,7 +234,9 @@ async function svSave() {
   try {
     const saved = await api().SaveServer(svLogin());
     SV.busy = "";
+    const added = SV.added;
     if (mine === SV.turn) svClose();
+    if (typeof added === "function") added(saved.id);
     await ctxLoad();
     toast(__("Server added"), __("{0} is among the Docker environments now.", saved.name));
   } catch (e) {
@@ -273,5 +288,34 @@ if (window.runtime) {
     if (!SV.open || SV.phase !== "checks") return;
     SV.checks[k.id] = k;
     svPaint();
+  });
+}
+
+// --- a new workspace's place: this computer or a server -----------------------------------------------
+
+let SV_LIST = [];
+
+async function loadServers() {
+  try { SV_LIST = (await api().WorkspaceServers()) || []; } catch (e) { SV_LIST = []; }
+}
+
+/** The choice of where the new workspace runs. */
+function runsOnHTML(imp) {
+  const at = imp.opts.engine || "";
+  const row = (id, text) => `<label class="radio"><input type="radio" name="imp-engine" value="${esc(id)}" ${at === id ? "checked" : ""}> <span>${text}</span></label>`;
+  return `<div class="field" style="align-items:start"><span>${__("Runs on")}</span><div>
+      ${row("", __("<b>This computer</b>: the Docker here"))}
+      ${SV_LIST.map((s) => row(s.id, `<b>${esc(s.name)}</b> <span class="mono dim">${esc(s.host)}</span>`)).join("")}
+      ${at ? `<div class="small dim" style="margin:4px 0 6px 22px">${__("The files stay here, where you edit them; Rıhtım copies what the containers need to the server and keeps it up to date. The containers and their data are on the server, and their ports open on this computer's localhost while the workspace is open.")}</div>` : ""}
+      <button class="link" data-imp-server>${__("＋ Add a server…")}</button>
+    </div></div>`;
+}
+
+/** Adds a server from the new workspace's screen and picks it there. */
+function addServerForWorkspace(imp) {
+  svOpen((id) => {
+    if (!imp || imp !== state.imp) return;
+    imp.opts.engine = id;
+    loadServers().then(render);
   });
 }

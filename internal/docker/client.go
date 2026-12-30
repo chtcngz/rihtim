@@ -41,6 +41,13 @@ type Client struct {
 	sshClient *ssh.Client
 	sshLogin  chan struct{} // held by the caller that is connecting
 
+	here sshLocal // what of an engine over SSH answers on this computer
+
+	portsHere struct { // PortsAreHere
+		sync.Mutex
+		known, are bool
+	}
+
 	helperSwept atomic.Bool // log-size helpers left behind are removed, see sweepHelpers
 }
 
@@ -69,6 +76,7 @@ func (c *Client) Context() DockerContext {
 
 // Close closes pooled HTTP and SSH connections.
 func (c *Client) Close() error {
+	c.here.close()
 	if c.transport != nil {
 		c.transport.CloseIdleConnections()
 	}
@@ -122,6 +130,11 @@ func (c *Client) CLIEnv() []string {
 	h := c.EffectiveHost()
 	if h == "" {
 		return nil
+	}
+	if c.OverSSH() {
+		if here := c.localEndpoint(); here != "" {
+			h = here
+		}
 	}
 	// The TLS settings of the developer's own DOCKER_HOST are not this engine's: with them, the CLI
 	// would speak TLS to an engine that does not.

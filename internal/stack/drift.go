@@ -53,23 +53,27 @@ type composeService struct {
 
 // readComposeArgs: composeArgs without writing the generated files again; nil while they were
 // never written (the stack never started).
-func readComposeArgs(c *config.Config, args ...string) []string {
+func readComposeArgs(ctx context.Context, c *config.Config, args ...string) []string {
 	files := generate.FilesOf(c.HomeDir())
+	made := files.Compose
 	if c.IsCompose() {
-		if _, err := os.Stat(files.Override); err != nil {
-			return nil
-		}
-		return append(c.ComposeArgs(files.Override), args...)
+		made = files.Override
 	}
-	if _, err := os.Stat(files.Compose); err != nil {
+	if _, err := os.Stat(made); err != nil {
 		return nil
 	}
-	return append([]string{"compose", "-p", c.Project, "--project-directory", c.Root,
-		"--env-file", files.EnvFile, "-f", files.Compose}, args...)
+	base := baseArgs(c)
+	if cl := onServer(); cl != nil {
+		var err error
+		if base, err = forServer(ctx, cl, c, base); err != nil {
+			return nil
+		}
+	}
+	return append(base, args...)
 }
 
 func (s *Stack) composeOutput(ctx context.Context, c *config.Config, args ...string) (string, bool) {
-	full := readComposeArgs(c, args...)
+	full := readComposeArgs(ctx, c, args...)
 	if full == nil {
 		return "", false
 	}
@@ -251,7 +255,7 @@ func (s *Stack) ReplaceRealm(ctx context.Context, out io.Writer, name string) er
 	if IsLocal(svc, st) {
 		return fmt.Errorf("%s runs on your machine: import its realm there", svc.Name)
 	}
-	if _, err := s.composeArgs(c, st, io.Discard); err != nil {
+	if _, err := s.composeArgs(ctx, c, st, io.Discard); err != nil {
 		return err
 	}
 	conf, ok := s.composeOutput(ctx, c, "config", "--format", "json", svc.Name)

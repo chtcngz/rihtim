@@ -61,6 +61,11 @@ public class SorguApplication {
         return musteriler.dokun(7);
     }
 
+    @GetMapping("/hata")
+    int hata() {
+        return musteriler.ayni(7);
+    }
+
     public static void main(String[] args) {
         SpringApplication.run(SorguApplication.class, args);
     }

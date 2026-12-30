@@ -124,12 +124,25 @@ func TestE2ERemoveUnusedImages(t *testing.T) {
 	t.Cleanup(func() { exec.Command("docker", "rmi", left).Run() })
 
 	has := func(tag string) bool { return exec.Command("docker", "image", "inspect", base+":"+tag).Run() == nil }
-	objects, err := GetObjects(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var objects Objects
 	var pick []string
 	nameless := 0
+	// Docker answers everybody who asks meanwhile with the one look at its disk that is under way, and
+	// the other packages' tests ask too: it may have begun before the images were built.
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if objects, err = GetObjects(ctx); err != nil {
+			t.Fatal(err)
+		}
+		there := map[string]bool{}
+		for _, im := range objects.Images {
+			if im.Repository == base {
+				there[im.Tag] = true
+			}
+		}
+		if there["used"] && there["none"] && (there["go"] || there["other"]) || time.Now().After(end) {
+			break
+		}
+	}
 	for _, im := range objects.Images {
 		if im.ID == left {
 			pick = append(pick, im.ID)
