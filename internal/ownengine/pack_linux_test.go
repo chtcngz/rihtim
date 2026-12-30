@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -49,5 +51,56 @@ func TestPack(t *testing.T) {
 	n, err := unix.Getxattr(filepath.Join(dir, "l/d"), attr, got)
 	if err != nil || string(got[:n]) != value {
 		t.Errorf("%q %v", got, err)
+	}
+}
+
+// The computer may go off between any two commands of a restore: what was there before comes back, and what
+// was put there stays once it is there.
+func TestSwap(t *testing.T) {
+	for _, had := range []bool{true, false} {
+		for cut := 0; cut < 12; cut++ {
+			for again := 0; again < 8; again++ {
+				dir := t.TempDir()
+				in := func(s string) string {
+					return strings.NewReplacer(dockerData, dir+"/docker", "/etc/docker", dir).Replace(s)
+				}
+				// The first n commands that change something are done, then the power goes.
+				run := func(script string, n int) {
+					cut := "n=0; go() { n=$((n+1)); [ $n -le " + strconv.Itoa(n) + " ] || exit 9; command \"$@\"; }; mv() { go mv \"$@\"; }; cp() { go cp \"$@\"; }; rm() { go rm \"$@\"; }; sync() { :; }; "
+					_ = exec.Command("sh", "-c", cut+in(script)).Run()
+				}
+				put := func(path, text string) {
+					_ = os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0o755)
+					if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				put("docker/data", "old")
+				put("docker.new/data", "new")
+				put("daemon.json.new", "new")
+				if had {
+					put("daemon.json", "old")
+				}
+				run(swapIn, cut)
+				got, _ := os.ReadFile(filepath.Join(dir, "docker/data"))
+				if string(got) == "new" && cut > 6 { // done
+					conf, _ := os.ReadFile(filepath.Join(dir, "daemon.json"))
+					if string(conf) != "new" {
+						t.Fatalf("daemon.json: %q", conf)
+					}
+				}
+				run(swapBack, again)
+				run(swapBack, 99)
+				got, _ = os.ReadFile(filepath.Join(dir, "docker/data"))
+				conf, err := os.ReadFile(filepath.Join(dir, "daemon.json"))
+				if string(got) != "old" || had && string(conf) != "old" || !had && err == nil {
+					t.Fatalf("had %v, cut at %d and %d: %q, daemon.json %q", had, cut, again, got, conf)
+				}
+				list, _ := os.ReadDir(dir)
+				if want := map[bool]int{true: 2, false: 1}[had]; len(list) != want {
+					t.Fatalf("had %v, cut at %d and %d, left: %v", had, cut, again, list)
+				}
+			}
+		}
 	}
 }

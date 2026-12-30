@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +41,11 @@ func ownComputer(t *testing.T) *bool {
 		return nil
 	}
 	ownSystem.remove = func(context.Context) error { t.Error("it was removed"); return nil }
+	never := func(context.Context, string, func(ownengine.Setup), io.Writer) error {
+		t.Error("it was backed up or restored")
+		return nil
+	}
+	ownSystem.backup, ownSystem.restore = never, never
 	return &docker
 }
 
@@ -392,5 +399,126 @@ func TestOwnEngineFromAFile(t *testing.T) {
 	}
 	if p := enginePackage("dev"); p.URL != "https://github.com/chtcngz/rihtim/releases" {
 		t.Errorf("%+v", p)
+	}
+}
+
+func TestOwnEngineBackup(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a := NewApp()
+	a.ctx = t.Context()
+	if _, err := a.BackUpOwnEngine(); err == nil {
+		t.Error("there is none to back up")
+	}
+	if _, err := a.RestoreOwnEngine("x"); err == nil {
+		t.Error("there is none to restore")
+	}
+	ownSystem.installed = func() bool { return true }
+	path := ""
+	save, open := saveFileDialog, openFileDialog
+	t.Cleanup(func() { saveFileDialog, openFileDialog = save, open })
+	saveFileDialog = func(context.Context, runtime.SaveDialogOptions) (string, error) { return path, nil }
+	openFileDialog = func(context.Context, runtime.OpenDialogOptions) (string, error) { return path, nil }
+	if id, err := a.BackUpOwnEngine(); id != "" || err != nil {
+		t.Error("no file was chosen:", id, err)
+	}
+	if b, err := a.ChooseOwnEngineBackup(); b.Path != "" || err != nil {
+		t.Error("no file was chosen:", b, err)
+	}
+	path = filepath.Join(t.TempDir(), "docker.tar.zst")
+	ownSystem.backup = func(_ context.Context, to string, show func(ownengine.Setup), _ io.Writer) error {
+		show(ownengine.Setup{Kind: ownengine.KindBackup, To: to})
+		return os.WriteFile(to, []byte("all"), 0o600)
+	}
+	if _, err := a.BackUpOwnEngine(); err != nil {
+		t.Fatal(err)
+	}
+	a.working.Wait()
+	if o := a.OwnEngine(); o.Setup != nil || o.Busy {
+		t.Errorf("%+v", o.Setup)
+	}
+	ownSystem.read = func(string) (ownengine.Backup, error) {
+		return ownengine.Backup{Docker: "29.10.2", Containers: 2, Config: "with a proxy's password"}, nil
+	}
+	if b, err := a.ChooseOwnEngineBackup(); err != nil || b.Path != path || b.Size != 3 || b.Containers != 2 || b.Config != "" {
+		t.Errorf("%+v %v", b, err)
+	}
+	ownSystem.restore = func(_ context.Context, from string, show func(ownengine.Setup), _ io.Writer) error {
+		show(ownengine.Setup{Kind: ownengine.KindRestore, To: from, Notes: []string{"the container web ran before and does not start: no"}})
+		return nil
+	}
+	i18n.SetLang("tr")
+	defer i18n.SetLang("en")
+	if _, err := a.RestoreOwnEngine(path); err != nil {
+		t.Fatal(err)
+	}
+	a.working.Wait()
+	if s := a.OwnEngine().Setup; s == nil || len(s.Notes) != 1 || s.Notes[0] != "web konteyneri önceden çalışıyordu, şimdi başlamıyor: no" {
+		t.Errorf("what did not start is not told: %+v", s)
+	}
+	a.OwnEngineNotesRead()
+	if a.OwnEngine().Setup != nil {
+		t.Error("it was read")
+	}
+}
+
+// One that was cut short is finished under its own name.
+func TestOwnEngineFinishesAJob(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	ownSystem.installed = func() bool { return true }
+	ownSystem.versions = func() ownengine.Versions {
+		return ownengine.Versions{Now: "29.10.2", Unfinished: true, Job: ownengine.KindBackup}
+	}
+	done := 0
+	ownSystem.change = func(context.Context, bool, string, func(ownengine.Setup), io.Writer) error { done++; return nil }
+	a := NewApp()
+	a.ctx = t.Context()
+	a.keepOwnEngine(t.Context())
+	a.working.Wait()
+	if list := a.Tasks(); done != 1 || len(list) == 0 || list[0].Title != resumeTask {
+		t.Errorf("%d %+v", done, list)
+	}
+}
+
+func TestOwnEngineDisk(t *testing.T) {
+	ownComputer(t)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	ownSystem.drives = func() ([]ownengine.Drive, error) {
+		return []ownengine.Drive{{Root: `C:\`, Here: true}, {Root: `D:\`, Free: 9}}, nil
+	}
+	var asked []string
+	ownSystem.resize = func(_ context.Context, to string, _ func(ownengine.Setup), _ io.Writer) error {
+		asked = append(asked, "to "+to)
+		return nil
+	}
+	a := NewApp()
+	a.ctx = t.Context()
+	if _, err := a.CompactOwnEngine(); err == nil {
+		t.Error("there is none")
+	}
+	ownSystem.installed = func() bool { return true }
+	ownSystem.status = func(context.Context) ownengine.Status { return ownengine.Status{State: "stopped", Used: 3} }
+	ownSystem.disk = func(used int64) (ownengine.DiskState, error) {
+		return ownengine.DiskState{Folder: `C:\x`, File: 7, Used: used}, nil
+	}
+	if o := a.OwnEngine(); o.Disk == nil || o.Disk.File != 7 || o.Disk.Used != 3 {
+		t.Errorf("%+v", o.Disk)
+	}
+	for _, root := range []string{`C:\`, `X:\`, `D:\..`, ""} {
+		if _, err := a.MoveOwnEngine(root); err == nil {
+			t.Error("moved to", root)
+		}
+	}
+	if _, err := a.CompactOwnEngine(); err != nil {
+		t.Error(err)
+	}
+	a.working.Wait()
+	if _, err := a.MoveOwnEngine(`D:\`); err != nil {
+		t.Error(err)
+	}
+	a.working.Wait()
+	if len(asked) != 2 || asked[0] != "to " || asked[1] != `to D:\` {
+		t.Error(asked)
 	}
 }

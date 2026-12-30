@@ -40,6 +40,33 @@ const OE_CHANGE = {
   back: [__("Go back to the version before"), __("Docker runs as it did, with its containers")],
 };
 
+// Work on the whole of it that has it stopped (Go: Job), by its kind: what is said of it, and its steps.
+const OE_JOBS = {
+  backup: {
+    busy: __("Docker is being backed up"), failed: __("The backup was not made."), kept: __("Docker runs as before."),
+    cut: __("The backup was cut short"), finish: __("Docker has to be started again, with the containers that ran. Then make the backup once more."),
+    closing: __("Closing Rıhtım cuts this short: Docker is started again when Rıhtım is opened next, and the backup has to be made anew."),
+    steps: {
+      computer: [__("Look at this computer"), __("How much there is in Docker, and whether the file can be written")],
+      copy: [__("Copy everything to the file"), __("Docker is stopped meanwhile, so that the data of a database fits together")],
+      again: [__("Start your containers"), __("Those that ran before")],
+    },
+  },
+  restore: {
+    busy: __("Docker is being restored from a backup"), failed: __("The backup was not restored."), kept: __("What was in Docker before is still there."),
+    cut: __("Restoring the backup was cut short"), finish: __("Rıhtım finishes it, or brings back what was there before."),
+    steps: {
+      computer: [__("Look at this computer"), __("Whether this Docker can read the backup, and free disk space")],
+      verify: [__("Check the backup"), __("The whole file is read once, to see that it is not damaged")],
+      unpack: [__("Unpack the backup"), __("Beside what is there now. Docker still runs")],
+      switch: [__("Change over to the backup"), __("Docker is stopped and started with the backup's data")],
+      try: [__("Try it"), __("A container, a folder of Windows and a port")],
+      again: [__("Start the containers"), __("Those that ran when the backup was made")],
+      undo: [__("Bring back what was there"), __("Docker runs with the data it had before")],
+    },
+  },
+};
+
 // Why it does not run, and the way out: [what happened, what to do, the button].
 const OE_WHY = {
   virtualization: [__("Virtualization is turned off on this computer."), __("It is turned on in the computer's BIOS/UEFI settings, where it is called Intel VT-x, AMD-V or SVM. On a company computer, ask your IT department."), "again"],
@@ -64,11 +91,16 @@ const OE_WHY = {
   declined: [__("Windows was not given permission."), __("WSL can only be installed with administrator permission. Try again and answer Yes, or ask whoever manages the computer."), "again"],
   port: [__("Docker runs, but a container's port does not open on Windows."), __("A firewall or security program may be holding it back."), "again"],
   folder: [__("Docker runs, but a container does not see this computer's folders."), __("A security program may be holding it back."), "again"],
+  backup: [__("This file is not a whole backup of Rıhtım's Docker engine."), __("Choose another one, or copy it from the other computer again."), ""],
+  "backup-newer": [__("This backup is of a newer Docker or a newer Rıhtım."), __("Update Rıhtım and this engine, then try again."), ""],
+  "backup-room": [__("There is not enough room where the backup is written to."), __("Choose another drive, or make room on this one."), ""],
+  "backup-large": [__("That drive does not take a file this large."), __("USB sticks are often formatted as FAT32, which ends at 4 GB. Choose another drive, or format it as exFAT or NTFS."), ""],
   crash: [__("Docker stopped unexpectedly."), __("What it said last is below."), "start"],
 };
 const OE_EVENTS = {
   started: __("Started"), stopped: __("Stopped by you"), crashed: __("Docker ended and was started again"),
   lost: __("The connection to it was lost"), failed: __("It did not start"),
+  backup: __("Backed up"), restored: __("Restored from a backup"), "backup-cut": __("A backup was cut short"), "restore-cut": __("Restoring a backup was cut short"),
   asleep: __("Closed, as nobody used it"), updated: __("Another version of Docker"), full: __("The disk was almost full"), back: __("The new version did not work, and the one before is back"),
 };
 
@@ -96,6 +128,9 @@ const oeAsleep = (e) => /engine is asleep|motoru uykuda/.test(e || "");
 
 const oeWhy = (p) => OE_WHY[p && p.code] || OE_WHY.crash;
 const oeChanges = () => !!(OE.setup && OE.setup.kind);
+/** What is under way, or came last, where it is a job; a change of the version is none. */
+const oeJob = () => OE.setup && OE_JOBS[OE.setup.kind];
+const oeVersions = () => oeChanges() && !oeJob();
 const oeBusy = () => !!(OE.data && OE.data.busy) || !!OE.asked;
 
 /** Whether the Docker screen tells of Docker's absence itself. */
@@ -106,7 +141,7 @@ function oeBannerHTML() {
   if (!OE.data) { oeWant(); return null; }
   if (!oeTells()) return null;
   if (state.view === "docker") return "";
-  const text = oeBusy() ? (oeChanges() ? __("Docker is being updated") : __("Docker is being set up")) : OE.data.installed ? __("Docker does not run") : OE.data.mac ? __("No Docker runs on this Mac") : __("There is no Docker on this computer");
+  const text = oeBusy() ? (oeJob() ? oeJob().busy : oeChanges() ? __("Docker is being updated") : __("Docker is being set up")) : OE.data.installed ? __("Docker does not run") : OE.data.mac ? __("No Docker runs on this Mac") : __("There is no Docker on this computer");
   return `${text} <button class="link" data-view="docker">${__("Docker screen")}</button>`;
 }
 
@@ -147,6 +182,8 @@ function oeHTML(error) {
   const d = OE.data;
   if (!d) return "";
   if (oeBusy() || (OE.setup && OE.setup.problem && !oeChanges())) return oeSetupHTML(d);
+  const cut = d.versions && OE_JOBS[d.versions.job];
+  if (cut) return `<div class="card oe" data-oe="unfinished"><h2>${cut.cut}</h2><p>${cut.finish}</p>${oeJob() && OE.setup.problem ? `<pre class="selectable">${esc(OE.setup.problem.text)}</pre>` : ""}<div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
   if (d.versions && d.versions.unfinished) return `<div class="card oe" data-oe="unfinished"><h2>${__("Docker's update was cut short")}</h2><p>${__("Rıhtım finishes it, or goes back to the version before.")}</p>${oeChanges() && OE.setup.problem ? `<pre class="selectable">${esc(OE.setup.problem.text)}</pre>` : ""}<div class="row"><button class="btn primary" data-oe-update>${__("Finish it")}</button></div></div>`;
   if (d.installed) return oeDownHTML(d);
   if (d.mac) return oeMacHTML(d, error);
@@ -195,7 +232,7 @@ function oeOfferHTML(d) {
       <li>${__("If WSL has to be updated, your other Linux distributions close for a moment.")}</li></ul>${oeFoundHTML(found)}
     <div class="row"><button class="btn primary" data-oe-setup>${d.begun ? __("Go on with the setup") : __("Set up Docker")}</button>${oeFileButton()}</div>
     ${oeFileHTML()}
-    <p class="small dim">${__("If you use Docker Desktop, or a Docker Engine of your own in WSL, start that instead: Rıhtım finds it by itself.")}</p></div>`;
+    <p class="small dim">${__("If you use Docker Desktop, or a Docker Engine of your own in WSL, start that instead: Rıhtım finds it by itself.")} ${__("A backup of Rıhtım's engine from another computer is restored after the setup, in the Docker screen's Settings.")}</p></div>`;
 }
 
 const oeFileButton = (primary) => `<button class="btn ${primary ? "primary" : ""}" data-oe-file>${__("Set up from a file…")}</button>`;
@@ -207,10 +244,10 @@ function oeFileHTML() {
 }
 
 function oeStepHTML(s) {
-  const [name, what] = s.id === "package" ? OE_PACKAGE : (oeChanges() ? OE_CHANGE : OE_STEPS)[s.id] || [s.id, ""];
+  const [name, what] = s.id === "package" ? OE_PACKAGE : (oeJob() ? oeJob().steps : oeChanges() ? OE_CHANGE : OE_STEPS)[s.id] || [s.id, ""];
   const mark = { done: "✓", failed: "✕", doing: `<span class="spinner"></span>`, todo: "" }[s.state] || "";
-  const size = ["download", "keep", "package"].includes(s.id) && s.state === "doing" && s.total
-    ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : "";
+  const size = ["download", "keep", "copy", "verify", "unpack", "package"].includes(s.id) && s.state === "doing" && s.total
+    ? `<div class="oe-load">${meter(s.done || 0, s.total)}<span class="small dim">${bytes(s.done || 0)} / ${bytes(s.total)}</span></div>` : s.id === "compact" && s.state === "doing" && s.total ? `<div class="oe-load">${meter(s.done || 0, s.total)}</div>` : "";
   return `<li class="oe-step ${esc(s.state)}" data-oe-step="${esc(s.id)}"><span class="oe-mark" aria-hidden="true">${mark}</span>
     <div><b>${name}</b><div class="small dim">${what}</div>${size}</div></li>`;
 }
@@ -218,10 +255,10 @@ function oeStepHTML(s) {
 function oeSetupHTML(d) {
   const setup = OE.setup || { steps: Object.keys(OE_STEPS).map((id) => ({ id, state: "todo" })) };
   const p = !oeBusy() && setup.problem, k = setup.kind;
-  const title = !k ? (p ? __("Docker's setup stopped") : __("Docker is being set up")) : p ? __("Docker's version was not changed") : k === "back" ? __("Docker goes back to {0}", esc(setup.to)) : __("Docker is being updated to {0}", esc(setup.to));
+  const title = oeJob() ? (p ? oeJob().failed : oeJob().busy) : !k ? (p ? __("Docker's setup stopped") : __("Docker is being set up")) : p ? __("Docker's version was not changed") : k === "back" ? __("Docker goes back to {0}", esc(setup.to)) : __("Docker is being updated to {0}", esc(setup.to));
   return `<div class="card oe" data-oe="setup"><h2>${title}</h2>
     <ol class="oe-steps">${(setup.steps || []).map(oeStepHTML).join("")}</ol>
-    ${p ? oeProblemHTML(p, true) : `<p class="small dim">${k ? __("Closing Rıhtım cuts this short; it is finished when Rıhtım is opened next.") : __("You can go on working in Rıhtım meanwhile. Closing it cuts the setup short; it goes on from there next time.")} <button class="link small" data-view="activity">${__("Activity")}</button></p>`}</div>`;
+    ${p ? oeProblemHTML(p, true) : `<p class="small dim">${oeJob()?.closing ? oeJob().closing : k ? __("Closing Rıhtım cuts this short; it is finished when Rıhtım is opened next.") : __("You can go on working in Rıhtım meanwhile. Closing it cuts the setup short; it goes on from there next time.")} <button class="link small" data-view="activity">${__("Activity")}</button></p>`}</div>`;
 }
 
 // A problem's sentence, its way out and, folded, what was said word for word.
@@ -248,7 +285,7 @@ function oeDownHTML(d) {
   if (s.state === "asleep") return `<div class="card oe" data-oe="asleep"><h2>${__("Docker is asleep")}</h2>
     <p>${__("Nobody used it for a while, so it was closed and its memory given back to Windows. It opens by itself with the next docker command, or when you start something in Rıhtım.")}</p>
     <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Open it now")}</button></div></div>`;
-  if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>`;
+  if (s.state === "failed" && s.problem) return `<div class="card oe" data-oe="failed"><h2>${__("Docker does not run")}</h2>${oeProblemHTML(s.problem)}${oeEventsHTML(d)}</div>${s.problem.code === "disk" ? edHTML() : ""}`;
   return `<div class="card oe" data-oe="stopped"><h2>${__("Docker is stopped")}</h2>
     <p>${__("Your containers, images and volumes are kept.")}</p>
     <div class="row"><button class="btn primary" data-oe-start>${IC.play}${__("Start")}</button></div>${oeEventsHTML(d)}</div>`;
@@ -267,11 +304,11 @@ const oeNotes = (v) => `<button class="link small" data-open="https://docs.docke
 function oeVersionHTML() {
   const v = OE.data.versions, off = ds.task || oeBusy() ? "disabled" : "";
   if (!v) return "";
-  if (oeBusy() && oeChanges()) return oeSetupHTML(OE.data);
+  if (oeBusy() && oeVersions()) return oeSetupHTML(OE.data);
   // One that did not work and was gone back from, or one that was not even begun.
-  const gone = v.refused && v.refused.problem, bad = gone || (oeChanges() && OE.setup.problem);
+  const gone = v.refused && v.refused.problem, bad = gone || (oeVersions() && OE.setup.problem);
   const back = v.back ? `<button class="btn" data-oe-back ${off}>${__("Go back to {0}…", esc(v.back))}</button>` : "";
-  if (!v.to) return (bad && oeChanges() ? `<p class="oe-why" data-oe-version="stayed"><b>${__("Docker's version was not changed")}.</b> ${esc(OE.setup.problem.text)}</p>` : "") + (back ? `<div class="row" data-oe-version="new">${back}<span class="small dim">${__("If something does not work since the update.")}</span></div>` : "");
+  if (!v.to) return (bad && oeVersions() ? `<p class="oe-why" data-oe-version="stayed"><b>${__("Docker's version was not changed")}.</b> ${esc(OE.setup.problem.text)}</p>` : "") + (back ? `<div class="row" data-oe-version="new">${back}<span class="small dim">${__("If something does not work since the update.")}</span></div>` : "");
   const what = bad && !gone ? `<b>${__("The update to Docker {0} was not begun, nothing was changed.", esc(v.to))}</b> ${oeWhy(bad)[0]}` : bad ? `<b>${__("Docker {0} did not work here, so {1} is back.", esc(v.to), esc(v.now))}</b> ${__("Your containers, images and volumes are as they were.")}` : `<b>${__("Docker {0} is ready for this engine.", esc(v.to))}</b> ${__("Docker stops for a minute, and the containers that run are started again. If the new version does not work here, the one you have now comes back by itself.")}`;
   return `<div data-oe-version="${bad ? "refused" : "offer"}"><p class="${bad ? "oe-why" : ""}">${what} ${oeNotes(v.to)}</p>
     ${bad ? `<details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc([bad.text, ...(bad.rows || [])].filter(Boolean).join("\n"))}</pre></details>` : ""}
@@ -311,6 +348,49 @@ async function oeUpdate(back, file) {
   oePaint();
   try { await (back ? api().OwnEngineBack() : api().UpdateOwnEngine()); } catch (e) { toast(__("Could not start"), String(e), "error"); }
   OE.asked = false;
+  return oeLoad();
+}
+
+// Everything in it in one file, and back. How the last one went stays until the next one, or until it was read.
+function oeBackupHTML() {
+  const job = oeJob() && !oeJob().disk && oeJob(), off = ds.task || oeBusy() || (OE.data.status || {}).state !== "running" ? "disabled" : "";
+  if (oeBusy() && job) return oeSetupHTML(OE.data);
+  const p = job && OE.setup.problem, notes = (job && OE.setup.notes) || [];
+  const why = p && p.code !== "crash" && OE_WHY[p.code] ? OE_WHY[p.code].slice(0, 2).join(" ") : "";
+  return `<div class="card oe" data-oe="backup"><h2>${__("Backup of everything in Docker")}</h2>
+    <p>${__("All images, containers and volumes and the daemon.json, in one file. Restore it on another computer, or here if something goes wrong.")}</p>
+    ${p ? `<div class="oe-why" data-oe-why="${esc(p.code)}"><b>${job.failed}</b> ${why} ${OE.data.versions?.unfinished ? "" : job.kept}</div>
+      <details class="oe-said" ${OE.open ? "open" : ""}><summary>${__("What it said")}</summary><pre class="selectable">${esc([p.text, ...(p.rows || [])].join("\n"))}</pre></details>` : ""}
+    ${!p && notes.length ? `<div class="oe-why" data-oe-notes><b>${__("It is done, but these containers did not start:")}</b><pre class="selectable">${esc(notes.join("\n"))}</pre>
+      ${__("Containers that use a folder of the other computer need that folder here too.")} <button class="btn small" data-oe-read>${__("Got it")}</button></div>` : ""}
+    <div class="row"><button class="btn" data-oe-save ${off}>${__("Back up to a file…")}</button><button class="btn" data-oe-load ${off}>${__("Restore from a file…")}</button></div>
+    <p class="small dim">${__("Docker is stopped while a backup is made. Folders of Windows that containers use are not in it.")}</p></div>`;
+}
+
+/** Whether to, then where: api() opens the window that asks for the file. */
+async function oeBackUp() {
+  if (oeBusy()) return;
+  if (!(await askConfirm(__("Back up everything in Docker?"), __("Docker stops, and every container with it, until all of its data is copied: a few minutes, longer with much data. The containers that run now are started again afterwards.\n\nThe file also holds the passwords and the data in your containers and volumes. Keep it where only you can read it."), { ok: __("Choose where…") }))) return;
+  return oeJobRun("backup", () => api().BackUpOwnEngine());
+}
+
+async function oeRestore() {
+  if (oeBusy()) return;
+  let b;
+  try { b = await api().ChooseOwnEngineBackup(); } catch (e) { toast(__("This backup cannot be restored"), String(e), "error"); return; }
+  if (!b || !b.path) return;
+  if (!(await askConfirm(__("Replace everything in Docker with this backup?"),
+    `${__("Made on {0} with Docker {1}: {2} containers, {3} images, {4} volumes, {5} unpacked.", new Date(b.made).toLocaleString(), b.docker, b.containers, b.images, b.volumes, bytes(b.data))}\n\n${__("Every image, container and volume that is in Docker now is deleted. If you still need them, make a backup first.\n\nIf Docker does not start with the backup, what is there now comes back by itself.")}`,
+    { ok: __("Replace everything"), danger: true }))) return;
+  return oeJobRun("restore", () => api().RestoreOwnEngine(b.path));
+}
+
+async function oeJobRun(kind, start) {
+  const before = OE.setup;
+  let id = "";
+  document.activeElement?.blur?.();
+  try { id = await start(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
+  if (id && !(OE.setup && OE.setup.kind === kind && OE.setup !== before)) OE.setup = { kind, steps: [] };
   return oeLoad();
 }
 
@@ -368,7 +448,7 @@ function oeSettingsHTML() {
   return `<div class="card oe" data-oe="settings"><h2>${__("Rıhtım's Docker engine <span class=\"hint\">Docker {0}, in a small Linux of its own</span>", esc(OE.data.version))}</h2>
     <p class="small dim">${__("It starts with Windows and goes on when Rıhtım is closed. Every program that uses Docker finds it; if Docker Desktop is installed later, it takes over.")}</p>
     ${oeVersionHTML()}${oeOutHTML()}${oeNapHTML()}${oeEventsHTML(OE.data)}
-    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${oeNetworkHTML()}`;
+    <div class="row"><button class="btn danger" data-oe-remove ${ds.task ? "disabled" : ""}>${__("Remove from this computer…")}</button></div></div>${edHTML()}${oeBackupHTML()}${oeNetworkHTML()}`;
 }
 
 async function oeSetUp(anyway) {
@@ -392,7 +472,7 @@ async function oeFrom(call) {
 }
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart],[data-oe-update],[data-oe-back],[data-oe-file],[data-oe-update-file]");
+  const el = ev.target.closest("[data-oe-setup],[data-oe-start],[data-oe-remove],[data-oe-check],[data-oe-restart],[data-oe-update],[data-oe-back],[data-oe-file],[data-oe-update-file],[data-oe-save],[data-oe-load],[data-oe-read]");
   if (!el || el.disabled) return;
   if (el.dataset.oeSetup !== undefined) return oeSetUp(el.dataset.oeSetup === "anyway");
   if (el.dataset.oeFile !== undefined) return oeFrom(() => api().SetUpOwnEngineFrom(el.dataset.oeFile === "anyway"));
@@ -401,6 +481,9 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.oeCheck !== undefined) return oeCheck();
   if (el.dataset.oeUpdate !== undefined) return oeUpdate(false);
   if (el.dataset.oeBack !== undefined) return oeUpdate(true);
+  if (el.dataset.oeSave !== undefined) return oeBackUp();
+  if (el.dataset.oeLoad !== undefined) return oeRestore();
+  if (el.dataset.oeRead !== undefined) { OE.setup = null; el.blur?.(); await api().OwnEngineNotesRead(); return oeLoad(); }
   if (el.dataset.oeRestart !== undefined) return dsRun("Restart Docker", () => api().DockerEngine("restart", false)).then(oePaint);
   if (!(await askConfirm(__("Remove Rıhtım's Docker engine?"), __("Every image, container and volume in it is deleted, with the data in them. This cannot be undone.\n\nWSL and your other Linux distributions stay."), { ok: __("Remove"), danger: true }))) return;
   try { await api().RemoveOwnEngine(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
@@ -423,7 +506,7 @@ if (window.runtime) {
     oePaint();
   });
   window.runtime.EventsOn("task:done", (t) => {
-    if (!["Set up Docker", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
+    if (!["Set up Docker", "Remove Rıhtım's Docker engine", "Update Rıhtım's Docker engine", "Go back to the Docker before", "Back up Rıhtım's Docker engine", "Restore Rıhtım's Docker engine from a backup", "Finish what was cut short in Rıhtım's Docker engine", "Give Docker's unused room back to Windows", "Move Docker's disk to another drive", "Start Docker", "Stop Docker", "Restart Docker"].includes(t.title)) return;
     oeLoad().then(() => { if (typeof dsLoad === "function" && dk.tab === "settings") dsLoad(); dkLoadInfo().then(oePaint); });
   });
 }

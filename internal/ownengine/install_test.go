@@ -38,6 +38,7 @@ type fake struct {
 	facts   Facts
 	blocked error       // what the helper's trial comes to
 	engine  *engineFake // of the tests of an update
+	disks               // of its disk
 }
 
 func (f *fake) Check() (int, string, int64, error) { return f.build, f.arch, f.free, nil }
@@ -119,6 +120,8 @@ func (f *fake) WSL(_ context.Context, stdin io.Reader, args ...string) (string, 
 			out += d + "\r\n"
 		}
 		return out, nil
+	case "--manage":
+		return f.manage(args[3])
 	case "--import":
 		data, err := os.ReadFile(args[3])
 		if err != nil {
@@ -199,6 +202,7 @@ func newBench(t *testing.T) *bench {
 	dir := t.TempDir()
 	b.Installer = &Installer{Dir: filepath.Join(dir, "engine"), Plugins: filepath.Join(dir, "plugins"), Computer: b.pc, Client: srv.Client(),
 		Show: func(s Setup) { b.shown = append(b.shown, s) }, Log: &b.log}
+	b.pc.where = b.disk()
 	b.Docker = b.docker(t)
 	return b
 }

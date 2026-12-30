@@ -31,6 +31,9 @@ type engineFake struct {
 	scripts []string
 	full    error // the copy cannot be made
 	torn    error // or not be put back
+	// Of a restore: daemon.json, and what is beside the data and it.
+	conf, fresh, freshConf, before, beforeConf string
+	swapped                                    bool
 }
 
 func (e *engineFake) disk() string { return filepath.Join(e.b.disk(), "ext4.vhdx") }
@@ -84,6 +87,34 @@ func (e *engineFake) sh(in io.Reader, script string) (string, error) {
 		v = strings.TrimSuffix(m[1], ".")
 	}
 	switch {
+	case script == swapDone:
+		e.fresh, e.freshConf, e.before, e.beforeConf, e.swapped = "", "", "", "", false
+	case script == swapIn:
+		if e.running != "" {
+			return "", errors.New("it runs")
+		}
+		data, _ := os.ReadFile(e.disk())
+		e.before, e.beforeConf, e.conf, e.swapped = string(data), e.conf, e.freshConf, true
+		return "", os.WriteFile(e.disk(), []byte(e.fresh), 0o600)
+	case script == swapBack:
+		if e.swapped {
+			e.conf = e.beforeConf
+			_ = os.WriteFile(e.disk(), []byte(e.before), 0o600)
+		}
+		e.fresh, e.before, e.swapped = "", "", false
+	case strings.Contains(script, "cat >/etc/docker"):
+		data, err := io.ReadAll(in)
+		e.freshConf = string(data)
+		return "", err
+	case strings.HasSuffix(script, "cat /etc/docker/daemon.json"):
+		return e.conf, nil
+	case strings.HasPrefix(script, unpack(dockerNew)):
+		if e.torn != nil {
+			return "", e.torn
+		}
+		data, err := io.ReadAll(in)
+		e.fresh = string(data)
+		return unpacked, errors.Join(err, errors.New("exit status 1")) // as wsl.exe may, though it went well
 	case script == unpack(dockerData):
 		if e.torn != nil {
 			_ = os.WriteFile(e.disk(), []byte("half"), 0o600)

@@ -79,11 +79,11 @@ The first `ref` is where the tests come from, `inputs[ref]` the app they test. A
 first. The run's artifact has `report.html` and a picture of each failure.
 
 Rıhtım's own engine under hard conditions, when its setup, update, helper or agent changed in a way that touches data or the
-disk, or how the two sides speak (Disk and Cut take about 15 minutes, Big and Sleep half an hour, Vpn 5 minutes, Idle nearly five hours):
+disk, or how the two sides speak (Disk, Cut and Move take about 15 minutes, Big, Backup and Sleep half an hour, Vpn 5 minutes, Idle nearly five hours):
 
 ```bash
 gh api repos/chtcngz/rihtim/actions/workflows/ui-test.yml/dispatches -f ref=<branch> -f 'inputs[ref]=<branch>' \
-  -f 'inputs[categories]=own-hard' -f 'inputs[parts]=["Disk","Cut"]'      # Big, Disk, Cut, Idle, Sleep, Vpn
+  -f 'inputs[categories]=own-hard' -f 'inputs[parts]=["Disk","Cut"]'      # Big, Disk, Cut, Idle, Sleep, Vpn, Backup, Move
 ```
 
 Runs with other `parts` do not cancel each other.
