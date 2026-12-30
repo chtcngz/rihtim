@@ -555,6 +555,12 @@ func ComposeVersion(ctx context.Context) (string, error) {
 	return v, err
 }
 
+// ComposeIsOld tells whether a docker compose of that version (docker compose version --short) is older
+// than Rıhtım needs, and which it needs.
+func ComposeIsOld(version string) (bool, string) {
+	return versionLess(strings.TrimPrefix(strings.TrimSpace(version), "v"), minComposeVersion), minComposeVersion
+}
+
 func validateComposeVersion(raw string) (string, error) {
 	v := strings.TrimPrefix(strings.TrimSpace(raw), "v")
 	if versionLess(v, minComposeVersion) {
