@@ -684,4 +684,5 @@ var trErrors = map[string]string{
 	"there is no log":                                                            "günlük yok",
 	"no log: a folder and a cleaner are needed":                                  "günlük açılamadı: bir klasör ve temizleyici gerekli",
 	"no switch runs":                                                             "çalışan bir anahtar yok",
+	"mascots.json: %w":                                                           "mascots.json okunamadı: %w",
 }

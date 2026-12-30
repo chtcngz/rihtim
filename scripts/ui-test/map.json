@@ -52,6 +52,7 @@
       ["cmd/rihtim-desktop/frontend/engine.{js,css}", ["ready", "docker", "layout"]], ["cmd/rihtim-desktop/frontend/{dk*,docker,guardrails}.{js,css}", ["docker", "cleanup", "ready", "layout"]],
       ["cmd/rihtim-desktop/frontend/{docker,engine,contexts,cfiles,registries,guardrails,health,pulls}.{js,css}", ["docker", "layout"]],
       ["internal/desktop/**", ["settings", "docker"]], ["internal/{i18n,tray}/**", ["settings"]], ["cmd/rihtim-desktop/{tray*,window,startup}.go", ["settings"]],
+      ["internal/pet/**", ["settings"]], ["cmd/rihtim-desktop/frontend/pet*.js", ["settings", "layout"]],
       ["cmd/rihtim-desktop/frontend/goto.js", ["editor", "settings", "layout"]], ["cmd/rihtim-desktop/frontend/kept.js", ["services", "editor", "workspace"]],
       ["cmd/rihtim-desktop/frontend/settings.js", ["settings", "docker", "layout"]], ["cmd/rihtim-desktop/frontend/{prefs,appearance,keymap,goto,titlebar,i18n*}.js", ["settings", "layout"]],
       ["internal/{applog,anon,report}/**", ["settings"]], ["cmd/rihtim-desktop/{diag,ownlog}.go", ["settings"]], ["cmd/rihtim-desktop/frontend/applogs.js", ["settings", "layout"]], ["cmd/rihtim-desktop/frontend/diag{,report}.js", ["settings", "layout"]],

@@ -23,6 +23,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/desktop"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/ownengine"
+	"github.com/chtcngz/rihtim/internal/pet"
 	"github.com/chtcngz/rihtim/internal/report"
 )
 
@@ -85,7 +86,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: frontend,
 			Middleware: func(next http.Handler) http.Handler {
-				return app.savedHandler(docker.StreamHandler(app.collector, next))
+				return app.savedHandler(pet.Handler(docker.StreamHandler(app.collector, next)))
 			},
 		},
 		OnStartup:  app.startup,

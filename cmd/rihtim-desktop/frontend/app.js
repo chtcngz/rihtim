@@ -3602,6 +3602,7 @@ async function onStatus(services, root) {
   if (root && root !== state.workspace?.root) return;
   // The state was read: Docker answers.
   if ($("#banner").dataset.kind === "docker") setBanner("");
+  if (typeof petStatus === "function") petStatus(state.statusLoaded ? state.services : null, services || []);
   const before = JSON.stringify(state.services), profilesBefore = JSON.stringify(state.profiles);
   state.services = services || [];
   state.statusLoaded = true;

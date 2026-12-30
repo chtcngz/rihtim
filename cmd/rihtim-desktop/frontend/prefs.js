@@ -157,6 +157,7 @@ function pfAppearance() {
         ${step("data-look-log", lookLogSize(), LOG_MIN, LOG_MAX, !look.logZoom)}
       </div>
     </div>
+    ${typeof petCardHTML === "function" ? petCardHTML() : ""}
   </div></div>`;
 }
 
