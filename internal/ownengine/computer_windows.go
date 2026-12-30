@@ -400,20 +400,43 @@ func (computer) Read(ctx context.Context, out io.Writer, args ...string) error {
 	return nil
 }
 
-// Elevated has Windows ask the person, and waits for wsl.exe to end.
 func (computer) Elevated(ctx context.Context, args ...string) error {
+	code, err := elevated(ctx, "wsl.exe", strings.Join(args, " "))
+	if err != nil {
+		return err
+	}
+	if code != 0 && code != rebootRequired {
+		return &Problem{Code: NoWSL, Text: fmt.Sprintf("wsl %s ended with code %d", strings.Join(args, " "), int32(code))}
+	}
+	return nil
+}
+
+func (computer) InstallWSL(ctx context.Context, msi, sum string) (bool, error) {
+	code, err := elevated(ctx, `WindowsPowerShell\v1.0\powershell.exe`, `-NoProfile -NonInteractive -Command "`+installWSL(msi, sum)+`"`)
+	if err != nil {
+		return false, err
+	}
+	if code != 0 && code != rebootRequired {
+		return false, &Problem{Code: NoWSL, Text: fmt.Sprintf("WSL's installer ended with code %d", int32(code))}
+	}
+	return code == rebootRequired, nil
+}
+
+// elevated runs a program of Windows' system folder as administrator: Windows asks the person. It waits
+// for its end and gives its code.
+func elevated(ctx context.Context, program, args string) (uint32, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	verb, _ := windows.UTF16PtrFromString("runas")
-	file, err := windows.UTF16PtrFromString(filepath.Join(system, "wsl.exe"))
+	file, err := windows.UTF16PtrFromString(filepath.Join(system, program))
 	if err != nil {
-		return err
+		return 0, err
 	}
-	line, err := windows.UTF16PtrFromString(strings.Join(args, " "))
+	line, err := windows.UTF16PtrFromString(args)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	const waits, noConsole, noDialog = 0x40, 0x8000, 0x400 // SEE_MASK_NOCLOSEPROCESS, _NO_CONSOLE, _FLAG_NO_UI
 	info := struct {
@@ -436,29 +459,24 @@ func (computer) Elevated(ctx context.Context, args ...string) error {
 	info.size = uint32(unsafe.Sizeof(info))
 	if ok, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return &Problem{Code: Declined, Text: "Windows' administrator question was answered with No, or closed"}
+			return 0, &Problem{Code: Declined, Text: "Windows' administrator question was answered with No, or closed"}
 		}
-		return err
+		return 0, err
 	}
 	defer windows.CloseHandle(info.process)
 	for {
 		if s, err := windows.WaitForSingleObject(info.process, 300); err != nil {
-			return err
+			return 0, err
 		} else if s == windows.WAIT_OBJECT_0 {
 			break
 		}
 		if ctx.Err() != nil {
-			return ctx.Err() // it goes on by itself: a program of the administrator's is not ended from here
+			return 0, ctx.Err() // it goes on by itself: a program of the administrator's is not ended from here
 		}
 	}
 	var code uint32
-	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
-		return err
-	}
-	if code != 0 && code != uint32(windows.ERROR_SUCCESS_REBOOT_REQUIRED) {
-		return &Problem{Code: NoWSL, Text: fmt.Sprintf("wsl %s ended with code %d", strings.Join(args, " "), int32(code))}
-	}
-	return nil
+	err = windows.GetExitCodeProcess(info.process, &code)
+	return code, err
 }
 
 var shellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")

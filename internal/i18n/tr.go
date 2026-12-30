@@ -25,12 +25,12 @@ var tr = map[string]string{
 	"%s uses the middleware %s, which is defined nowhere: Traefik turns off the routers using it": "%s, hiçbir yerde tanımlı olmayan %s ara katmanını kullanıyor: Traefik onu kullanan router'ları kapatır",
 	"%s → Docker":       "%s → Docker",
 	"%s → your machine": "%s → makineniz",
-	"%s: %d Traefik HTTP routers; kept as labels":                                  "%s: %d Traefik HTTP router'ı var; etiket olarak bırakıldı",
-	"%s: %s did not answer":                                                        "%s: %s yanıt vermedi",
-	"%s: %s is TOML; rihtim reads YAML: convert it, or give gateway.static in %s":  "%s: %s TOML biçiminde; rihtim YAML okur: dönüştürün ya da %s içinde gateway.static yazın",
-	"%s: %s is off, so requests sent to it are not answered":                       "%s: %s kapalı, ona gönderilen istekler yanıtlanmaz",
-	"%s: Traefik router %s has %s; kept as labels":                                 "%s: Traefik router'ı %s, %s içeriyor; etiket olarak bırakıldı",
-	"%s: Traefik router %s has no port (loadbalancer.server.port); kept as labels": "%s: Traefik router'ı %s için port yok (loadbalancer.server.port); etiket olarak bırakıldı",
+	"%s: %d Traefik HTTP routers; kept as labels": "%s: %d Traefik HTTP router'ı var; etiket olarak bırakıldı",
+	"%s: %s did not answer":                       "%s: %s yanıt vermedi",
+	"%s: %s is TOML; rihtim reads YAML: convert it, or give gateway.static in %s":                                                                                                  "%s: %s TOML biçiminde; rihtim YAML okur: dönüştürün ya da %s içinde gateway.static yazın",
+	"%s: %s is off, so requests sent to it are not answered":                                                                                                                       "%s: %s kapalı, ona gönderilen istekler yanıtlanmaz",
+	"%s: Traefik router %s has %s; kept as labels":                                                                                                                                 "%s: Traefik router'ı %s, %s içeriyor; etiket olarak bırakıldı",
+	"%s: Traefik router %s has no port (loadbalancer.server.port); kept as labels":                                                                                                 "%s: Traefik router'ı %s için port yok (loadbalancer.server.port); etiket olarak bırakıldı",
 	"%s: Traefik's %s is not carried over to your machine: its routers stay the container's labels, and the switch cannot send them to your machine":                               "%s: Traefik'in %s ayarı makinenize taşınamıyor: yönlendirme etiketleri konteynerde kalıyor ve switch onları makinenize yönlendiremez",
 	"%s: Traefik takes only containers with the label %s (providers.docker.constraints): its routers stay the container's labels, and the switch cannot send them to your machine": "%s: Traefik yalnızca %s etiketi olan konteynerleri alıyor (providers.docker.constraints): yönlendirme etiketleri konteynerde kalıyor ve switch onları makinenize yönlendiremez",
 	"%s: the Traefik router %s has no rule: its routers stay the container's labels, and the switch cannot send them to your machine":                                              "%s: %s Traefik router'ının kuralı yok: yönlendirme etiketleri konteynerde kalıyor ve switch onları makinenize yönlendiremez",
@@ -483,6 +483,8 @@ var tr = map[string]string{
 	"%s has a new image: the Actuator Rıhtım added is left out. Its Spring tab adds it again":      "%s servisinin imajı değişti: Rıhtım'ın eklediği Actuator bırakıldı. Spring sekmesinden yeniden eklenebilir",
 	"%s did not start with the added Actuator: it goes back to how it was":                         "%s eklenen Actuator ile açılmadı: eski hâline dönüyor",
 	"%s did not start with the added Actuator, and is back to how it was. Its last log lines:\n%s": "%s eklenen Actuator ile açılmadı ve eski hâline döndü. Son log satırları:\n%s",
+
+	"The package of Rıhtım's Docker engine: %s": "Rıhtım'ın Docker motorunun paketi: %s",
 }
 
 // taskPatterns are the tasks with a name in them (a service, an image, an extension), the most

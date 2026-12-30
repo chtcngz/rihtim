@@ -28,6 +28,7 @@ go build -o bin/rihtim ./cmd/rihtim
 # Desktop app (pick your platform)
 go run ./tools/relayimage   # the Chaos Test's relay image, which the desktop app carries inside
 go run ./tools/engineagent  # the agent of our own Docker engine, which the desktop app carries too
+go run ./tools/enginepackage dist  # only for a release: the file that engine is set up from without internet (needs Docker, 600 MB)
 go run ./tools/dataccimage  # datacc's newest image, inside as well (needs internet; without it datacc is downloaded when needed)
 go build -tags desktop,production -ldflags "-H windowsgui" -o bin/rihtim-desktop.exe ./cmd/rihtim-desktop  # Windows
 go build -tags desktop,production,webkit2_41 -o bin/rihtim-desktop ./cmd/rihtim-desktop                      # Linux

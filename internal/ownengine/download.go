@@ -101,6 +101,12 @@ func (f File) fetch(ctx context.Context, client *http.Client, dir string, add fu
 	if r.StatusCode != http.StatusOK {
 		return why(errors.New(r.Status))
 	}
+	return f.keep(r.Body, dir, func(n int64) { slow.Reset(stalled); add(n) }, why)
+}
+
+// keep writes what in gives to dir, if it is f.
+func (f File) keep(in io.Reader, dir string, add func(int64), why ...func(error) error) error {
+	path := filepath.Join(dir, f.Name)
 	part := path + ".part"
 	out, err := os.Create(part)
 	if err != nil {
@@ -108,9 +114,12 @@ func (f File) fetch(ctx context.Context, client *http.Client, dir string, add fu
 	}
 	defer os.Remove(part)
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, counter{h, func(n int64) { slow.Reset(stalled); add(n) }}), io.LimitReader(r.Body, f.Size+1))
+	_, err = io.Copy(io.MultiWriter(out, counter{h, add}), io.LimitReader(in, f.Size+1))
 	if err = errors.Join(err, out.Close()); err != nil {
-		return why(err)
+		for _, w := range why {
+			err = w(err)
+		}
+		return err
 	}
 	if sum := hex.EncodeToString(h.Sum(nil)); sum != f.Sum {
 		return fmt.Errorf("%s is not the file it should be: something on the way (a proxy, an antivirus) may have changed it", f.URL)

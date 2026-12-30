@@ -69,6 +69,9 @@ type Computer interface {
 	Roots() ([]byte, error)
 	// Elevated runs wsl.exe as administrator, which Windows asks the person about.
 	Elevated(ctx context.Context, args ...string) error
+	// InstallWSL runs WSL's installer as administrator and turns on what of Windows it needs; restart
+	// tells whether that works only after Windows is started again.
+	InstallWSL(ctx context.Context, msi, sum string) (restart bool, err error)
 	// Booted is when the computer was started.
 	Booted() (time.Time, error)
 	// Command tells where the docker command is; "" when there is none but Rıhtım's.
@@ -87,6 +90,8 @@ type Installer struct {
 	Plugins  string // ~\.docker\cli-plugins
 	Computer Computer
 	Client   *http.Client
+	// Package is a file that has everything in it (package.go): nothing is downloaded. "" without one.
+	Package string
 	// Docker runs the docker command against the new engine.
 	Docker func(ctx context.Context, stdin io.Reader, args ...string) (string, error)
 	// Show is told of every change; Log of what is being done, in words.
@@ -156,10 +161,13 @@ func (i *Installer) Run(ctx context.Context) error {
 	if err := os.MkdirAll(i.Dir, 0o755); err != nil {
 		return err
 	}
-	if err := i.steps(ctx, []step{
-		{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}, {StepDistro, i.distro},
-		{StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
-	}); err != nil {
+	list := []step{{StepComputer, i.computer}, {StepWSL, i.wsl}, {StepDownload, i.download}}
+	if i.Package != "" { // WSL's installer may be needed from it
+		list = []step{{StepComputer, i.computer}, i.fromPackage(i.needed), {StepWSL, i.wsl}}
+	}
+	if err := i.steps(ctx, append(list, []step{
+		{StepDistro, i.distro}, {StepCommand, i.command}, {StepEngine, i.engine}, {StepTry, i.try},
+	}...)); err != nil {
 		return i.failed(err)
 	}
 	if err := i.mark(func(m *marker) { m.Done, m.WSL = time.Now(), time.Time{} }); err != nil {
@@ -236,12 +244,24 @@ func (i *Installer) wsl(ctx context.Context, _ *Step) error {
 			return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
 		}
 	}
-	out, err := i.Computer.WSL(ctx, nil, "--version")
-	v := wslVersion(out)
-	if err == nil && v != "" && !older(v, oldestWSL) && i.works(ctx) {
-		i.say("WSL %s", v)
+	if i.goodWSL(ctx) {
 		return nil
 	}
+	// Brought by a package, now or before the restart.
+	if msi := filepath.Join(i.cache(), wslFile.Name); wslFile.whole(msi) {
+		i.say("msiexec /i %s, dism /enable-feature VirtualMachinePlatform (as administrator)", wslFile.Name)
+		restart, err := i.Computer.InstallWSL(ctx, msi, wslFile.Sum)
+		if err != nil {
+			return err
+		}
+		_ = i.mark(func(m *marker) { m.WSL = time.Now() })
+		if restart || !i.works(ctx) {
+			return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
+		}
+		return nil
+	}
+	out, err := i.Computer.WSL(ctx, nil, "--version")
+	v := wslVersion(out)
 	args := []string{"--install", "--no-distribution"}
 	if err == nil && v != "" && i.works(ctx) {
 		// Other distributions go on: Windows ends WSL for a moment only once it takes the new one.
@@ -256,6 +276,16 @@ func (i *Installer) wsl(ctx context.Context, _ *Step) error {
 		return &Problem{Code: NeedsRestart, Text: "WSL is installed, and works after Windows is started again"}
 	}
 	return nil
+}
+
+func (i *Installer) goodWSL(ctx context.Context) bool {
+	out, err := i.Computer.WSL(ctx, nil, "--version")
+	v := wslVersion(out)
+	if err != nil || v == "" || older(v, oldestWSL) || !i.works(ctx) {
+		return false
+	}
+	i.say("WSL %s", v)
+	return true
 }
 
 // works tells whether WSL can run a distribution: its status says what is missing in Windows.
@@ -299,20 +329,13 @@ func (i *Installer) bring(ctx context.Context, s *Step, list []File) error {
 	if client == nil {
 		client = webClient()
 	}
-	shown := time.Time{}
 	for _, f := range list {
 		i.say("%s (%d MB)", f.URL, f.Size>>20)
 		had := s.Done
 		var err error
 		for try := 0; try < 3; try++ {
 			s.Done = had
-			if err = f.fetch(ctx, client, i.cache(), func(n int64) {
-				s.Done += n
-				if time.Since(shown) > 200*time.Millisecond {
-					shown = time.Now()
-					i.show()
-				}
-			}); err == nil || ctx.Err() != nil {
+			if err = f.fetch(ctx, client, i.cache(), i.adding(s)); err == nil || ctx.Err() != nil {
 				break
 			}
 			i.say("%v", err)
@@ -326,6 +349,18 @@ func (i *Installer) bring(ctx context.Context, s *Step, list []File) error {
 		}
 	}
 	return nil
+}
+
+// adding shows now and then how much of a step came.
+func (i *Installer) adding(s *Step) func(int64) {
+	shown := time.Time{}
+	return func(n int64) {
+		s.Done += n
+		if time.Since(shown) > 200*time.Millisecond {
+			shown = time.Now()
+			i.show()
+		}
+	}
 }
 
 // there tells whether WSL has the engine's distribution.
@@ -343,20 +378,19 @@ func (i *Installer) there(ctx context.Context) bool {
 }
 
 func (i *Installer) distro(ctx context.Context, _ *Step) error {
+	i.imported = i.there(ctx) // with a package it was not known before WSL was there
 	if !i.imported {
 		if err := i.importDistro(ctx); err != nil {
 			return err
 		}
 	}
 	// What Docker needs of Alpine beside its own files; iptables is how ports and networks are made.
-	i.say("apk add iptables")
 	if roots, err := i.Computer.Roots(); err != nil {
 		i.say("Windows' certificates: %v", err)
 	} else if _, err := i.Computer.WSL(ctx, bytes.NewReader(roots), "-d", Distro, "-u", "root", "-e", "/"+agentPath, "roots"); err != nil {
 		i.say("Windows' certificates: %v", err)
 	}
-	return i.Computer.ByWindows(ctx, "sh", "-c",
-		"command -v iptables >/dev/null && command -v ip6tables >/dev/null || apk add --no-cache iptables ip6tables ca-certificates")
+	return i.add(ctx, "command -v iptables >/dev/null && command -v ip6tables >/dev/null")
 }
 
 func (i *Installer) importDistro(ctx context.Context) error {

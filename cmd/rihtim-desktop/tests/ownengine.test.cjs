@@ -18,7 +18,7 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, SetUpOwnEngineFrom: async () => { asked.push("setup from"); return c.file; }, UpdateOwnEngineFrom: async () => { asked.push("update from"); return c.file; }, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async () => { asked.push("setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
   vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
   Object.assign(c, { data, asked, listeners, painted });
@@ -365,4 +365,39 @@ test("when it closes is chosen in the settings", async () => {
   assert.equal(options(), "", "no helper answers");
   await c.listeners.change({ target: { id: "oe-nap", value: "60", blur() {} } });
   assert.ok(c.asked.includes("nap 60"));
+});
+
+const file = { name: "rihtim-docker-engine-29.10.2-windows-amd64.zip", url: "https://github.com/chtcngz/rihtim/releases/tag/v1.2.3" };
+
+test("without internet it is set up from a file, whose name and page are told", async () => {
+  const c = page({ ...base, offer: true, package: file });
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe-file.*rihtim-docker-engine-29\.10\.2-windows-amd64\.zip.*data-open="https:\/\/github\.com\/chtcngz\/rihtim\/releases\/tag\/v1\.2\.3"/s);
+  c.file = "";
+  await click(c, "oeFile");
+  assert.deepEqual(c.asked, ["setup from"]);
+  assert.match(c.oeHTML("no answer"), /data-oe="offer"/, "none was chosen");
+  c.listeners["engine:setup"]({ steps: [{ id: "computer", state: "done" }, { id: "package", state: "doing", done: 5, total: 9 }] });
+  assert.match(c.oeHTML("no answer"), /data-oe-step="package".*Read the file.*nothing is downloaded.*5 B \/ 9 B/s);
+});
+
+test("a file that is of no use, and a computer without internet, lead to the file", async () => {
+  const c = page({ ...base, offer: true, package: file });
+  await c.oeLoad();
+  const said = (code) => { c.OE.data.busy = false; c.listeners["engine:setup"]({ steps: [{ id: "package", state: "failed" }], problem: { code, text: "x" } }); return c.oeHTML("no answer"); };
+  for (const code of ["package", "package-version"]) assert.match(said(code), /btn primary" data-oe-file.*data-oe-setup>Download it instead.*data-oe-package/s);
+  assert.match(said("network"), /data-oe-setup>Try again.*data-oe-file.*data-oe-package/s);
+  assert.doesNotMatch(said("restart"), /data-oe-file/);
+});
+
+test("an update comes from a file as well, after the same question", async () => {
+  const c = page({ ...base, installed: true, package: file, versions: { now: "29.10.1", to: "29.10.2" }, status: { state: "running" } });
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-update .*data-oe-update-file.*rihtim-docker-engine/s);
+  await click(c, "oeUpdateFile");
+  assert.deepEqual(c.asked, [], "the question was answered with no");
+  c.yes = true;
+  c.file = "3";
+  await click(c, "oeUpdateFile");
+  assert.deepEqual(c.asked, ["update from"]);
 });

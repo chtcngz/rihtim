@@ -6,7 +6,7 @@ on:
     inputs:
       ref: {description: "Version or branch of Rıhtım to test", default: main}
       categories: {description: "Categories, comma separated (empty: all; own-hard: Rıhtım's own engine under hard conditions, hours)", default: ""}
-      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn"]'}
+      parts: {description: "Of own-hard, as JSON", default: '["Big","Disk","Cut","Idle","Sleep","Vpn","Offline"]'}
 permissions: {contents: read}
 concurrency: {group: "ui-test-${{ github.ref }}-${{ inputs.parts }}", cancel-in-progress: true}
 env:
@@ -14,10 +14,23 @@ env:
   CATEGORIES: ${{ inputs.categories }}
   COMPOSE_CONVERT_WINDOWS_PATHS: "1"
 jobs:
+  # The file the engine is set up from without internet, for the part Offline.
+  package:
+    if: inputs.categories == 'own-hard' && contains(inputs.parts, 'Offline')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.REF }}"}
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - run: go run ./tools/enginepackage package
+      - uses: actions/upload-artifact@v4
+        with: {name: engine-package, path: package, compression-level: 0, retention-days: 1}
   # Much data, a full disk, an update cut short, hours of nobody using it (internal/ownengine/hard_windows_test.go).
   hard:
     name: own engine, ${{ matrix.part }}
-    if: inputs.categories == 'own-hard'
+    needs: package
+    if: ${{ !cancelled() && inputs.categories == 'own-hard' }}
     runs-on: windows-2025
     timeout-minutes: 355
     strategy:
@@ -39,10 +52,14 @@ jobs:
           New-Item -ItemType Directory -Force D:\Local | Out-Null; "LOCALAPPDATA=D:\Local" >> $env:GITHUB_ENV
           if ('${{ matrix.part }}' -eq 'Vpn') { choco install wireguard -y --no-progress | Select-Object -Last 3 }
           exit 0
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'Offline'
+        with: {name: engine-package, path: "D:/package"}
       - name: The tests
         shell: bash
         env: {RIHTIM_TEST_OWN_ENGINE: "1", RIHTIM_TEST_IDLE: "160m"}
         run: |
+          export RIHTIM_TEST_PACKAGE="$(cygpath -m /d/package/*.zip 2>/dev/null || true)"
           export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Rihtim/engine/bin"
           go run ./tools/engineagent
           go test -count=1 -v -timeout 345m -run 'TestHard${{ matrix.part }}$' ./internal/ownengine
