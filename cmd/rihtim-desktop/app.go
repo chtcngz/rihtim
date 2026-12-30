@@ -65,6 +65,7 @@ type App struct {
 	saving   sync.Mutex // one write of the settings file at a time (saveSettings)
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
+	logEnd   logEnd
 	nextID   int
 	snaps    snapshotWork // snapshots.go; protected by mu
 	changing int          // the changes under way outside the tasks (beginChange); protected by mu
@@ -1473,6 +1474,49 @@ func (a *App) StartLogs(id, name string, tail int) error {
 	if err != nil {
 		return err
 	}
+	a.followLog(s, id, name, tail, stack.LogPlace{})
+	return nil
+}
+
+// GoOnLogs streams the log that ended as after on, now named id, from its last line: its container
+// was started again. It answers "on" then, "wait" when the container was not started since, and "new"
+// when the service has another container, whose log StartLogs reads; with keep (somebody reads what is
+// there) that one's lines follow too.
+func (a *App) GoOnLogs(id, after, name string, keep bool) (string, error) {
+	s, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	end := a.logEnd
+	a.mu.Unlock()
+	if end.id != after {
+		return "new", nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	switch s.LogNext(ctx, end.place) {
+	case stack.LogWaits:
+		return "wait", nil
+	case stack.LogIsNew:
+		if !keep {
+			return "new", nil
+		}
+		if c, err := s.LogContainer(ctx, name); err != nil || c == "" || c == end.place.Container {
+			return "wait", err
+		}
+	}
+	a.followLog(s, id, name, 1000, end.place)
+	return "on", nil
+}
+
+// logEnd is the last service log that ended by itself, and how far it was read (GoOnLogs).
+type logEnd struct {
+	id    string
+	place stack.LogPlace
+}
+
+func (a *App) followLog(s *stack.Stack, id, name string, tail int, from stack.LogPlace) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.mu.Lock()
 	a.logs[id] = cancel
@@ -1480,11 +1524,14 @@ func (a *App) StartLogs(id, name string, tail int) error {
 	go func() {
 		out := newEventWriter(a.ctx, "logs:output", id, 0)
 		out.max = maxLogBatch
-		err := s.Logs(ctx, out, stack.LogOptions{Follow: true, Tail: tail, Timestamps: true, NoPrefix: true}, name)
+		place, err := s.FollowLog(ctx, out, name, tail, from)
 		out.Close()
 		ended := ctx.Err() == nil
 		a.mu.Lock()
 		delete(a.logs, id)
+		if ended {
+			a.logEnd = logEnd{id, place}
+		}
 		a.mu.Unlock()
 		cancel()
 		if ended {
@@ -1495,7 +1542,6 @@ func (a *App) StartLogs(id, name string, tail int) error {
 			emit(a.ctx, "logs:end", map[string]string{"id": id, "error": msg})
 		}
 	}()
-	return nil
 }
 
 type LogPage struct {
