@@ -20,6 +20,7 @@ type Program struct {
 	P6Spy   string `json:"p6spy"`   // its version; "" when it is not there
 	Starter bool   `json:"starter"` // the library that turns it on by DecoratorKey
 	Cloud   bool   `json:"cloud"`   // Spring Cloud is in it
+	Serves  bool   `json:"serves"`  // it is a config server
 	// What else can log queries: Hibernate (its version; "" when it is not there) and Spring's JdbcTemplate.
 	Hibernate string   `json:"hibernate"`
 	JDBC      bool     `json:"jdbc"`
@@ -33,6 +34,7 @@ const DecoratorKey = "decorator.datasource.enabled"
 
 var (
 	cloudJar     = regexp.MustCompile(`^spring-cloud-context-\d[\w.-]*\.jar$`)
+	serverJar    = regexp.MustCompile(`^spring-cloud-config-server-\d[\w.-]*\.jar$`)
 	p6spyJar     = regexp.MustCompile(`^p6spy-(\d[\w.-]*)\.jar$`)
 	hibernateJar = regexp.MustCompile(`^hibernate-core(?:-jakarta)?-(\d[\w.-]*)\.jar$`)
 	jdbcJar      = regexp.MustCompile(`^spring-jdbc-\d[\w.-]*\.jar$`)
@@ -259,6 +261,7 @@ func (f *foundParts) program() Program {
 		}
 		p.JDBC = p.JDBC || jdbcJar.MatchString(n)
 		p.Cloud = p.Cloud || cloudJar.MatchString(n)
+		p.Serves = p.Serves || serverJar.MatchString(n)
 		p.Starter = p.Starter || starterJar.MatchString(n)
 	}
 	return p

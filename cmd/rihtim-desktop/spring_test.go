@@ -148,6 +148,35 @@ func TestSpringSaved(t *testing.T) {
 	}
 }
 
+func TestConfigService(t *testing.T) {
+	c := &config.Config{Services: []*config.Service{
+		{Name: "orders", LocalPort: 9000},
+		{Name: "config", LocalPort: 8888, Compose: map[string]any{"container_name": "ayar", "ports": []any{"18888:8888"}}},
+	}}
+	for _, x := range []struct {
+		at   string
+		ide  bool
+		want string
+	}{
+		{"http://config:8888", false, "config"},
+		{"http://ayar:8888/x", false, "config"},
+		{"http://localhost:8888", false, ""}, // the container itself
+		{"http://localhost:8888", true, "config"},
+		{"http://localhost:18888", true, "config"},
+		{"http://host.docker.internal:18888", false, "config"},
+		{"http://localhost:9000", true, ""},
+		{"https://config.example.com", false, ""},
+		{"://", false, ""},
+	} {
+		if got := configService(c, "orders", x.ide, []string{x.at}); got != x.want {
+			t.Errorf("%+v: %q", x, got)
+		}
+	}
+	if configService(c, "orders", false, nil) != "" {
+		t.Error("no address")
+	}
+}
+
 func TestSpringSQLSettings(t *testing.T) {
 	s := springService{SpringApp: SpringApp{Where: "container"}, service: &config.Service{Name: "shop"}}
 	read := func(kept string, inContainer map[string]string) SpringSQL {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +132,12 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 	if err != nil {
 		return v, err
 	}
+	if s.Where == "container" && slices.Contains([]string{spring.Closed, spring.Login, spring.Missing}, v.State) {
+		// Its loggers do not tell: its libraries do.
+		if p, err := a.spring.Program(a.ctx, s.container); err == nil {
+			v.Serves = p.Serves
+		}
+	}
 	v.Opened = springOpened(s.state.Env[name])
 	v.CanAdd = s.Where == "container" && !v.Added && spring.CanAdd(s.container, a.spring.Of(a.ctx, s.container))
 	v.Values = map[string]string{}
@@ -165,6 +172,7 @@ type SpringSettings struct {
 	Saved    []SpringSaved `json:"saved"`
 	CanSave  bool          `json:"canSave"`
 	CanAllow bool          `json:"canAllow"` // its Actuator has a port nobody else is led to
+	Server   string        `json:"server"`   // the service of the workspace that is its config server
 }
 
 // SpringSaved is a setting kept for the service: it starts with it.
@@ -192,6 +200,10 @@ func (s springService) settings(v spring.Settings) (SpringSettings, error) {
 	out.CanAllow = s.Where == "container" && springApart(s.container.Env, s.service.ContainerPorts())
 	kept, own := s.state.Env[s.service.Name][spring.JSONKey]
 	out.CanSave = s.Where == "container" && (own || s.container.Env[spring.JSONKey] == "")
+	if s.Where == "container" && !v.Shown {
+		out.Config = v.Config.With(s.container.Env)
+	}
+	out.Server = configService(s.config, s.service.Name, s.Where == "ide", out.Config.At)
 	saved, err := spring.Saved(kept)
 	if err != nil {
 		out.CanSave = false
@@ -204,6 +216,35 @@ func (s springService) settings(v spring.Settings) (SpringSettings, error) {
 		out.Saved = append(out.Saved, x)
 	}
 	return out, nil
+}
+
+// configService is the workspace's service at one of the addresses: by its name among containers, by
+// its port on this computer.
+func configService(c *config.Config, own string, inIDE bool, at []string) string {
+	for _, a := range at {
+		u, err := url.Parse(a)
+		if err != nil {
+			continue
+		}
+		host := u.Hostname()
+		here := host == "host.docker.internal" || inIDE && (host == "localhost" || host == "127.0.0.1")
+		if !here {
+			if name := c.HostNames()[host]; name != "" && name != own {
+				return name
+			}
+			continue
+		}
+		port, _ := strconv.Atoi(u.Port())
+		for _, s := range c.Services {
+			if port == 0 || s.Name == own {
+				continue
+			}
+			if s.LocalPort == port || slices.ContainsFunc(s.ContainerPorts(), func(p int) bool { return s.Published(p) == port }) {
+				return s.Name
+			}
+		}
+	}
+	return ""
 }
 
 // springApart: the Actuator has a port of its own, which the workspace leads nobody to.

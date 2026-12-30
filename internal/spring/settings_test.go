@@ -2,6 +2,7 @@ package spring
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,117 @@ func find(t *testing.T, list []Setting, key string) Setting {
 		t.Fatalf("no %s in %+v", key, list)
 	}
 	return list[i]
+}
+
+const (
+	itsFile  = `{"name":"Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'","properties":{"shop.timeout":{"value":1},"shop.local":{"value":"yes"}%s}}`
+	fromTwo  = `{"name":"%[1]sfile:/repo/orders.yml","properties":{"shop.timeout":{"value":3000},"shop.max-items":{"value":5},"shop.db-password":{"value":"p4ss"}}},{"name":"%[1]shttps://git.example/r.git/application.yml (document #0)","properties":{"shop.timeout":{"value":100},"shop.region":{"value":"tr"}}}`
+	itsShell = `{"name":"systemEnvironment","properties":{"SHOP_REGION":{"value":"izmir"},"SHOP_DB_PASSWORD":{"value":"0ther"}}}`
+)
+
+func readSettings(t *testing.T, sources ...string) (Settings, string) {
+	t.Helper()
+	b := newBoot("org.springframework.cloud.context")
+	b.gives = map[string]string{"/env": `{"propertySources":[` + strings.Join(sources, ",") + `]}`}
+	v, err := look(t, b).Settings(t.Context(), "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := json.Marshal(v)
+	return v, string(text)
+}
+
+// The sources are named as Spring Boot 3.5 and 4.2 with Spring Cloud 2025.0 and 2026.0 name them.
+func TestConfigServer(t *testing.T) {
+	imported := fmt.Sprintf(itsFile, `,"spring.config.import":{"value":"optional:configserver:http://user:p4ss@config:8888?fail-fast=true"}`)
+	v, text := readSettings(t, itsShell, fmt.Sprintf(fromTwo, "configserver:"), `{"name":"configClient","properties":{"config.client.version":{"value":"1"}}}`, imported)
+	if c := v.Config; !c.Uses || !slices.Equal(c.At, []string{"http://config:8888"}) || c.Given != 4 || c.Lost != 2 {
+		t.Errorf("%+v", c)
+	}
+	if strings.Contains(text, "p4ss") || strings.Contains(text, "0ther") {
+		t.Error("a password is told without being asked for", text)
+	}
+	for _, want := range []struct {
+		Setting
+		given Given
+	}{
+		{Setting{Key: "shop.timeout", Value: "3000", From: "config", Name: "orders.yml", Own: true, Live: true}, Given{Value: "3000", Name: "orders.yml"}},
+		{Setting{Key: "shop.region", Value: "izmir", From: "env", Name: "SHOP_REGION", Own: true, Live: true}, Given{Value: "tr", Name: "application.yml"}},
+		{Setting{Key: "shop.db-password", Secret: true, From: "env", Name: "SHOP_DB_PASSWORD", Own: true, Live: true}, Given{Secret: true, Name: "orders.yml"}},
+	} {
+		got := find(t, v.List, want.Key)
+		if got.Given == nil || *got.Given != want.given {
+			t.Errorf("%s: %+v", want.Key, got.Given)
+		}
+		if got.Given = nil; got != want.Setting {
+			t.Errorf("%+v\nwant %+v", got, want.Setting)
+		}
+	}
+	if find(t, v.List, "shop.local").Given != nil {
+		t.Error("that is the file's own")
+	}
+
+	// The older bootstrap context puts them above the variables, and has other sources too.
+	v, _ = readSettings(t, `{"name":"bootstrapProperties-configClient","properties":{}}`, fmt.Sprintf(fromTwo, "bootstrapProperties-"),
+		`{"name":"bootstrapProperties-configmap.orders.default","properties":{"shop.map":{"value":"m"}}}`, itsShell,
+		fmt.Sprintf(itsFile, `,"spring.cloud.config.uri":{"value":"http://config:8888/x/, http://second:8888"}`))
+	if c := v.Config; !slices.Equal(c.At, []string{"http://config:8888/x", "http://second:8888"}) || c.Given != 4 || c.Lost != 0 {
+		t.Errorf("%+v", c)
+	}
+	if x := find(t, v.List, "shop.region"); x.Value != "tr" || !x.Above || x.From != "config" {
+		t.Errorf("%+v", x)
+	}
+	if x := find(t, v.List, "shop.map"); x.From == "config" || x.Given != nil {
+		t.Errorf("%+v", x)
+	}
+
+	// Values the service hides are hidden here too.
+	v, _ = readSettings(t, `{"name":"configserver:file:/repo/orders.yml","properties":{"shop.timeout":{"value":"******"}}}`)
+	if x := find(t, v.List, "shop.timeout"); !x.Masked || !x.Given.Masked || x.Given.Value != "" || !v.Config.Uses {
+		t.Errorf("%+v", x)
+	}
+}
+
+func TestConfigServerThatGaveNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		properties string
+		uses       bool
+		at         []string
+	}{
+		"none":           {``, false, nil},
+		"another import": {`,"spring.config.import":{"value":"optional:file:./more.yml"}`, false, nil},
+		"its default":    {`,"spring.config.import":{"value":"optional:configserver:"}`, true, []string{"http://localhost:8888"}},
+		"by its uri":     {`,"spring.config.import":{"value":"file:./a.yml,configserver:"},"spring.cloud.config.uri":{"value":"http://u:p@config:1"}`, true, []string{"http://config:1"}},
+		"in a list":      {`,"spring.config.import[1]":{"value":"configserver:http://config:2"}`, true, []string{"http://config:2"}},
+		"hidden":         {`,"spring.config.import":{"value":"******"},"spring.cloud.config.uri":{"value":"******"}`, true, nil},
+		"turned off":     {`,"spring.config.import":{"value":"configserver:"},"spring.cloud.config.enabled":{"value":"false"}`, false, nil},
+	} {
+		if v, _ := readSettings(t, fmt.Sprintf(itsFile, c.properties)); v.Config.Uses != c.uses || !slices.Equal(v.Config.At, c.at) || v.Config.Given != 0 {
+			t.Errorf("%s: %+v", name, v.Config)
+		}
+	}
+}
+
+func TestConfigServerOfTheContainersVariables(t *testing.T) {
+	env := map[string]string{"SPRING_CLOUD_CONFIG_URI": "http://u:p4ss@config:8888", "PATH": "/bin"}
+	if c := (ConfigServer{Uses: true, At: []string{}, Given: 3}).With(env); !slices.Equal(c.At, []string{"http://config:8888"}) || c.Given != 3 {
+		t.Errorf("%+v", c)
+	}
+	if c := (ConfigServer{Uses: true, At: []string{"http://known"}}).With(env); c.At[0] != "http://known" {
+		t.Errorf("%+v", c)
+	}
+	if c := (ConfigServer{At: []string{}}).With(map[string]string{"PATH": "/bin"}); c.Uses || c.At == nil {
+		t.Errorf("%+v", c)
+	}
+}
+
+func TestIsConfigServer(t *testing.T) {
+	for logger, want := range map[string]bool{"org.springframework.cloud.config.server": true, "org.springframework.cloud.config.client": false} {
+		v, err := look(t, newBoot(logger)).Look(t.Context(), Target{Key: "k"}, nil)
+		if err != nil || v.Serves != want {
+			t.Errorf("%s: %v %v", logger, v.Serves, err)
+		}
+	}
 }
 
 func TestSettingsList(t *testing.T) {

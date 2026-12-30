@@ -46,6 +46,14 @@ services:
     profiles: [spring]
     init: true
     command: ["java", "-Xmx160m", "-jar", "/siparis.jar"]
+    environment: {SPRING_CLOUD_CONFIG_URI: "http://okur:cok-gizli@ayar:8888", DEPO_RAF: "7"}
+    depends_on: {ayar: {condition: service_healthy}}
+  ayar:
+    image: __NAME__-spring
+    profiles: [spring]
+    init: true
+    command: ["java", "-Xmx128m", "-jar", "/ayar.jar"]
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8888/siparis/default"], interval: 3s, retries: 40}
   yalin:
     image: __NAME__-spring
     profiles: [spring]

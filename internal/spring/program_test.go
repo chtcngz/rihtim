@@ -131,3 +131,13 @@ func TestProgramOtherSQLLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramOfAConfigServer(t *testing.T) {
+	for lib, want := range map[string]bool{"spring-cloud-config-server-4.3.0.jar": true, "spring-cloud-config-client-4.3.0.jar": false} {
+		f := newFound()
+		f.lib("BOOT-INF/lib/" + lib)
+		if got := f.program().Serves; got != want {
+			t.Errorf("%s: %v", lib, got)
+		}
+	}
+}
