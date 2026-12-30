@@ -19,9 +19,13 @@ function bounds(safe, size, ext = {}) {
 // roomy: is the window large enough for it at all?
 const roomy = (safe, size) => safe.right - safe.left >= 1.2 * size && safe.bottom - safe.top >= 1.4 * size;
 
+// NARROW: of its size, the shortest thing it can stand on
+const NARROW = 0.3;
 // clampX: x on a surface, its feet within the surface and its body within the window; null where it does not fit,
 // never a place forced into the middle
 function clampX(x, surface, b, footHalf = 0) {
+  const half = (surface.x1 - surface.x0) / 2;
+  if (half < footHalf && half >= b.size * NARROW / 2) footHalf = half * 0.9; // a short word: its paws close together
   const lo = Math.max(b.minX, surface.x0 + footHalf), hi = Math.min(b.maxX, surface.x1 - footHalf);
   return lo > hi + 1e-9 ? null : clamp(x, lo, hi);
 }

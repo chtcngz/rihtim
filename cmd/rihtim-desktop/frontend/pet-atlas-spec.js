@@ -14,7 +14,7 @@ const quad = (v, d) => (Array.isArray(v) && v.length >= 4 ? v.slice(0, 4).map((x
 const FALLBACK = {
   land_squash_0: "crouch_0", land_recover_0: "stand_0", curl_0: "idle_sit_0", curl_1: "sleep_0", peek_0: "crouch_0",
   peek_1: "peek_0", reach_up_0: "dismiss_wave_0", reach_up_1: "reach_up_0", yawn_1: "yawn_0", stretch_1: "stretch_0",
-  blink_0: "idle_sit_0",
+  blink_0: "idle_sit_0", look_up_0: "curious_watch_0",
 };
 // Frames whose tail is drawn in them: no tail of its own is drawn over these
 const BAKED = ["sleep_0", "sleep_1", "dragged_0", "alert_error_0", "celebrate_0", "curl_0", "curl_1"];

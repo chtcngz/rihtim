@@ -10,7 +10,7 @@ const count = (rand, [a, b]) => a + Math.floor(rand() * (b - a + 1));
 
 // The ranges every timing is picked from, seconds unless named otherwise
 const R = {
-  cycle: [0.75, 0.95], hurry: 0.62, turnFrame: 0.06, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
+  cycle: [0.75, 0.95], hurry: 0.62, turnFrame: 0.09, turnWait: 0.35, turnRest: 1.2, tailLag: [0.18, 0.25], tailRest: [4, 12], tailSway: [2.5, 4.5],
   tailTwitch: [0.18, 0.3], tailWatch: [0.7, 1.3], lickRate: [2.0, 2.8], licks: [3, 6], lickPause: [0.2, 0.4], rubs: [2, 4],
   rub: [0.45, 0.65], focus: [0.25, 0.45], crouch: [0.2, 0.3], wiggles: [2, 4], wiggleHz: [5, 7], air: [0.35, 0.55],
   land: [0.1, 0.15], settle: [0.2, 0.35], blink: [3, 7], curl: [1.2, 1.8], peek: [1.2, 2.5],
@@ -21,12 +21,16 @@ const R = {
 const strideOf = (spec, size) => spec.stride * size;
 // walkSpeed: px/s for a stride of cycle seconds
 const walkSpeed = (spec, size, cycle) => strideOf(spec, size) / cycle;
-// walkPose: the frame for s px walked from x0, and where its body is drawn. The frame comes from the way made, not
-// from the clock; the body is drawn where that frame's planted paw stays put.
-function walkPose(spec, size, s, dir, x0) {
-  const stride = strideOf(spec, size), n = spec.walk.length, cycles = Math.floor(s / stride);
-  const phase = (s - cycles * stride) / stride, k = Math.min(n - 1, Math.floor(phase * n));
-  return { id: spec.walk[k], k, phase, drawX: x0 + dir * (cycles * stride + spec.walkPos[k] * size) };
+// trot: how much faster it goes the farther it has to, and slower as it comes near; no step in its speed anywhere
+const trot = (left, size, most = 1) => Math.min(most, 0.3 + Math.max(0, left) / (size * 1.1));
+// walkPose: the frame for s px walked. It comes from the way made, not from the clock: the frame whose planted paw is
+// nearest to where it was put down. The body itself goes on evenly, at every frame of the screen; drawn only where a
+// frame of the walk begins it moved in steps, which looked like lag.
+function walkPose(spec, size, s) {
+  const stride = strideOf(spec, size), n = spec.walk.length, at = s / stride - Math.floor(s / stride), pos = spec.walkPos;
+  let k = 0, best = Math.abs(stride - at * stride);
+  for (let i = 0; i < n; i++) { const off = Math.abs(pos[i] * size - at * stride); if (off < best) { best = off; k = i; } }
+  return { id: spec.walk[k], k, phase: k / n, off: best };
 }
 // bob: the body's rise in the walk, px (2 a stride: one with each pair of feet); the feet stay on the line
 const bobPx = (size) => Math.min(3, Math.max(1, size / 36));
@@ -41,14 +45,41 @@ function turnAt(t) { const i = Math.min(TURN.length - 1, Math.floor(t / R.turnFr
 const turnTime = () => TURN.length * R.turnFrame;
 
 // ---- follow: when to start, stop and turn, with room enough between that it never turns to and fro ----
-function follow(f, mx, x, dir, size, now) {
-  const dx = mx - x, ad = Math.abs(dx);
-  if (f.walking ? ad < 0.6 * size : ad <= 1.5 * size) f.walking = false; else f.walking = true;
+// goal: where it would stop, on what it stands on. There already, or beside the mouse, it stays: asked to walk to
+// where it is, it got up and sat down again four times a second.
+function follow(f, mx, x, dir, size, now, hold = (v) => v) {
+  const dx = mx - x, ad = Math.abs(dx), to = hold(mx - Math.sign(dx || dir) * 0.85 * size), gap = Math.abs(to - x);
+  if (f.walking) f.walking = ad > 0.95 * size && gap > 2; else f.walking = ad > 1.5 * size && gap > 0.4 * size;
   const behind = dx * dir < 0 && ad > 0.75 * size;
   f.behindSince = behind ? f.behindSince ?? now : null;
-  const turn = !f.walking && behind && now - f.behindSince >= 0.35 && now - (f.turnedAt ?? -1e9) >= 0.6;
+  const turn = !f.walking && behind && now - f.behindSince >= R.turnWait && now - (f.turnedAt ?? -1e9) >= R.turnRest;
   if (turn) f.turnedAt = now;
-  return { walk: f.walking, to: mx - Math.sign(dx || dir) * 0.85 * size, turn, watch: ad < 0.4 * size };
+  return { walk: f.walking, to, turn, watch: ad < 0.4 * size };
+}
+
+// ---- its head, after the mouse ----
+// Gaze: where its head is turned to, x and y of −1…1 (y up), and how fast. It goes there like a head on a neck: it
+// starts and stops softly and is never faster than GAZE_MAX a second, however fast the mouse goes.
+const GAZE_MAX = 2.4, GAZE_PULL = 8, STILL = 0.004;
+class Gaze {
+  constructor() { this.x = this.y = this.vx = this.vy = 0; this.tx = this.ty = 0; this.pose = 0; }
+  aim(x, y) { this.tx = Math.max(-1, Math.min(1, x)); this.ty = Math.max(-1, Math.min(1, y)); }
+  step(dt) {
+    for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 0.01) {
+      const h = Math.min(0.01, left);
+      this.vx += (GAZE_PULL * GAZE_PULL * (this.tx - this.x) - 2 * GAZE_PULL * this.vx) * h; this.vy += (GAZE_PULL * GAZE_PULL * (this.ty - this.y) - 2 * GAZE_PULL * this.vy) * h;
+      const v = Math.hypot(this.vx, this.vy); if (v > GAZE_MAX) { this.vx *= GAZE_MAX / v; this.vy *= GAZE_MAX / v; }
+      this.x += this.vx * h; this.y += this.vy * h;
+    }
+    if (!this.moving) { this.x = this.tx; this.y = this.ty; this.vx = this.vy = 0; }
+  }
+  get moving() { return Math.abs(this.tx - this.x) + Math.abs(this.ty - this.y) > STILL || Math.hypot(this.vx, this.vy) > STILL * 5; }
+  // frame: ahead, a little up and to its side, or up; each kept a little longer than it is taken, so none flickers
+  frame(dir) {
+    const x = this.x * dir, y = this.y, p = this.pose;
+    this.pose = y > (p === 2 ? 0.4 : 0.58) ? 2 : x > (p >= 1 ? 0.18 : 0.34) || y > (p >= 1 ? 0.12 : 0.24) ? 1 : 0;
+    return ["idle_sit_0", "curious_watch_0", "look_up_0"][this.pose];
+  }
 }
 
 // ---- the tail ----
@@ -128,5 +159,5 @@ function at(line, t) {
 }
 const length = (line) => line.reduce((s, f) => s + f.d, 0);
 
-self.PetMotion = { R, between, count, strideOf, walkSpeed, walkPose, bob, bobPx, headBob, TURN, turnAt, turnTime, follow, Tail, LIES, lieOf, tailAngles, groom, pounce, anim, at, length };
+self.PetMotion = { R, between, count, strideOf, walkSpeed, trot, walkPose, bob, bobPx, headBob, TURN, turnAt, turnTime, follow, Gaze, GAZE_MAX, Tail, LIES, lieOf, tailAngles, groom, pounce, anim, at, length };
 })();

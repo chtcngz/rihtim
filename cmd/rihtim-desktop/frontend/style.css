@@ -2843,8 +2843,6 @@ button.pm-row { cursor: pointer; }
 .pet-pic { position: absolute; left: 0; top: 0; display: block; }
 .pet-hit { position: absolute; pointer-events: auto; cursor: grab; touch-action: none; }
 .pet-hit.through { pointer-events: none; } /* something to press or read is behind it */
-.pet-dot { position: fixed; left: -8px; top: -8px; z-index: 29; width: 16px; height: 16px; padding: 4px; border: 0; background: none; cursor: pointer; }
-.pet-dot::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 body.pet-held, body.pet-held * { cursor: grabbing !important; user-select: none !important; }
 body.pet-held iframe { pointer-events: none; }
 .pet-num { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

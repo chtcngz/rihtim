@@ -3813,7 +3813,6 @@ const I18N_TR = {
   "Level": "Seviye",
   "See the logs": "Logları gör",
   "Not saved yet: {0}": "{0} değişiklik kaydedilmedi",
-  "{0} has a problem: open its log": "{0} sorun yaşıyor: logunu aç",
   "Mascot": "Maskot",
   "A mascot on the window": "Pencerede bir maskot",
   "It walks on buttons, rows and cards. Pull it to carry it, double-click it to send it away.": "Düğmelerin, satırların ve kartların üstünde gezer. Taşımak için tutup sürükleyin, göndermek için çift tıklayın.",

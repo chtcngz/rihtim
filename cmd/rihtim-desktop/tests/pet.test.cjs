@@ -3,7 +3,7 @@
 // pet-render → pet-world → pet-loop → pet.js): its feet stay on what they stand on and its head under the title
 // bar, a paw on the ground stays where it is, it never stays in a state for ever, it sleeps and costs nothing then,
 // it keeps to datacc's panel, and pet.js keeps its settings and its news. The clock is the test's own.
-const { test, assert, read, vm, MASCOTS, settings, PLAYFUL, ALL, seeded, C, SPECS, W, H, TOP, WORLD, FLOOR, mind, headOK, petOn, glue, ev } = require("./pet-harness.cjs");
+const { test, assert, read, vm, MASCOTS, settings, PLAYFUL, ALL, seeded, C, SPECS, W, H, TOP, WORLD, FLOOR, mind, headOK, load, petOn, glue, ev } = require("./pet-harness.cjs");
 
 // ---- pet-atlas-spec ----
 test("both manifests are whole: every frame an animation names is there, tails are baked or procedural", () => {
@@ -58,6 +58,7 @@ test("on a narrow surface it walks to both ends; one narrower than its feet is n
   const P = C.PetPhysics, b = P.bounds({ top: 0, left: 0, right: 1000, bottom: 800 }, 48), s = { x0: 400, x1: 460, y: 500 };
   assert.equal(P.clampX(0, s, b, 6), 406); assert.equal(P.clampX(1e6, s, b, 6), 454);
   assert.equal(P.clampX(430, { x0: 400, x1: 408, y: 500 }, b, 6), null);
+  const word = { x0: 400, x1: 420, y: 500 }, x = P.clampX(0, word, b, 13); assert.ok(x > 400 && x < 420, "a short word: its paws close together");
   assert.equal(P.clampX(-50, { x0: -100, x1: 2000, y: 500 }, b, 6), b.minX, "the window's wall");
 });
 
@@ -84,24 +85,18 @@ test("a mouse rushing by startles it once: not at one fast sample, not twice in 
 });
 
 // ---- pet-motion ----
-test("walking, a planted paw stays within 2 device px whatever the speed, size and screen; the frame comes from the way made", () => {
+test("walking, its body goes on evenly and a planted paw stays within a step's width; the frame comes from the way made", () => {
   const M = C.PetMotion;
-  for (const [i, spec] of SPECS.entries()) for (const size of [32, 48, 96]) for (const dpr of [1, 1.25, 1.5, 2]) for (const v of [0.5, 1, 3]) for (const dir of [1, -1]) {
-    const stride = M.strideOf(spec, size); let worst = 0, last = null, frames = 0;
-    for (let s = 0; s < stride * 2; s += stride / 32 / 3 * v) {
-      const w = M.walkPose(spec, size, s, dir, 100), f = spec.frames.get(w.id), drawX = Math.round(w.drawX * dpr) / dpr;
-      const paws = f.contact.map((c) => ({ c, x: drawX + dir * (c - 0.5) * size })), step = spec.stride / 32;
-      if (last && last.k !== w.k) {
-        frames++;
-        // a paw down in both frames (the manifest's contact went back by about a step: it did not lift) is at the same place
-        const held = paws.flatMap((p) => last.paws.filter((q) => q.c - p.c > -0.004 && q.c - p.c < step * 3).map((q) => Math.abs(p.x - q.x)));
-        if (held.length) worst = Math.max(worst, Math.min(...held) * dpr);
-      }
-      last = { k: w.k, paws };
-    }
-    assert.ok(frames > 30, "every frame of the stride is shown");
-    assert.ok(worst <= 2, `${MASCOTS[i].id} ${size} px, dpr ${dpr}, ${v}×: a paw slid ${worst} device px`);
+  for (const [i, spec] of SPECS.entries()) for (const size of [32, 48, 96]) {
+    const stride = M.strideOf(spec, size), seen = new Set(); let worst = 0;
+    for (let s = 0; s < stride * 2; s += stride / 300) { const w = M.walkPose(spec, size, s); seen.add(w.k); worst = Math.max(worst, w.off); assert.equal(w.phase, w.k / 32); }
+    assert.equal(seen.size, 32, "every frame of the stride is shown");
+    assert.ok(worst <= size * 0.01, `${MASCOTS[i].id} ${size} px: a paw is ${worst} px from where it was put down`);
   }
+  const w = mind({ world: FLOOR }), m = w.on("floor", 300); let last = null, longest = 0;
+  m.transition({ name: "walk", to: 500, intent: "wander" });
+  w.run(9, () => { if (m.state.name !== "walk") return true; if (m.state.phase === "go") { assert.equal(m.p.drawX, m.p.x); if (last !== null) longest = Math.max(longest, Math.abs(m.p.x - last)); last = m.p.x; } });
+  assert.ok(Math.abs(m.p.x - 500) < 1.5 && longest < 1, `${longest} px in one frame`);
 });
 
 test("a stride takes 0.75–0.95 s, its body bobs 1–3 px with its feet on the line, its head a frame late against it", () => {
@@ -365,19 +360,18 @@ async function oneTimer(seed) {
   m.setActive(false); p.loop.poke(); t.go(10); assert.equal(m.state.name, "sleep"); assert.equal(t.rafs.size, 0);
 }
 
-test("walking at 24 or 20 frames a second it steps that often on a 60 Hz screen, and asks for no frame it then passes by", async () => {
-  for (const fps of [24, 20]) {
-    const { t, p } = petOn({ prefs: [["movement.follow_mouse_enabled", false], ["movement.wander_enabled", false]] });
-    await new Promise((r) => setImmediate(r));
-    p.walkFps = fps; p.come(); t.go(3);
-    const m = p.mind, fl = m.floor(); m.p.surfaceId = fl.id; m.p.y = fl.y; m.p.x = m.b.minX + 20;
-    assert.ok(m.transition({ name: "walk", to: m.b.maxX - 20, intent: "wander" }, true)); p.loop.poke(); t.go(0.5);
-    const w0 = p.loop.wakeups, r0 = t.rafAsked; t.go(3);
-    assert.equal(m.state.name, "walk", "it stopped walking");
-    const steps = (p.loop.wakeups - w0) / 3, frames = (t.rafAsked - r0) / 3;
-    assert.ok(Math.abs(steps - fps) <= 1, `${fps} fps wanted, ${steps.toFixed(1)} steps a second`);
-    assert.ok(frames <= fps + 2, `${fps} fps wanted, ${frames.toFixed(1)} frames a second asked for`);
-  }
+test("walking it is moved at every frame of the screen, by even steps; the canvas is drawn only when its frame changes", async () => {
+  const { t, p } = petOn({ prefs: [["movement.follow_mouse_enabled", false], ["movement.wander_enabled", false]] });
+  await new Promise((r) => setImmediate(r));
+  p.come(); t.go(3);
+  const m = p.mind, fl = m.floor(); m.p.surfaceId = fl.id; m.p.y = fl.y; m.p.x = m.b.minX + 20;
+  assert.ok(m.transition({ name: "walk", to: m.b.maxX - 20, intent: "wander" }, true)); p.loop.poke(); t.go(1.5);
+  const w0 = p.loop.wakeups, d0 = p.render.draws, xs = []; for (let i = 0; i < 120; i++) { t.go(1 / 60); xs.push(m.p.drawX); }
+  assert.equal(m.state.name, "walk", "it stopped walking");
+  assert.ok(p.loop.wakeups - w0 >= 118, `${p.loop.wakeups - w0} steps in 120 frames`);
+  const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i])), most = Math.max(...steps), least = Math.min(...steps);
+  assert.ok(least > 0 && most < least * 1.5, `steps of ${least} to ${most} px`);
+  assert.ok(p.render.draws - d0 <= 90, `${p.render.draws - d0} drawings in two seconds`);
 });
 
 test("drawn on one canvas: a few drawImage calls, nothing again for the same pose, only the transform is written", async () => {
@@ -395,7 +389,7 @@ test("drawn on one canvas: a few drawImage calls, nothing again for the same pos
 test("no page layout is read while it moves: only pet-world's measure() reads it, and it is never asked point by point", async () => {
   for (const f of ["pet-render.js", "pet-loop.js", "pet-motion.js", "pet-fsm.js", "pet-physics.js", "pet-atlas-spec.js"]) assert.doesNotMatch(read(f), /getBoundingClientRect|offset(Width|Height|Left|Top)|client(Width|Height)|getComputedStyle|elementsFromPoint/, f);
   const w = read("pet-world.js"), body = w.slice(w.indexOf("  measure(now"), w.indexOf("  snapshot()"));
-  assert.equal((w.match(/getBoundingClientRect/g) || []).length, (body.match(/getBoundingClientRect/g) || []).length);
+  assert.equal((w.match(/getBoundingClientRect/g) || []).length, (body.match(/getBoundingClientRect/g) || []).length); // gone() looks at one element, once a second
   assert.doesNotMatch(read("pet-world.js") + read("pet.js"), /elementsFromPoint|getComputedStyle/);
   const { t, p } = petOn(); await new Promise((r) => setImmediate(r));
   p.come(); t.go(1); const reads = t.reads; t.go(20);
@@ -555,7 +549,7 @@ test("many crashes at once startle it once; a crash right after a start is told;
 
 test("the page loads the mascot's files in order, and the old one is gone", () => {
   const html = read("index.html"), at = (f) => html.indexOf(`<script src="${f}"></script>`);
-  const order = ["pet/mascots.js", ...ALL, "pet.js"].map(at);
+  const order = ["pet/mascots.js", ...ALL.map((f) => f === "stand.js" ? "pet/stand.js" : f), "pet.js"].map(at);
   assert.ok(order.every((i, k) => i > 0 && (!k || i > order[k - 1])), order.join());
   assert.equal(at("pet-brain.js"), -1);
   const css = read("style.css"), rule = css.slice(css.indexOf(".pet {"), css.indexOf("}", css.indexOf(".pet {")));
@@ -563,4 +557,152 @@ test("the page loads the mascot's files in order, and the old one is gone", () =
   const pets = css.split("\n").filter((l) => /^\.pet(-pic|-hit)?[ .{]/.test(l)).join("\n");
   assert.doesNotMatch(pets, /filter|box-shadow|opacity/);
   const x = read("explorer.js"); assert.ok(x.indexOf("petBridgeMessage(event)") > 0 && x.indexOf("petBridgeMessage(event)") < x.indexOf("if (panelKeyMessage(event)) return;"));
+});
+
+// ---- what looked wrong on a real window ----
+const H_ = require("./pet-harness.cjs"), C2 = load(ALL, { document: {} }).PetWorld;
+const looks = (m) => m.p.dir * (m.p.flip ? -1 : 1);
+const states = (w, m, secs, each) => { const out = []; let was = ""; w.run(secs, () => { each?.(); const k = m.state.name + ":" + m.state.phase; if (k !== was) out.push(was = k); }); return out; };
+
+test("a mouse at rest beside it, at a wall or trembling: it comes, sits down, and does not get up again and again", () => {
+  for (const [x, shake] of [[760, 0], [760, 3], [W - 1, 0]]) for (const size of [48, 96]) {
+    const w = mind({ prefs: settings(["size_px", size]), world: FLOOR }), m = w.on("floor", x - size * 3); m.nextIdleAt = Infinity;
+    const seen = states(w, m, 11, () => m.moved(x + shake * Math.sin(w.t * 9), H - size * 0.4, w.t));
+    assert.ok(seen.filter((s) => s === "walk:rise").length <= 1, `mouse at ${x}, ${size} px: ${seen.join(" ")}`);
+    assert.ok(Math.abs(m.p.x - x) < size * 1.1, `it stayed at ${m.p.x}`);
+  }
+});
+
+test("it never looks the other way from one frame to the next, nor leaps backwards", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const w = mind({ seed, prefs: settings(...PLAYFUL, ["size_px", 96]) }), m = w.on("floor", 600), r = seeded(seed + 40);
+    let at = looks(m), frame = m.p.frameId, x = m.p.x, mx = 600, my = 700, air = false, turns = [], log = [];
+    w.run(240, () => {
+      if (r() < 0.02) { mx = r() * W; my = TOP + r() * (H - TOP); if (r() < 0.3) m.called(mx, my); }
+      m.moved(mx, my, w.t); m.tick(w.t);
+      const now = looks(m);
+      if (now !== at) { assert.equal(frame, "turn_1", `${m.state.name}:${m.state.phase} turned from ${frame}`); turns.push(w.t); log.push(m.state.name + m.state.phase + JSON.stringify(m.state.data)); }
+      if (m.air && air && m.state.name !== "fall") assert.ok((m.p.x - x) * now >= -0.2, `${m.state.name}:${m.state.phase} went from ${x} to ${m.p.x} (${JSON.stringify(m.state.data.arc)}) backwards`);
+      at = now; frame = m.p.frameId; x = m.p.x; air = m.air;
+    });
+    assert.ok(turns.length > 3, "it never turned");
+    const quick = turns.filter((t, i) => i && t - turns[i - 1] < 0.6).length; if (quick) turns.forEach((t, i) => t - turns[i - 1] < 0.6 && console.log(t, log[i - 1], log[i]));
+    assert.equal(quick, 0, `${quick} of ${turns.length} turns right after another`);
+  }
+});
+
+test("it gets across the line between the list and the page, up by several leaps, and down again to the mouse", () => {
+  const world = { ...WORLD, surfaces: [["floor", 0, W, H, "floor"], ["list", 0, 259, 530], ["row", 292, 1160, 620], ["cards", 292, 1160, 420], ["tabs", 292, 1000, 210]].map(([id, x0, x1, y, kind = "ledge"]) => ({ id, x0, x1, y, kind })) };
+  for (const size of [48, 96]) {
+    const w = mind({ prefs: settings(["size_px", size]), world }), m = w.on("list", 180); m.nextIdleAt = Infinity;
+    const go = (x, y, id) => { m.called(x, y); w.run(14, () => { m.moved(x, y, w.t); return m.p.surfaceId === id && m.state.name === "watch"; }); assert.equal(m.p.surfaceId, id, `${size} px, mouse at ${x}, ${y}`); };
+    go(400, 420 - size * 0.45, "cards"); go(500, 210 - size * 0.45, "tabs"); go(450, 620 - size * 0.45, "row"); go(150, 530 - size * 0.45, "list");
+  }
+});
+
+test("a click near it on another surface calls it there; a click on what it sits in front of makes it give way", async () => {
+  const w = mind({ prefs: settings(["size_px", 48], ["movement.follow_mouse_enabled", true]) }), m = w.on("floor", 500); m.nextIdleAt = Infinity;
+  assert.ok(m.called(520, 590)); w.run(6); assert.equal(m.p.surfaceId, "a");
+  assert.ok(m.called(560, 790)); w.run(6); assert.equal(m.p.surfaceId, "floor", "down again");
+});
+
+test("the walk stands as high as the mascot does: its legs do not fold, its back does not sink", () => {
+  for (const m of MASCOTS) {
+    const f = new Map(m.sprites.frames.map((q) => [q.id, q])), stand = f.get("stand_0"), walk = m.sprites.animations.walk.frames.map((id) => f.get(id));
+    const mean = (g) => walk.reduce((s, q) => s + g(q), 0) / walk.length;
+    assert.ok(mean((q) => q.tail_root[1]) - stand.tail_root[1] < 0.015, `${m.id}: the back ${mean((q) => q.tail_root[1])} against ${stand.tail_root[1]}`);
+    assert.ok(mean((q) => q.crop[1]) - stand.crop[1] < 0.015, `${m.id}: the head`);
+  }
+});
+
+test("things side by side at one height are one surface; what another list tells is one only where it is a number", async () => {
+  const pg = H_.page({ explorer: true, frames: [{ left: 0, top: 88, right: W, bottom: H, width: W, height: H - 88 }] }), PW = pg.ctx.PetWorld;
+  const j = PW.joined([{ id: "a", x0: 0, x1: 50, y: 100 }, { id: "b", x0: 60, x1: 120, y: 102 }, { id: "c", x0: 200, x1: 260, y: 100 }, { id: "d", x0: 0, x1: 50, y: 130 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(j.map((q) => [q.id, q.x0, q.x1, q.y]))), [["a", 0, 120, 100], ["c", 200, 260, 100], ["d", 0, 50, 130]]);
+  const world = new PW({ doc: pg.doc, win: pg.win, clock: () => pg.t.real / 1000 }), f = pg.iframes[0];
+  world.measure(0);
+  const say = (list) => world.message({ source: f.contentWindow, origin: "http://127.0.0.1:5000", data: { type: "rihtim-pet", ev: "surfaces", list } });
+  assert.ok(say([[1, 100, 400, 30, 1], [3, "x", 400, 50, 0], [5, 0, 1e5, 200, 0], [7, 0, 10, 300, 0], [9, 0, 100, 5000, 0], "no"]));
+  world.measure(1);
+  assert.deepEqual(JSON.parse(JSON.stringify(world.snap.surfaces.filter((q) => q.id[0] === "x").map((q) => [q.x0, q.x1, q.y]))), [[100, 400, 118], [0, W, 288]]);
+  assert.ok(say("no")); world.measure(2); assert.equal(world.snap.surfaces.filter((q) => q.id[0] === "x").length, 0);
+});
+
+test("falling it goes past the lines of a text and of a list; leaping up it stops at the first one", () => {
+  const lines = Array.from({ length: 24 }, (_, i) => ({ id: "l" + i, x0: 300, x1: 900, y: 200 + i * 20, kind: "ledge", soft: true }));
+  const world = { ...WORLD, surfaces: C2.joined([{ ...WORLD.surfaces[0] }, ...lines, { id: "card", x0: 300, x1: 900, y: 150, kind: "ledge" }]) };
+  const w = mind({ prefs: settings(["size_px", 48]), world }), m = w.on("card", 600); m.nextIdleAt = Infinity;
+  const gone = (o) => ({ ...o, surfaces: o.surfaces.filter((q) => q.id !== "card") });
+  m.setWorld(gone(world)); assert.equal(m.state.name, "fall"); w.run(3, () => !m.air);
+  assert.ok(m.p.y - 150 >= 48 * 2.5, `it fell ${m.p.y - 150} px only`);
+  const button = { ...world, surfaces: [...world.surfaces, { id: "button", x0: 500, x1: 700, y: 171, kind: "ledge", soft: false }] }, w2 = mind({ prefs: settings(["size_px", 48]), world: button }), m2 = w2.on("card", 600);
+  m2.setWorld(gone(button)); w2.run(3, () => !m2.air); assert.equal(m2.p.surfaceId, "button", "a button stops it, however near");
+  const from = m.p.y; m.mouse = { x: 0, y: 0, t: -1e9, speed: 0 };
+  assert.ok(m.reaches(m.surface(), m.surface("l1"))); assert.ok(m.routeTo(m.surface("l1"), 600)); w.run(4, () => m.state.name === "sit" || m.state.name === "watch");
+  assert.equal(m.p.surfaceId, "l1", `from ${from}`);
+});
+
+test("the mouse over it, higher than it reaches: it looks up and stays turned as it is, though the mouse trembles", () => {
+  for (const size of [48, 96]) {
+    const w = mind({ prefs: settings(["size_px", size], ["movement.jump_enabled", false]), world: FLOOR }), m = w.on("floor", 600); m.nextIdleAt = Infinity;
+    let turns = 0, up = 0, n = 0;
+    w.run(12, () => { m.moved(600 + Math.sin(w.t * 5) * size * 0.8, H - size * 3, w.t); if (m.state.name === "turn") turns++; if (w.t > 3) { n++; if (m.p.frameId === "look_up_0") up++; } });
+    assert.equal(turns, 0, `${size} px: it turned to and fro`); assert.ok(up > n * 0.9, `${size} px: it looked up ${up} of ${n} frames`);
+  }
+  // with leaping on it does no more than leap: no turning there either
+  const w = mind({ prefs: settings(["size_px", 48]), world: FLOOR }), m = w.on("floor", 600); let turns = 0; m.nextIdleAt = Infinity;
+  w.run(12, () => { m.moved(600 + Math.sin(w.t * 5) * 20, H - 150, w.t); if (m.state.name === "turn") turns++; }); assert.equal(turns, 0);
+});
+
+test("its head goes after the mouse softly: however fast the mouse, never at once, and never flickering between two frames", () => {
+  const M = C.PetMotion;
+  for (const jump of [0.01, 0.2, 1]) {
+    const g = new M.Gaze(); let x = 0, v = 0, fast = 0, sharp = 0;
+    for (let t = 0; t < 6; t += 1 / 60) { const s = Math.floor(t / jump) % 2 ? 1 : -1; g.aim(s, -s); const was = g.x; g.step(1 / 60); const now = (g.x - was) * 60; fast = Math.max(fast, Math.abs(now)); sharp = Math.max(sharp, Math.abs(now - v)); v = now; }
+    assert.ok(fast <= M.GAZE_MAX + 1e-6, `${fast} a second`); assert.ok(sharp < M.GAZE_MAX, "it started or stopped at once");
+  }
+  const w = mind({ prefs: settings(["size_px", 96]), world: FLOOR }), m = w.on("floor", 600); m.nextIdleAt = Infinity; m.following = null;
+  const seen = []; let was = "", sway = 0, most = 0;
+  w.run(8, () => { m.moved(600 + 90 * Math.sign(Math.sin(w.t * 20)), H - 90, w.t); if (m.state.name !== "sit" && m.state.name !== "watch") { sway = 0; return; } if (m.p.frameId !== was) seen.push([w.t, was = m.p.frameId]); most = Math.max(most, Math.abs(m.p.sway * m.p.dir - sway)); sway = m.p.sway * m.p.dir; });
+  assert.ok(most < 0.3, `its head went ${most} px in one frame: ${JSON.stringify(seen.slice(0, 5))}`);
+  for (let i = 2; i < seen.length; i++) assert.ok(seen[i][0] - seen[i - 1][0] > 0.1, `${seen[i - 1][1]} for ${seen[i][0] - seen[i - 1][0]} s`);
+});
+
+test("a page that scrolls a little under it carries it softly", () => {
+  const w = mind({ prefs: settings(["size_px", 48]) }), m = w.on("a", 500), s = structuredClone(WORLD); m.nextIdleAt = Infinity; s.surfaces[1].y -= 40;
+  const drawn = () => m.p.y - m.p.lift - m.p.slip; let was = drawn(), most = 0;
+  m.setWorld(s); w.run(1, () => { most = Math.max(most, Math.abs(drawn() - was)); was = drawn(); });
+  assert.equal(m.p.y, s.surfaces[1].y); assert.ok(most < 14, `${most} px at once`); assert.ok(Math.abs(drawn() - m.p.y) < 0.5);
+});
+
+test("the page draws its tabs anew at the same place: it stays; what it comes in on goes away: it falls at once, never stands in the air", () => {
+  const w = mind({ prefs: settings(["size_px", 48]) }), m = w.on("a", 500), again = structuredClone(WORLD); m.nextIdleAt = Infinity; again.surfaces[1].id = "a2";
+  m.setWorld(again); assert.equal(m.state.name, "sit"); assert.equal(m.p.surfaceId, "a2");
+  for (const x of [-20, 30, 90]) {
+    const v = mind({ prefs: settings(["size_px", 48]) }), n = v.m; n.come(-1); n.p.surfaceId = "d"; n.p.y = 330; n.p.x = x;
+    n.setWorld(structuredClone(FLOOR)); let hung = 0, y = n.p.y;
+    v.run(6, () => { if (n.p.y < H && n.p.y === y) hung++; y = n.p.y; });
+    assert.ok(hung <= 2, `from ${x}: ${hung} frames in the air without falling`); assert.equal(n.p.y, H);
+  }
+});
+
+test("on a page it can stand on every text, line and box that is seen; a button and a panel are firm, a text and a row are not", () => {
+  const HTML = "http://www.w3.org/1999/xhtml", none = "rgba(0, 0, 0, 0)";
+  const el = (tag, [left, top, width, height], css = {}, ...inside) => {
+    const kids = inside.filter((q) => typeof q === "object"), nodes = inside.map((q) => (typeof q === "string" ? { nodeType: 3, nodeValue: q, at: [left + 4, top + 4, q.length * 7, 16] } : q));
+    const e = { nodeType: 1, tagName: tag, className: "", namespaceURI: HTML, css, children: kids, nodes, scrollHeight: css.scroll || height, clientHeight: height, getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) };
+    nodes.forEach((n, i) => { n.nextSibling = nodes[i + 1] || null; }); e.firstChild = nodes[0] || null; return e;
+  };
+  const side = (s, w) => ({ [`border${s}Width`]: w + "px", [`border${s}Style`]: "solid", [`border${s}Color`]: "rgb(9, 9, 9)" });
+  const rows = Array.from({ length: 300 }, (_, i) => el("DIV", [300, 300 - 2000 + i * 20, 600, 20], {}, "a line of the log " + i));
+  const button = el("BUTTON", [300, 200, 90, 30], {}, "Run"), panel = el("DIV", [300, 60, 600, 120], { ...side("Top", 1), ...side("Left", 1) }), row = el("TR", [300, 240, 600, 30], side("Bottom", 1)), hidden = el("DIV", [300, 100, 0, 0], {}, "nothing");
+  const body = el("BODY", [0, 0, 1000, 700], {}, button, panel, row, hidden, el("DIV", [300, 300, 600, 300], { scroll: 6000 }, ...rows), el("SCRIPT", [0, 0, 10, 10], {}, "x = 1"));
+  let looked = 0; const range = () => { let n; return { selectNodeContents: (q) => { n = q; }, getClientRects: () => { looked++; const [left, top, width, height] = n.at; return [{ left, top, width, height, right: left + width, bottom: top + height }]; } }; };
+  body.ownerDocument = { createRange: range, defaultView: { getComputedStyle: (e) => ({ backgroundColor: none, display: "block", borderTopLeftRadius: "0px", ...e.css }) } };
+  const all = load(["stand.js"]).__rihtimStand(body, { left: 0, top: 0, right: 1000, bottom: 700 }, { bare: true }), of = (e) => [...all].filter((q) => q.e === e);
+  assert.deepEqual(of(button).map((q) => [q.part, q.firm, q.y]).map(String), ["0,true,200", `2,false,${204 + 16 * 0.14}`], "a button and its text");
+  assert.equal(of(panel)[0].firm, true); assert.deepEqual(of(row).map((q) => [q.part, q.firm, q.y]).map(String), ["0,false,240", "1,false,270"]);
+  assert.equal(of(hidden).length, 0);
+  const lines = [...all].filter((q) => rows.includes(q.e)); assert.ok(lines.length >= 14 && lines.length <= 16, `${lines.length} lines of the log`);
+  assert.ok(lines.every((q) => q.y >= 300 && q.y <= 600 && !q.firm)); assert.ok(looked < 60, `${looked} texts looked at for ${lines.length} seen`);
 });

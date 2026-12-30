@@ -43,7 +43,7 @@ type manifest struct {
 }
 
 // The frames drawn for the new moves (landing, curling up, peeking over an edge, reaching up, blinking).
-var newFrames = []string{"land_squash_0", "land_recover_0", "curl_0", "curl_1", "peek_0", "peek_1", "reach_up_0", "reach_up_1", "yawn_1", "stretch_1", "blink_0"}
+var newFrames = []string{"land_squash_0", "land_recover_0", "curl_0", "curl_1", "peek_0", "peek_1", "reach_up_0", "reach_up_1", "yawn_1", "stretch_1", "blink_0", "look_up_0"}
 
 func manifests(t *testing.T) map[string]manifest {
 	t.Helper()

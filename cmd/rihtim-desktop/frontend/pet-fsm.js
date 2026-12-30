@@ -12,6 +12,8 @@ const { clamp } = P, { abs, max, min, hypot, sign } = Math;
 const PRIO = { drag: 7, startled: 6, pounce: 5, leap: 5, fall: 5, wave: 4, celebrate: 4, alarm: 4, groom: 3, yawn: 3, stretch: 3, curl: 3, peek: 3, reach: 3, pet: 3, turn: 2, walk: 2, sit: 1, watch: 1, sleep: 0, away: -1 };
 const WATCHDOG = { drag: 120, startled: 1.2, pounce: 3, leap: 3, fall: 3, wave: 4, celebrate: 4, alarm: 4, groom: 12, yawn: 12, stretch: 12, curl: 12, peek: 12, reach: 12, pet: 12, turn: 30, walk: 30, sit: Infinity, watch: Infinity, sleep: Infinity, away: Infinity };
 const AIR = new Set(["air", "launch"]);
+const FACES = new Set(["leap", "pounce", "reach"]);
+const NEAR = 6;  // how far beside it
 const REACH = 9; // how far over it, of its size, a click still calls it up
 
 // allowed: may it go from state a to next, asked from outside (internal moves on, as a state ends, always may)
@@ -32,10 +34,10 @@ class PetMind {
   constructor({ spec, prefs, rand = Math.random, now = 0 }) {
     this.rand = rand; this.now = now; this.trips = 0; this.epoch = 0; this.queue = null; this.resting = false; this.active = true; this.inactiveAt = null;
     this.mouse = { x: -1e4, y: -1e4, t: -1e9, speed: 0 }; this.following = null; this.noFollowUntil = 0; this.tired = 0; this.leaving = false;
-    this.p = { x: 0, y: 0, dir: 1, surfaceId: null, frameId: "idle_sit_0", flip: false, tilt: 0, bob: 0, head: 0, drawX: 0, lift: 0, phase: 0 };
+    this.p = { x: 0, y: 0, dir: 1, surfaceId: null, frameId: "idle_sit_0", flip: false, tilt: 0, bob: 0, head: 0, drawX: 0, lift: 0, slip: 0, phase: 0, sway: 0, fromId: null, mix: 1 };
     this.state = { name: "away", phase: "", since: now, until: Infinity, epoch: 0, data: {} };
     this.world = { safe: { top: 0, left: 0, right: 1200, bottom: 800 }, surfaces: [{ id: "floor", x0: 0, x1: 1200, y: 800, kind: "floor" }], mode: "app" };
-    this.tail = new M.Tail(rand); this.startle = P.startle();
+    this.gaze = new M.Gaze(); this.tail = new M.Tail(rand); this.startle = P.startle();
     this.setup(spec, prefs);
   }
   setup(spec, prefs) {
@@ -54,9 +56,11 @@ class PetMind {
   get here() { return this.state.name !== "away"; }
   get asleep() { return this.state.name === "sleep"; }
   get air() { return this.state.name === "fall" || AIR.has(this.state.phase); }
+  get turning() { return this.state.name === "turn" || this.state.phase === "turn"; }
   get held() { return this.state.name === "drag"; }
   frame(id = this.p.frameId) { return S.frame(this.spec, id); }
-  footHalf(id) { return S.footHalf(this.frame(id), this.size); }
+  // footHalf: one width for all it does, so that it is not moved at an edge when its frame changes
+  footHalf(id = "crouch_0") { return S.footHalf(this.frame(id), this.size); }
   surface(id = this.p.surfaceId) { return this.world.surfaces.find((s) => s.id === id) || null; }
   floor() { return this.world.surfaces.find((s) => s.kind === "floor") || { id: "floor", x0: this.world.safe.left, x1: this.world.safe.right, y: this.world.safe.bottom, kind: "floor" }; }
   hold(x, s = this.surface()) { return s ? P.clampX(x, s, this.b, this.footHalf()) ?? clamp(x, this.b.minX, this.b.maxX) : x; }
@@ -65,6 +69,10 @@ class PetMind {
   transition(next, internal = false) {
     const a = this.state;
     if (!internal && !allowed(a, next)) return false;
+    if (this.p.flip) { this.p.flip = false; this.p.dir = -this.p.dir; this.turnedAt = this.now; } // called away in the middle of a turn: it looks the way it did last
+    // it turns round before it leaps or reaches the other way, never from one frame to the next
+    const aim = (next.mx ?? next.x1 ?? this.p.x) - this.p.x, face = !FACES.has(next.name) || next.turned ? 0 : next.face || (abs(aim) > 2 ? sign(aim) : 0);
+    if (face && face !== this.p.dir) next = { name: "turn", then: { ...next, turned: true } };
     if (a.name === "drag" && next.name !== "drag") this.onHeld?.(false);
     const name = next.name, data = { ...next };
     this.from = a.name;
@@ -76,22 +84,23 @@ class PetMind {
   }
   enter(s) {
     const d = s.data, now = this.now, p = this.p;
-    p.tilt = 0; p.lift = 0; p.flip = false;
+    p.tilt = 0; p.lift = 0; p.flip = false; p.sway = 0; p.mix = 1;
     if (s.name !== "walk") p.drawX = p.x;
+    if (/^(sit|watch)$/.test(s.name) && !/^(sit|watch)$/.test(this.from)) this.gaze = new M.Gaze(); // up from something else, its head begins in the middle
     switch (s.name) {
-      case "sit": d.blinkAt = now + M.between(this.rand, M.R.blink); this.show("idle_sit_0"); break;
-      case "watch": this.show("curious_watch_0"); break;
+      case "sit": d.blinkAt = now + M.between(this.rand, M.R.blink); this.show(this.gaze.frame(p.dir)); break;
+      case "watch": this.show(this.gaze.frame(p.dir)); break;
       case "walk": {
-        d.cycle = d.hurry ? M.R.hurry : M.between(this.rand, M.R.cycle); d.s = 0; d.x0 = p.x; this.tail.cycle = d.cycle;
+        d.cycle = d.hurry ? M.R.hurry : M.between(this.rand, M.R.cycle); d.s = 0; this.tail.cycle = d.cycle;
         const from = this.from; s.phase = d.rise === false || !/^(sit|watch|sleep|pet)$/.test(from) ? "go" : "rise"; d.t = 0;
         break;
       }
       case "turn": d.t = 0; break;
       case "leap": d.t = 0; s.phase = "prep"; break;
       case "pounce": Object.assign(d, M.pounce(this.rand)); d.t = 0; s.phase = "focus"; this.show("crouch_0"); break;
-      case "fall": d.vx ??= 0; d.vy ??= 0; d.g = this.prefs.interaction.gravity_px_per_sec2 || 1450; s.phase = "air"; p.surfaceId = null; this.show("leap_down_0"); break;
+      case "fall": d.y0 = p.y; d.dropped = this.from === "drag"; d.vx ??= 0; d.vy ??= 0; d.g = this.prefs.interaction.gravity_px_per_sec2 || 1450; s.phase = "air"; p.surfaceId = null; this.show("leap_down_0"); break;
       case "drag": d.samples = [{ x: d.px, y: d.py, t: now * 1000 }]; d.v = 0; this.onHeld?.(true); this.show("dragged_0"); this.toHand(d.px, d.py, 0); break;
-      case "startled": { d.t = 0; this.show("alert_error_0"); const back = -p.dir * (6 + this.rand() * 4), s0 = this.surface(); const x1 = this.hold(p.x + back, s0); d.arc = P.solveArc({ x0: p.x, y0: p.y, x1, y1: p.y, arc: this.size * 0.12, b: this.b, T: 0.2 }); s.phase = d.arc ? "hop" : "look"; break; }
+      case "startled": { d.t = 0; this.show("alert_error_0"); d.arc = P.solveArc({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, arc: this.size * 0.12, b: this.b, T: 0.2 }); s.phase = d.arc ? "hop" : "look"; break; }
       case "groom": d.line = M.groom(this.rand).frames; d.t = 0; break;
       case "yawn": d.line = M.anim(this.spec, "yawn"); d.t = 0; break;
       case "stretch": d.line = M.anim(this.spec, "stretch"); d.t = 0; break;
@@ -119,7 +128,7 @@ class PetMind {
     return false;
   }
   deliver() {
-    if (!this.queue) return;
+    if (!this.queue || this.turning) return;
     if (this.now > this.queue.until) { this.queue = null; return; }
     if (this.transition(this.queue.want)) this.queue = null;
   }
@@ -130,7 +139,7 @@ class PetMind {
   come(side) {
     if (this.here) return false;
     const w = this.world, b = this.b; if (!P.roomy(w.safe, this.size)) return false;
-    const left = side ? side < 0 : this.rand() < 0.5, fh = this.footHalf("walk_0");
+    const left = side ? side < 0 : this.rand() < 0.5, fh = this.footHalf();
     const touches = w.surfaces.filter((s) => P.usable(s, b, fh) && (left ? s.x0 <= w.safe.left + 8 : s.x1 >= w.safe.right - 8));
     const s = touches.length ? touches[Math.floor(this.rand() * touches.length)] : this.floor();
     const p = this.p; p.surfaceId = s.id; p.y = s.y; p.x = left ? w.safe.left - this.size * 0.6 : w.safe.right + this.size * 0.6; p.dir = left ? 1 : -1; p.drawX = p.x;
@@ -187,29 +196,44 @@ class PetMind {
   called(x, y) {
     const s = this.size, mv = this.prefs.movement, p = this.p, up = p.y - y;
     if (!this.here || !mv.follow_mouse_enabled || this.resting || this.held || this.leaving) return false;
-    if (this.air) { this.queue = { want: { name: "walk", to: this.hold(x), intent: "called" }, until: this.now + 3 }; return true; }
+    if (this.air || this.turning) { this.queue = { want: { name: "walk", to: this.hold(x), intent: "called" }, until: this.now + 3 }; return true; }
     if (this.prio >= 3 && !this.asleep) return false;
     const m = this.mouse; m.x = x; m.y = y; m.t = this.now; m.speed = 0;
-    if (up < s * 0.5 || !mv.jump_enabled) { if (abs(x - p.x) < s * 0.6 || abs(x - p.x) > s * 4.5) return false; this.noFollowUntil = 0; this.following = { tries: 0, f: {} }; return this.transition({ name: "walk", to: this.hold(x - sign(x - p.x) * s * 0.85), intent: "follow" }); }
-    if (up > s * REACH || abs(x - p.x) > s * 4.5) return false;
-    const l = this.ledgeAt(x, y);
-    if (l) return this.hopTo(l.s, l.x);
-    if (up > s * 4.5) return false;
-    this.following = { tries: 0, f: {} };
-    return this.pounceAt(x, y);
+    const at = mv.jump_enabled && abs(x - p.x) <= s * NEAR && abs(up) <= s * REACH ? this.ground(x, y) : null;
+    if (at && at.id !== p.surfaceId && this.routeTo(at, x)) { this.noFollowUntil = 0; this.following = { tries: 0, f: {}, goal: at.id }; return true; }
+    if (up < s * 0.5 || !mv.jump_enabled) { if (abs(x - p.x) < s * 0.6 || abs(x - p.x) > s * NEAR) return false; this.noFollowUntil = 0; this.following = { tries: 0, f: {} }; return this.transition({ name: "walk", to: this.hold(x - sign(x - p.x) * s * 0.85), intent: "follow" }); }
+    if (up > s * 4.5 || abs(x - p.x) > s * NEAR) return false;
+    this.following = { tries: 0, f: {} }; this.noFollowUntil = 0;
+    return this.now - (this.turnedAt ?? -1e9) < M.R.turnRest || this.pounceAt(x, y); // only just turned: it goes on from there by itself
   }
-  // ledgeAt: a surface the mouse is at, over or under its own, it can reach; and where it would land there
-  ledgeAt(mx, my, side = -1) {
-    const s = this.size, p = this.p, fh = this.footHalf("crouch_0"), far = max(this.prefs.movement.max_jump_distance_px, s * 2);
-    let best = null;
+  // ground: what it would stand on to be at the mouse: the surface whose cat would have its head there, the one it is
+  // on kept while that is near enough; else the first one under the mouse. It depends on the mouse and the window, not
+  // on where it is, so a mouse that rests gives one place to be, never two in turn.
+  ground(mx, my) {
+    const s = this.size, fh = this.footHalf(); let best = null, under = null;
     for (const q of this.world.surfaces) {
-      if (q.id === p.surfaceId || (q.y - p.y) * side < s * 0.5 || !P.usable(q, this.b, fh)) continue;
-      const off = my > q.y ? my - q.y : max(0, q.y - s * 0.6 - my);
-      if (off > s * 0.9 || mx < q.x0 - s * 0.5 || mx > q.x1 + s * 0.5) continue;
-      const x = P.clampX(mx, q, this.b, fh); if (x === null || hypot(x - p.x, q.y - p.y) > far + s * 2) continue;
-      if (!best || off < best.off) best = { s: q, x, off };
+      if (!P.usable(q, this.b, fh) || mx < q.x0 - s * 0.5 || mx > q.x1 + s * 0.5) continue;
+      const off = abs(q.y - s * 0.45 - my), here = q.id === this.p.surfaceId;
+      if (here && off <= s * 0.9) return q;
+      if (off <= s * 1.2 && (!best || off < best.off)) best = { q, off };
+      if (q.y > my && (!under || q.y < under.y)) under = q;
     }
-    return best;
+    return best ? best.q : under;
+  }
+  // reaches: can it leap from a to b? Up and to the side by its longest jump, down from farther
+  reaches(a, b) {
+    const far = max(this.prefs.movement.max_jump_distance_px, this.size * 2), up = a.y - b.y;
+    return a.id !== b.id && up <= far && -up <= far * 2.5 && b.x0 - a.x1 <= far && a.x0 - b.x1 <= far;
+  }
+  // routeTo: on its way to that surface, by the fewest leaps over others; false when there is no way
+  routeTo(goal, mx) {
+    const here = this.surface(), fh = this.footHalf(); if (!here || !this.prefs.movement.jump_enabled || goal.id === here.id) return false;
+    const all = this.world.surfaces.filter((q) => P.usable(q, this.b, fh)), from = new Map([[here.id, null]]);
+    for (let next = [here]; next.length && !from.has(goal.id);) { const on = next; next = []; for (const a of on) for (const q of all) if (!from.has(q.id) && this.reaches(a, q)) { from.set(q.id, a); next.push(q); } }
+    if (!from.has(goal.id)) return false;
+    let q = goal; while (from.get(q.id).id !== here.id) q = from.get(q.id);
+    const x = P.clampX(q === goal ? mx : clamp(this.p.x, q.x0, q.x1), q, this.b, fh);
+    return x !== null && this.hopTo(q, x);
   }
   // hopTo: walk to where it takes off from, then leap on to that surface
   hopTo(q, x1) {
@@ -225,9 +249,10 @@ class PetMind {
     if (!this.prefs.movement.jump_enabled) return false;
     const p = this.p, s = this.size, b = this.b, maxUp = max(this.prefs.movement.max_jump_distance_px, s * 2);
     const top = my + s * 0.8; // its feet when its paws are at the mouse
-    if (top < b.minY && p.y - my > 1.5 * maxUp) return this.transition({ name: "reach", mx, my });
-    const dir = mx === p.x ? p.dir : sign(mx - p.x);
-    let mid = clamp(mx - dir * s * 0.36, p.x - s * 1.6, p.x + s * 1.6);
+    if (top < b.minY && p.y - my > 1.5 * maxUp) return this.transition({ name: "reach", mx: abs(mx - p.x) < s * 0.5 ? p.x : mx, my });
+    const dir = abs(mx - p.x) < s * 0.5 ? p.dir : sign(mx - p.x); // about over it: it does not turn round for that
+    // never backwards: with the mouse almost over it, straight up
+    let mid = p.x + dir * clamp((mx - p.x) * dir - s * 0.36, 0, s * 1.6);
     if (P.wallDist(p.x, dir, b) < s * 0.5) mid = p.x; // no leap at the wall: straight up
     const x1 = this.hold(2 * mid - p.x);
     return this.transition({ name: "pounce", x1, arc: max(s * 0.3, p.y - max(top, b.minY + 2)), face: dir });
@@ -240,9 +265,17 @@ class PetMind {
     if (!this.here) return;
     if (!P.roomy(w.safe, this.size)) { this.gone(); return; }
     const p = this.p, st = this.state, fh = this.footHalf();
+    if (!this.air && !this.held && !this.surface()) {
+      // drawn anew by the page at the same place (its tabs, at a change of the page): the same thing still
+      const q = w.surfaces.find((o) => abs(o.y - p.y) <= 3 && p.x >= o.x0 && p.x <= o.x1 && P.usable(o, this.b, fh));
+      if (q) p.surfaceId = q.id;
+      else if (st.data.off) { if (p.x > w.safe.left && p.x < w.safe.right) return this.transition({ name: "fall" }, true); const f = this.floor(); p.surfaceId = f.id; p.y = f.y; }
+    }
     if (st.data.off) return; // coming in or going out over the side
     const r = P.reclamp({ ...p, held: this.held, air: this.air }, this.b, w.surfaces, fh);
-    p.x = r.x; p.y = r.y; p.drawX = st.name === "walk" ? p.drawX : p.x;
+    // what it stands on moved a little (the page scrolled): it goes there softly, not at once
+    if (r.action === "ground" && abs(r.y - p.y) > 1) p.slip = clamp(p.slip + r.y - p.y, -this.size * 2, this.size * 2);
+    p.x = r.x; p.y = r.y; p.drawX = p.x;
     if (r.action === "fall") return this.transition({ name: "fall" }, true);
     if (r.action === "air" && st.data.arc) { st.data.arc = P.rearc(st.data.arc, st.data.t, this.b, this.surfaceTarget(st)); st.data.t = 0; }
     if (r.action === "ground" && st.name === "walk" && typeof st.data.to === "number") st.data.to = this.hold(st.data.to);
@@ -267,42 +300,59 @@ class PetMind {
     this.think(now);
     const s = this.state;
     this[s.name]?.(s.data, dt, now);
+    if (this.p.slip) this.p.slip = this.air || this.held || abs(this.p.slip) < 0.4 ? 0 : this.p.slip * Math.exp(-dt * 14);
     this.tailMode();
   }
   // think: the mouse, the jobs, its own life, while it sits or walks
   think(now) {
     const st = this.state, mv = this.prefs.movement, p = this.p;
-    if (this.prio > 2 || this.prio < 1 || this.resting || this.leaving || st.data.off) return;
+    if (this.prio > 2 || this.prio < 1 || this.resting || this.leaving || st.data.off || st.name === "turn" && st.data.then?.turned) return;
     if (this.following) return this.follow(now);
     const m = this.mouse, s = this.size;
-    if (mv.follow_mouse_enabled && now >= this.noFollowUntil && now - m.t < 0.25 && m.speed <= 1 && this.far() < max(160, s * 3.5) && st.data.intent !== "hop") { this.following = { tries: 0, f: {} }; return this.follow(now); }
+    if (mv.follow_mouse_enabled && now >= this.noFollowUntil && now - m.t < 0.25 && m.speed <= 1 && this.far() < max(240, s * 4.5) && st.data.intent !== "hop") { this.following = { tries: 0, f: {} }; return this.follow(now); }
     const work = this.work?.();
-    if (work) { if (st.name === "sit") { const d = sign(work.x - p.x); if (d && d !== p.dir) this.transition({ name: "turn", then: { name: "watch", work: true } }); else this.transition({ name: "watch", work: true }); } return; }
+    if (work) { if (st.name === "sit") { const d = sign(work.x - p.x); if (d && d !== p.dir && abs(work.x - p.x) > s) this.transition({ name: "turn", then: { name: "watch", work: true } }); else this.transition({ name: "watch", work: true }); } return; }
     if (st.name === "watch" && st.data.work) this.transition({ name: "sit" });
     if (st.name === "sit" && now >= this.nextIdleAt) this.choose(now);
   }
   follow(now) {
     const f = this.following, m = this.mouse, s = this.size, p = this.p, st = this.state, mv = this.prefs.movement;
     const age = now - m.t, far = this.far();
-    const lost = far > max(320, s * (m.y < p.y - s ? REACH : 6.5)) || (age < 0.15 && m.speed > 1.7 && far > s * 1.5) || age > 7;
+    const lost = far > max(400, s * (m.y < p.y - s ? REACH : 7)) || (age < 0.15 && m.speed > 1.7 && far > s * 1.5) || age > 12;
     if (lost || !mv.follow_mouse_enabled) { this.following = null; this.noFollowUntil = now + 2.5; if (st.name === "walk" && st.data.intent === "follow") this.transition({ name: "sit" }); else if (st.name === "watch") this.transition({ name: "sit" }); return; }
-    if (st.name === "walk" && st.data.intent === "hop") return;
+    if (st.name === "walk" && (st.data.intent === "hop" || st.phase === "stop")) return;
+    if (st.name === "turn") return;
+    if (mv.jump_enabled) {
+      // the surface to be on, once the mouse has been at it for a moment
+      const q = this.ground(m.x, m.y), id = q ? q.id : null;
+      if (id !== f.next) { f.next = id; f.nextAt = now; }
+      if (now - f.nextAt >= 0.2 && id !== f.goal) { f.goal = id; f.noWay = false; }
+      if (q && f.goal === id && id !== p.surfaceId && !f.noWay) { if (this.routeTo(q, m.x)) return; f.noWay = true; }
+    }
     if (mv.jump_enabled && m.y < p.y - s * 0.85) {
-      const l = this.ledgeAt(m.x, m.y);
-      if (l) { this.hopTo(l.s, l.x); return; }
-      if (abs(m.x - p.x) > s * 1.5) { if (!(st.name === "walk" && st.data.intent === "below")) this.transition({ name: "walk", to: () => this.hold(m.x), intent: "below", until: () => abs(m.x - p.x) < s }); return; }
+      const gap = abs(this.hold(m.x) - p.x);
+      if (abs(m.x - p.x) > s * 1.5 && gap > s * 0.4) { if (!(st.name === "walk" && st.data.intent === "below")) this.transition({ name: "walk", to: () => this.hold(m.x), intent: "below", until: () => abs(m.x - p.x) < s }); return; }
       if (st.name === "walk") return;
-      if (now < (f.pounceAt ?? 0)) { if (st.name !== "watch") this.transition({ name: "watch" }); return; }
-      if (++f.tries > (f.most ??= 4 + Math.floor(this.rand() * 4))) { this.following = null; this.noFollowUntil = now + 5 + this.rand() * 3; if (this.prefs.behaviors.stretch_enabled) this.transition({ name: "groom" }); return; }
-      f.pounceAt = now + 0.5 + this.rand() * 1.1;
+      if (abs(m.x - p.x) > s * 1.5) { this.lookOn(now); return; } // it cannot come nearer
+      if (now < (f.pounceAt ??= now + 1.2 + this.rand())) // it looks up at it first
+        { this.lookOn(now); return; }
+      if (abs(m.x - p.x) >= s * 0.5 && sign(m.x - p.x) !== p.dir && now - (this.turnedAt ?? -1e9) < M.R.turnRest) { this.lookOn(now); return; } // it has only just turned
+      if (++f.tries > (f.most ??= 2 + Math.floor(this.rand() * 3))) { this.following = null; this.noFollowUntil = now + 5 + this.rand() * 3; if (this.prefs.behaviors.stretch_enabled) this.transition({ name: "groom" }); return; }
+      f.pounceAt = now + 2.6 + this.rand() * 1.8; // the leap itself takes about two of them
       this.pounceAt(m.x, m.y); return;
     }
-    const d = M.follow(f.f, m.x, p.x, p.dir, s, now);
-    if (d.walk) { if (!(st.name === "walk" && st.data.intent === "follow")) this.transition({ name: "walk", to: () => this.hold(m.x - sign(m.x - p.x || p.dir) * 0.85 * s), intent: "follow", rise: true }); return; }
-    if (st.name === "walk" && st.data.intent === "follow") { this.transition({ name: "sit" }); return; }
-    if (d.turn && st.name !== "turn") { this.transition({ name: "turn", then: { name: far < s * 2 ? "watch" : "sit" } }); return; }
+    const d = M.follow(f.f, m.x, p.x, p.dir, s, now, (x) => this.hold(x));
+    if (d.walk) { if (!(st.name === "walk" && st.data.intent === "follow")) { const side = () => sign(m.x - p.x || p.dir); this.transition({ name: "walk", to: () => this.hold(m.x - side() * 0.85 * s), intent: "follow", rise: true }); } return; }
+    if (st.name === "walk" && st.data.intent === "follow") { if (st.phase !== "turn") this.arrive(st.data); return; }
+    if (st.name === "walk") return;
+    if (d.turn) { this.transition({ name: "turn", then: { name: far < s * 2 ? "watch" : "sit" } }); return; }
     const want = far < s * 2 && m.y < p.y + s * 0.4 ? "watch" : "sit";
-    if (st.name !== want && st.name !== "turn") this.transition({ name: want });
+    if (st.name !== want) this.transition({ name: want });
+  }
+  // lookOn: sits and watches the mouse it cannot get to; turned to it only when that is really to its other side
+  lookOn(now) {
+    if (this.aside(now)) this.transition({ name: "turn", then: { name: "watch" } });
+    else if (this.state.name !== "watch") this.transition({ name: "watch" });
   }
   // choose: what next, once it has sat long enough
   choose(now) {
@@ -318,9 +368,9 @@ class PetMind {
     return false;
   }
   hop() {
-    const p = this.p, far = this.prefs.movement.max_jump_distance_px, fh = this.footHalf("crouch_0"), here = this.surface();
+    const p = this.p, far = this.prefs.movement.max_jump_distance_px, fh = this.footHalf(), here = this.surface();
     if (!here) return false;
-    const can = this.world.surfaces.filter((q) => q.id !== p.surfaceId && P.usable(q, this.b, fh) && abs(q.y - p.y) <= far && q.x0 - here.x1 <= far && here.x0 - q.x1 <= far && abs(q.y - p.y) > 4);
+    const can = this.world.surfaces.filter((q) => q.id !== p.surfaceId && P.usable(q, this.b, fh) && this.reaches(here, q) && (here.y - q.y >= this.size * 0.3 || q.y - here.y >= this.size * (q.soft ? 2.5 : 0.8)) && abs(q.y - p.y) <= far);
     if (!can.length) return false;
     const q = can[Math.floor(this.rand() * can.length)], x1 = P.clampX(clamp(p.x, q.x0, q.x1) + (this.rand() - 0.5) * this.size * 2, q, this.b, fh);
     if (x1 === null) return false;
@@ -336,39 +386,71 @@ class PetMind {
 
   // ---- the states, one step each ----
   sit(d, dt, now) {
-    if (d.blink) { if (now >= d.blink) { d.blink = 0; this.show("idle_sit_0"); d.blinkAt = now + M.between(this.rand, M.R.blink); } }
-    else if (now >= d.blinkAt && this.spec.frames.has("blink_0")) { this.show("blink_0"); d.blink = now + 0.15; }
+    this.look(dt, !d.blink);
+    if (d.blink) { if (now >= d.blink) { d.blink = 0; this.show(this.gaze.frame(this.p.dir)); d.blinkAt = now + M.between(this.rand, M.R.blink); } }
+    else if (now >= d.blinkAt) { d.blinkAt = now + M.between(this.rand, M.R.blink); if (this.p.frameId === "idle_sit_0" && this.p.mix >= 1 && this.spec.frames.has("blink_0")) { this.show("blink_0"); d.blink = now + 0.15; } }
   }
-  watch(d) { const m = this.mouse, p = this.p, x = d.work ? this.work?.()?.x : m.x; this.show("curious_watch_0"); if (x !== undefined && abs(x - p.x) > this.size * 0.75 && sign(x - p.x) !== p.dir && !this.following) this.transition({ name: "turn", then: { name: "watch", work: d.work } }); }
+  // look: its head goes after the mouse (or the work it watches), softly; to the front again once that has been still a while
+  look(dt, show = true) {
+    const p = this.p, g = this.gaze, s = this.size, at = this.lookingAt();
+    if (at) { const dx = at.x - p.x, up = p.y - s * 0.65 - at.y, far = max(s * 1.4, hypot(dx, up)); g.aim(dx / far, up / far); } else g.aim(0, 0);
+    g.step(dt); p.sway = g.x * p.dir * s * 0.035;
+    if (!show) return;
+    const was = p.frameId, id = g.frame(p.dir); this.show(id);
+    if (p.frameId !== was) { p.fromId = was; p.mix = 0; } else p.mix = min(1, p.mix + dt / 0.16);
+  }
+  lookingAt() {
+    if (this.state.data.work) { const w = this.work?.(); return w ? { x: w.x, y: this.p.y - this.size } : null; }
+    const m = this.mouse;
+    return this.prefs.movement.follow_mouse_enabled && !this.resting && this.now - m.t < 6 && this.far() < this.size * 9 ? m : null;
+  }
+  // aside: is the mouse to its back, beside it rather than over it, and has it been so for a moment? Then it turns round
+  aside(now) {
+    const at = this.lookingAt(), p = this.p, dx = at ? at.x - p.x : 0, up = at ? p.y - this.size * 0.5 - at.y : 0;
+    const behind = !!at && sign(dx) === -p.dir && abs(dx) > this.size * 0.9 && abs(dx) > abs(up) * 0.6;
+    if (!behind) { this.asideSince = null; return false; }
+    this.asideSince ??= now;
+    return now - this.asideSince >= M.R.turnWait * 1.5 && now - (this.turnedAt ?? -1e9) >= M.R.turnRest;
+  }
+  watch(d, dt, now) { this.look(dt); if (!this.following && this.aside(now)) this.transition({ name: "turn", then: { name: "watch", work: d.work } }); }
   turn(d, dt) {
     d.t += dt; const f = M.turnAt(d.t); this.show(f.id); this.p.flip = f.flipped;
-    if (f.done) { this.p.dir = -this.p.dir; this.p.flip = false; this.transition(d.then || { name: "sit" }, true); }
+    if (f.done) { this.p.dir = -this.p.dir; this.p.flip = false; this.turnedAt = this.now; this.transition(d.then || { name: "sit" }, true); }
   }
   walk(d, dt) {
     const p = this.p, s = this.size, want = typeof d.to === "function" ? d.to() : d.to, to = d.off ? want : clamp(want, this.b.minX, this.b.maxX), left = to - p.x;
     d.t += dt;
     if (this.state.phase === "rise") { const line = M.anim(this.spec, "rise"); const f = M.at(line, d.t); this.show(f.id); if (!f.done) return; this.state.phase = "go"; d.t = 0; }
     if (this.state.phase === "stop") { const f = M.at(M.anim(this.spec, "sit"), d.t); this.show(f.id); if (f.done) this.transition(d.then || { name: "sit" }, true); return; }
-    if (this.state.phase === "turn") { const f = M.turnAt(d.t); this.show(f.id); p.flip = f.flipped; p.drawX = p.x; if (!f.done) return; p.dir = -p.dir; p.flip = false; d.x0 = p.x; d.s = 0; this.state.phase = "go"; d.t = 0; }
+    if (this.state.phase === "turn") { const f = M.turnAt(d.t); this.show(f.id); p.flip = f.flipped; p.drawX = p.x; if (!f.done) return; p.dir = -p.dir; p.flip = false; d.s = 0; d.behind = null; this.turnedAt = this.now; this.state.phase = "go"; d.t = 0; }
     const done = abs(left) < 1 || (d.until && d.until());
-    if (!done && sign(left) !== p.dir && abs(left) > 3) { this.state.phase = "turn"; d.t = 0; return; }
     if (done) return this.arrive(d);
-    const v = M.walkSpeed(this.spec, s, d.cycle) * (d.off ? 1 : min(1, 0.25 + abs(left) / (s * 0.5)));
-    const by = min(abs(left), v * dt); p.x += p.dir * by; d.s += by;
+    const chasing = typeof d.to === "function";
+    if (sign(left) !== p.dir) {
+      // the other way: standing first, and only once that is still so a moment later (a mouse going to and fro)
+      d.behind ??= this.now;
+      const again = this.now - (this.turnedAt ?? -1e9) < M.R.turnRest;
+      if (abs(left) > 3 && !again && (!chasing || this.now - d.behind >= M.R.turnWait)) { this.state.phase = "turn"; d.t = 0; } else if (abs(left) <= 3) return this.arrive(d);
+      p.bob = p.head = 0; p.drawX = p.x; d.v = 0; this.show("stand_0"); return;
+    }
+    d.behind = null;
+    // its speed goes up and down by degrees, whatever its target does
+    const full = M.walkSpeed(this.spec, s, d.cycle), wish = full * (d.off ? 1 : M.trot(abs(left), s, d.hurry || chasing ? 2.2 : 1));
+    d.v = (d.v ??= full * 0.3) + clamp(wish - d.v, -full * 6 * dt, full * 3 * dt);
+    const by = min(abs(left), d.v * dt); p.x += p.dir * by; d.s += by;
     // off its surface: at the end of one that is not the window's side it peeks over
-    const w = M.walkPose(this.spec, s, d.s, p.dir, d.x0); this.show(w.id); p.drawX = w.drawX; p.phase = w.phase;
+    const w = M.walkPose(this.spec, s, d.s); this.show(w.id); p.drawX = p.x; p.phase = w.phase;
     p.bob = M.bob(w.phase, s); p.head = M.headBob(w.phase, this.spec);
     if (!d.off) { const q = this.surface(); if (q && (p.x < q.x0 - 0.5 || p.x > q.x1 + 0.5)) this.transition({ name: "fall" }, true); }
   }
   arrive(d) {
     const p = this.p; p.bob = 0; p.head = 0;
     if (d.intent === "leave" && d.off) { this.gone(); return; }
-    if (d.intent === "enter") { d.off = false; this.state.data.off = false; this.setWorld(this.world); }
-    p.x = d.off ? p.x : this.hold(clamp(p.drawX, min(p.x, d.x0), max(p.x, d.x0))); p.drawX = p.x;
+    if (d.intent === "enter") { d.off = false; this.state.data.off = false; this.setWorld(this.world); if (this.state.data !== d) return; } // what it came in on may be gone: it falls
+    if (!d.off) p.x = this.hold(p.x); p.drawX = p.x;
     const q = this.surface(), fh = this.footHalf(), edge = q && q.kind !== "floor" && (abs(p.x - (P.clampX(-1e6, q, this.b, fh) ?? p.x)) < 1 || abs(p.x - (P.clampX(1e6, q, this.b, fh) ?? p.x)) < 1);
     if (d.intent === "wander" && edge && this.rand() < 0.6 && this.prefs.movement.wander_enabled) return this.transition({ name: "peek" }, true);
     if (d.then) return this.transition(d.then, true);
-    if (d.intent === "follow" || d.intent === "below" || d.intent === "called") return this.transition({ name: "sit" }, true);
     this.state.phase = "stop"; d.t = 0;
   }
   leap(d, dt) {
@@ -376,7 +458,6 @@ class PetMind {
     d.t += dt;
     if (s.phase === "prep") {
       this.show("crouch_0");
-      if (d.x1 !== p.x && sign(d.x1 - p.x) !== p.dir && abs(d.x1 - p.x) > 2) { p.dir = sign(d.x1 - p.x); }
       if (d.t < 0.18) return;
       const q = this.surface(d.to);
       if (!q) return this.transition({ name: "sit" }, true);
@@ -405,7 +486,6 @@ class PetMind {
   pounce(d, dt) {
     const p = this.p, s = this.state;
     d.t += dt;
-    if (d.face && d.face !== p.dir && s.phase === "focus" && d.t < 0.01) p.dir = d.face;
     if (s.phase === "focus") { this.show("crouch_0"); if (d.t >= d.focus) { s.phase = "crouch"; d.t = 0; } return; }
     if (s.phase === "crouch") { this.show(d.t < d.crouch / 2 ? "crouch_0" : "crouch_1"); if (d.t >= d.crouch) { s.phase = "wiggle"; d.t = 0; } return; }
     if (s.phase === "wiggle") {
@@ -421,13 +501,16 @@ class PetMind {
   fall(d, dt) {
     const p = this.p, s = this.state;
     if (s.phase === "air") {
-      const r = P.fallStep({ x: p.x, y: p.y, vx: d.vx, vy: d.vy, g: d.g }, dt, this.world.surfaces, this.b, this.footHalf("land_squash_0"));
+      const r = P.fallStep({ x: p.x, y: p.y, vx: d.vx, vy: d.vy, g: d.g }, dt, this.world.surfaces.filter((q) => this.stops(q, d)), this.b, this.footHalf());
       p.x = r.x; p.y = r.y; p.drawX = p.x; d.vx = r.vx; d.vy = r.vy;
       if (r.landed) { p.surfaceId = r.landed.id; s.phase = "land"; d.t = 0; d.land = M.between(this.rand, M.R.land); d.settle = M.between(this.rand, M.R.settle); }
       return;
     }
     d.t += dt; this.landing(d);
   }
+  // stops: does that surface end its fall? A button or a panel always; a line or a text only a good way under where it
+  // fell from, not the first it falls past. Let go by the hand, a line right under it too
+  stops(q, d) { const down = q.y - d.y0, s = this.size; return q.kind === "floor" || !q.soft || down >= s * 2.5 || d.dropped && down <= s * 0.4; }
   drag(d, dt) { this.toHand(d.px, d.py, dt); this.show("dragged_0"); }
   startled(d, dt) {
     const p = this.p; d.t += dt; this.show("alert_error_0");
@@ -442,7 +525,7 @@ class PetMind {
   groom(d, dt) { this.timeline(d, dt); }
   yawn(d, dt) { this.timeline(d, dt); }
   stretch(d, dt) { this.timeline(d, dt); }
-  reach(d, dt) { const m = this.mouse; if (d.mx !== undefined && abs(m.x - this.p.x) > this.size * 0.4 && sign(m.x - this.p.x) !== this.p.dir && d.t === 0) this.p.dir = -this.p.dir; this.timeline(d, dt); }
+  reach(d, dt) { this.timeline(d, dt); }
   curl(d, dt) { this.timeline(d, dt, { name: "sleep" }); }
   pet(d, dt) { this.timeline(d, dt); }
   alarm(d, dt) { this.timeline(d, dt); }
@@ -466,12 +549,14 @@ class PetMind {
     t.set(n === "walk" || n === "turn" ? "gait" : n === "startled" || n === "peek" && this.p.frameId === "peek_1" ? "alert" : n === "watch" || n === "pounce" || this.following ? "watch" : "rest", now);
   }
   // fps: how many frames a second it needs now; 0 while only a deadline is waited for
-  fps(walkFps = 24) {
+  fps(walkFps = 60) {
     const s = this.state, n = s.name;
     if (!this.here || this.resting && n === "sleep") return 0;
     if (n === "drag" || this.air || n === "startled" || n === "celebrate" || n === "fall" || n === "leap" && s.phase !== "prep") return 60;
+    if (this.p.slip) return 60;
     if (n === "walk" || n === "turn" || n === "pounce" || n === "leap") return walkFps;
     const f = this.frame();
+    if ((n === "sit" || n === "watch") && (this.gaze.moving || this.p.mix < 1)) return 60;
     if ((n === "sit" || n === "watch" || n === "peek") && f.tail === "procedural" && !this.tail.stillUntil(this.now)) return 14;
     return 0;
   }
@@ -484,7 +569,8 @@ class PetMind {
     if (s.name === "sleep") t.push(d.breathAt, d.wakeAt);
     if (s.name === "peek") t.push(s.since + d.T);
     if (this.queue) t.push(this.queue.until);
-    if (this.following) t.push(this.mouse.t + 7.01);
+    if (this.following) t.push(this.mouse.t + 12.01);
+    if (s.name === "sit" || s.name === "watch") { if (now - this.mouse.t < 6) t.push(this.mouse.t + 6.01); if (this.asideSince) t.push(this.asideSince + M.R.turnWait * 1.5, (this.turnedAt ?? 0) + M.R.turnRest); }
     if (!this.active && this.inactiveAt !== null && !this.resting) t.push(this.inactiveAt + 2.5);
     return max(now + 0.01, min(...t.filter((v) => typeof v === "number" && !Number.isNaN(v))));
   }

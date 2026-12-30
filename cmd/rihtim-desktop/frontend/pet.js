@@ -7,7 +7,7 @@
 const petDefaults = () => structuredClone(RIHTIM_PETS.settings);
 const PET = {
   prefs: (typeof RIHTIM_SAVED === "object" && RIHTIM_SAVED.pet) || { ...petDefaults(), enabled: !matchMedia("(prefers-reduced-motion: reduce)").matches },
-  pet: null, off: null, timer: 0, lastUse: 0, press: null, clicked: null, told: -1e9, alert: null, dot: null,
+  pet: null, off: null, timer: 0, lastUse: 0, press: null, clicked: null, told: -1e9, alert: null,
 };
 const petMascot = () => RIHTIM_PETS.mascots.find((m) => m.id === PET.prefs.selected_mascot) || RIHTIM_PETS.mascots[0];
 // Its heights, px
@@ -44,18 +44,8 @@ function petStatus(before, after) {
   if (PET.pet.do(bad ? "alarm" : "cheer")) { PET.told = now; PET.glad = !bad; if (bad) petAlert(news); }
 }
 
-// The red dot beside its head: which service it is about, a click opens its log
-function petAlert(news) {
-  PET.alert = news;
-  if (PET.dot) { PET.dot.remove(); PET.dot = null; }
-  if (!news) return;
-  const b = PET.dot = document.createElement("button");
-  b.className = "pet-dot";
-  b.title = __("{0} has a problem: open its log", news.label);
-  b.setAttribute("aria-label", b.title);
-  b.addEventListener("click", petOpenLog);
-  document.body.append(b);
-}
+// The service it was startled by: a click on it opens that one's log
+function petAlert(news) { PET.alert = news; }
 function petOpenLog() {
   const a = PET.alert;
   if (!a) return;
@@ -103,14 +93,14 @@ function petBridged(i) {
   if (!c) return;
   petUsed();
   if (i.kind === "move" && !PET.press) c.moved(i.x, i.y);
-  if (i.kind === "down") c.yieldTo(i.x, i.y);
+  if (i.kind === "down" && !c.yieldTo(i.x, i.y)) c.called(i.x, i.y);
 }
 
 // --- here and away -----------------------------------------------------------------------------------------
 
 const petUsed = () => { PET.lastUse = performance.now(); };
 // A click over it calls it up there; what was clicked gets its click as ever
-const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet, .pet-dot")) PET.pet.called(ev.clientX, ev.clientY); };
+const petCall = (ev) => { petUsed(); if (ev.button === 0 && PET.pet.here && !ev.target?.closest?.(".pet") && !PET.pet.yieldTo(ev.clientX, ev.clientY)) PET.pet.called(ev.clientX, ev.clientY); };
 // petActive: the window is the user's again, or not (a click into datacc's frame keeps it so: pet-world.js)
 const petActive = (on) => { if (on) petUsed(); else if (PET.press) petUp(); petWait(); };
 const petSeen = () => { if (!document.hidden) petWait(); };
@@ -122,7 +112,7 @@ function petWait() {
   const c = PET.pet, i = PET.prefs.interaction;
   if (c) { c.waiting = !c.here && i.reappear_on_idle_enabled; c.bridge?.(); } // datacc's mouse counts as use while it waits
   if (!c || c.here || !i.reappear_on_idle_enabled || document.hidden) return;
-  if (PET.dot) petAlert(null);
+  petAlert(null);
   const left = PET.lastUse + i.reappear_after_idle_sec * 1000 - performance.now();
   PET.timer = setTimeout(petWaited, Math.max(250, left));
 }
@@ -175,7 +165,6 @@ function petApplying() {
     if (!p.enabled || !p.on_image_pull_or_build || !state.tasks.some((t) => t.running)) return null;
     return { x: innerWidth / 2 };
   };
-  c.onPaint = (x, y) => { if (PET.dot) PET.dot.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y + c.size * .1)}px,0)`; };
   c.box.addEventListener("pointerdown", petDown);
   c.box.addEventListener("lostpointercapture", () => { if (PET.press) petUp(); });
   c.box.addEventListener("wheel", petWheel, { passive: true });

@@ -27,13 +27,14 @@ class PetRender {
     this.drawn = ""; this.placed = "";
   }
   show(on) { if (on === this.shown) return; this.shown = on; this.el.style.display = on ? "block" : "none"; if (!on) this.placed = ""; }
-  // draw: pose {frameId, drawX, y, dir, flip, tilt, bob, head, lift}, tail: the joints' angles or null. true when drawn.
+  // draw: pose {frameId, drawX, y, dir, flip, tilt, bob, head, lift, sway, fromId, mix}, tail: the joints' angles or null. true when drawn.
   draw(pose, tail, opacity = 1) {
-    const d = this.dpr, look = pose.dir * (pose.flip ? -1 : 1), X = Math.round((pose.drawX - this.L) * d) / d, Y = Math.round((pose.y - pose.lift - this.T) * d) / d;
+    // walking it is put between two pixels too: by whole ones it would go by jerks
+    const d = this.dpr, look = pose.dir * (pose.flip ? -1 : 1), X = pose.go ? Math.round((pose.drawX - this.L) * d * 8) / d / 8 : Math.round((pose.drawX - this.L) * d) / d, Y = Math.round((pose.y - pose.lift - (pose.slip || 0) - this.T) * d) / d;
     const place = X + "," + Y;
     if (place !== this.placed) { this.placed = place; this.el.style.transform = `translate3d(${X}px,${Y}px,0)`; }
     const bm = this.atlas.bitmap; if (!bm) return false;
-    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
+    const key = `${pose.frameId}|${look}|${pose.tilt.toFixed(1)}|${pose.bob.toFixed(2)}|${(pose.head || 0).toFixed(2)}|${(pose.sway || 0).toFixed(1)}|${pose.mix < 1 ? pose.fromId + pose.mix.toFixed(2) : ""}|${tail ? tail.map((a) => a.toFixed(3)).join(",") : ""}|${this.atlas.key}|${opacity}`;
     if (key === this.drawn) return false;
     this.drawn = key;
     const t0 = self.performance?.now?.() ?? 0;
@@ -42,21 +43,34 @@ class PetRender {
     return true;
   }
   paint(pose, tail, look, opacity) {
-    const g = this.g, d = this.dpr, s = this.size, sp = this.spec, f = PetSpec.frame(sp, pose.frameId), bm = this.atlas.bitmap, k = sp.cell * this.atlas.scale;
+    const g = this.g, d = this.dpr, s = this.size, sp = this.spec, f = PetSpec.frame(sp, pose.frameId);
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.pic.width, this.pic.height);
     g.globalAlpha = opacity; g.imageSmoothingQuality = "high";
     // the foot point is the origin; mirrored, leant and its body bobbing about it, its feet where they are
     const lean = pose.tilt * Math.PI / 180, cos = Math.cos(lean), sin = Math.sin(lean), sy = 1 + pose.bob / Math.max(8, sp.body.height * s);
     g.setTransform(d * look * cos, d * look * sin, -d * sin * sy, d * cos * sy, d * this.L, d * this.T);
     if (tail && f.tailRoot) this.tail(f, tail);
-    const [c0, c1, c2, c3] = f.crop, sx = (f.col + c0) * k, w = (c2 - c0), headEnd = f.head && pose.head ? Math.min(c3, f.head[1] + f.head[3]) : c1;
+    // its head turning: one frame fades into the next
+    if (pose.mix < 1 && pose.fromId) {
+      g.globalAlpha = opacity * (1 - pose.mix); this.body(PetSpec.frame(sp, pose.fromId), pose);
+      g.globalAlpha = opacity * pose.mix; g.globalCompositeOperation = "lighter"; this.body(f, pose); g.globalCompositeOperation = "source-over";
+    } else this.body(f, pose);
+    g.globalAlpha = 1;
+  }
+  body(f, pose) {
+    const g = this.g, s = this.size, bm = this.atlas.bitmap, k = this.spec.cell * this.atlas.scale;
+    const [c0, c1, c2, c3] = f.crop, sx = (f.col + c0) * k, w = (c2 - c0), headEnd = f.head && (pose.head || pose.sway) ? Math.min(c3, f.head[1] + f.head[3]) : c1;
     // the body under the head, then the head (a little over it, so no line shows when it lags)
     if (headEnd > c1) {
       g.drawImage(bm, sx, (f.row + headEnd) * k, w * k, (c3 - headEnd) * k, (c0 - 0.5) * s, (headEnd - 1) * s, w * s, (c3 - headEnd) * s);
       const over = 2 / s;
+      if (pose.sway) { // the head leans to where it looks, from the neck up, in strips
+        const n = 10, h = (headEnd - c1) / n;
+        for (let i = n - 1; i >= 0; i--) { const u = Math.min(1, (n - 1 - i) / (n - 1) * 1.3), y = c1 + i * h; g.drawImage(bm, sx, (f.row + y) * k, w * k, (h + over / 2) * k, (c0 - 0.5) * s + pose.sway * u * u * (3 - 2 * u), (y - 1) * s, w * s, (h + over / 2) * s); }
+        return;
+      }
       g.drawImage(bm, sx, (f.row + c1) * k, w * k, (headEnd - c1 + over) * k, (c0 - 0.5) * s, (c1 - 1) * s + pose.head, w * s, (headEnd - c1 + over) * s);
     } else g.drawImage(bm, sx, (f.row + c1) * k, w * k, (c3 - c1) * k, (c0 - 0.5) * s, (c1 - 1) * s, w * s, (c3 - c1) * s);
-    g.globalAlpha = 1;
   }
   // tail: the strip laid along a curve through its joints, in a few pieces, thinner to the tip; never under the ground
   tail(f, angles) {

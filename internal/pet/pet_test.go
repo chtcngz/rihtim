@@ -123,6 +123,9 @@ func TestHandler(t *testing.T) {
 			}
 		}
 	}
+	if w := get("/pet/stand.js"); w.Code != 200 || w.Body.String() != string(StandJS) || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") {
+		t.Errorf("stand.js: %d %s", w.Code, w.Header())
+	}
 	for _, p := range []string{"/index.html", "/pet/pet.go", "/pet/assets/none.png"} {
 		if w := get(p); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
