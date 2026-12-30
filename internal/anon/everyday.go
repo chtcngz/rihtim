@@ -51,6 +51,32 @@ interval count number max min avg sum total buffer pool thread threads heap memo
 certificate authority ca trust services inc ltd corporation co llc gmbh public global g1 g2 g3 g4 r1 r2 r3 r4 x1 x2 e1 e2 rsa ecc sha256 sha384 ev ov dv cn ou o
 `)
 
+// vague are words that are plain in a sentence, and tell what somebody's work is about where they are part
+// of a name: user-service, order_events.
+var vague = set(`
+user users report reports reporting event events message messages messaging notification notifications notify member members document documents order orders ordering ordered
+transaction transactions transfer transfers ticket tickets customer customers account accounts account organization owner ownership review reviews media picture pictures personal
+quote quotes offer offers offered contract contracts identity profile profiles schedule schedules calendar chat audit catalog location locations address addresses price stock store stores
+shift shifts point points register registration signature subscription subscriptions subscriber subscribers search searches people person page pages record records plan plans license
+region regions region track group groups activity activities delivery delivered claim claims balance balances mail mails alarm alarms alert alerts announcements annotation statistics stats
+survey studio material policy policies asset assets course channel channels content contents comment comments feature features part parts product products item items line lines
+kullanıcı kullanici rapor mesaj mesajlar kayıt kayit oturum sayfa
+`)
+
+// plain tells whether a name may be told: it is made of everyday words, none of them vague.
+func plain(name string) bool {
+	if !Everyday(name) {
+		return false
+	}
+	words := splitWords(name)
+	for _, w := range words {
+		if len(words) > 1 && vague[w] {
+			return false
+		}
+	}
+	return true
+}
+
 // makers are of adapters, VPNs, proxies and certificates: which one it is may be the whole answer.
 var makers = regexp.MustCompile(`(?i)\b(?:cisco|anyconnect|secure client|fortinet|forti\w*|palo alto|globalprotect|pangp|check ?point|zscaler|netskope|pulse secure|ivanti|juniper|sonicwall|sophos|barracuda|f5|big-ip|openvpn|wireguard|tailscale|zerotier|nordvpn|nordlynx|proton\w*|cloudflare|warp|citrix|hyper-v|vmware|virtualbox|intel|realtek|broadcom|qualcomm|killer|mediatek|microsoft|windows|google|digicert|let's encrypt|isrg|sectigo|comodo|globalsign|entrust|godaddy|amazon|starfield|verisign|thawte|geotrust|baltimore|usertrust|squid|blue ?coat|symantec|forcepoint|mcafee|kaspersky|eset|avast|avg|bitdefender|trend micro|fiddler|charles|docker|wsl)\b`)
 

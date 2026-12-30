@@ -7,7 +7,7 @@ function diagCardHTML() {
   return `<div class="pf-card">
       <h2>${__("Something went wrong?")}</h2>
       <div class="pf-row">
-        <div class="pf-row-info"><b>${__("Problem report")}</b><span>${__("One file with Rıhtım's log and the state of Docker and the workspace. Passwords, keys, domains, addresses and names are replaced by stand-ins. The log takes 30 MB at most; the oldest part goes first.")}</span></div>
+        <div class="pf-row-info"><b>${__("Problem report")}</b><span>${__("One file with Rıhtım's errors and the state of Docker. Passwords, addresses and every name that is not a technical word are replaced by stand-ins; the workspace's files are not in it. The log takes 30 MB at most; the oldest part goes first.")}</span></div>
         <div class="row">
           <button class="btn" data-diag="logs">${__("See the logs")}</button>
           <button class="btn" data-diag="folder">${IC.folder}${__("Log folder")}</button>
@@ -31,12 +31,12 @@ function diagDialogHTML(info) {
   return `<div class="modal dg-modal" role="dialog" aria-modal="true" aria-labelledby="dg-title">
     <h2 id="dg-title">${__("Problem report")}</h2>
     ${info.crashed ? `<div class="note warn">${__("Rıhtım ended unexpectedly the last time. Why is in the report.")}</div>` : ""}
-    <p class="small dim">${__("The file has Rıhtım's log, the state of this computer, Docker and the open workspace. It stays on this computer until you share it.")}</p>
+    <p class="small dim">${__("The file has Rıhtım's errors with what led to them, and the state of this computer and Docker. Names of services, tables, folders and the like are hidden, the workspace's files are not in it. It stays on this computer until you share it.")}</p>
     <label class="field"><span>${__("What were you doing? (optional)")}</span>
       <textarea id="dg-note" rows="3" spellcheck="false" placeholder="${__("I pressed Start all, one service stayed red…")}"></textarea></label>
     <label class="field"><span>${__("Leave out these words too, such as your company's or a customer's name")}</span>
       <input type="text" id="dg-words" spellcheck="false" autocomplete="off" value="${esc((info.words || []).join(", "))}" placeholder="${__("separated by commas")}"></label>
-    <label class="check"><input type="checkbox" id="dg-logs"> <span>${__("Add the last 40 log lines of the containers that failed. They are your own programs' words: look through them before you share the file.")}</span></label>
+    <label class="check"><input type="checkbox" id="dg-logs"> <span>${__("Add the last 40 log lines of the containers that failed. They are your own programs' words: names in them are hidden, look through them all the same before you share the file.")}</span></label>
     <div class="dg-out" id="dg-out"></div>
     <div class="row dg-actions"><button class="btn" data-dg="close">${__("Close")}</button><span class="spacer" style="flex:1"></span>
       <button class="btn primary" data-dg="make">${__("Make the report")}</button></div>

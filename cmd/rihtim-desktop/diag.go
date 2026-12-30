@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime/debug"
 	"slices"
@@ -279,6 +281,15 @@ func (a *App) MakeReport(note string, words []string, logs bool) (ReportFile, er
 	s := a.stack
 	a.mu.Unlock()
 
+	// The calls of the window are in its log by their names; other workspaces may be in it too.
+	for t, i := reflect.TypeOf(a), 0; i < t.NumMethod(); i++ {
+		names.Keep(t.Method(i).Name)
+	}
+	for _, w := range workspaces.List() {
+		names.Learn("project", w.Name)
+		report.LearnFolder(names, w.Root)
+	}
+
 	path, list, err := report.Write(a.ctx, report.Options{
 		Dir: reportDir(), LogDir: applog.Dir(), App: version, Note: note, Clean: names,
 		Extra: []report.Section{
@@ -286,7 +297,7 @@ func (a *App) MakeReport(note string, words []string, logs bool) (ReportFile, er
 			report.Docker(logs),
 			report.Workspace(root, func() (*config.Config, error) { c, _, err := s.Load(); return c, err }),
 			engineSection(),
-			{Title: "Tasks of this run", Make: a.tasksNow},
+			{Title: "Tasks of this run that failed or still run", Make: a.tasksNow},
 			report.Doing(),
 		},
 	})
@@ -331,20 +342,25 @@ func (a *App) engineNow(_ context.Context, n *anon.Anon) string {
 	return strings.Join(rows, "\n")
 }
 
+// tasksNow are the tasks that run or failed; of the others only how many there were.
 func (a *App) tasksNow(_ context.Context, n *anon.Anon) string {
 	var b strings.Builder
-	for i, t := range a.Tasks() {
-		state := "done"
-		if t.Running {
-			state = "RUNNING"
-		} else if t.Error != "" {
+	fine, told := 0, 0
+	for _, t := range a.Tasks() {
+		state := "RUNNING"
+		if !t.Running {
+			if t.Error == "" {
+				fine++
+				continue
+			}
 			state = "FAILED: " + firstLine(t.Error)
 		}
-		b.WriteString(t.Started.Format("15:04:05") + " " + t.ID + " " + t.Title + " " + n.Value("service", t.Service) + " " + state + "\n")
-		if i < 5 && (t.Running || t.Error != "") {
-			b.WriteString("    | " + strings.ReplaceAll(lastLines(t.out.String(), 200), "\n", "\n    | ") + "\n")
+		b.WriteString(t.Started.Format("15:04:05") + " " + t.ID + " " + t.Title + " service=" + n.Value("service", t.Service) + " " + state + "\n")
+		if told++; told <= 5 {
+			b.WriteString(report.Theirs + strings.ReplaceAll(lastLines(t.out.String(), 60), "\n", "\n"+report.Theirs) + "\n")
 		}
 	}
+	fmt.Fprintf(&b, "%d ended without an error\n", fine)
 	return b.String()
 }
 

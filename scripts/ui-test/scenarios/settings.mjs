@@ -1,7 +1,7 @@
 // App settings, language, themes, shortcuts, search, window and tray.
 const set = async (S, t = "general") => { await S.nav("settings"); await S.p.locator(`[data-pf-tab="${t}"]`).click(); await S.sleep(400); };
 const bg = (S) => S.p.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0, 3).reduce((a, b) => a + +b, 0) / 3);
-const keys = (name, press, want) => ({ name: `shortcut ${name}`, async run(S) { await S.nav("config"); await S.p.locator("#main h1, #main h2, .titlebar").first().click({ position: { x: 5, y: 5 } }).catch(() => 0); for (const k of press) await S.p.keyboard.press(k); await S.sleep(700); const r = await S.p.evaluate(want); S.must(r, "nothing opened"); }, async after(S) { await S.p.keyboard.press("Escape"); await S.p.keyboard.press("Escape"); } });
+const keys = (name, press, want) => ({ name: `shortcut ${name}`, async run(S) { await S.nav("config"); await S.p.evaluate(() => document.activeElement?.blur()); for (const k of press) await S.p.keyboard.press(k); await S.sleep(700); const r = await S.p.evaluate(want); S.must(r, "nothing opened"); }, async after(S) { await S.p.keyboard.press("Escape"); await S.p.keyboard.press("Escape"); } });
 const linux = () => process.platform !== "win32" && "the tray icon is only worked on Windows", KEEP = "Keep running when the window closes";
 /** The lines of the tray icon's menu; one can be chosen. */
 const tray = async (S, item) => { const r = await S.windows("tray", item); if (/no menu|no tray icon|not in the menu/.test(r)) throw Error(r); await S.sleep(400); return r.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== "-"); };
@@ -33,12 +33,12 @@ export default [
     await S.p.locator("#ol-text").fill("no such line"); await S.p.locator('[data-ol="reset"]').click(); await S.until("everything again", async () => await S.p.locator(".ol-row:not(.error)").count() > 0, 5);
     await S.p.locator('[data-act-tab="tasks"]').click(); S.errs = S.errs.filter((e) => !/applog-test/.test(e)); } },
   { name: "problem report: one file, with no name, password or address of the workspace in it", limit: 60, async run(S) {
-    await set(S); await S.p.evaluate(() => { setTimeout(() => { throw new Error("report-test broke at db.kargotakip.com.tr with password=Cokgizli77"); }, 0); }); await S.sleep(3000);
+    await set(S); await S.p.evaluate(() => { setTimeout(() => { throw new Error("self-test broke at db.kargotakip.com.tr with password=Cokgizli77"); }, 0); }); await S.sleep(3000);
     await S.p.locator('.pf-card [data-diag="report"]').click(); await S.p.locator("#dg-note").fill("I pressed Start all at gizlimusteri"); await S.p.locator("#dg-words").fill("gizlimusteri"); await S.p.locator('[data-dg="make"]').click();
     await S.p.locator('[data-dg="show"]').waitFor({ timeout: 40000 }); S.report = (await S.p.locator(".dg-path").textContent()).trim();
     const text = (await import("node:fs")).readFileSync(S.report, "utf8"); await S.p.keyboard.press("Escape");
     for (const w of ["kargotakip", "Cokgizli77", "gizlimusteri"]) S.must(!text.toLowerCase().includes(w.toLowerCase()), w + " is in the report: " + text.slice(Math.max(0, text.toLowerCase().indexOf(w.toLowerCase()) - 80)).slice(0, 200));
-    for (const w of ["I pressed Start all", "report-test broke", "===== Docker =====", "===== The workspace =====", "goroutine profile"]) S.must(text.includes(w), w + " is not in the report"); S.errs = S.errs.filter((e) => !String(e).includes("report-test broke")); },
+    for (const w of ["I pressed Start all", "self-test broke", "===== Docker =====", "===== The workspace =====", "goroutine profile"]) S.must(text.includes(w), w + " is not in the report"); S.errs = S.errs.filter((e) => !String(e).includes("self-test broke")); },
     async after(S) { if (S.report) (await import("node:fs")).rmSync(S.report, { force: true });  } },
   { name: "disk warnings: limits are saved, defaults come back", async run(S) { await set(S); const open = async () => { await S.p.locator("#main [data-health-settings]").click(); await S.sleep(400); }; await open(); await S.p.locator('[data-hl-field="dockerWarnGB"]').fill("77"); await S.p.locator("[data-hl-save]").click(); await S.sleep(700); await open(); S.same(await S.p.locator('[data-hl-field="dockerWarnGB"]').inputValue(), "77"); await S.p.locator("[data-hl-reset]").click(); await S.p.locator("[data-hl-save]").click(); await S.sleep(500); } },
   keys("Shift Shift: Search Everywhere finds a service", ["Shift", "Shift"], () => [...document.querySelectorAll("input")].some((i) => i === document.activeElement && i.getClientRects().length)),
