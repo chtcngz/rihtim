@@ -71,12 +71,15 @@ func soon(t *testing.T, what string, ok func() bool) {
 func TestSetUpBesideDockerDesktop(t *testing.T) {
 	a, _ := both(t)
 	ownSystem.installed = func() bool { return false }
-	if _, err := a.SetUpOwnEngine(); err == nil {
+	if _, err := a.SetUpOwnEngine(false); err == nil {
 		t.Error("the plain offer sets it up beside Docker Desktop")
 	}
 	var done atomic.Bool
-	ownSystem.install = func(context.Context, func(ownengine.Setup), io.Writer) error { done.Store(true); return nil }
-	if _, err := a.SetUpOwnEngineBeside(); err != nil {
+	ownSystem.install = func(_ context.Context, anyway bool, _ func(ownengine.Setup), _ io.Writer) error {
+		done.Store(anyway)
+		return nil
+	}
+	if _, err := a.SetUpOwnEngineBeside(true); err != nil {
 		t.Fatal(err)
 	}
 	a.working.Wait()
@@ -175,6 +178,15 @@ func TestWhatWasCutShortIsPutRight(t *testing.T) {
 
 func TestDockerDesktopIsRemoved(t *testing.T) {
 	a, desktop := both(t)
+	old := eventsEmit
+	t.Cleanup(func() { eventsEmit = old })
+	var told atomic.Bool
+	eventsEmit = func(_ context.Context, name string, _ ...any) {
+		if name == "docker:context" {
+			told.Store(true)
+		}
+	}
+	a.ctx = context.WithValue(t.Context(), "events", true)
 	if err := a.UseOwnEngine(true); err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +218,9 @@ func TestDockerDesktopIsRemoved(t *testing.T) {
 	end()
 	<-over
 	a.working.Wait()
+	if !told.Load() {
+		t.Error("the window goes on showing the engine it was switched to")
+	}
 	if _, ok := a.contexts.Get(ownContext); ok || a.contexts.ActiveID() != docker.ContextLocal || cleared.Load() == 0 || enginecopy.Unfinished(copySystem.journal()) {
 		t.Error("something of Docker Desktop is still waited for")
 	}

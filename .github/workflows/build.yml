@@ -86,6 +86,8 @@ jobs:
       # The second one: our copy of the desktop window's WebView2 binding (third_party).
       - run: go test -timeout 3m ./internal/hostterm github.com/wailsapp/go-webview2/pkg/edge
       - run: go test -timeout 5m -run 'MCP|Why|Tool|Settings|Workspace' ./internal/mcpserver ./cmd/rihtim
+      # What would stop Rıhtım's own engine is read of a real Windows.
+      - run: go test -v -timeout 3m -run 'TestTryHelper|TestBlocked|TestFacts' ./internal/ownengine
 
   binaries:
     needs: [test, test-windows, version]

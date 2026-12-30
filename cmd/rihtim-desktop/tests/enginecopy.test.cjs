@@ -14,7 +14,7 @@ function page(data) {
   const c = vm.createContext({
     __: (s, ...a) => s.replace(/\{(\d)\}/g, (m, i) => a[i] ?? m), esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
     bytes: (n) => n + " B", meter: (a, b) => `<i class="meter">${a}/${b}</i>`, loadingNote: (t) => t,
-    OE: { data, at: Date.now(), setup: null }, OE_EVERY: 1000, oeWant: () => asked.push("want"), oeBusy: () => !!c.busy, oeChanges: () => false, oeSetupHTML: () => "SETUP", oeLoad: async () => {}, oePaint: () => { c.painted = (c.painted || 0) + 1; },
+    OE: { data, at: Date.now(), setup: null }, OE_EVERY: 1000, oeWant: () => asked.push("want"), oeBusy: () => !!c.busy, oeChanges: () => false, oeSetupHTML: () => "SETUP", oeLoad: async () => {}, oeSetUp: async () => asked.push("setup"), oePaint: () => { c.painted = (c.painted || 0) + 1; },
     ds: { task: "" }, dk: { tab: "settings" }, dsIsRemote: () => !!c.remote, dsLoad: () => asked.push("dsLoad"), ctxLoad: async () => asked.push("ctxLoad"),
     toast: (...a) => asked.push(["toast", ...a]), askConfirm: async (title, text) => { c.question = title + " " + text; return c.yes; }, console, Date, Math,
     document: {
@@ -25,7 +25,7 @@ function page(data) {
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
     api: () => ({
       EngineCopyState: async () => c.last || null, EngineCopyPlan: async () => { if (c.fails) throw c.fails; return c.plan; },
-      CopyToOwnEngine: async (w) => { asked.push(JSON.parse(JSON.stringify(w))); }, UseOwnEngine: async (on) => { asked.push(["use", on]); if (c.fails) throw c.fails; }, SetUpOwnEngineBeside: async () => { asked.push("beside"); },
+      CopyToOwnEngine: async (w) => { asked.push(JSON.parse(JSON.stringify(w))); }, UseOwnEngine: async (on) => { asked.push(["use", on]); if (c.fails) throw c.fails; },
     }),
   });
   vm.runInContext(code + "\nObject.assign(this, { EC, ecCardHTML, ecSum });", c);
@@ -50,7 +50,7 @@ test("only a computer with Docker Desktop is offered to do without it", async ()
   assert.match(c.ecCardHTML(), /data-ec="offer".*Nothing is taken from Docker Desktop/s);
   assert.deepEqual(c.asked, []);
   await click(c, "ecSetup");
-  assert.deepEqual(c.asked, ["beside"]);
+  assert.deepEqual(c.asked, ["setup"]);
   c.busy = true;
   assert.equal(c.ecCardHTML(), "SETUP");
 });

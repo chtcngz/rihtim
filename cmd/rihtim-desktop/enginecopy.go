@@ -98,14 +98,14 @@ var copySystem = struct {
 }
 
 // SetUpOwnEngineBeside sets it up on a computer that has Docker Desktop, for whoever asks for it there.
-func (a *App) SetUpOwnEngineBeside() (string, error) {
+func (a *App) SetUpOwnEngineBeside(anyway bool) (string, error) {
 	if !ownSystem.windows {
 		return "", errors.New("Rıhtım's own engine is for Windows")
 	}
 	if !ownSystem.desktop() {
-		return a.SetUpOwnEngine()
+		return a.SetUpOwnEngine(anyway)
 	}
-	return a.ownTask(setUpTask, ownSystem.install)
+	return a.setUpOwn(anyway)
 }
 
 func usesOwnEngine(cl *docker.Client) bool {
@@ -145,7 +145,9 @@ func (a *App) dropOwnContext() {
 	if _, ok := a.contexts.Get(ownContext); ok {
 		if err := a.contexts.Delete(ownContext); err != nil {
 			dockerLog.Warn("the entry of Rıhtım's own engine stays", "err", err)
+			return
 		}
+		emit(a.ctx, "docker:context", nil) // the window shows the engine it was switched to
 	}
 }
 

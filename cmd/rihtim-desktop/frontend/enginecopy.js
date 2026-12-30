@@ -161,23 +161,12 @@ async function ecUse(on) {
   if (typeof dsLoad === "function" && dk.tab === "settings") dsLoad();
 }
 
-async function ecSetUp() {
-  if (oeBusy()) return;
-  OE.asked = true;
-  OE.setup = null;
-  document.activeElement?.blur?.();
-  oePaint();
-  try { await api().SetUpOwnEngineBeside(); } catch (e) { toast(__("Could not start"), String(e), "error"); }
-  OE.asked = false;
-  return oeLoad();
-}
-
 document.addEventListener("click", (ev) => {
   if (ev.target.id === "ec-back") return ecClose();
   const el = ev.target.closest("[data-ec-setup],[data-ec-open],[data-ec-use],[data-ec-close],[data-ec-go]");
   if (!el || el.disabled) return;
   const d = { ...el.dataset };
-  if (d.ecSetup !== undefined) return ecSetUp();
+  if (d.ecSetup !== undefined) { document.activeElement?.blur?.(); return oeSetUp(); }
   if (d.ecOpen !== undefined) return ecOpen();
   if (d.ecUse !== undefined) return ecUse(!!d.ecUse);
   if (d.ecClose !== undefined) return ecClose();
