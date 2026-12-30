@@ -894,3 +894,18 @@ test("its head is as large whatever it does", () => {
     const tall = sprites.heads.slice(0, sprites.heads_shut).map((h) => h.crop[3] - h.crop[1]); assert.ok(Math.max(...tall) / Math.min(...tall) < 1.12, `${id}: turning its head ${Math.min(...tall)} to ${Math.max(...tall)}`);
   }
 });
+
+test("coming down it never goes up again in the air, though the page is measured anew or moves meanwhile", () => {
+  let leaps = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const r = seeded(seed), w = mind({ prefs: settings(...PLAYFUL, ["size_px", [48, 72, 96][seed % 3]]), seed }), m = w.on("floor", 600); let world = structuredClone(WORLD), y = m.p.y, down = false, air = false;
+    w.run(60, () => {
+      if (r() < 0.05) m.setWorld(structuredClone(world));
+      if (r() < 0.01) { world = structuredClone(world); for (const s of world.surfaces) if (s.id !== "floor") s.y += (r() - 0.5) * 12; m.setWorld(world); }
+      if (r() < 0.02) m.called(r() * W, 100 + r() * 690);
+      const dy = m.p.y - y; y = m.p.y; if (m.air && !air) { down = false; leaps++; } air = m.air;
+      if (air) { if (dy > 1) down = true; assert.ok(!down || dy > -1, `seed ${seed}: up ${-dy} px again in ${m.state.name}`); }
+    });
+  }
+  assert.ok(leaps > 60, `${leaps} leaps`);
+});

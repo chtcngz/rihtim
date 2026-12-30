@@ -74,6 +74,13 @@ function rearc(a, t, b, target) {
   const at = arcAt(a, t), x = clamp(at.x, b.minX, b.maxX), y = Math.min(at.y, b.maxY), to = target || { x: a.x1, y: a.y1 };
   const left = Math.max(0.15, a.T - t, Math.hypot(to.x - x, to.y - y) / 900); // farther off than it was: longer, not faster
   const y1 = clamp(to.y, b.minY, b.maxY), x1 = clamp(to.x, b.minX, b.maxX);
+  // on with the speed it has, so that one coming down never goes up again in the air; what it lands on may be a
+  // little higher now, it is there then all the same (place() moves what is seen of it softly)
+  const end = at.vy >= 0 ? Math.max(y1, y) : y1, room = at.vy * at.vy + 2 * a.g * (end - y);
+  if (y >= b.minY && room >= 0 && (at.vy >= 0 || y - at.vy * at.vy / (2 * a.g) >= b.minY)) {
+    const T = Math.max((-at.vy + Math.sqrt(room)) / a.g, 1 / 60);
+    if (at.vy >= 0 || Math.abs(x1 - x) <= T * 900) return { x0: x, y0: y, x1: x + clamp(x1 - x, -T * 900, T * 900), y1: end, vx: clamp((x1 - x) / T, -900, 900), vy: at.vy, g: a.g, T, apexY: at.vy < 0 ? y - at.vy * at.vy / (2 * a.g) : y };
+  }
   const apex = Math.max(b.minY + 2, Math.min(y, y1, a.apexY));
   return solveArc({ x0: x, y0: Math.max(y, b.minY), x1, y1, arc: Math.min(y, y1) - apex, b, T: left }) || { x0: x, y0: y, x1: x, y1: b.maxY, vx: 0, vy: 0, g: G_MIN, T: Math.sqrt(2 * Math.max(0, b.maxY - y) / G_MIN), apexY: y };
 }

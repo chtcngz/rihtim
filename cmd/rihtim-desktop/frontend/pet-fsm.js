@@ -311,7 +311,9 @@ class PetMind {
     // what it stands on moved a little (the page scrolled): it goes there softly, not at once
     if (r.action === "ground" || r.action === "fall") this.place(r.x, r.y); else { p.x = r.x; p.y = r.y; p.drawX = p.x; }
     if (r.action === "fall") return this.transition({ name: "fall" }, true);
-    if (r.action === "air" && st.data.arc) { st.data.arc = P.rearc(st.data.arc, st.data.t, this.b, this.surfaceTarget(st)); st.data.t = 0; }
+    if (r.action === "air" && st.data.arc && st.phase === "air") {
+      // coming down on something that is far over it now, or gone: past it, not up to it again
+      const at = P.arcAt(st.data.arc, st.data.t), q = this.surface(st.data.to); if (at.vy > 0 && (!q || q.y < at.y - this.size * 0.4)) return this.transition({ name: "fall", vx: clamp(st.data.arc.vx, -300, 300), vy: at.vy, g: st.data.arc.g }, true); st.data.arc = P.rearc(st.data.arc, st.data.t, this.b, this.surfaceTarget(st)); st.data.t = 0; }
     if (r.action === "ground" && st.name === "walk" && typeof st.data.to === "number") st.data.to = this.hold(st.data.to);
   }
   surfaceTarget(st) { const q = this.surface(st.data.to); return q ? { x: this.hold(st.data.arc.x1, q), y: q.y } : { x: st.data.arc.x1, y: this.surface()?.y ?? st.data.arc.y1 }; }
