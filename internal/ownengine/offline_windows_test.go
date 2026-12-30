@@ -45,7 +45,7 @@ func TestHardOffline(t *testing.T) {
 	UsePath()
 	docker("28.5.2", "version", "--format", "{{.Server.Version}}")
 	docker("", "volume", "create", "kept")
-	if _, err := runWSL(ctx, nil, "-d", Distro, "-u", "root", "-e", "apk", "del", "tar"); err != nil {
+	if _, err := runWSL(ctx, nil, "-d", Distro, "-u", "root", "-e", "sh", "-c", "apk del tar"); err != nil {
 		t.Fatal(err)
 	}
 
