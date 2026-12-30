@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -29,10 +30,10 @@ func relayFS(t *testing.T, first, tag string) fstest.MapFS {
 func relayTag(c string) string { return relayRepo + ":" + strings.Repeat(c, 64) }
 
 func TestRelayVersion(t *testing.T) {
-	if got, err := relayVersion(relayFS(t, "manifest.json", relayTag("a"))); err != nil || got != relayTag("a") {
+	if got, err := relayVersion(relayFS(t, "manifest.json", relayTag("a")), relayArchive); err != nil || got != relayTag("a") {
 		t.Fatalf("%q %v", got, err)
 	}
-	if _, err := relayVersion(fstest.MapFS{}); err == nil || !strings.Contains(err.Error(), "tools/relayimage") {
+	if _, err := relayVersion(fstest.MapFS{}, relayArchive); err == nil || !strings.Contains(err.Error(), "tools/relayimage") {
 		t.Fatalf("a build without the relay: %v", err)
 	}
 	for name, files := range map[string]fstest.MapFS{
@@ -40,7 +41,7 @@ func TestRelayVersion(t *testing.T) {
 		"another image":      relayFS(t, "manifest.json", "evil/agent:latest"),
 		"not gzip":           {relayArchive: {Data: []byte("not an archive")}},
 	} {
-		if _, err := relayVersion(files); err == nil || !strings.Contains(err.Error(), "damaged") {
+		if _, err := relayVersion(files, relayArchive); err == nil || !strings.Contains(err.Error(), "damaged") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -62,6 +63,24 @@ func TestRelayImage(t *testing.T) {
 	m.Engine = func() (Engine, error) { return nil, errors.New("no engine") }
 	if _, err := m.RelayImage(t.Context()); err == nil {
 		t.Fatal("an image without an engine")
+	}
+}
+
+type otherEngine struct{ *fakeEngine }
+
+func (otherEngine) OtherProcessor(context.Context) bool { return true }
+
+// A server with the other processor gets the image made for that one.
+func TestRelayImageForTheOtherProcessor(t *testing.T) {
+	m, err := NewManager(func() (Engine, error) { return otherEngine{&fakeEngine{loads: relayTag("c")}}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := relayFS(t, "manifest.json", relayTag("b"))
+	fs[relayOther] = relayFS(t, "manifest.json", relayTag("c"))[relayArchive]
+	m.relay = fs
+	if ref, err := m.RelayImage(t.Context()); err != nil || ref != relayTag("c") {
+		t.Fatal(ref, err)
 	}
 }
 

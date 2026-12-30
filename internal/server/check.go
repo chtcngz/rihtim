@@ -3,33 +3,29 @@ package server
 import (
 	"context"
 	"errors"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/chtcngz/rihtim/internal/config"
 )
 
 // The checks, in the order they are made and shown. The window has their words and what to do.
 const (
-	System  = "system"  // Linux on a processor with images
-	Docker  = "docker"  // the docker command
-	Engine  = "engine"  // the engine runs
-	Access  = "access"  // this user may use it, without sudo
-	Compose = "compose" // docker compose, new enough
-	Folder  = "folder"  // the workspaces' place
-	Disk    = "disk"
-	Ports   = "ports"  // a tunnel to a port there
-	Switch  = "switch" // a tunnel back from there
-	Key     = "key"    // logging in without the password
+	System = "system" // Linux on a processor with images
+	Docker = "docker" // the docker command
+	Engine = "engine" // the engine runs
+	Access = "access" // this user may use it, without sudo
+	Images = "images" // the way to Docker Hub
+	Folder = "folder" // the workspaces' place
+	Disk   = "disk"
+	Ports  = "ports" // a tunnel to Docker and the ports there
+	Key    = "key"   // logging in without the password
 )
 
 // All are the checks' names in their order.
-var All = []string{System, Docker, Engine, Access, Compose, Folder, Disk, Ports, Switch, Key}
+var All = []string{System, Docker, Engine, Access, Images, Folder, Disk, Ports, Key}
 
 // What a check found.
 const (
@@ -60,6 +56,8 @@ type Report struct {
 
 const (
 	lowDisk     = 10 << 20 // KB
+	fullDisk    = 1 << 20
+	oldEngine   = 25 // the first whose API today's docker command speaks
 	lookTimeout = time.Minute
 )
 
@@ -77,6 +75,7 @@ command -v tar >/dev/null 2>&1 && say tar yes
 say free "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')"
 if command -v docker >/dev/null 2>&1; then
   say docker "$(docker --version 2>&1)"
+  say where "$(readlink -f "$(command -v docker)")"
   host="$DOCKER_HOST"
   [ -n "$host" ] || host="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"
   say host "$host"
@@ -89,7 +88,17 @@ if command -v docker >/dev/null 2>&1; then
   else
     say refusal "$v"
   fi
-  if v="$(docker compose version --short 2>&1)"; then say compose "$v"; else say nocompose "$v"; fi
+  mine="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
+  [ -S "$mine" ] && say rootless "$mine"
+  say linger "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
+  say mirror "$(soon docker info --format '{{.HTTPSProxy}}{{range .RegistryConfig.Mirrors}}{{.}}{{end}}' 2>/dev/null)"
+fi
+getent group docker >/dev/null 2>&1 && say group yes
+hub=https://registry-1.docker.io/v2/
+if command -v curl >/dev/null 2>&1; then
+  say hub "$(curl -s -o /dev/null -m 8 -w '%{http_code}' "$hub" 2>/dev/null)"
+elif command -v wget >/dev/null 2>&1; then
+  say hub "$(wget -S -q -T 8 -t 1 -O /dev/null "$hub" 2>&1 | awk '/HTTP\//{print $2; exit}')"
 fi
 say end yes
 `
@@ -110,6 +119,9 @@ func Look(ctx context.Context, c *Conn, tell func(Check)) (Report, error) {
 	defer cancel()
 	out, err := c.run(ctx, look)
 	f := facts(out)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()+out), "password") && f["end"] == "" {
+		return Report{}, &Error{Why: Expired, Err: err}
+	}
 	if err != nil || f["end"] == "" {
 		if err == nil {
 			err = errors.New("the server's shell gave no answer")
@@ -130,7 +142,6 @@ func Look(ctx context.Context, c *Conn, tell func(Check)) (Report, error) {
 		add(k)
 	}
 	add(ports(ctx, c, f["socket"]))
-	add(back(ctx, c, f["home"]))
 	key := Check{ID: Key, State: OK}
 	if !c.Key {
 		key.State = Fail
@@ -150,28 +161,47 @@ func judge(f map[string]string) []Check {
 	}
 
 	cli, engine := Check{ID: Docker, State: OK, Found: clientVersion(f["docker"])}, Check{ID: Engine, State: OK, Found: f["server"]}
-	access, compose := Check{ID: Access, State: OK}, Check{ID: Compose, State: OK, Found: strings.TrimPrefix(f["compose"], "v")}
+	access := Check{ID: Access, State: OK}
 	refusal := strings.ToLower(f["refusal"])
+	snap := strings.HasPrefix(f["where"], "/snap/") || f["where"] == "/usr/bin/snap"
 	switch {
 	case f["docker"] == "":
 		cli.State = Fail
-		engine.State, access.State, compose.State = Wait, Wait, Wait
+		engine.State, access.State = Wait, Wait
+	case strings.Contains(strings.ToLower(f["docker"]), "podman"):
+		cli.State, cli.Why, cli.Found = Fail, "podman", "Podman"
+		engine.State, access.State, engine.Found = Wait, Wait, ""
 	case f["server"] != "":
 		if f["socket"] == "" { // it answers, but over the network
 			access.State, access.Why, access.Said = Fail, "elsewhere", f["host"]
 		}
+		if major, _, _ := strings.Cut(f["server"], "."); atoi(major) > 0 && atoi(major) < oldEngine {
+			engine.State, engine.Why, engine.Needs = Warn, "old", strconv.Itoa(oldEngine)
+		} else if f["rootless"] != "" && f["socket"] == f["rootless"] && f["linger"] == "no" {
+			engine.State, engine.Why = Warn, "linger"
+		}
+	case strings.Contains(refusal, "permission denied") && snap:
+		access.State, access.Why, access.Said = Fail, "snapgroup", f["refusal"]
 	case strings.Contains(refusal, "permission denied"):
 		access.State, access.Why, access.Said = Fail, "group", f["refusal"]
+	case f["rootless"] != "" && f["socket"] != f["rootless"]:
+		access.State, access.Why, access.Said = Fail, "rootless", f["refusal"]
 	default:
 		engine.State, engine.Said, access.State = Fail, f["refusal"], Wait
+		if snap {
+			engine.Why = "snap"
+		}
 	}
-	if f["docker"] != "" {
-		old, needs := config.ComposeIsOld(f["compose"])
-		compose.Needs = needs
-		if f["compose"] == "" {
-			compose.State, compose.Why, compose.Said = Fail, "missing", f["nocompose"]
-		} else if old {
-			compose.State, compose.Why = Fail, "old"
+	if snap && cli.State == OK {
+		cli.State, cli.Why = Warn, "snap"
+	}
+
+	// No fault: images may be there already, or come from a registry of one's own.
+	images := Check{ID: Images, State: OK}
+	if code := atoi(f["hub"]); code == 0 && f["mirror"] == "" {
+		images.State, images.Why = Warn, "closed"
+		if _, tried := f["hub"]; !tried {
+			images.Why = "untried"
 		}
 	}
 
@@ -193,10 +223,18 @@ func judge(f map[string]string) []Check {
 	if free >= 0 {
 		disk.Found = strconv.Itoa(free)
 	}
-	if free < lowDisk {
+	switch {
+	case free >= 0 && free < fullDisk:
+		disk.State, disk.Why = Fail, "full"
+	case free < lowDisk:
 		disk.State = Warn
 	}
-	return []Check{system, cli, engine, access, compose, folder, disk}
+	return []Check{system, cli, engine, access, images, folder, disk}
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(s))
+	return n
 }
 
 // clientVersion is 29.1.3 of "Docker version 29.1.3, build f52814d".
@@ -233,35 +271,6 @@ func ports(ctx context.Context, c *Conn, socket string) Check {
 		_ = conn.Close()
 	} else if prohibited(err) {
 		k.State, k.Why, k.Said = Fail, "socket", err.Error()
-	}
-	return k
-}
-
-// back tries the way from there to this computer: a socket file in the home folder that the server
-// listens on for us. Unlike a port it needs no setting of the server, passes no firewall and is open to
-// this user alone.
-func back(ctx context.Context, c *Conn, home string) Check {
-	k := Check{ID: Switch, State: OK}
-	name := home + "/.rihtim-check-" + strconv.FormatInt(time.Now().UnixNano(), 36) + ".sock"
-	type listening struct {
-		l   net.Listener
-		err error
-	}
-	done := make(chan listening, 1)
-	go func() {
-		l, err := c.ListenUnix(name)
-		done <- listening{l, err}
-	}()
-	select {
-	case got := <-done:
-		if got.err != nil {
-			k.State, k.Said = Fail, got.err.Error()
-			return k
-		}
-		_ = got.l.Close()
-		_, _ = c.run(ctx, "rm -f '"+strings.ReplaceAll(name, "'", `'\''`)+"'\n") // the server leaves the file
-	case <-ctx.Done():
-		k.State, k.Said = Fail, ctx.Err().Error()
 	}
 	return k
 }

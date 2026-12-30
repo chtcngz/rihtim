@@ -206,7 +206,7 @@ func (s *Stack) serviceVolumes(ctx context.Context, c *config.Config, st state.S
 
 // composeConfig is the project as docker compose reads it, in JSON.
 func (s *Stack) composeConfig(ctx context.Context, c *config.Config, st state.State) ([]byte, error) {
-	args, err := s.composeArgs(c, st, io.Discard, "config", "--format", "json")
+	args, err := s.composeArgs(ctx, c, st, io.Discard, "config", "--format", "json")
 	if err != nil {
 		return nil, err
 	}

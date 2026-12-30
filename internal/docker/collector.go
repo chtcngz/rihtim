@@ -110,7 +110,8 @@ type Snapshot struct {
 	ContextName string                 `json:"contextName"`
 	ContextEnv  string                 `json:"contextEnv"`
 	HostAddress string                 `json:"hostAddress"`
-	Local       bool                   `json:"local"` // the engine is this computer's, its WSL included
+	Local       bool                   `json:"local"`             // the engine is this computer's, its WSL included
+	Brought     []int                  `json:"brought,omitempty"` // a server's ports that answer on localhost here
 	Info        *Info                  `json:"info,omitempty"`
 	Containers  []Container            `json:"containers"`
 	Stats       []Stat                 `json:"stats"`
@@ -504,6 +505,8 @@ func (sc *StatsCollector) collectOnce(parent context.Context) {
 		sc.commitSnapshot(snap)
 		return
 	}
+
+	snap.Brought = cl.Brought()
 
 	info, infoErr := cl.InfoAPI(ctx)
 	if infoErr == nil {
