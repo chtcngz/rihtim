@@ -34,7 +34,11 @@ func ownComputer(t *testing.T) *bool {
 		t.Error("it was changed")
 		return nil
 	}
-	ownSystem.install = func(context.Context, func(ownengine.Setup), io.Writer) error { t.Error("it was set up"); return nil }
+	ownSystem.look = func() []ownengine.Found { return nil }
+	ownSystem.install = func(context.Context, bool, func(ownengine.Setup), io.Writer) error {
+		t.Error("it was set up")
+		return nil
+	}
 	ownSystem.remove = func(context.Context) error { t.Error("it was removed"); return nil }
 	never := func(context.Context, string, func(ownengine.Setup), io.Writer) error {
 		t.Error("it was backed up or restored")
@@ -53,7 +57,7 @@ func TestOwnEngineIsNotOfferedBesideDockerDesktop(t *testing.T) {
 	if o := a.OwnEngine(); o.Offer || o.Installed {
 		t.Errorf("%+v", o)
 	}
-	if _, err := a.SetUpOwnEngine(); err == nil {
+	if _, err := a.SetUpOwnEngine(true); err == nil {
 		t.Error("it is set up beside Docker Desktop")
 	}
 	*desktop = false
@@ -66,6 +70,28 @@ func TestOwnEngineIsNotOfferedBesideDockerDesktop(t *testing.T) {
 	}
 }
 
+// What is in the way is told with the offer, in the window's language; nothing is looked for elsewhere.
+func TestOwnEngineTellsWhatIsInTheWay(t *testing.T) {
+	desktop := ownComputer(t)
+	i18n.SetLang("tr")
+	defer i18n.SetLang("en")
+	ownSystem.answers = func(context.Context, *docker.Client) bool { return false }
+	looked := 0
+	ownSystem.look = func() []ownengine.Found {
+		looked++
+		return []ownengine.Found{{Code: ownengine.NoVirtualization, Text: "the processor's virtualization is turned off", Stops: true}}
+	}
+	a := NewApp()
+	a.ctx = t.Context()
+	if o := a.OwnEngine(); !o.Offer || len(o.Found) != 1 || !o.Found[0].Stops || o.Found[0].Text != "işlemcinin sanallaştırması kapalı" {
+		t.Errorf("%+v", o)
+	}
+	*desktop = true
+	if o := a.OwnEngine(); looked != 1 || o.Found != nil {
+		t.Errorf("%d %+v", looked, o)
+	}
+}
+
 func TestSetUpOwnEngine(t *testing.T) {
 	ownComputer(t)
 	a := NewApp()
@@ -74,7 +100,10 @@ func TestSetUpOwnEngine(t *testing.T) {
 	defer i18n.SetLang("en")
 	step := make(chan bool)
 	fail := true
-	ownSystem.install = func(_ context.Context, show func(ownengine.Setup), log io.Writer) error {
+	ownSystem.install = func(_ context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error {
+		if !anyway {
+			t.Error("it was not told to go on")
+		}
 		p := &ownengine.Problem{Code: ownengine.Declined, Text: "Windows' administrator question was answered with No, or closed"}
 		s := ownengine.Setup{Steps: []ownengine.Step{{ID: ownengine.StepWSL, State: "doing"}}}
 		show(s)
@@ -89,14 +118,14 @@ func TestSetUpOwnEngine(t *testing.T) {
 	}
 	run := func() OwnEngine {
 		t.Helper()
-		if _, err := a.SetUpOwnEngine(); err != nil {
+		if _, err := a.SetUpOwnEngine(true); err != nil {
 			t.Fatal(err)
 		}
 		<-step
 		if o := a.OwnEngine(); !o.Busy || o.Setup == nil || o.Setup.Steps[0].State != "doing" {
 			t.Errorf("%+v", o)
 		}
-		if _, err := a.SetUpOwnEngine(); err == nil {
+		if _, err := a.SetUpOwnEngine(true); err == nil {
 			t.Error("two setups at once")
 		}
 		step <- true

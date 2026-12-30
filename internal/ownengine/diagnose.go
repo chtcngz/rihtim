@@ -32,7 +32,7 @@ const (
 // lasting ones do not go by trying again.
 func lasting(code string) bool {
 	switch code {
-	case NoVirtualization, NoWSL, NeedsRestart, NoDistro, WSLHeld:
+	case NoVirtualization, NoWSL, NeedsRestart, NoDistro, WSLHeld, WSLForbidden:
 		return true
 	}
 	return false
@@ -44,6 +44,7 @@ var signs = []struct {
 }{
 	{NoVirtualization, []string{"HCS_E_HYPERV_NOT_INSTALLED", "0x80370102", "HCS_E_HYPERV_NOT_PRESENT"}},
 	{NeedsRestart, []string{"ERROR_SUCCESS_REBOOT_REQUIRED", "0x80070bc2", "HCS_E_SERVICE_NOT_AVAILABLE", "0x80370114"}},
+	{WSLForbidden, []string{"ERROR_ACCESS_DISABLED_BY_POLICY", "0x800704ec"}},
 	{NoWSL, []string{"WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED", "WSL_E_WSL_MOUNT_NOT_SUPPORTED", "REGDB_E_CLASSNOTREG", "0x80040154", "0x8007019e", "executable file not found", "wsl.exe --install"}},
 	{NoDistro, []string{"WSL_E_DISTRO_NOT_FOUND"}},
 	{NoDrive, []string{"MountDisk/ERROR_FILE_NOT_FOUND", "MountDisk/ERROR_PATH_NOT_FOUND", "FVE_E_LOCKED_VOLUME", "0x80310000"}},

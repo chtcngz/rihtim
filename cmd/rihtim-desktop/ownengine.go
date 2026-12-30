@@ -44,6 +44,8 @@ type OwnEngine struct {
 	Installed bool `json:"installed"`
 	// This computer has no Docker that Rıhtım knows of: setting one up is offered.
 	Offer bool `json:"offer"`
+	// What is in the way of setting one up on this computer.
+	Found []ownengine.Found `json:"found,omitempty"`
 	// A Mac whose Docker does not answer: "stopped" with Docker Desktop on it, "none" without. The window
 	// tells what to start or install; Rıhtım sets nothing up there.
 	Mac string `json:"mac,omitempty"`
@@ -76,7 +78,8 @@ var ownSystem = struct {
 	installed, begun, desktop func() bool
 	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
-	install                   func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error
+	look                      func() []ownengine.Found
+	install                   func(ctx context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error
 	versions                  func() ownengine.Versions
 	change                    func(ctx context.Context, back bool, show func(ownengine.Setup), log io.Writer) error
 	launch                    func(ctx context.Context, app string) error
@@ -93,7 +96,7 @@ var ownSystem = struct {
 	backup, restore func(ctx context.Context, path string, show func(ownengine.Setup), log io.Writer) error
 	read            func(path string) (ownengine.Backup, error)
 }{
-	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, installOwnEngine,
+	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, ownengine.Look, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
 	ownengine.DiskHere, ownengine.Drives, resizeOwnEngine,
@@ -142,7 +145,12 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	o.Offer = !ownSystem.desktop() && away()
+	if o.Offer = !ownSystem.desktop() && away(); o.Offer {
+		for _, f := range ownSystem.look() {
+			f.Text = i18n.Error(f.Text)
+			o.Found = append(o.Found, f)
+		}
+	}
 	return o
 }
 
@@ -161,15 +169,18 @@ func answers(ctx context.Context, cl *docker.Client) bool {
 	return err == nil
 }
 
-// SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task.
-func (a *App) SetUpOwnEngine() (string, error) {
+// SetUpOwnEngine sets it up, or goes on with a setup that was cut short, as a task. anyway: also where
+// something seems to be in the way.
+func (a *App) SetUpOwnEngine(anyway bool) (string, error) {
 	if !ownSystem.windows {
 		return "", errors.New("Rıhtım's own engine is for Windows")
 	}
 	if ownSystem.desktop() {
 		return "", errors.New("Docker Desktop is on this computer: Rıhtım works with it")
 	}
-	return a.ownTask(setUpTask, ownSystem.install)
+	return a.ownTask(setUpTask, func(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+		return ownSystem.install(ctx, anyway, show, log)
+	})
 }
 
 // UpdateOwnEngine takes it to the Docker this Rıhtım has, or finishes a change that was cut short, as a
@@ -340,11 +351,12 @@ func (a *App) OwnEngineNotesRead() {
 	}
 }
 
-func installOwnEngine(ctx context.Context, show func(ownengine.Setup), log io.Writer) error {
+func installOwnEngine(ctx context.Context, anyway bool, show func(ownengine.Setup), log io.Writer) error {
 	i, err := ownInstaller(show, log)
 	if err != nil {
 		return err
 	}
+	i.Anyway = anyway
 	return i.Run(ctx)
 }
 
