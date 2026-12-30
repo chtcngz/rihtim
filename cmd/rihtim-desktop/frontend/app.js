@@ -764,8 +764,13 @@ function renderService(main) {
   if (!tabs.some((t) => t[0] === state.tab && !t[2])) state.tab = tabs[0][0];
   main.innerHTML = `${serviceHeader(s)}
     <div class="tabs">${tabButtons(tabs)}</div>
-    <div class="body" id="tab-body"></div>`;
+    <div class="ai-wrap"><div class="body" id="tab-body"></div><aside class="ai-p hidden" id="ai-side"></aside></div>`;
   renderTab();
+  if (typeof aiPaint === "function") {
+    aiPaint(true);
+    aiLook();
+    etLookWhy(s);
+  }
   if (state.tab !== "perf" && typeof pmWatch === "function") pmWatch(!PM.view);
 }
 
@@ -784,6 +789,7 @@ function serviceTabs(s) {
   if (typeof springTab === "function" && springTab(s)) tabs.splice(li + 1, 0, ["spring", "Spring"]);
   if (typeof frontendTab === "function" && frontendTab(s)) tabs.splice(li + 1, 0, ["frontend", __("Frontend")]);
   if (typeof pmFact === "function" && !s.generated) tabs.splice(li + 1, 0, ["perf", __("Performance")]);
+  if (typeof etBadge === "function") tabs.splice(li + 1, 0, ["errors", __("Errors") + etBadge(s)]);
   return tabs;
 }
 
@@ -847,8 +853,8 @@ function refreshService() {
     refreshBuild(s);
     renderBuildOutput();
   }
-  const note = $("#log-note");
-  if (note && note.innerHTML !== logNote(s)) note.innerHTML = logNote(s);
+  if (typeof etLookWhy === "function") etLookWhy(s);
+  paintLogNote(s);
 }
 
 function renderTab() {
@@ -856,6 +862,7 @@ function renderTab() {
   if (!body) return;
   const s = svc(state.selected);
   if (state.tab === "logs") renderLogs(body, s);
+  else if (state.tab === "errors") renderErrors(body, s);
   else if (state.tab === "env") renderEnv(body, s);
   else if (state.tab === "switch") renderSwitch(body, s);
   else if (state.tab === "build") renderBuild(body, s);
@@ -957,12 +964,7 @@ function renderLogs(body, s) {
   if (state.hidden) return;
   if (l.service !== s.name) startLogs(s.name);
   else {
-    if (l.pending) {
-      const text = l.pending.join("");
-      l.pending = null;
-      l.pendingSize = 0;
-      appendLog(text + (l.ended && !text.endsWith("\n") ? "\n" : ""));
-    }
+    logsPending(l);
     paintLog(l);
     if (l.savedTop != null) {
       $("#log").scrollTop = l.savedTop;
@@ -971,10 +973,28 @@ function renderLogs(body, s) {
   }
 }
 
+function paintLogNote(s) {
+  const note = $("#log-note");
+  if (note && s) morphHTML(note, logNote(s));
+}
+
+// logsPending takes in what came while the log was not shown.
+function logsPending(l) {
+  if (!l.pending) return;
+  const text = l.pending.join("");
+  l.pending = null;
+  l.pendingSize = 0;
+  appendLog(text + (l.ended && !text.endsWith("\n") ? "\n" : ""));
+}
+
 function logNote(s) {
-  return s.where === "host" && s.switch
-    ? `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`
-    : "";
+  if (s.where === "host" && s.switch) return `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`;
+  // From the third time on: until then its state changes back and forth, and the note would too.
+  const c = dockerContainerOf(s), loops = c && c.crashLoop && c.restartCount >= 3;
+  const loop = loops ? __("It stops with an error and Docker starts it again: {0} times so far.", c.restartCount) : "";
+  const stop = loops ? `<button class="btn small-btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop it")}</button>` : "";
+  return (typeof etWhyHTML === "function" && etWhyHTML(s, loop, stop))
+    || (loop ? `<div class="note warn row" style="margin:12px 24px"><span style="flex:1">${loop}</span>${stop}</div>` : "");
 }
 
 async function startLogs(name) {
@@ -986,7 +1006,7 @@ async function startLogs(name) {
   const stream = l.stream + 1;
   // Named here: a stopped container's log is over before StartLogs answers.
   const id = `log-${Date.now().toString(36)}-${stream}`;
-  Object.assign(l, { id, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null, of: name });
+  Object.assign(l, { id, over: null, service: name, stream, pending: null, pendingSize: 0, savedTop: null, settled: false, loaded: false, lines: [], view: [], next: {}, rest: "", older: "more", ended: false, paused: false, held: [], heldOut: 0, unseen: 0, ticks: [], found: null, back: null, jumpTop: null, old: [], search: null, away: null, going: null, of: name });
   // The lines from before show until the new ones are read.
   const kept = keptTake("logs", name);
   l.stale = !!kept;
@@ -1016,18 +1036,58 @@ async function startLogs(name) {
   }
 }
 
+// The log ended: its container stopped. It goes on once that runs again.
+function logEnded(id, error) {
+  const l = state.logs;
+  if (id !== l.id) return;
+  if (l.rest && !l.pending) receiveLog("\n");
+  if (!l.pending) keptLogOver(l);
+  Object.assign(l, { error: error || "", ended: true, id: null, over: id });
+  paintLogEnd(l);
+  const { service: name, stream } = l;
+  let asking = false;
+  const retry = setInterval(async () => {
+    if (l.service !== name || l.stream !== stream || l.over !== id || !l.ended) return clearInterval(retry);
+    const s = svc(name);
+    // One that fails at once is hardly ever seen running, only restarting.
+    if (asking || !s || !s.container || !["running", "restarting"].includes(s.container.state)) return;
+    asking = true;
+    await logsGoOn();
+    asking = false;
+  }, 2000);
+}
+
+// logsGoOn follows the ended log on from its last line. The lines, the pause and the place read stay as
+// they are; only another container's log takes their place, and not under somebody who reads up in them.
+async function logsGoOn() {
+  const l = state.logs, { service: name, stream, over } = l;
+  // Named here: its first lines can come before the answer.
+  const id = `log-${Date.now().toString(36)}-${stream}-on`;
+  l.id = id;
+  let how = "wait";
+  try { how = await api().GoOnLogs(id, over, name, !!l.lines.length && (l.paused || !l.follow)); } catch { /* asked again */ }
+  // Another log meanwhile, or this one is over again already.
+  if (l.stream !== stream || l.id !== id) return how === "on" && l.over !== id ? api().StopLogs(id) : undefined;
+  if (how === "on") {
+    l.ended = false;
+    return paintLogEnd(l);
+  }
+  l.id = null;
+  if (how === "new") logsAgain();
+}
+
 // logsAgain reads the ended log again: now where it is in view, else when it is opened.
 function logsAgain() {
   const name = state.logs.service;
   state.logs.service = null;
-  if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+  if (state.view === "service" && state.selected === name && (state.tab === "logs" || state.tab === "errors")) renderTab();
 }
 
 // A service that fails as soon as it is started is never seen running: once the task that may have
-// started it is over, its ended log is read again. Not under somebody who reads up in it.
-function logsTaskDone(t) {
+// started it is over, its ended log is asked for again.
+async function logsTaskDone(t) {
   const l = state.logs;
-  if (l.ended && l.service && (l.follow || !l.lines.length) && (t.service === "*" || t.service === l.service)) logsAgain();
+  if (l.ended && !l.id && l.service && (t.service === "*" || t.service === l.service)) await logsGoOn();
 }
 
 // The heads of the log lines the stack's images write, each as parts that cover the whole line. The
@@ -1068,7 +1128,7 @@ const LOG_LEVELS = Object.fromEntries(Object.entries({
   error: "ERROR ERR SEVERE CRIT CRITICAL ALERT EMERG FATAL FTL PANIC",
 }).flatMap(([level, names]) => names.split(" ").map((name) => [name, level])));
 
-const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b)/;
+const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |fatal error: |Traceback \(most recent call last\):|Uncaught |Unhandled |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b|[A-Z]?\w*(?:Exception|Error)(?: \[\w+\])?: )/;
 
 // A line as it is shown: its level and its parts ([class, text]). before is the level the lines above
 // leave it (their next): a line without a head of its own (a stack trace, the rest of a message)
@@ -1142,8 +1202,14 @@ function cutLine(line) {
 }
 
 // Lines as they come from Docker: its timestamp (at), by which older lines are asked for, then the text.
+// Between two runs of the container the backend puts a line of its own (stack.StartMark), with the exit
+// code of the one before: a note, and what comes after it is no rest of an error above it.
 function parseLines(raws, before) {
   return raws.map((raw) => {
+    if (raw.startsWith("\x1erihtim:started")) {
+      before = "";
+      return { note: "again", code: raw.slice(16).trim(), text: "", level: "", next: "", at: "", parts: [] };
+    }
     // compose clears the line (ESC[K) even with --no-color.
     const clean = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "");
     const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)(?: |$)/.exec(clean);
@@ -1171,7 +1237,8 @@ const LOG_CONTEXTS = [0, 1, 2, 3, 5, 10];
 // A line shown when no filter is typed: its container's are shown, it is at the level chosen.
 function lineBase(l, line) {
   if (l.hidden && l.hidden[line.src]) return false;
-  if (line.note) return true;
+  // Among the lines a search found, a restart in between says nothing.
+  if (line.note) return line.note !== "again" || !l.filter;
   return !l.level || (LEVEL_RANK[line.level] ?? 2) >= LEVEL_RANK[l.level];
 }
 
@@ -1292,7 +1359,8 @@ function lineHTML(l, line) {
 // A note is a line too: lines are dropped and added by their count.
 function noteHTML(l, line, src) {
   if (line.note === "gap") return `<div class="line l-note n-gap">${l.time ? `<span class="l-at"></span>` : ""}···</div>`;
-  const text = line.note === "started" ? (l.multi ? __("started") : __("the container started"))
+  const text = line.note === "again" ? (line.code ? __("the container stopped with exit code {0} and started again", line.code) : __("the container started again"))
+    : line.note === "started" ? (l.multi ? __("started") : __("the container started"))
     : line.note === "stopped" ? (l.multi ? __("stopped: its lines go on here when it runs again") : __("the container stopped: its lines go on here when it runs again"))
     : line.note === "skipped" ? (l.multi ? __("{0} lines left out: the logs write faster than they can be shown", line.skipped) : __("{0} lines left out: the log writes faster than they can be shown", line.skipped))
     : line.note === "between" ? __("{0} more lines match between these", line.skipped.toLocaleString())
@@ -1320,7 +1388,7 @@ function paintLog(l = state.logs, to = null) {
   makeView(l);
   paintFound(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
-    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + (l.error ? `<div class="marker">${esc(l.error)}</div>` : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "")
+    ? `<div id="${l.box}-above"></div><div id="${l.box}-rows"></div><div id="${l.box}-below"></div>` + `<div id="${l.box}-end">${logEndHTML(l)}</div>`
     : `<div class="empty">${emptyLog(l)}</div>`);
   paintOlder(l);
   paintRows(l);
@@ -1328,6 +1396,17 @@ function paintLog(l = state.logs, to = null) {
   paintLogCount(l);
   if (to) showLine(l, to);
   fillLog(l);
+}
+
+const logEndHTML = (l) => l.error ? `<div class="marker">${esc(l.error)}</div>`
+  : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "";
+
+// The words under the last line changed: the lines above stay where they are read.
+function paintLogEnd(l) {
+  const end = $(`#${l.box}-end`);
+  if (!end) return paintLog(l);
+  end.innerHTML = logEndHTML(l);
+  if (l.follow && !l.paused) scheduleRows(l);
 }
 
 // Rows past the view on each side, in pixels: a scroll shows them before the next frame does.
@@ -1432,7 +1511,8 @@ function paintRows(l, shift = 0) {
 // Keep a bounded raw tail off screen. Defer parsing, filtering and painting until the tab returns.
 function receiveLog(text) {
   const l = state.logs;
-  if (!state.hidden && state.view === "service" && state.tab === "logs" && state.selected === l.service) return appendLog(text);
+  // The Errors tab reads the same lines.
+  if (!state.hidden && state.view === "service" && (state.tab === "logs" || state.tab === "errors") && state.selected === l.service) return appendLog(text);
   const limit = 1024 * 1024;
   (l.pending ||= []).push(text);
   l.pendingSize = (l.pendingSize || 0) + text.length;
@@ -1459,6 +1539,7 @@ function appendLog(text) {
   const first = keptLogOver(l);
   showAdded(l, addLines(l, raws));
   if (first) paintLog(l);
+  if (typeof etLog === "function") etLog();
 }
 
 // Shows the lines just added to the end of l, and keeps it to its size.
@@ -1573,7 +1654,7 @@ function fillLog(l) {
 // The live lines of a service go back by its stack, others by their container.
 const olderLines = (l) => (l === state.logs && !l.away ? loadOlder() : morePart(l, true));
 
-async function loadOlder() {
+async function loadOlder(most = 1000) {
   const l = state.logs, stream = l.stream;
   const oldest = () => (l.lines.find((line) => line.at) || {}).at;
   const before = oldest();
@@ -1583,7 +1664,7 @@ async function loadOlder() {
   let page;
   try {
     // A search can need many pages to fill the view, and reading one reads all that is after it.
-    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.level ? 5000 : 1000);
+    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.level ? 5000 : most);
   } catch (e) {
     if (l.stream !== stream || l.older !== "loading") return;
     l.older = "failed";
@@ -1605,7 +1686,7 @@ function prependLog(raws, l = state.logs) {
   // The log so far may begin inside an entry (a stack trace): its lines get the level of their head.
   const changed = [];
   for (const line of l.lines) {
-    if (line.more) break; // cut: what it was read as whole holds
+    if (line.more || line.note) break; // cut: what it was read as whole holds
     const now = { ...parseLine(line.text, before), at: line.at, src: line.src };
     if (now.level === line.level && now.next === line.next) break;
     if (line === l.found) l.found = now;
@@ -2172,6 +2253,7 @@ function enterWorkspace(workspace) {
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
   $("#service-search").value = "";
   resetService();
+  if (typeof aiReset === "function") aiReset();
   keptDrop();
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
@@ -4279,27 +4361,10 @@ async function boot() {
   on("task:output", onTaskOutput);
   on("task:done", onTaskDone);
   if (typeof snapListen === "function") snapListen();
-  on("logs:output", ({ id, text }) => { if (id === state.logs.id) receiveLog(text); });
+  on("logs:output", ({ id, text }) => { if (id === state.logs.id || id === state.logs.over) receiveLog(text); }); // its end can come first (Wails' development server)
   on("logs:search", onSearchProgress);
-  on("logs:end", ({ id, error }) => {
-    if (id !== state.logs.id) return;
-    if (state.logs.rest && !state.logs.pending) receiveLog("\n");
-    if (!state.logs.pending) keptLogOver(state.logs);
-    state.logs.error = error || "";
-    state.logs.ended = true;
-    state.logs.id = null;
-    paintLog();
-    // Reconnects once the container runs again.
-    const { service: name, stream } = state.logs;
-    const retry = setInterval(() => {
-      const s = svc(name);
-      if (state.logs.service !== name || stream !== state.logs.stream) return clearInterval(retry);
-      if (s && s.container && s.container.state === "running") {
-        clearInterval(retry);
-        logsAgain();
-      }
-    }, 2000);
-  });
+  if (typeof aiEvent === "function") { on("ai:event", aiEvent); on("ai:end", aiEnd); }
+  on("logs:end", ({ id, error }) => logEnded(id, error));
   on("notice", ({ title, body }) => toast(title, body));
   // The tray: its Start all when ports are held (the question is the window's), its checkbox, the
   // window hidden in it and back.
@@ -4330,7 +4395,7 @@ async function boot() {
   on("window:shown", () => {
     if (!state.hidden) return;
     state.hidden = false;
-    if (state.view === "service" && state.tab === "logs") renderTab();
+    if (state.view === "service" && (state.tab === "logs" || state.tab === "errors")) renderTab();
     livePaint();
     if (typeof paintJobbar === "function") paintJobbar();
     refreshStats();

@@ -98,6 +98,7 @@ type ownSetup struct {
 var ownSystem = struct {
 	windows, mac              bool
 	installed, begun, desktop func() bool
+	rancher                   func() bool
 	answers                   func(context.Context, *docker.Client) bool
 	status                    func(context.Context) ownengine.Status
 	look                      func() []ownengine.Found
@@ -118,7 +119,7 @@ var ownSystem = struct {
 	backup, restore func(ctx context.Context, path string, show func(ownengine.Setup), log io.Writer) error
 	read            func(path string) (ownengine.Backup, error)
 }{
-	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, answers, ownengine.Now, ownengine.Look, installOwnEngine,
+	goruntime.GOOS == "windows", goruntime.GOOS == "darwin", ownengine.Installed, ownengine.Begun, desktop.Installed, desktop.RancherInstalled, answers, ownengine.Now, ownengine.Look, installOwnEngine,
 	ownengine.VersionsHere, changeOwnEngine, ownengine.Launch, ownengine.LookForNews, ownengine.Remove,
 	ownengine.Network, ownengine.SetWay, ownengine.SetNap, ownengine.CheckNetwork,
 	ownengine.DiskHere, ownengine.Drives, resizeOwnEngine,
@@ -168,7 +169,7 @@ func (a *App) OwnEngine() OwnEngine {
 		return o
 	}
 	o.Begun = ownSystem.begun()
-	if o.Offer = !o.Desktop && away(); o.Offer {
+	if o.Offer = !o.Desktop && !ownSystem.rancher() && away(); o.Offer {
 		for _, f := range ownSystem.look() {
 			f.Text = i18n.Error(f.Text)
 			o.Found = append(o.Found, f)

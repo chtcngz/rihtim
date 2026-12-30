@@ -45,7 +45,7 @@ type control interface {
 
 type Manager struct {
 	// What runs the engine Rıhtım is connected to: desktop | engine (this Linux system's own) | wsl (one
-	// in a WSL distribution) | own (Rıhtım's own, internal/ownengine) | other (something Rıhtım cannot stop or start) | none
+	// in a WSL distribution) | own (Rıhtım's own, internal/ownengine) | rancher (Rancher Desktop, Windows) | other (something Rıhtım cannot stop or start) | none
 	Kind  string
 	Paths Paths
 	// The computer's, to check what WSL is given; 0 when not known.
@@ -125,7 +125,7 @@ func (m *Manager) Read(ctx context.Context, distros []Distro) (Settings, error) 
 		s.DaemonWritable = writable(m.Paths.Daemon)
 	}
 	if m.Kind != "desktop" {
-		if m.Paths.WSL != "" && (m.Kind == "wsl" || m.Kind == "own") {
+		if m.Paths.WSL != "" && (m.Kind == "wsl" || m.Kind == "own" || m.Kind == "rancher") {
 			s.WSLEngine = true
 			for _, d := range distros {
 				d.On = d.Name == s.Distro
@@ -247,6 +247,9 @@ func (m *Manager) edits(c Change, distros []Distro) ([]edit, error) {
 		out = append(out, edit{m.Paths.WSL, []byte(editWSL(string(data), w))})
 	}
 	if c.Daemon != nil {
+		if m.Paths.Daemon == "" {
+			return nil, errors.New("Rıhtım cannot change the daemon.json of this engine")
+		}
 		data, err := CheckDaemon(*c.Daemon)
 		if err != nil {
 			return nil, err

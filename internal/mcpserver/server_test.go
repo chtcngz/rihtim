@@ -149,3 +149,38 @@ func TestE2EAnswersFromARealContainer(t *testing.T) {
 		}
 	}
 }
+
+// What a long error carries of secrets, at the start of a trace, deep in it and in a line of JSON.
+func TestCleanAnError(t *testing.T) {
+	s := workspaceIn(t)
+	secrets := []string{"Wrong-Word-91", "Right-Word-77", "cokgizli", "Tr0ub4dor", "s3cr3t-pw", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXBhcnQtaGVyZQ", "AKIAIOSFODNN7EXAMPLE", "Zm9vOmJhckJhel9sb25n"}
+	var trace []string
+	trace = append(trace, "2026-12-30T20:41:00.100Z ERROR cannot open jdbc:postgresql://db:5432/shop?user=shop&password=Tr0ub4dor",
+		"java.lang.IllegalStateException: login with Wrong-Word-91 was refused")
+	for range 300 {
+		trace = append(trace, "\tat com.example.Password.check(Password.java:12)")
+	}
+	trace = append(trace, "Caused by: a.b.X: postgres://shop:s3cr3t-pw@db:5432/shop, tried Right-Word-77 and cokgizli",
+		`{"level":"error","authorization":"Bearer `+secrets[5]+`","msg":"şifre yanlış"}`,
+		"aws "+secrets[6]+" Authorization: Basic "+secrets[7])
+	text, n := Clean(s, strings.Join(trace, "\n"))
+	for _, v := range secrets {
+		if strings.Contains(text, v) {
+			t.Errorf("%s is still there", v)
+		}
+	}
+	for _, keep := range []string{"jdbc:postgresql://db:5432/shop", "java.lang.IllegalStateException", "Caused by: a.b.X", "@db:5432/shop", "şifre yanlış"} {
+		if !strings.Contains(text, keep) {
+			t.Errorf("%s is gone", keep)
+		}
+	}
+	if strings.Count(text, "\tat com.example.Password.check(Password.java:12)\n") != 300 || strings.Count(text, "\n") != len(trace)-1 {
+		t.Errorf("lines of the trace are not as they were: %s", strings.Join(strings.SplitN(text, "\n", 5)[:4], "\n"))
+	}
+	if n < len(secrets) {
+		t.Errorf("%d were counted", n)
+	}
+	if again, n := Clean(s, text); again != text || n != 0 {
+		t.Errorf("cleaned twice: %d more", n)
+	}
+}

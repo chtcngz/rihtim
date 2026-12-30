@@ -59,6 +59,14 @@ func main() {
 		applog.Close()
 		return
 	}
+	// The AI's reading tools are this program too, over its input and output (ai.go).
+	if len(os.Args) == 3 && os.Args[1] == aiToolsFlag {
+		ownengine.UsePath()
+		if err := serveAITools(os.Args[2]); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	names, crash := report.Start(report.WindowLog, version)
 	defer applog.Close()
 	ownengine.UsePath()

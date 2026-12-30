@@ -35,7 +35,7 @@ func TestKindOf(t *testing.T) {
 		{"macOS, Colima", "darwin", true, false, Connected{Host: "unix:///Users/a/.colima/docker.sock", FromEnv: true, Local: true, ID: "e", OS: "Ubuntu"}, "other"},
 		{"macOS, stopped", "darwin", true, false, Connected{Host: "unix:///var/run/docker.sock", Local: true}, "desktop"},
 	} {
-		if got := kindOf(c.os, c.app, c.dockerd, false, c.c); got != c.want {
+		if got := kindOf(c.os, c.app, c.dockerd, false, false, false, c.c); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
@@ -58,7 +58,7 @@ func TestKindOfOwn(t *testing.T) {
 		{"another at the usual address", false, Connected{Host: usual, Local: true, ID: "c", OS: "Ubuntu 24.04"}, "wsl"},
 		{"DOCKER_HOST in WSL", false, Connected{Host: "tcp://localhost:2375", FromEnv: true, Local: true}, "wsl"},
 	} {
-		if got := kindOf("windows", c.app, false, true, c.c); got != c.want {
+		if got := kindOf("windows", c.app, false, true, false, false, c.c); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}

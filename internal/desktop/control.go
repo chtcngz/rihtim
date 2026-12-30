@@ -44,7 +44,12 @@ func Open(dir string, threads, memoryMB int, c Connected) *Manager {
 	if installed {
 		m.desktopRuns = app.Running
 	}
-	m.Kind = kindOf(runtime.GOOS, installed, runtime.GOOS == "linux" && hasDockerd(), ownengine.Installed(), c)
+	rancher := &rancherApp{}
+	if runtime.GOOS == "windows" {
+		rancher.exe = rancherExe()
+	}
+	m.Kind = kindOf(runtime.GOOS, installed, runtime.GOOS == "linux" && hasDockerd(), ownengine.Installed(),
+		rancher.exe != "", rancherLast(filepath.Join(dir, "rancher-last"), c), c)
 	if m.Kind != "desktop" {
 		m.Paths.Store = ""
 	}
@@ -52,6 +57,8 @@ func Open(dir string, threads, memoryMB int, c Connected) *Manager {
 	case "desktop":
 		m.control = app
 		m.Paths.Daemon = filepath.Join(home, ".docker", "daemon.json")
+	case "rancher":
+		m.control = rancher
 	case "own":
 		m.control = newOwnEngine(&wslEngine{engine: c, wsl: runWSL, leave: leaveWSL}, c.App)
 		m.Paths.Daemon = wslDaemon
@@ -105,7 +112,7 @@ func windowsApp() string {
 	return ""
 }
 
-// Distros are the WSL distributions other than Docker's own and Rıhtım's.
+// Distros are the WSL distributions other than Docker's own, Rancher Desktop's and Rıhtım's.
 func Distros(ctx context.Context) []Distro {
 	if runtime.GOOS != "windows" {
 		return nil
@@ -143,7 +150,7 @@ func parseDistros(list, running string) []Distro {
 			f = f[1:]
 		}
 		// name, state, version: Docker works with WSL 2 only.
-		if len(f) < 3 || f[len(f)-1] != "2" || strings.HasPrefix(f[0], "docker-desktop") || f[0] == ownengine.Distro {
+		if len(f) < 3 || f[len(f)-1] != "2" || strings.HasPrefix(f[0], "docker-desktop") || strings.HasPrefix(f[0], "rancher-desktop") || f[0] == ownengine.Distro {
 			continue
 		}
 		d.Name = f[0]
@@ -304,9 +311,7 @@ func (d *desktopApp) Start() error {
 		if d.exe == "" {
 			return errors.New("Docker Desktop.exe was not found")
 		}
-		// Not run.Command: that would hide its window and end it with the task.
-		cmd = exec.Command(d.exe)
-		cmd.Dir = filepath.Dir(d.exe)
+		return launch(d.exe)
 	case "darwin":
 		cmd = exec.Command("open", "-g", "-a", "Docker")
 	default:
@@ -318,7 +323,20 @@ func (d *desktopApp) Start() error {
 	return cmd.Process.Release()
 }
 
-func (d *desktopApp) StopWSL(ctx context.Context) error {
+// launch starts an app and goes on without it. Not run.Command: that would hide its window and end it
+// with the task.
+func launch(exe string) error {
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func (d *desktopApp) StopWSL(ctx context.Context) error { return stopWSL(ctx) }
+
+func stopWSL(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	_, err := wsl(ctx, "--shutdown")
