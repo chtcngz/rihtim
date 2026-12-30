@@ -20,10 +20,10 @@ import (
 type StudioScope struct{ Root, Project, Context string }
 
 // engineHere tells whether the active engine is this computer's, however it is reached: the gateway's
-// port is asked for on 127.0.0.1. Docker in WSL has a TCP address.
+// port is asked for on 127.0.0.1. Docker in WSL has a TCP address; a server's ports are brought here.
 func (a *App) engineHere() bool {
 	cl := a.contexts.ActiveClient()
-	return cl != nil && cl.IsLocal()
+	return cl != nil && (cl.IsLocal() || cl.OverSSH())
 }
 
 func (a *App) studioScope(scope StudioScope) (*stack.Stack, *config.Config, error) {

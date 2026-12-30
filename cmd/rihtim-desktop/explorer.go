@@ -29,7 +29,7 @@ func (a *App) explorerEngine() (explorer.Engine, error) {
 	if cl == nil {
 		return nil, errors.New("Docker is not reachable")
 	}
-	if !cl.IsLocal() {
+	if !cl.IsLocal() && !cl.OverSSH() { // over SSH the port is brought here
 		return nil, fmt.Errorf("service UIs open only with a Docker engine on this computer; Rıhtım is connected to the one at %s", cl.HostAddress())
 	}
 	return cl, nil

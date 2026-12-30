@@ -74,6 +74,8 @@ type PortClash struct {
 	Project     string `json:"project"`
 	// A program's: why the port cannot be taken, in the system's words.
 	Reason string `json:"reason,omitempty"`
+	// The server on which a program holds it, for a workspace that runs there.
+	Server string `json:"server,omitempty"`
 	// The gateway's: the free port it starts on instead (0: none, or not the gateway's).
 	Instead int `json:"instead,omitempty"`
 }
@@ -83,6 +85,9 @@ type PortClash struct {
 func (p PortClash) Moves() bool { return p.Container == "" && p.Instead > 0 }
 
 func (p PortClash) String() string {
+	if p.Server != "" {
+		return fmt.Sprintf("port %d is held by a program on the server %s", p.Port, p.Server)
+	}
 	if p.Container == "" {
 		return fmt.Sprintf("port %d is held by a program on this computer (%s)", p.Port, p.Reason)
 	}
@@ -120,12 +125,20 @@ func portClashes(containers []docker.Container, project string, ports map[int]st
 			out = append(out, PortClash{Port: p.Public, Service: svc, Container: ct.Name, ContainerID: ct.ID, Project: ct.Project})
 		}
 	}
-	if docker.EngineIsLocal() {
+	// A server's ports are brought to this computer's localhost, so they have to be free here too.
+	cl := onServer()
+	if cl != nil || docker.EngineIsLocal() {
 		for port, svc := range ports {
-			if published[port] {
+			if published[port] || cl != nil && cl.Forwards(port) {
 				continue
 			}
-			if reason := programHolds(port); reason != "" {
+			reason := programHolds(port)
+			if cl != nil {
+				if reason = cannotBring(port); reason == "" && cl.HeldThere(context.Background(), port) {
+					out = append(out, PortClash{Port: port, Service: svc, Server: cl.Context().Name})
+				}
+			}
+			if reason != "" {
 				out = append(out, PortClash{Port: port, Service: svc, Reason: reason})
 			}
 		}
@@ -220,12 +233,17 @@ func (s *Stack) settleGatewayPort(c *config.Config, st state.State, containers [
 
 // programHolds tells why a port cannot be published on this computer, "" if it can: Docker takes it
 // on every address (0.0.0.0), so the same is tried here.
-func programHolds(number int) string {
-	err := port.Try("0.0.0.0", number)
+func programHolds(number int) string { return portReason(port.Try("0.0.0.0", number), false) }
+
+// cannotBring tells why this program cannot listen on a port for a server's: here also because the
+// port is not this user's to take.
+func cannotBring(number int) string { return portReason(port.Try("127.0.0.1", number), true) }
+
+func portReason(err error, mine bool) string {
 	if err == nil {
 		return ""
 	}
-	if runtime.GOOS != "windows" && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM)) {
+	if !mine && runtime.GOOS != "windows" && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM)) {
 		// A port below 1024 is the engine's to take, not this user's: nothing is known.
 		return ""
 	}

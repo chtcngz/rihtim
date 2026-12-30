@@ -348,7 +348,8 @@ func adopted(cs map[string]*Container) map[string]bool {
 // madeWithoutRihtim tells it from the compose files the container was made from (compose's label):
 // one that rihtim generates is among them otherwise. Without the label nothing is told.
 func madeWithoutRihtim(files string) bool {
-	return files != "" && !strings.Contains(strings.ReplaceAll(files, `\`, "/"), "/"+state.Dir+"/generated/")
+	files = strings.ReplaceAll(files, `\`, "/")
+	return files != "" && !strings.Contains(files, "/"+state.Dir+"/generated/") && !strings.Contains(files, "/"+state.Dir+"/server/")
 }
 
 func containers(ctx context.Context, project string) (map[string]*Container, error) {

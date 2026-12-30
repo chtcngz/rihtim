@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -144,6 +146,64 @@ func TestE2ESSHContext(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the docker command and ports of the server", func(t *testing.T) {
+		c := remote(t, hostKeys["ed25519"])
+		cmd := func(in string, args ...string) string {
+			t.Helper()
+			run := exec.Command("docker", args...)
+			run.Env = append(os.Environ(), c.CLIEnv()...)
+			run.Stdin = strings.NewReader(in)
+			out, err := run.CombinedOutput()
+			if err != nil {
+				t.Fatalf("docker %v: %v %s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if id := cmd("", "info", "-f", "{{.ID}}"); id != local.ID {
+			t.Fatalf("engine %q, want %q", id, local.ID)
+		}
+		// Bigger than what one packet holds, and its end has to arrive too.
+		big := strings.Repeat("0123456789abcdef\n", 1<<16)
+		if out := cmd("FROM scratch\n"+strings.Repeat("# a comment\n", 1<<14)+"LABEL rihtim.test=1\n", "build", "-q", "-"); !strings.HasPrefix(out, "sha256:") {
+			t.Fatalf("build said %q", out)
+		}
+		there, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer there.Close()
+		go func() {
+			for {
+				in, err := there.Accept()
+				if err != nil {
+					return
+				}
+				go func() { _, _ = io.Copy(in, in); in.Close() }()
+			}
+		}()
+		port, err := c.Forward(0, there.Addr().String())
+		if err != nil || !c.Forwards(port) {
+			t.Fatal(port, err)
+		}
+		if again, err := c.Forward(port, there.Addr().String()); err != nil || again != port {
+			t.Fatal(again, err)
+		}
+		at := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		out, err := net.Dial("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		go func() { _, _ = io.WriteString(out, big); _ = out.(*net.TCPConn).CloseWrite() }()
+		if back, err := io.ReadAll(out); err != nil || string(back) != big {
+			t.Fatalf("%d of %d came back, %v", len(back), len(big), err)
+		}
+		c.Unforward(port)
+		if conn, err := net.Dial("tcp", at); err == nil {
+			conn.Close()
+			t.Fatal("the port still answers")
+		}
+	})
 	t.Run("another host's key", func(t *testing.T) {
 		if _, err := engineID(remote(t, allowed), 10*time.Second); err == nil || !strings.Contains(err.Error(), "key mismatch") {
 			t.Fatalf("err = %v, want a key mismatch", err)
