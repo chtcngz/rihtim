@@ -13,6 +13,12 @@ const over = (S, what) => S.until(what, () => S.p.evaluate(() => !ds.task && !st
 const t = (name, run, more = {}) => ({ name: "own engine, " + name, limit: 300, wholeEngine: "sets up and stops an engine", run, unless: (S) => process.platform !== "win32" ? "only on Windows" : up(S) && !wsl("--list", "--quiet").includes("rihtim-engine") && "this computer has a Docker of its own", ...more });
 
 export default [
+  t("a computer without Docker whose company forbids WSL is told so before anything is installed", async (S) => {
+    const rule = (...a) => { const r = spawnSync("reg", [a[0], "HKLM\\Software\\Policies\\WSL", "/v", "AllowWSL", ...a.slice(1), "/f"], { encoding: "utf8", windowsHide: true }); S.same(r.status, 0, "the rule: " + r.stderr); };
+    await S.nav("docker"); await S.rowTab('data-dk-tab="containers"'); await S.until("the offer", () => S.p.locator("[data-oe-setup]:visible").count(), 30); S.same(await S.p.locator("[data-oe-found]:visible").count(), 0, "found on a computer with nothing in the way:");
+    rule("add", "/t", "REG_DWORD", "/d", "0");
+    try { await S.until("the rule is named", () => S.p.locator('[data-oe-found="wsl-policy"].stops:visible').count(), 30); S.same(await S.p.locator('[data-oe-setup=""]:visible').count(), 0, "the setup is still offered:"); await S.layout("own-found"); await S.shot("own-found"); S.must(!existsSync(path.join(dir(), "setup.json")), "something was set up"); } finally { rule("delete"); }
+    await S.until("it is offered again by itself", () => S.p.locator('[data-oe-setup=""]:visible').count(), 30); }),
   t("a computer without Docker is offered one, and it is set up", async (S) => {
     S.must(!up(S), "there is a Docker already"); await S.nav("docker"); await S.rowTab('data-dk-tab="containers"'); await S.until("the offer", () => card(S, "offer").isVisible(), 30);
     S.must(!existsSync(path.join(dir(), "setup.json")), "something was set up without being asked for"); await S.layout("own-offer"); await S.shot("own-offer");
