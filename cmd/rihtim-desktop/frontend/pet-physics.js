@@ -47,8 +47,9 @@ function solveArc({ x0, y0, x1, y1, arc = 40, b, wallMargin = 0, T }) {
   const h0 = Math.max(0, y0 - apexY), h1 = Math.max(0, y1 - apexY), root = Math.sqrt(h0) + Math.sqrt(h1);
   const dist = Math.hypot(x1 - x0, y1 - y0);
   T = clamp(T ?? T_MIN + dist / 1200, T_MIN, T_MAX);
-  let g = root > 0 ? 2 * root * root / (T * T) : G_MIN;
-  if (g < G_MIN || g > G_MAX) { g = clamp(g, G_MIN, G_MAX); if (root > 0) T = Math.sqrt(2 / g) * root; }
+  // no height to rise or fall (a flat window under a jump): along the line, never under it
+  let g = root > 0 ? 2 * root * root / (T * T) : 0;
+  if (root > 0 && (g < G_MIN || g > G_MAX)) { g = clamp(g, G_MIN, G_MAX); T = Math.sqrt(2 / g) * root; }
   const vy = -Math.sqrt(2 * g * h0);
   return { x0, y0, x1, y1, vx: (x1 - x0) / T, vy, g, T, apexY };
 }
@@ -63,7 +64,7 @@ function rearc(a, t, b, target) {
   const to = target || { x: a.x1, y: a.y1 };
   const y1 = clamp(to.y, b.minY, b.maxY), x1 = clamp(to.x, b.minX, b.maxX);
   const apex = Math.max(b.minY + 2, Math.min(y, y1, a.apexY));
-  return solveArc({ x0: x, y0: Math.max(y, b.minY), x1, y1, arc: Math.min(y, y1) - apex, b, T: left }) || { x0: x, y0: y, x1: x, y1: b.maxY, vx: 0, vy: 0, g: G_MIN, T: Math.sqrt(2 * Math.max(1, b.maxY - y) / G_MIN), apexY: y };
+  return solveArc({ x0: x, y0: Math.max(y, b.minY), x1, y1, arc: Math.min(y, y1) - apex, b, T: left }) || { x0: x, y0: y, x1: x, y1: b.maxY, vx: 0, vy: 0, g: G_MIN, T: Math.sqrt(2 * Math.max(0, b.maxY - y) / G_MIN), apexY: y };
 }
 
 // fallStep: one step of a fall, or of a drop with the hand's speed: straight down, x only with its own speed, which

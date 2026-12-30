@@ -147,7 +147,7 @@ class PetMind {
     if (this.held) this.drop(this.now);
     this.leaving = true;
     if (this.air) return true; // on with it once it has landed
-    if (wave && this.transition({ name: "wave" }, true)) return true;
+    if (wave && !this.state.data.off && this.transition({ name: "wave" }, true)) return true; // coming in over the side: straight back out
     this.out(); return true;
   }
   out() {
@@ -345,7 +345,7 @@ class PetMind {
     if (f.done) { this.p.dir = -this.p.dir; this.p.flip = false; this.transition(d.then || { name: "sit" }, true); }
   }
   walk(d, dt) {
-    const p = this.p, s = this.size, to = typeof d.to === "function" ? d.to() : d.to, left = to - p.x;
+    const p = this.p, s = this.size, want = typeof d.to === "function" ? d.to() : d.to, to = d.off ? want : clamp(want, this.b.minX, this.b.maxX), left = to - p.x;
     d.t += dt;
     if (this.state.phase === "rise") { const line = M.anim(this.spec, "rise"); const f = M.at(line, d.t); this.show(f.id); if (!f.done) return; this.state.phase = "go"; d.t = 0; }
     if (this.state.phase === "stop") { const f = M.at(M.anim(this.spec, "sit"), d.t); this.show(f.id); if (f.done) this.transition(d.then || { name: "sit" }, true); return; }

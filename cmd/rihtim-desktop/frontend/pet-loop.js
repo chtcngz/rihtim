@@ -5,15 +5,21 @@
 "use strict";
 
 (() => {
+// paced: walking and turning, a step every few frames of the screen; in the air (60) every frame
+const paced = (fps) => fps >= 20 && fps < 50;
+// LEAD: ms before a step is due that its frame is asked for, and taken: the frame then is the one nearest to it
+const LEAD = 8;
 class PetLoop {
   // step(now s) → { fps, at }: frames a second wanted (0: none) and when at the latest to run again (s, Infinity: never)
   constructor({ step, win = self, doc = win.document, clock = () => win.performance.now() }) {
     Object.assign(this, { step, win, doc, clock });
-    this.sim = 0; this.real = null; this.pending = null; this.running = false; this.lastStep = -1e9; this.want = { fps: 0, at: Infinity };
+    this.sim = 0; this.real = null; this.pending = null; this.running = false; this.lastStep = -1e9; this.due = -1e9; this.want = { fps: 0, at: Infinity };
     this.wakeups = 0; this.frames = []; this.onVisible = null;
     this.vis = () => { if (this.doc.hidden) { this.cancel(); this.onHidden?.(); } else { this.real = this.clock(); this.onVisible?.(); this.poke(); } };
   }
   get now() { return this.sim / 1000; }
+  // live: its clock as it is this moment, between two runs too (what the window keeps its times by)
+  live() { return (this.sim + (this.running && !this.doc.hidden && this.real !== null ? Math.max(0, this.clock() - this.real) : 0)) / 1000; }
   start() { if (this.running) return; this.running = true; this.real = this.clock(); this.doc.addEventListener("visibilitychange", this.vis); this.poke(); }
   stop() { this.running = false; this.cancel(); this.doc.removeEventListener("visibilitychange", this.vis); }
   cancel() { const p = this.pending; if (!p) return; if (p.kind === "raf") this.win.cancelAnimationFrame(p.id); else this.win.clearTimeout(p.id); this.pending = null; }
@@ -29,17 +35,24 @@ class PetLoop {
     this.pending = null;
     if (!this.running || this.doc.hidden) return;
     const r = this.clock(), fps = this.want.fps;
-    // 24 frames a second out of the screen's 60: the frames between are passed by
-    if (frame && fps >= 20 && r - this.lastStep < 1000 / fps - 2 && this.sim / 1000 < this.want.at) { this.advance(); this.pending = { kind: "raf", id: this.win.requestAnimationFrame(() => this.run(true)) }; return; }
+    // 24 frames a second out of the screen's 60: a frame come before the step is due is passed by
+    if (frame && paced(fps) && r < this.due - LEAD - 1 && this.sim / 1000 < this.want.at) { this.advance(); this.schedule(); return; }
     this.advance(); this.lastStep = r; this.wakeups++;
     if (this.win.__rihtimPetDebug) { this.frames.push(r); while (this.frames.length && this.frames[0] < r - 1000) this.frames.shift(); }
     this.want = this.step(this.now) || { fps: 0, at: Infinity };
+    // the next step 1/fps after this one was due (so 24 a second come as 3, 2, 3, 2 … frames of 60), or after now when late
+    if (paced(this.want.fps)) { const iv = 1000 / this.want.fps; this.due = this.due + iv > r ? this.due + iv : r + iv; }
     this.schedule();
   }
   schedule() {
     if (!this.running || this.doc.hidden) return;
     const { fps, at } = this.want, now = this.now;
-    if (fps >= 20) { this.pending = { kind: "raf", id: this.win.requestAnimationFrame(() => this.run(true)) }; return; }
+    if (fps >= 20) {
+      // paced: a timeout until a frame before the step, then that frame; no frame asked for only to be passed by
+      const until = Math.min(paced(fps) ? this.due - this.clock() - LEAD : 0, Number.isFinite(at) ? (at - now) * 1000 - LEAD : Infinity);
+      if (until > 1) { this.pending = { kind: "timeout", id: this.win.setTimeout(() => { this.pending = { kind: "raf", id: this.win.requestAnimationFrame(() => this.run(true)) }; }, Math.floor(until)) }; return; }
+      this.pending = { kind: "raf", id: this.win.requestAnimationFrame(() => this.run(true)) }; return;
+    }
     let wait = fps > 0 ? 1000 / fps : Infinity;
     if (Number.isFinite(at)) wait = Math.min(wait, Math.max(0, (at - now) * 1000));
     if (!Number.isFinite(wait)) return; // nothing to wait for: only a poke wakes it
@@ -60,6 +73,7 @@ class Pet {
     this.world = world || new PetWorld({ doc, win, onChange: () => this.loop.poke(), onActive: (on) => { this.mind.setActive(on); this.loop.poke(); this.onActive?.(on); }, onInput: (i) => this.onBridge?.(i) });
     this.world.onMode = () => this.bridge();
     this.loop = new PetLoop({ step: (now) => this.step(now), win, doc });
+    this.world.clock = () => this.loop.live(); // the window's times (a measure due, a blur to judge) on the mascot's clock, which stops while hidden
     this.loop.onVisible = () => { this.world.dirty(0); this.bridge(); };
     this.loop.onHidden = () => this.bridge();
     this.set(prefs, mascot, true);

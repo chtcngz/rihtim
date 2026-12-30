@@ -3,48 +3,7 @@
 // pet-render → pet-world → pet-loop → pet.js): its feet stay on what they stand on and its head under the title
 // bar, a paw on the ground stays where it is, it never stays in a state for ever, it sleeps and costs nothing then,
 // it keeps to datacc's panel, and pet.js keeps its settings and its news. The clock is the test's own.
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
-
-const read = (f) => readFileSync(path.join(__dirname, "../frontend", f), "utf8");
-const pet = path.join(__dirname, "../../../internal/pet");
-const json = (f) => JSON.parse(readFileSync(path.join(pet, f), "utf8"));
-const MASCOTS = json("assets/mascots.json").mascots.map((m) => ({ ...m, sprites: json(m.sprites_manifest) }));
-const SETTINGS = json("testdata/pet_config.example.json");
-SETTINGS.size_px = 48;
-Object.assign(SETTINGS.movement, { wander_enabled: true, follow_mouse_enabled: true });
-const settings = (...changes) => { const s = structuredClone(SETTINGS); for (const [p, v] of changes) { const at = p.split("."), k = at.pop(); at.reduce((o, n) => o[n], s)[k] = v; } return s; };
-const PLAYFUL = [["movement.min_idle_sec", 1], ["movement.max_idle_sec", 2], ["movement.jump_interval_min_sec", 1], ["movement.jump_interval_max_sec", 3]];
-const PURE = ["pet-atlas-spec.js", "pet-physics.js", "pet-motion.js", "pet-fsm.js"];
-const ALL = [...PURE, "pet-atlas.js", "pet-render.js", "pet-world.js", "pet-loop.js"];
-
-// seeded chance, so that a failure is the same at every run
-function seeded(seed = 1) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-function load(files = PURE, more = {}) {
-  const ctx = vm.createContext({ console, Math, structuredClone, URL, ...more });
-  ctx.self = ctx;
-  for (const f of files) vm.runInContext(read(f), ctx, { filename: f });
-  return ctx;
-}
-const C = load();
-const SPECS = MASCOTS.map((m) => C.PetSpec.parse(m.sprites));
-
-const W = 1200, H = 800, TOP = 40;
-const WORLD = { safe: { top: TOP, left: 0, right: W, bottom: H }, mode: "app", surfaces: [["floor", 0, W, H, "floor"], ["a", 300, 700, 600], ["b", 600, 1100, 470], ["c", 100, 420, 700], ["d", 0, 260, 330]].map(([id, x0, x1, y, kind = "ledge"]) => ({ id, x0, x1, y, kind })) };
-const FLOOR = { ...WORLD, surfaces: [WORLD.surfaces[0]] };
-function mind({ mascot = 0, prefs = settings(), world = WORLD, seed = 7 } = {}) {
-  const m = new C.PetFSM.PetMind({ spec: SPECS[mascot], prefs, rand: seeded(seed) });
-  m.setWorld(structuredClone(world));
-  const w = { m, t: 0 };
-  w.run = (s, each) => { for (let i = 0; i < s * 60; i++) { w.t += 1 / 60; m.tick(w.t); if (each && each()) return true; } return false; };
-  // standing on a surface, sitting
-  w.on = (id, x) => { m.come(1); const s = m.surface(id) || m.floor(); m.p.surfaceId = s.id; m.p.y = s.y; m.p.x = m.hold(x ?? (s.x0 + s.x1) / 2, s); m.transition({ name: "sit" }, true); return m; };
-  return w;
-}
-const headOK = (m) => m.p.y - m.b.h >= TOP - 0.01;
+const { test, assert, read, vm, MASCOTS, settings, PLAYFUL, ALL, seeded, C, SPECS, W, H, TOP, WORLD, FLOOR, mind, headOK, petOn, glue, ev } = require("./pet-harness.cjs");
 
 // ---- pet-atlas-spec ----
 test("both manifests are whole: every frame an animation names is there, tails are baked or procedural", () => {
@@ -387,48 +346,6 @@ test("fuzz: whatever comes in any order, it is in a known state, in the window, 
   }
 });
 
-// ---- pet-loop, pet-render, pet-world: a page of the test's own ----
-function page({ w = W, h = H, explorer = false, frames = [] } = {}) {
-  const t = { real: 0, rafs: new Map(), timeouts: new Map(), n: 0, styles: [], reads: 0, listeners: {}, posted: [] };
-  const list = (o) => { const l = {}; o.addEventListener = (n, f) => { (l[n] ||= new Set()).add(f); }; o.removeEventListener = (n, f) => l[n]?.delete(f); o.fire = (n, e = {}) => { for (const f of [...(l[n] || [])]) f(e); }; o.l = l; return o; };
-  const ctx2d = () => ({ calls: [], setTransform() {}, clearRect() { this.calls = []; }, drawImage(...a) { this.calls.push(a); }, save() {}, restore() {}, translate() {}, rotate() {} });
-  const el = (tag) => list({ tag, className: "", children: [], style: new Proxy({}, { set(o, k, v) { o[k] = v; if (k === "transform") t.styles.push(v); else if (o.__painting) t.styles.push(k); return true; } }), classList: { set: new Set(), toggle(n, y) { y ? this.set.add(n) : this.set.delete(n); }, add(n) { this.set.add(n); }, remove(n) { this.set.delete(n); }, contains(n) { return this.set.has(n); } },
-    setAttribute() {}, append(c) { this.children.push(c); }, remove() { this.removed = true; }, getContext() { return (this.g ||= ctx2d()); }, getBoundingClientRect() { t.reads++; return this.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }, closest: () => null, matches: () => false });
-  const body = el("body"), titlebar = el("header"); titlebar.rect = { left: 0, top: 0, right: w, bottom: TOP, width: w, height: TOP };
-  const xp = el("div"); if (!explorer) xp.classList.add("hidden");
-  const bar = el("div"); bar.rect = { left: 260, right: w, top: TOP, bottom: TOP + 48, width: w - 260, height: 48 };
-  const iframes = frames.map((f) => Object.assign(el("iframe"), { src: "http://127.0.0.1:5000/x/", contentWindow: { postMessage: (m, o) => t.posted.push([m, o]) }, rect: f }));
-  const doc = list({ hidden: false, body, documentElement: el("html"), activeElement: body, hasFocus: () => t.focus ?? true, createElement: el,
-    getElementById: (id) => ({ titlebar, explorer: xp }[id] || null), querySelector: (s) => (s === "#explorer .xp-bar" ? (explorer ? bar : null) : null),
-    querySelectorAll: (s) => (s.includes("iframe[data-xp-frame]") ? iframes : []) });
-  const win = list({ innerWidth: w, innerHeight: h, devicePixelRatio: 1, document: doc, performance: { now: () => t.real },
-    requestAnimationFrame: (f) => { t.rafs.set(++t.n, f); return t.n; }, cancelAnimationFrame: (i) => t.rafs.delete(i),
-    setTimeout: (f, ms) => { t.timeouts.set(++t.n, { f, at: t.real + ms }); return t.n; }, clearTimeout: (i) => t.timeouts.delete(i),
-    Image: class { set src(v) { t.src = v; this.onload(); } }, createImageBitmap: async () => ({ close() { t.closed = (t.closed || 0) + 1; } }) });
-  const ctx = load(ALL, { performance: win.performance, document: doc });
-  Object.assign(ctx, { innerWidth: w, innerHeight: h });
-  // time: frames 60 a second, timeouts when they are due; the clock jumps over the quiet
-  t.go = (s) => {
-    const end = t.real + s * 1000;
-    while (t.real < end) {
-      const next = Math.min(t.rafs.size ? t.real + 1000 / 60 : Infinity, ...[...t.timeouts.values()].map((q) => q.at));
-      if (!Number.isFinite(next) || next > end) { t.real = end; break; }
-      t.real = Math.max(t.real, next);
-      if (t.rafs.size && next === t.real && t.rafs.size) { const r = [...t.rafs]; t.rafs.clear(); for (const [, f] of r) f(t.real); }
-      for (const [id, q] of [...t.timeouts]) if (q.at <= t.real) { t.timeouts.delete(id); q.f(); }
-    }
-  };
-  t.pending = () => t.rafs.size + t.timeouts.size;
-  return { t, ctx, doc, win, xp, iframes };
-}
-function petOn(o = {}) {
-  const pg = page(o), world = new pg.ctx.PetWorld({ doc: pg.doc, win: pg.win, clock: () => pg.t.real / 1000 });
-  const prefs = settings(...(o.prefs || []));
-  const p = new pg.ctx.Pet({ prefs, mascot: MASCOTS[0], doc: pg.doc, win: pg.win, world, rand: seeded(o.seed ?? 5) });
-  world.onChange = () => p.loop.poke(); world.onActive = (on) => { p.mind.setActive(on); p.loop.poke(); };
-  return { ...pg, p };
-}
-
 test("one timer at most: walking it asks for frames, sitting still for one timeout, hidden for nothing, and its clock stops", async () => {
   for (let seed = 1; seed <= 30; seed++) await oneTimer(seed);
 });
@@ -437,8 +354,9 @@ async function oneTimer(seed) {
   await new Promise((r) => setImmediate(r));
   p.come(); t.go(0.2); assert.ok(t.pending() <= 1);
   assert.equal(p.mind.state.name, "walk");
-  let frames = 0; for (let i = 0; i < 60; i++) { if (t.rafs.size) frames++; assert.ok(t.pending() <= 1, "two timers"); t.go(1 / 60); }
-  assert.ok(frames > 50, "walking without frames");
+  const w0 = p.loop.wakeups; let waiting = 0;
+  for (let i = 0; i < 60; i++) { if (t.pending() === 1) waiting++; assert.ok(t.pending() <= 1, "two timers"); t.go(1 / 60); }
+  assert.ok(waiting === 60 && (p.mind.state.name !== "walk" || p.loop.wakeups - w0 >= 20), `walking without steps: ${p.loop.wakeups - w0} a second, ${waiting}/60 waiting`);
   const m = p.mind; m.transition({ name: "sit" }, true); m.nextIdleAt = Infinity; m.tail.set("walk", 0); m.tail.set("rest", m.now); t.go(0.1);
   assert.equal(t.rafs.size, 0, "frames asked for while it sits still"); assert.equal(t.timeouts.size, 1);
   const was = p.loop.now; doc.hidden = true; doc.fire("visibilitychange"); t.go(30);
@@ -446,6 +364,21 @@ async function oneTimer(seed) {
   doc.hidden = false; doc.fire("visibilitychange"); t.go(0.1); assert.ok(t.pending() === 1 && p.loop.now - was < 0.2);
   m.setActive(false); p.loop.poke(); t.go(10); assert.equal(m.state.name, "sleep"); assert.equal(t.rafs.size, 0);
 }
+
+test("walking at 24 or 20 frames a second it steps that often on a 60 Hz screen, and asks for no frame it then passes by", async () => {
+  for (const fps of [24, 20]) {
+    const { t, p } = petOn({ prefs: [["movement.follow_mouse_enabled", false], ["movement.wander_enabled", false]] });
+    await new Promise((r) => setImmediate(r));
+    p.walkFps = fps; p.come(); t.go(3);
+    const m = p.mind, fl = m.floor(); m.p.surfaceId = fl.id; m.p.y = fl.y; m.p.x = m.b.minX + 20;
+    assert.ok(m.transition({ name: "walk", to: m.b.maxX - 20, intent: "wander" }, true)); p.loop.poke(); t.go(0.5);
+    const w0 = p.loop.wakeups, r0 = t.rafAsked; t.go(3);
+    assert.equal(m.state.name, "walk", "it stopped walking");
+    const steps = (p.loop.wakeups - w0) / 3, frames = (t.rafAsked - r0) / 3;
+    assert.ok(Math.abs(steps - fps) <= 1, `${fps} fps wanted, ${steps.toFixed(1)} steps a second`);
+    assert.ok(frames <= fps + 2, `${fps} fps wanted, ${frames.toFixed(1)} frames a second asked for`);
+  }
+});
 
 test("drawn on one canvas: a few drawImage calls, nothing again for the same pose, only the transform is written", async () => {
   const { t, p } = petOn({ prefs: [["movement.follow_mouse_enabled", false]] });
@@ -499,21 +432,6 @@ test("the sheet is made as large as it is drawn, once, and only the shown mascot
 });
 
 // ---- pet.js ----
-function glue(saved) {
-  const did = [], listeners = [];
-  const win = { addEventListener: (n) => listeners.push(n), removeEventListener: (n) => listeners.splice(listeners.indexOf(n), 1) };
-  const w = { t: 1e5, timers: new Map(), n: 0, handlers: {}, kept: [], soon: null };
-  const el = () => ({ dataset: {}, style: {}, remove() {}, setAttribute() {}, addEventListener() {} });
-  win.go = { main: { App: { SetPet: async (p) => { w.kept.push(structuredClone(p)); } } } };
-  const ctx = vm.createContext({ console, structuredClone, RIHTIM_PETS: { settings: settings(), mascots: MASCOTS }, RIHTIM_SAVED: { pet: saved }, matchMedia: () => ({ matches: false }), performance: { now: () => w.t }, __: (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]), esc: String, LANG: "tr", paintPrefs() {},
-    window: win, state: { tasks: [] }, innerWidth: W, setTimeout: (f, ms) => { if (ms === 300) { f(); return 0; } w.timers.set(++w.n, { f, at: w.t + ms }); return w.n; }, clearTimeout: (i) => w.timers.delete(i),
-    document: { hidden: false, hasFocus: () => true, querySelector: () => null, getElementById: el, addEventListener: (n, f) => { w.handlers[n] = f; }, removeEventListener() {}, createElement: el, body: { append() {}, classList: { add() {}, remove() {}, toggle() {} } } },
-    Pet: class { constructor(o) { this.box = el(); this.mascot = o.mascot; this.here = false; } set(p, m) { this.mascot = m; did.push("set " + m.id); } room() { return true; } active() { return true; } come() { this.here = true; did.push("come"); } leave() { this.here = false; did.push("leave"); this.onGone(); } end() { did.push("end"); } moved() {} grab() { did.push("grab"); } drag() {} drop() { did.push("drop"); } do(n) { did.push(n); return true; } soon(ms, f) { w.soon = f ? { at: w.t + ms, f } : null; } passWheel() {} yieldTo() {} } });
-  vm.runInContext(read("pet.js") + "\nObject.assign(this, { PET, petApply, petDown, petMove, petUp, petNews, petStatus, petCardHTML, petBridged });", ctx);
-  w.secs = (s) => { for (let i = 0; i < s * 4; i++) { w.t += 250; for (const [id, q] of [...w.timers]) if (q.at <= w.t) { w.timers.delete(id); q.f(); } if (w.soon && w.soon.at <= w.t) { const f = w.soon.f; w.soon = null; f(); } } };
-  return Object.assign(w, { ctx, did, listeners });
-}
-const ev = (x, y, more) => ({ button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {}, target: { setPointerCapture() {} }, ...more });
 
 test("it comes after ten quiet seconds, goes on a double click, and comes back after ten more; one timer, none while it is here", () => {
   const w = glue();
