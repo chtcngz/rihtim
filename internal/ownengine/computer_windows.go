@@ -464,7 +464,7 @@ func tryHelper(ctx context.Context, dir string) error {
 		return ctx.Err()
 	}
 	if short.Err() != nil {
-		note.Warn("the helper's trial took too long") // looked at closely, and not refused
+		note.Warn("the helper could not be tried in time") // looked at closely, and not refused
 		return nil
 	}
 	var ended *exec.ExitError
