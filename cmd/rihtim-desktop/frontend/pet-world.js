@@ -20,7 +20,7 @@ const LATER = 0.6; // s after a click: what it brought on the page has come by t
 function joined(list) {
   const out = [];
   for (const q of [...list].sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
-    const by = out.find((o) => Math.abs(o.y - q.y) <= 3 && q.x0 - o.x1 <= 14 && o.x0 - q.x1 <= 14);
+    const by = out.find((o) => { const dy = o.y - q.y, gap = Math.max(q.x0 - o.x1, o.x0 - q.x1); return dy * dy < 10 && gap < 15; });
     if (by) { by.x0 = Math.min(by.x0, q.x0); by.x1 = Math.max(by.x1, q.x1); by.soft &&= q.soft; } else out.push({ ...q });
   }
   return out;
