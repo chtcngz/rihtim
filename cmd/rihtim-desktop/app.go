@@ -2295,7 +2295,10 @@ func (a *App) ApplyImport(opts importer.Options) (info WorkspaceInfo, err error)
 			}
 			return a.openImported(opts.Target, begin, end)
 		}
-		// A zip of a compose project: imported where it was unpacked (a copy already).
+		// A compose project: imported where it was unpacked (a copy already).
+		if err := bundle.EnvFromExample(opts.Target); err != nil {
+			return a.Workspace(), err
+		}
 		opts.Source, opts.Target, opts.InPlace = opts.Target, "", true
 	}
 	opts.NoPreview = true
@@ -2395,20 +2398,26 @@ func (a *App) ExportZip(seen string, choices map[string]bool) (string, error) {
 	return path, nil
 }
 
+// ComposeExport is an exported compose project: its folder ("": none chosen), and what runs it there.
+type ComposeExport struct {
+	Dir     string `json:"dir"`
+	Command string `json:"command"`
+}
+
 // ExportCompose writes the workspace as a plain docker compose project into a new folder under
-// the one the developer picks; returns that folder.
-func (a *App) ExportCompose() (string, error) {
+// the one the developer picks.
+func (a *App) ExportCompose() (ComposeExport, error) {
 	s, err := a.current()
 	if err != nil {
-		return "", err
+		return ComposeExport{}, err
 	}
 	c, st, err := s.Load()
 	if err != nil {
-		return "", err
+		return ComposeExport{}, err
 	}
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: i18n.T("Where to write the compose project (a new folder is made in it)"), CanCreateDirectories: true})
 	if err != nil || dir == "" {
-		return "", err
+		return ComposeExport{}, err
 	}
 	dest := filepath.Join(dir, c.Project+"-compose")
 	for i := 2; ; i++ {
@@ -2418,7 +2427,7 @@ func (a *App) ExportCompose() (string, error) {
 		dest = filepath.Join(dir, fmt.Sprintf("%s-compose-%d", c.Project, i))
 	}
 	_, err = bundle.ExportCompose(c, st, dest)
-	return dest, err
+	return ComposeExport{Dir: dest, Command: bundle.RunCommand(c)}, err
 }
 
 // RevealPath opens a folder (or a file's folder) in the file manager.
@@ -2476,7 +2485,7 @@ func writeSettings(s Settings) {
 
 // --- switch: how a service runs on the developer's machine ------------------------------------------
 
-// LocalRun is a service's switch, local_port and host_env, as its entry in rihtim.yaml has them.
+// LocalRun is a service's switch, local_port and host_env: rihtim.yaml's, with the Switch tab's over them.
 func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 	s, err := a.current()
 	if err != nil {
@@ -2485,8 +2494,8 @@ func (a *App) LocalRun(name string) (stack.LocalRun, error) {
 	return s.LocalRun(name)
 }
 
-// SaveLocalRun writes them into rihtim.yaml; the watcher brings a running stack up to it, as it does
-// for a change of rihtim.yaml made anywhere else.
+// SaveLocalRun keeps them in Rıhtım's own state, over rihtim.yaml, which is not written; the watcher
+// brings a running stack up to it, as it does for a change of rihtim.yaml.
 func (a *App) SaveLocalRun(name string, in stack.LocalRunInput, root string) error {
 	done, busy := a.beginChange()
 	if busy != nil {

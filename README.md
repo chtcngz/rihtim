@@ -74,7 +74,7 @@ rihtim -C shop up               # start it
 
 This works on a copy, so your project's folder is not touched, and the data the project already has in Docker is kept. To use the project from its own folder instead, choose **Open a ready project…**, or add `--link`.
 
-**To run a service in your IDE,** tell Rıhtım which port it listens on, on the service's **Switch** tab or in `rihtim.yaml`:
+**To run a service in your IDE,** tell Rıhtım which port it listens on, on the service's **Switch** tab (kept in Rıhtım's own settings) or in `rihtim.yaml`:
 
 ```yaml
 services:

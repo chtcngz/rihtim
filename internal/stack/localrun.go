@@ -1,33 +1,31 @@
 package stack
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/chtcngz/rihtim/internal/config"
-	"github.com/chtcngz/rihtim/internal/files"
 	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// LocalRun is how a service runs on the developer's machine, as its entry in rihtim.yaml says:
-// the port it listens on there (local_port), whether its container stops meanwhile (switch), and
-// its environment there (host_env). The app's Switch tab shows and edits it.
+// LocalRun is how a service runs on the developer's machine: the port it listens on there
+// (local_port), whether its container stops meanwhile (switch), and its environment there (host_env),
+// as its entry in rihtim.yaml says and the app's Switch tab set over it. What the tab sets is kept in
+// Rıhtım's own state (state.Local); it writes nothing into rihtim.yaml or the project.
 type LocalRun struct {
 	Service string `json:"service"`
 	Switch  bool   `json:"switch"`
@@ -56,8 +54,18 @@ type LocalRun struct {
 	Auto bool `json:"auto"`
 	// What that environment leaves to the developer.
 	Needs []LocalNeed `json:"needs"`
-	// rihtim.yaml as it was read (Stamp): a save over a newer one is refused.
+	// The service's entry in rihtim.yaml when the tab's settings differ from it: what "back to
+	// rihtim.yaml" gives.
+	File *LocalRunFile `json:"file,omitempty"`
+	// rihtim.yaml and the tab's settings as they were read (Stamp): a save over newer ones is refused.
 	Stamp string `json:"stamp"`
+}
+
+// LocalRunFile are the settings rihtim.yaml gives.
+type LocalRunFile struct {
+	Switch    bool           `json:"switch"`
+	LocalPort int            `json:"localPort"`
+	Env       []LocalEnvPair `json:"env"`
 }
 
 // LocalEnv is one variable of the service: its value in the container, and on the developer's
@@ -102,21 +110,28 @@ type LocalEnvPair struct {
 // ErrStale: rihtim.yaml changed since the input was read.
 var ErrStale = errors.New("rihtim.yaml changed meanwhile (in the YAML tab, Configuration or an editor): reload and make the change again")
 
-// ConfigStamp is a fingerprint of the workspace's rihtim.yaml as it is on disk.
+// ConfigStamp is a fingerprint of the workspace's rihtim.yaml as it is on disk, with what the Switch
+// tab set over it.
 func (s *Stack) ConfigStamp() string {
 	data, err := os.ReadFile(config.FileIn(s.Root))
 	if err != nil {
 		return ""
 	}
-	return stampOf(data)
+	local, _ := state.ReadLocal(s.Root)
+	return stampOf(data, local)
 }
 
-func stampOf(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:8])
+func stampOf(data []byte, local map[string]state.Local) string {
+	h := sha256.New()
+	h.Write(data)
+	if len(local) > 0 {
+		b, _ := json.Marshal(local)
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
-// LocalRun reads a service's entry of rihtim.yaml for the Switch tab.
+// LocalRun reads a service's settings for the Switch tab.
 func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	c, st, err := s.Load()
 	if err != nil {
@@ -133,28 +148,36 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	if err != nil {
 		return LocalRun{}, err
 	}
-	set, err := serviceSettings(data, svc.Name)
+	written, err := serviceSettings(data, svc.Name)
 	if err != nil {
 		return LocalRun{}, err
 	}
+	set := withLocal(written, st.Local[svc.Name])
 	out := LocalRun{Service: svc.Name, Switch: set.Switch, Port: svc.Port, Route: svc.Route,
-		Pinned: st.IsPinned(svc.Name), Stamp: stampOf(data), Published: map[int]string{}, Taken: map[int]string{}}
+		Pinned: st.IsPinned(svc.Name), Stamp: stampOf(data, st.Local), Published: map[int]string{}, Taken: map[int]string{}}
 	if carried, _ := generate.CarriedRouters(c, st); carried[svc.Name] {
 		out.Route, out.Host = svc.Routers.Route, svc.Routers.Host
 	}
 	if set.LocalPort != nil {
 		out.LocalPort = *set.LocalPort
 	}
+	if _, over := st.Local[svc.Name]; over {
+		out.File = &LocalRunFile{Switch: written.Switch, LocalPort: portOf(written), Env: pairsOf(written.HostEnv)}
+	}
 
 	// The default: what the workspace gives the service once local_port (and switch, which needs
 	// it) is not in its entry.
 	out.DefaultPort = svc.LocalPort
 	if set.LocalPort != nil {
-		if bare, err := writeLocalRun(data, svc.Name, LocalRunInput{Env: pairsOf(set.HostEnv)}); err == nil {
-			if c2, err := config.Parse(bare, c.FileDir(), c.Vars); err == nil {
-				if s2 := c2.Service(svc.Name); s2 != nil {
-					out.DefaultPort = s2.LocalPort
-				}
+		bare := maps.Clone(st.Local)
+		if bare == nil {
+			bare = map[string]state.Local{}
+		}
+		off, none := false, 0
+		bare[svc.Name] = state.Local{Switch: &off, Port: &none, Env: st.Local[svc.Name].Env}
+		if c2, err := config.ParseWith(data, c.FileDir(), c.Vars, bare); err == nil {
+			if s2 := c2.Service(svc.Name); s2 != nil {
+				out.DefaultPort = s2.LocalPort
 			}
 		}
 	}
@@ -231,10 +254,11 @@ func (s *Stack) LocalRun(name string) (LocalRun, error) {
 	return out, nil
 }
 
-// SaveLocalRun writes a service's switch, local_port and host_env into its entry of rihtim.yaml;
-// the rest of the file stays as it is. ApplyLocalRun brings a running stack up to it.
+// SaveLocalRun keeps a service's switch, local_port and host_env in Rıhtım's own state, where they are
+// not as rihtim.yaml has them; neither that file nor the project's is written. ApplyLocalRun brings a
+// running stack up to it.
 func (s *Stack) SaveLocalRun(name string, in LocalRunInput) error {
-	c, _, err := s.Load()
+	c, st, err := s.Load()
 	if err != nil {
 		return err
 	}
@@ -249,7 +273,7 @@ func (s *Stack) SaveLocalRun(name string, in LocalRunInput) error {
 	if err != nil {
 		return err
 	}
-	if in.Stamp != "" && in.Stamp != stampOf(data) {
+	if in.Stamp != "" && in.Stamp != stampOf(data, st.Local) {
 		return ErrStale
 	}
 	keys := map[string]bool{}
@@ -265,17 +289,85 @@ func (s *Stack) SaveLocalRun(name string, in LocalRunInput) error {
 	if in.LocalPort < 0 || in.LocalPort > 65535 {
 		return fmt.Errorf("%d is not a port", in.LocalPort)
 	}
-	updated, err := writeLocalRun(data, svc.Name, in)
+	written, err := serviceSettings(data, svc.Name)
 	if err != nil {
 		return err
 	}
-	if _, err := config.Parse(updated, c.FileDir(), c.Vars); err != nil {
+	set := func(all map[string]state.Local) map[string]state.Local {
+		if all == nil {
+			all = map[string]state.Local{}
+		}
+		if l := localOver(written, in); l.Empty() {
+			delete(all, svc.Name)
+		} else {
+			all[svc.Name] = l
+		}
+		return all
+	}
+	if _, err := config.ParseWith(data, c.FileDir(), c.Vars, set(maps.Clone(st.Local))); err != nil {
 		return err
 	}
-	if bytes.Equal(updated, data) {
-		return nil
+	_, err = s.Store.Update(func(st *state.State) { st.Local = set(st.Local) })
+	return err
+}
+
+func portOf(set config.ServiceSettings) int {
+	if set.LocalPort == nil {
+		return 0
 	}
-	return files.Overwrite(c.File, updated, 0o644)
+	return *set.LocalPort
+}
+
+// localOver is what of in is not as rihtim.yaml has it (written).
+func localOver(written config.ServiceSettings, in LocalRunInput) state.Local {
+	var l state.Local
+	if in.Switch != written.Switch {
+		l.Switch = &in.Switch
+	}
+	if in.LocalPort != portOf(written) {
+		l.Port = &in.LocalPort
+	}
+	env := map[string]*string{}
+	for _, p := range written.HostEnv {
+		env[p.Key] = nil
+	}
+	for _, p := range in.Env {
+		if v, ok := written.HostEnv.Get(p.Key); ok && v == p.Value {
+			delete(env, p.Key)
+		} else {
+			env[p.Key] = &p.Value
+		}
+	}
+	if len(env) > 0 {
+		l.Env = env
+	}
+	return l
+}
+
+// withLocal is a service's entry with l over it.
+func withLocal(set config.ServiceSettings, l state.Local) config.ServiceSettings {
+	if l.Switch != nil {
+		set.Switch = *l.Switch
+	}
+	if l.Port != nil {
+		if set.LocalPort = l.Port; *l.Port == 0 {
+			set.LocalPort = nil
+		}
+	}
+	values := map[string]string{}
+	var env config.Pairs
+	for _, p := range set.HostEnv {
+		if v, over := l.Env[p.Key]; !over || v != nil {
+			env = append(env, p)
+		}
+	}
+	for k, v := range l.Env {
+		if v != nil {
+			values[k] = *v
+		}
+	}
+	set.HostEnv = env.With(values)
+	return set
 }
 
 // SwitchSettings are what of rihtim.yaml the switch and the gateway's routes follow, by service:
@@ -431,105 +523,4 @@ func pairsOf(p config.Pairs) []LocalEnvPair {
 		out = append(out, LocalEnvPair{Key: x.Key, Value: x.Value})
 	}
 	return out
-}
-
-// writeLocalRun sets switch, local_port and host_env in the service's entry of rihtim.yaml (data),
-// leaving its other keys, their comments and the rest of the file as they are; one that is off
-// (false, 0, no variables) is taken out.
-func writeLocalRun(data []byte, name string, in LocalRunInput) ([]byte, error) {
-	text, err := config.Section(data, "services", name)
-	if errors.Is(err, config.ErrNoSection) {
-		text = name + ":\n"
-	} else if err != nil {
-		return nil, err
-	}
-	doc, err := config.ParseSection(data, text)
-	if err != nil {
-		return nil, fmt.Errorf("services.%s of rihtim.yaml: %w", name, err)
-	}
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || len(doc.Content[0].Content) != 2 {
-		return nil, fmt.Errorf("services.%s of rihtim.yaml is not an entry", name)
-	}
-	entry := doc.Content[0].Content[1]
-	if entry.Kind != yaml.MappingNode {
-		if entry.Kind == yaml.ScalarNode && (entry.Tag == "!!null" || entry.Value == "") {
-			*entry = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", HeadComment: entry.HeadComment, LineComment: entry.LineComment}
-		} else {
-			return nil, fmt.Errorf("services.%s of rihtim.yaml is not a mapping", name)
-		}
-	}
-	if in.Switch {
-		setKey(entry, "switch", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
-	} else {
-		deleteKey(entry, "switch")
-	}
-	if in.LocalPort > 0 {
-		setKey(entry, "local_port", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(in.LocalPort)})
-	} else {
-		deleteKey(entry, "local_port")
-	}
-	if len(in.Env) > 0 {
-		env := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		old := childNode(entry, "host_env")
-		for _, p := range in.Env {
-			k := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Key}
-			v := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Value}
-			// A variable kept keeps its comments.
-			if old != nil && old.Kind == yaml.MappingNode {
-				for i := 0; i+1 < len(old.Content); i += 2 {
-					if old.Content[i].Value == p.Key {
-						k.HeadComment, k.LineComment, k.FootComment = old.Content[i].HeadComment, old.Content[i].LineComment, old.Content[i].FootComment
-						v.LineComment = old.Content[i+1].LineComment
-					}
-				}
-			}
-			env.Content = append(env.Content, k, v)
-		}
-		setKey(entry, "host_env", env)
-	} else {
-		deleteKey(entry, "host_env")
-	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return config.ReplaceSection(data, buf.String(), "services", name)
-}
-
-func childNode(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
-		}
-	}
-	return nil
-}
-
-// setKey sets key's value in the mapping, in its place (with its comments) if it is there, else at
-// the end.
-func setKey(m *yaml.Node, key string, v *yaml.Node) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			if v.Kind == yaml.ScalarNode {
-				v.LineComment = m.Content[i+1].LineComment
-			}
-			m.Content[i+1] = v
-			return
-		}
-	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
-}
-
-func deleteKey(m *yaml.Node, key string) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content = append(m.Content[:i], m.Content[i+2:]...)
-			return
-		}
-	}
 }

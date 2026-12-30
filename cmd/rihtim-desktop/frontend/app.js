@@ -2049,11 +2049,11 @@ async function renderConfig(main) {
           <div class="pop-menu right ${state.cfgExportOpen ? "" : "hidden"}" id="cfg-export-menu" role="menu">
             <button class="pop-item" data-action="export-zip">
               <span class="pt">${IC.download}${__("Export .zip bundle…")}</span>
-              <span class="ps">${__("Portable workspace without its passwords and keys: you see what is taken out before you save")}</span>
+              <span class="ps">${__("The project's files without passwords, keys or anything of Rıhtım's: you see what is taken out before you save")}</span>
             </button>
             <button class="pop-item" data-action="export-compose">
               <span class="pt">${IC.file}${__("Export standalone Compose…")}</span>
-              <span class="ps">${__("Plain docker compose project that runs without Rıhtım. Your .env and passwords are in it")}</span>
+              <span class="ps">${__("The project's own files as they are, nothing of Rıhtım's. Your .env and passwords are in it")}</span>
             </button>
             ${bundleMenuHTML()}
           </div>
@@ -3934,8 +3934,8 @@ document.addEventListener("click", async (ev) => {
       state.cfgExportOpen = false;
       paintCfgExport();
       try {
-        const dir = await api().ExportCompose();
-        if (dir) toast(__("Compose project written"), dir + __(" — docker compose -f rihtim-compose.yaml up -d"));
+        const out = await api().ExportCompose();
+        if (out.dir) toast(__("Compose project written"), `${out.dir} — ${out.command}`);
       } catch (e) { toast(__("Export failed"), String(e), "error"); }
       return;
     }

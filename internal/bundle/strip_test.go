@@ -192,7 +192,7 @@ func TestExportZipLeavesNoSecret(t *testing.T) {
 	}
 	files = unzip(t, zipPath)
 	for rel, text := range secretWorkspace {
-		if rel != ".git/config" && files[rel] != text {
+		if rel != ".git/config" && rel != "rihtim.yaml" && files[rel] != text {
 			t.Errorf("--with-env changed %s", rel)
 		}
 	}
@@ -240,6 +240,10 @@ func TestImportFillsIn(t *testing.T) {
 			data, _ := os.ReadFile(filepath.Join(target, ".env.example"))
 			os.WriteFile(filepath.Join(target, ".env"), data, 0o600) // as stack.Open does
 		}
+		if _, err := os.Stat(filepath.Join(target, "rihtim.yaml")); err == nil {
+			t.Error("rihtim.yaml is in the bundle")
+		}
+		writeAll(t, target, map[string]string{"rihtim.yaml": secretWorkspace["rihtim.yaml"]}) // as the importer does
 		c, err := config.Load(target)
 		if err != nil {
 			t.Fatal(err)

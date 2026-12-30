@@ -38,6 +38,8 @@ type State struct {
 	Refs map[string]string `json:"refs,omitempty"`
 	// Container environment over rihtim.yaml's, per service.
 	Env map[string]map[string]string `json:"env,omitempty"`
+	// How services run on the developer's machine, over rihtim.yaml's switch, local_port and host_env.
+	Local map[string]Local `json:"local,omitempty"`
 	// Turned on or off over rihtim.yaml's enabled.
 	Enabled map[string]bool `json:"enabled,omitempty"`
 	// The compose profiles turned on: their services are in the stack.
@@ -104,9 +106,10 @@ func (s *Store) Dir() string {
 	return filepath.Join(s.root, Dir)
 }
 
-func (s *Store) path() string {
-	return filepath.Join(s.Dir(), fileName)
-}
+func (s *Store) path() string { return FileOf(s.root) }
+
+// FileOf is the state's file of the workspace at root.
+func FileOf(root string) string { return filepath.Join(root, Dir, fileName) }
 
 func (s *Store) Load() (State, error) {
 	s.mu.Lock()
@@ -125,7 +128,7 @@ func (s *Store) load() (State, error) {
 	}
 	// A power cut can leave the file with its name and size and nothing in it. There is nothing to
 	// lose then, and an error would keep the workspace from starting until someone deletes the file.
-	if len(bytes.Trim(data, "\x00 \t\r\n")) == 0 {
+	if blank(data) {
 		return st, nil
 	}
 	if err := json.Unmarshal(data, &st); err != nil {
@@ -133,6 +136,8 @@ func (s *Store) load() (State, error) {
 	}
 	return st, nil
 }
+
+func blank(data []byte) bool { return len(bytes.Trim(data, "\x00 \t\r\n")) == 0 }
 
 // Update reads the state, applies change and writes it back with the switch's files.
 func (s *Store) Update(change func(*State)) (State, error) {
@@ -168,6 +173,13 @@ func (s *Store) writeSwitchFiles(st State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	// In a project's own folder, git does not see Rıhtım's: the project's .gitignore is not touched.
+	ignore := filepath.Join(s.Dir(), ".gitignore")
+	if _, err := os.Stat(ignore); errors.Is(err, os.ErrNotExist) {
+		if err := writeFile(ignore, []byte("*\n")); err != nil {
+			return err
+		}
+	}
 	// Made here: Docker would make it as root's.
 	if err := os.MkdirAll(filepath.Join(s.Dir(), SeenDir), 0o755); err != nil {
 		return err
@@ -200,6 +212,11 @@ func (st *State) normalize() {
 	for k, v := range st.Refs {
 		if v == "" {
 			delete(st.Refs, k)
+		}
+	}
+	for k, v := range st.Local {
+		if v.Empty() {
+			delete(st.Local, k)
 		}
 	}
 	for k, v := range st.Env {

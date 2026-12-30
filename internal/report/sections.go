@@ -21,6 +21,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // Variables that change how Docker, Compose and the network behave.
@@ -237,7 +238,8 @@ func LearnFolder(a *anon.Anon, root string) {
 
 // Files are the files that set a workspace up.
 func Files(c *config.Config) []string {
-	out := []string{}
+	// What was set in the app (environments, the Switch tab) has passwords too.
+	out := []string{state.FileOf(c.HomeDir())}
 	if c.File != "" {
 		out = append(out, c.File)
 	}

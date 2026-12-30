@@ -12,6 +12,7 @@ import (
 
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // Why is Rıhtım's own answer to "why does this service not work": found from the container, the
@@ -406,7 +407,7 @@ func (s *Stack) SettingFiles() []string {
 	if err != nil {
 		return nil
 	}
-	out := append([]string{c.File, c.Abs(config.EnvFile)}, c.ComposeInputs...)
+	out := append([]string{c.File, state.FileOf(c.HomeDir()), c.Abs(config.EnvFile)}, c.ComposeInputs...)
 	for _, svc := range c.Services {
 		for _, f := range svc.EnvFiles {
 			out = append(out, c.Abs(f))

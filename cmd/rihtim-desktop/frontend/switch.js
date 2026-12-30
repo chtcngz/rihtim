@@ -1,6 +1,7 @@
 // The Switch tab: how a service runs on the developer's machine. Its fields are the service's entry of
-// rihtim.yaml (local_port, switch, host_env): saving writes them there, and a change of rihtim.yaml
-// made anywhere else (the YAML tab, Configuration, an editor) shows here; a running stack takes either.
+// rihtim.yaml (local_port, switch, host_env) with what was set here over it: saving keeps that in
+// Rıhtım's own settings and writes no file of the workspace. A change of rihtim.yaml (the YAML tab,
+// Configuration, an editor) shows here; a running stack takes either.
 
 const SW = { service: null, data: null, file: "", draft: null, stale: false, error: "", saving: false,
   // What is shown of it: the filter and search of the variables, the secret values opened, the rows of a
@@ -117,6 +118,15 @@ function swSetBase(env, base, to) {
   if (to && !/^https?:\/\//.test(to)) to = "http://" + to;
   if (to === base) to = "";
   for (const r of b.rows) if (r.linked) r.e.value = to && to + r.rest;
+}
+
+// swBackToFile puts what rihtim.yaml says into the draft.
+function swBackToFile(file) {
+  const said = new Map((file.env || []).map((e) => [e.key, e.value]));
+  const env = (SW.data.env || []).filter((e) => e.inDocker).map((e) => ({ key: e.key, value: said.get(e.key) ?? "", inDocker: true, docker: e.docker, suggest: e.suggest }));
+  const there = new Set(env.map((e) => e.key));
+  for (const [key, value] of said) if (!there.has(key)) env.push({ key, value, inDocker: false, docker: "" });
+  SW.draft = { localPort: file.localPort ? String(file.localPort) : "", switch: !!file.switch, env };
 }
 
 // How many things of the draft are not saved yet.
@@ -336,6 +346,7 @@ function switchHTML(s) {
       ${f.env.length ? envCopyHTML(f.env.length, "data-sw-copy", { unsaved: dirty, off: problem ? __("The port has to be put right first") : SW.saving ? __("Saving…") : "" }) : ""}
     </div>
     ${SW.stale ? `<div class="note warn">${__("rihtim.yaml changed meanwhile (the YAML tab, Configuration or an editor).")} <button class="link" data-sw="reload">${__("Load it")}</button> ${__("(your changes here go) or save over it.")}</div>` : ""}
+    ${d.file ? `<div class="small dim sw-own">${__("Set here, in Rıhtım's own settings; rihtim.yaml is not changed.")} <button class="link small" data-sw="file">${__("Back to what rihtim.yaml says")}</button></div>` : ""}
     ${swUnreached(s)}
     ${swWhere(s, port, problem)}
     ${swNeedsHTML(s)}
@@ -348,9 +359,9 @@ function switchHTML(s) {
     </table>` : ""}
     ${SW.error ? `<div class="note error" style="margin-top:14px">${esc(SW.error)}</div>` : ""}
     <div class="sw-save ${dirty || changes ? "" : "hidden"}"><span class="sw-dot"></span><b>${__("Not saved yet: {0}", `<span id="sw-changes">${changes}</span>`)}</b>
-      <span class="small dim">${__("It goes into services.{0}; a running stack takes it at once.", esc(d.service))}</span>
+      <span class="small dim">${__("It is kept in Rıhtım's own settings, the project's files stay as they are; a running stack takes it at once.")}</span>
       <button class="btn" data-sw="discard">${__("Discard")}</button>
-      <button class="btn primary" data-sw="save" ${dirty && !problem && !SW.saving ? "" : "disabled"}>${__("Save to {0}", esc(state.workspace && state.workspace.file || "rihtim.yaml"))}</button></div>`;
+      <button class="btn primary" data-sw="save" ${dirty && !problem && !SW.saving ? "" : "disabled"}>${__("Save")}</button></div>`;
 }
 
 // Whether the draft was saved. quiet: what comes after it tells of it.
@@ -365,7 +376,7 @@ async function swSave(quiet) {
     if (SW.draft !== draft) return false;
     await loadSwitch(SW.service);
     if (!Object.keys(state.env.edits).length) state.env.service = null;
-    if (!quiet) toast(__("Saved to rihtim.yaml"), `${__("services.{0}: the switch and the gateway take it now.", SW.service)}`);
+    if (!quiet) toast(__("Saved"), __("{0}: the switch and the gateway take it now.", SW.service));
     saved = true;
   } catch (e) {
     SW.error = String(e);
@@ -403,6 +414,7 @@ document.addEventListener("click", async (ev) => {
     case "save": return swSave();
     case "on": f.switch = true; return swSave();
     case "steps": SW.steps = !(SW.steps ?? !!SW.data.host); return paintSwitch();
+    case "file": swBackToFile(SW.data.file); return swSave();
     case "discard": SW.draft = swFromData(SW.data); SW.error = ""; SW.open = new Set(); return paintSwitch();
     case "reload": await loadSwitch(SW.service); return paintSwitch();
     case "add": SW.filter = "all"; SW.query = ""; f.env.push({ key: "", value: "", inDocker: false, docker: "" }); paintSwitch(); return $(`[data-sw-key="${f.env.length - 1}"]`)?.focus();

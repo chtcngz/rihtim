@@ -242,18 +242,8 @@ func collect(c *config.Config, root, dest string, asIs bool) (*stripped, error) 
 	if err != nil {
 		return nil, err
 	}
-	if linked := config.LinkedDir(root); linked != "" {
-		// The project's files are in its own folder; rihtim.yaml goes in as a workspace that has
-		// them next to it.
-		data, err := os.ReadFile(c.File)
-		if err == nil {
-			data, err = config.Unlinked(data)
-		}
-		if err != nil {
-			return nil, err
-		}
-		s.entries = append(s.entries, &entry{rel: config.FileName, data: data, kind: kindCompose})
-		root = linked
+	if c.IsCompose() {
+		root = c.Root // of a linked workspace or a variant, not the folder of its rihtim.yaml
 	}
 	setup, secretFiles := map[string]bool{}, map[string]bool{}
 	mark := func(set map[string]bool, p string) { set[strings.ToLower(filepath.Clean(p))] = true }
@@ -287,8 +277,8 @@ func collect(c *config.Config, root, dest string, asIs bool) (*stripped, error) 
 			}
 			return nil
 		}
-		if root != c.HomeDir() && !c.IsVariant() && rel == config.FileName {
-			return nil // another workspace's, written above
+		if c.IsCompose() && isOwnFile(rel) {
+			return nil
 		}
 		// The description of the bundle this workspace came in: this one gets its own.
 		if rel == ManifestName || strings.EqualFold(p, dest) || !wsfiles.Copyable(p, fi.Mode()) {
@@ -322,11 +312,6 @@ func collect(c *config.Config, root, dest string, asIs bool) (*stripped, error) 
 		return nil, err
 	}
 	if !asIs {
-		if len(s.entries) > 0 && s.entries[0].path == "" {
-			if err := s.entries[0].inspect(true, false); err != nil {
-				return nil, err
-			}
-		}
 		s.report.ID = s.id()
 	}
 	return s, nil
