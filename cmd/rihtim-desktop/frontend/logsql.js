@@ -225,11 +225,19 @@ function lqAt(row) {
   if (!row || !state.workspace) { if (LQ.found) lqHide(); return; }
   lqShow(row);
 }
-document.addEventListener("mousemove", (ev) => { LQ.mouse = ev.buttons ? null : [ev.clientX, ev.clientY]; }, { passive: true });
+document.addEventListener("mousemove", (ev) => { LQ.mouse = ev.buttons || !ev.target.closest("#log") ? null : [ev.clientX, ev.clientY]; }, { passive: true });
+// The button lies over the log: the wheel on it scrolls the log.
+document.addEventListener("wheel", (ev) => {
+  if (!ev.target.closest("#log-sql")) return;
+  LQ.mouse = [ev.clientX, ev.clientY];
+  lqHide();
+  $("#log").scrollTop += ev.deltaY;
+}, { passive: true });
 document.addEventListener("scroll", (ev) => {
   // A log that goes on under the button leaves it: the query it is for is known.
-  if (ev.target.id !== "log" || lqButton().matches(":hover")) return;
+  if (ev.target.id !== "log" || (!LQ.found && !LQ.mouse) || lqButton().matches(":hover")) return;
   if (LQ.found) lqHide();
+  if (!LQ.mouse) return;
   // The mouse is on another line now, without having moved.
   clearTimeout(LQ.timer);
   LQ.timer = setTimeout(() => {

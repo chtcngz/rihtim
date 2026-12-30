@@ -116,6 +116,8 @@ In **Log levels** you give a package or a class another log level, and turn the 
 
 With the mouse on a query in **Logs**, **Run in datacc** opens it in a console and runs it. A query that changes data is only written there. Values that Hibernate or `JdbcTemplate` log after the query take the places of its question marks. The PostgreSQL is found by the address in the log or in the service's settings; where neither tells, you are asked once.
 
+With the mouse on an error of the database (its first line or its stack trace), **Show its SQL** goes to the query that failed, and **Open in datacc** writes it into a console without running it. It is the last query of the error's own thread, of the minute before, that fits what the error names. Where none fits, or the log format has no thread, nothing is shown.
+
 **Settings** lists what the service runs with: each setting once, with the value that counts and the file or variable it comes from. Click a value to change it, or write the name of a setting that is not there yet.
 
 - **Save and restart** (and **Make permanent** beside a log level you changed) keeps the setting for this service on this computer, in its `SPRING_APPLICATION_JSON` variable, which outranks its files. Your files do not change; **Remove** takes it out again. A service that sets this variable itself, or runs in the IDE, is changed in the project.
