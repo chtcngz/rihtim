@@ -28,7 +28,7 @@ test("a mouse at either wall, up to the title bar: it leaps straight up or reach
   for (const size of [48, 96]) for (const mascot of [0, 1]) for (const hh of [400, 800]) for (const [mx, x0] of [[2, 60], [W - 2, W - 60], [620, 600]]) {
     const w = mind({ mascot, prefs: settings(["size_px", size]), world: world(W, hh) }), m = w.on("floor", x0), seen = new Set();
     w.run(14, () => { rising(w, m, mx, hh, size); seen.add(m.state.name); inside(m, `${size}px in ${hh} at ${mx}`); });
-    assert.ok(seen.has("pounce"), `${size}px in ${hh} at ${mx}: ${[...seen]}`);
+    assert.ok(seen.has("pounce") || hh === 800 && seen.has("reach"), `${size}px in ${hh} at ${mx}: ${[...seen]}`);
   }
 });
 
@@ -92,18 +92,16 @@ test("too small for it, it goes, and does not come into a window it cannot stand
   w.run(2); assert.equal(m.state.name, "away");
 });
 
-test("a mouse swept over it again and again startles it once in six seconds, and it does not flicker between states", () => {
+test("a mouse swept over it again and again does not make it jump up in fright, nor flicker between states", () => {
   for (const mascot of [0, 1]) {
-    const w = mind({ mascot, world: FLOOR }), m = w.on("floor", 600), starts = [];
+    const w = mind({ mascot, world: FLOOR }), m = w.on("floor", 600);
     let changes = 0, was = m.state.name;
     w.run(20, () => {
-      const x = 600 + Math.sin(w.t * 14) * 160; m.moved(x, H - 30, w.t);
-      if (m.state.name === "startled" && was !== "startled") starts.push(w.t);
+      m.moved(600 + Math.sin(w.t * 14) * 160, H - 30, w.t);
+      assert.notEqual(m.p.frameId, "alert_error_0"); assert.ok(!m.air, "in the air");
       if (m.state.name !== was) changes++;
       was = m.state.name; inside(m);
     });
-    assert.ok(starts.length >= 2 && starts.length <= 4, `startled ${starts.length} times in 20 s`);
-    for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 6 - 1e-6, `startled again after ${starts[i] - starts[i - 1]} s`);
     assert.ok(changes < 60, `${changes} changes of state in 20 s`);
   }
 });

@@ -49,7 +49,7 @@ const headOK = (m) => m.p.y - m.b.h >= TOP - 0.01;
 function page({ w = W, h = H, explorer = false, frames = [] } = {}) {
   const t = { real: 0, rafs: new Map(), timeouts: new Map(), n: 0, styles: [], reads: 0, listeners: {}, posted: [] };
   const list = (o) => { const l = {}; o.addEventListener = (n, f) => { (l[n] ||= new Set()).add(f); }; o.removeEventListener = (n, f) => l[n]?.delete(f); o.fire = (n, e = {}) => { for (const f of [...(l[n] || [])]) f(e); }; o.l = l; return o; };
-  const ctx2d = () => ({ calls: [], setTransform() {}, clearRect() { this.calls = []; }, drawImage(...a) { this.calls.push(a); }, save() {}, restore() {}, translate() {}, rotate() {} });
+  const ctx2d = () => ({ calls: [], setTransform() {}, transform() {}, clearRect() { this.calls = []; }, drawImage(...a) { this.calls.push(a); }, save() {}, restore() {}, translate() {}, rotate() {} });
   const el = (tag) => list({ tag, className: "", children: [], style: new Proxy({}, { set(o, k, v) { o[k] = v; if (k === "transform") t.styles.push(v); else if (o.__painting) t.styles.push(k); return true; } }), classList: { set: new Set(), toggle(n, y) { y ? this.set.add(n) : this.set.delete(n); }, add(n) { this.set.add(n); }, remove(n) { this.set.delete(n); }, contains(n) { return this.set.has(n); } },
     setAttribute() {}, append(c) { this.children.push(c); }, remove() { this.removed = true; }, getContext() { return (this.g ||= ctx2d()); }, getBoundingClientRect() { t.reads++; return this.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }, closest: () => null, matches: () => false });
   const body = el("body"), titlebar = el("header"); titlebar.rect = { left: 0, top: 0, right: w, bottom: TOP, width: w, height: TOP };

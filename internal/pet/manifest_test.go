@@ -131,21 +131,25 @@ func TestManifestMeasured(t *testing.T) {
 }
 
 // Kaptan Çapa's feet, tail roots and hitbox come from his own pixels, not copied from Felix's: his hat makes him
-// taller, so his hitbox is, and frames drawn differently stand differently.
+// taller, so his hitbox is, and frames drawn differently stand differently. Both walk on one skeleton, so those frames are left out.
 func TestManifestOwnMeasure(t *testing.T) {
 	all := manifests(t)
 	f, k := all["felix"], all["kaptan_capa"]
 	if k.Hitbox == f.Hitbox || k.Hitbox.Height <= f.Hitbox.Height {
 		t.Errorf("hitbox: Felix %+v, Kaptan %+v", f.Hitbox, k.Hitbox)
 	}
-	same := 0
+	same, others := 0, 0
 	for i, fr := range k.Frames {
+		if strings.HasPrefix(fr.ID, "walk_") {
+			continue
+		}
+		others++
 		if i < len(f.Frames) && fr.ID == f.Frames[i].ID && fr.Span == f.Frames[i].Span && fmtRoot(fr.Root) == fmtRoot(f.Frames[i].Root) {
 			same++
 		}
 	}
-	if same > len(k.Frames)/2 {
-		t.Errorf("%d of Kaptan's %d frames have Felix's feet and tail root", same, len(k.Frames))
+	if same > others/2 {
+		t.Errorf("%d of Kaptan's %d frames have Felix's feet and tail root", same, others)
 	}
 }
 

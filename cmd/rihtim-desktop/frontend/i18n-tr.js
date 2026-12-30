@@ -3821,7 +3821,7 @@ const I18N_TR = {
   "Large": "Büyük",
   "Largest": "En büyük",
   "Temper": "Huyu",
-  "How long it rests between walks and jumps": "Yürüyüşler ve zıplamalar arasında ne kadar dinlendiği",
+  "Playful, it runs and leaps about; calm, it mostly sits and sleeps": "Oyuncu olunca koşup zıplar, sakin olunca çoğu zaman oturur ve uyur",
   "Calm": "Sakin",
   "Normal": "Normal",
   "Playful": "Oyuncu",

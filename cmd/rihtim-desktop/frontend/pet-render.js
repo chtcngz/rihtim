@@ -30,7 +30,7 @@ class PetRender {
   // draw: pose {frameId, drawX, y, dir, flip, tilt, bob, head, lift, sway, fromId, mix}, tail: the joints' angles or null. true when drawn.
   draw(pose, tail, opacity = 1) {
     // walking it is put between two pixels too: by whole ones it would go by jerks
-    const d = this.dpr, look = pose.dir * (pose.flip ? -1 : 1), X = pose.go ? Math.round((pose.drawX - this.L) * d * 8) / d / 8 : Math.round((pose.drawX - this.L) * d) / d, Y = Math.round((pose.y - pose.lift - (pose.slip || 0) - this.T) * d) / d;
+    const d = this.dpr, look = pose.dir * (pose.flip ? -1 : 1), at = pose.drawX + (pose.side || 0) - this.L, X = pose.go ? Math.round(at * d * 8) / d / 8 : Math.round(at * d) / d, Y = Math.round((pose.y - pose.lift - (pose.slip || 0) - this.T) * d) / d;
     const place = X + "," + Y;
     if (place !== this.placed) { this.placed = place; this.el.style.transform = `translate3d(${X}px,${Y}px,0)`; }
     const bm = this.atlas.bitmap; if (!bm) return false;
@@ -53,7 +53,7 @@ class PetRender {
     if (tail && f.tailRoot) this.tail(f, tail);
     // its head turning: one frame fades into the next
     if (pose.mix < 1 && pose.fromId) {
-      // each whole on a canvas of its own first: its strips lie over one another, and half to be seen that would show
+      // each whole on a canvas of its own first: head and body lie over one another a little, and half to be seen that would show
       const one = (frame, alpha) => {
         const c = this.half ||= this.doc.createElement("canvas"), h = c.getContext("2d");
         if (c.width !== this.pic.width || c.height !== this.pic.height) { c.width = this.pic.width; c.height = this.pic.height; }
@@ -71,12 +71,11 @@ class PetRender {
     if (headEnd > c1) {
       g.drawImage(bm, sx, (f.row + headEnd) * k, w * k, (c3 - headEnd) * k, (c0 - 0.5) * s, (headEnd - 1) * s, w * s, (c3 - headEnd) * s);
       const over = 2 / s;
-      if (pose.sway) { // the head leans to where it looks, from the neck up, in strips
-        const n = 10, h = (headEnd - c1) / n;
-        for (let i = n - 1; i >= 0; i--) { const u = Math.min(1, (n - 1 - i) / (n - 1) * 1.3), y = c1 + i * h; g.drawImage(bm, sx, (f.row + y) * k, w * k, (h + over / 2) * k, (c0 - 0.5) * s + pose.sway * u * u * (3 - 2 * u), (y - 1) * s, w * s, (h + over / 2) * s); }
-        return;
-      }
-      g.drawImage(bm, sx, (f.row + c1) * k, w * k, (headEnd - c1 + over) * k, (c0 - 0.5) * s, (c1 - 1) * s + pose.head, w * s, (headEnd - c1 + over) * s);
+      // the head leans to where it looks, from the neck up, as one picture: cut into strips their edges showed on its face
+      const lean = -(pose.sway || 0) * 1.2 / ((headEnd - c1) * s), neck = (headEnd - 1) * s;
+      if (lean) { g.save(); g.transform(1, 0, lean, 1, -lean * neck, 0); }
+      g.drawImage(bm, sx, (f.row + c1) * k, w * k, (headEnd - c1 + over) * k, (c0 - 0.5) * s, (c1 - 1) * s + (pose.head || 0), w * s, (headEnd - c1 + over) * s);
+      if (lean) g.restore();
     } else g.drawImage(bm, sx, (f.row + c1) * k, w * k, (c3 - c1) * k, (c0 - 0.5) * s, (c1 - 1) * s, w * s, (c3 - c1) * s);
   }
   // tail: the strip laid along a curve through its joints, in a few pieces, thinner to the tip; never under the ground
