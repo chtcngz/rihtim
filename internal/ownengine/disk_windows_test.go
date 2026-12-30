@@ -171,7 +171,12 @@ func (h *hard) disks(gb, files, gone int, cuts bool) {
 				h.Error(err)
 			}
 			if _, err := os.Stat(filepath.Join(away, "Rihtim")); !os.IsNotExist(err) {
-				h.Error("something is left on the other drive after it was removed:", err)
+				var left []string
+				_ = filepath.WalkDir(filepath.Join(away, "Rihtim"), func(p string, _ os.DirEntry, _ error) error {
+					left = append(left, p)
+					return nil
+				})
+				h.Error("something is left on the other drive after it was removed:", err, left)
 			}
 		})
 	}
