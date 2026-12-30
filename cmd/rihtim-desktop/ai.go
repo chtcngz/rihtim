@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/chtcngz/rihtim/internal/applog"
+	"github.com/chtcngz/rihtim/internal/askai"
+	"github.com/chtcngz/rihtim/internal/i18n"
+	"github.com/chtcngz/rihtim/internal/mcpserver"
+	"github.com/chtcngz/rihtim/internal/run"
+	"github.com/chtcngz/rihtim/internal/stack"
+)
+
+var aiLog = applog.For("ai")
+
+// aiToolsFlag starts this program as the server of Rıhtım's reading tools for a workspace's folder, over
+// its input and output and without a window: the Claude CLI starts it (AskAI).
+const aiToolsFlag = "--ai-tools"
+
+func serveAITools(root string) error {
+	server := mcpserver.New(mcpserver.Options{Version: version, Open: func(string) (*stack.Stack, error) { return stack.Open(root) }})
+	err := server.Run(context.Background(), &mcp.StdioTransport{})
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+// ServiceWhy is Rıhtım's own finding on why a service does not work, with no AI (stack.Why).
+func (a *App) ServiceWhy(name string) (stack.Why, error) {
+	s, err := a.current()
+	if err != nil {
+		return stack.Why{}, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	defer cancel()
+	return s.Why(run.Look(ctx), name)
+}
+
+// AIReady tells whether the Claude CLI is installed here: without it the window has no AI buttons.
+func (a *App) AIReady() bool { return askai.Find() != "" }
+
+// AISent is what went out for a question: every word of it, and how many secrets were hidden in it.
+type AISent struct {
+	Text   string `json:"text"`
+	Hidden int    `json:"hidden"`
+}
+
+// AskAI asks the Claude CLI of this computer about a service. The answer comes as ai:event events of id
+// ({text}, {tool, about} or {retry}), then ai:end with the whole of it or an error. StopLogs(id) ends it.
+func (a *App) AskAI(id string, q askai.Question) (AISent, error) {
+	s, err := a.current()
+	if err != nil {
+		return AISent{}, err
+	}
+	cli := askai.Find()
+	if cli == "" {
+		return AISent{}, errors.New("the Claude CLI is not installed on this computer")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.mu.Lock()
+	a.logs[id] = cancel
+	a.mu.Unlock()
+	sent := aiText(ctx, s, q)
+	self, err := os.Executable()
+	if err != nil {
+		cancel()
+		return AISent{}, err
+	}
+	ask := askai.Ask{CLI: cli, System: askai.System(i18n.Lang()), Text: sent.Text,
+		Tools: &askai.Tools{Command: self, Args: []string{aiToolsFlag, s.Root}, Env: map[string]string{}}}
+	// The tools look at the engine in use here, not at the one a terminal would.
+	for _, kv := range run.ExtraEnv() {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			ask.Tools.Env[k] = v
+		}
+	}
+	go func() {
+		defer cancel()
+		answer, err := ask.Run(ctx, func(e askai.Event) {
+			emit(a.ctx, "ai:event", map[string]any{"id": id, "text": e.Text, "tool": e.Tool, "about": e.About, "retry": e.Retry})
+		})
+		a.mu.Lock()
+		delete(a.logs, id)
+		a.mu.Unlock()
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		end := map[string]string{"id": id, "text": answer.Text, "model": answer.Model}
+		if err != nil {
+			// The server's own words may hold the key it refused.
+			said, _ := mcpserver.Clean(s, err.Error())
+			aiLog.Warn("no answer", "err", said)
+			end["error"] = i18n.Error(said)
+		}
+		emit(a.ctx, "ai:end", end)
+	}()
+	return sent, nil
+}
+
+// aiText is the question as it goes out: with Rıhtım's own finding where the service does not work, and
+// without the workspace's secrets.
+func aiText(ctx context.Context, s *stack.Stack, q askai.Question) AISent {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if w, err := s.Why(ctx, q.Service); err == nil && !w.Working {
+		q.Why = mcpserver.WhyText(w)
+	}
+	text, hidden := mcpserver.Clean(s, q.Text())
+	// The title is a line of the log once more: its secrets are not two each.
+	_, twice := mcpserver.Clean(s, q.Title)
+	return AISent{Text: text, Hidden: max(hidden-twice, min(hidden, 1))}
+}

@@ -200,3 +200,6 @@ func Error(name string, args []string, err error, stderr string) error {
 	}
 	return fmt.Errorf("%s: %w", line, err)
 }
+
+// ExtraEnv is what SetExtraEnv adds now: for a program that asks the same Docker.
+func ExtraEnv() []string { return activeEnv() }

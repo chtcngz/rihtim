@@ -111,7 +111,18 @@ func (s *server) cleaner(st *stack.Stack) *cleaner {
 		r = &bundle.Redactor{}
 		s.secrets[st.Root] = r
 	}
+	return cleanerWith(r, st)
+}
+
+func cleanerWith(r *bundle.Redactor, st *stack.Stack) *cleaner {
 	return &cleaner{Redactor: r, words: wordsOf(r.Learn(st.SettingFiles()...), st.ServiceNames())}
+}
+
+// Clean takes a workspace's secrets out of a text, as out of every answer here, and tells how many.
+func Clean(st *stack.Stack, text string) (string, int) {
+	out := cleanerWith(&bundle.Redactor{}, st).text(text)
+	const mark = "[secret"
+	return out, max(0, strings.Count(out, mark)-strings.Count(text, mark))
 }
 
 // cleaner also takes out the passwords that are plain words, which the Redactor leaves to its caller.

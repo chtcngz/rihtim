@@ -70,19 +70,26 @@ func (s *Stack) FollowLog(ctx context.Context, out io.Writer, name string, tail 
 	if from.Last != "" {
 		opts.Tail, opts.Since = 0, from.Last
 	}
-	w := &startMarker{out: out, last: from.Last, skip: from.Last, ready: make(chan struct{})}
+	place, err := markedLog(ctx, out, id, opts, from.Last)
+	if ctx.Err() != nil {
+		err = nil
+	}
+	return place, err
+}
+
+// markedLog writes a container's log, stamped (opts.Timestamps), with its StartMarks; without the lines
+// up to the one of the time skip.
+func markedLog(ctx context.Context, out io.Writer, id string, opts LogOptions, skip string) (LogPlace, error) {
+	w := &startMarker{out: out, last: skip, skip: skip, ready: make(chan struct{})}
 	place := LogPlace{Container: id}
 	go func() {
 		defer close(w.ready)
 		place.Started, w.ends = containerRuns(ctx, id)
 	}()
-	err = dockerLogs(ctx, w, id, opts)
+	err := dockerLogs(ctx, w, id, opts)
 	<-w.ready
 	w.close()
 	place.Last = w.last
-	if ctx.Err() != nil {
-		err = nil
-	}
 	return place, err
 }
 

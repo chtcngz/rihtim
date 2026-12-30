@@ -85,13 +85,19 @@ func (r *Redactor) redactLine(line string) string {
 		hits = append(hits, scanPairs(line, xmlPair, true)...)
 		// password: x, and JSON within JSON.
 		for _, m := range secretPairs(loosePair, line) {
-			if !noValue(line[m[4]:m[5]]) {
+			if v := line[m[4]:m[5]]; !noValue(v) && !(sourceFile.MatchString(line[m[2]:m[3]]) && lineNumber.MatchString(v)) {
 				hits = append(hits, hit{start: m[4], end: m[5]})
 			}
 		}
 	}
 	return r.replaceHits(line, hits)
 }
+
+// PasswordEncoder.java:87 in a stack trace is a place in the program, and the very thing looked for.
+var (
+	sourceFile = regexp.MustCompile(`\.(?:java|kt|kts|scala|groovy|clj|[cm]?js|jsx|[cm]?ts|tsx|vue|svelte|py|go|rb|php|cs|fs|rs|swift|c|cc|cpp|h|ex|exs)$`)
+	lineNumber = regexp.MustCompile(`^\d{1,6}(?::\d{1,5})?\)*:?$`)
+)
 
 var loosePair = regexp.MustCompile(`([\pL_][\pL\pN_.-]*)\\*["']?\s*[:=]\s*\\*["']?([^\s"',\\]+)`)
 
