@@ -18,9 +18,9 @@ function page(data) {
     setTimeout: (fn, ms) => { c.timer = { fn, ms }; return 1; }, clearTimeout() {}, console, Date, Math,
     document: { addEventListener: (n, fn) => { listeners[n] = fn; }, activeElement: null },
     window: { runtime: { EventsOn: (n, fn) => { listeners[n] = fn; } } },
-    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async (anyway) => { asked.push(anyway ? "setup anyway" : "setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
+    api: () => ({ OwnEngine: async () => c.data, UpdateOwnEngine: async () => { asked.push("update"); }, OwnEngineBack: async () => { asked.push("back"); }, SetUpOwnEngine: async (anyway) => { asked.push(anyway ? "setup anyway" : "setup"); }, OwnEngineNap: async (n) => { asked.push("nap " + n); }, OwnEngineWay: async (w) => { asked.push("way " + w); }, CheckOwnEngineNetwork: async (h) => { asked.push("check " + h); return c.found; }, BackUpOwnEngine: async () => { asked.push("backup"); return c.chosen; }, ChooseOwnEngineBackup: async () => { asked.push("choose"); if (c.wrong) throw c.wrong; return c.file; }, RestoreOwnEngine: async (p) => { asked.push("restore " + p); return "1"; }, OwnEngineNotesRead: async () => { asked.push("read"); }, RemoveOwnEngine: async () => { asked.push("remove"); }, DockerEngine: async (a) => { asked.push(a); } }),
   });
-  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS });", c);
+  vm.runInContext(code + "\nObject.assign(this, { OE, oeHTML, oeLoad, oeTells, oeSettingsHTML, oeNewHTML, oeBannerHTML, oeAsleep, OE_CHANGE, OE_NET, OE_BY, OE_WHY, OE_STEPS, OE_JOBS });", c);
   Object.assign(c, { data, asked, listeners, painted });
   return c;
 }
@@ -300,6 +300,78 @@ test("an update that was cut short is finished without a question", async () => 
 test("every step of an update has its words", () => {
   const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/update.go"), "utf8");
   for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(c.OE_CHANGE[id], id);
+});
+
+const own = { ...base, installed: true, status: { state: "running", pid: 1 }, versions: { now: "29.10.2" } };
+
+test("a backup is made only after the question, and shows its steps", async () => {
+  const c = page(own);
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe="backup".*data-oe-save >.*data-oe-load >/s);
+  await click(c, "oeSave");
+  assert.deepEqual(c.asked, []);
+  assert.match(c.question, /Docker stops.*passwords/s);
+  c.yes = true;
+  c.chosen = "";
+  await click(c, "oeSave");
+  assert.equal(c.OE.setup, null, "no file was chosen");
+  c.data = { ...own, busy: true };
+  await c.oeLoad();
+  c.listeners["engine:setup"]({ kind: "backup", to: "D:\\x", steps: [{ id: "computer", state: "done" }, { id: "copy", state: "doing", done: 2, total: 9 }] });
+  assert.match(c.oeSettingsHTML(), /being backed up.*Copy everything to the file.*2\/9/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /being updated/);
+  assert.match(c.oeHTML("no answer"), /being backed up/, "Docker is stopped meanwhile");
+  c.state.view = "services";
+  assert.match(c.oeBannerHTML(), /Docker is being backed up/);
+});
+
+test("a restore says what is in the file and what goes, and a file that is none asks nothing", async () => {
+  const c = page(own);
+  await c.oeLoad();
+  c.wrong = "not a backup";
+  await click(c, "oeLoad");
+  assert.equal(c.question, undefined);
+  assert.equal(c.asked.at(-1)[0], "toast");
+  c.wrong = null;
+  c.file = { path: "" };
+  await click(c, "oeLoad");
+  assert.equal(c.question, undefined, "none was chosen");
+  c.file = { path: "D:\\b.tar.zst", made: "2026-12-30T10:00:00Z", docker: "29.10.2", containers: 3, images: 4, volumes: 5, data: 77 };
+  await click(c, "oeLoad");
+  assert.match(c.question, /Docker 29\.10\.2: 3 containers, 4 images, 5 volumes, 77 B.*is deleted/s);
+  assert.ok(!c.asked.some((a) => String(a).startsWith("restore")), "not after Cancel");
+  c.yes = true;
+  await click(c, "oeLoad");
+  assert.equal(c.asked.at(-1), "restore D:\\b.tar.zst");
+});
+
+test("why a backup or a restore did not work, and what did not start after it", async () => {
+  const c = page({ ...own, setup: { kind: "backup", steps: [], problem: { code: "backup-large", text: "<4 GB>" } } });
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /The backup was not made\..*FAT32.*Docker runs as before.*&lt;4 GB>/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /version was not changed|data-oe-version/);
+  c.data = { ...own, setup: { kind: "restore", steps: [], problem: { code: "crash", text: "tar said no" } } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /was not restored.*still there.*tar said no/s);
+  assert.doesNotMatch(c.oeSettingsHTML(), /stopped unexpectedly/);
+  c.data = { ...own, setup: { kind: "restore", steps: [], notes: ["the container <web> does not start"] } };
+  await c.oeLoad();
+  assert.match(c.oeSettingsHTML(), /data-oe-notes.*&lt;web>/s);
+  c.data = own;
+  await click(c, "oeRead");
+  assert.equal(c.asked.at(-1), "read");
+  assert.doesNotMatch(c.oeSettingsHTML(), /data-oe-notes/);
+  c.data = { ...own, status: { state: "stopped" }, versions: { now: "29.10.2", unfinished: true, job: "restore" } };
+  await c.oeLoad();
+  assert.match(c.oeHTML("no answer"), /data-oe="unfinished".*Restoring the backup was cut short.*data-oe-update/s);
+  assert.match(c.oeSettingsHTML(), /data-oe-save disabled/, "there is nothing to read while it does not run");
+});
+
+test("every step and code of a backup has its words", () => {
+  const c = page(base), go = readFileSync(require.resolve("../../../internal/ownengine/backup.go"), "utf8");
+  const all = { ...c.OE_JOBS.backup.steps, ...c.OE_JOBS.restore.steps };
+  for (const [, id] of go.matchAll(/^\tStep\w+ += "([a-z]+)"/gm)) assert.ok(all[id], id);
+  for (const [, id] of go.matchAll(/^\t\w+ += "(backup[a-z-]*)" +\/\//gm)) assert.ok(c.OE_WHY[id], id);
 });
 
 test("how the last change went does not stand before what is so now", async () => {
