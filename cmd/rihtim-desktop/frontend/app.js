@@ -764,8 +764,13 @@ function renderService(main) {
   if (!tabs.some((t) => t[0] === state.tab && !t[2])) state.tab = tabs[0][0];
   main.innerHTML = `${serviceHeader(s)}
     <div class="tabs">${tabButtons(tabs)}</div>
-    <div class="body" id="tab-body"></div>`;
+    <div class="ai-wrap"><div class="body" id="tab-body"></div><aside class="ai-p hidden" id="ai-side"></aside></div>`;
   renderTab();
+  if (typeof aiPaint === "function") {
+    aiPaint(true);
+    aiLook();
+    etLookWhy(s);
+  }
   if (state.tab !== "perf" && typeof pmWatch === "function") pmWatch(!PM.view);
 }
 
@@ -784,6 +789,7 @@ function serviceTabs(s) {
   if (typeof springTab === "function" && springTab(s)) tabs.splice(li + 1, 0, ["spring", "Spring"]);
   if (typeof frontendTab === "function" && frontendTab(s)) tabs.splice(li + 1, 0, ["frontend", __("Frontend")]);
   if (typeof pmFact === "function" && !s.generated) tabs.splice(li + 1, 0, ["perf", __("Performance")]);
+  if (typeof etBadge === "function") tabs.splice(li + 1, 0, ["errors", __("Errors") + etBadge(s)]);
   return tabs;
 }
 
@@ -847,8 +853,8 @@ function refreshService() {
     refreshBuild(s);
     renderBuildOutput();
   }
-  const note = $("#log-note");
-  if (note && note.innerHTML !== logNote(s)) note.innerHTML = logNote(s);
+  if (typeof etLookWhy === "function") etLookWhy(s);
+  paintLogNote(s);
 }
 
 function renderTab() {
@@ -856,6 +862,7 @@ function renderTab() {
   if (!body) return;
   const s = svc(state.selected);
   if (state.tab === "logs") renderLogs(body, s);
+  else if (state.tab === "errors") renderErrors(body, s);
   else if (state.tab === "env") renderEnv(body, s);
   else if (state.tab === "switch") renderSwitch(body, s);
   else if (state.tab === "build") renderBuild(body, s);
@@ -957,12 +964,7 @@ function renderLogs(body, s) {
   if (state.hidden) return;
   if (l.service !== s.name) startLogs(s.name);
   else {
-    if (l.pending) {
-      const text = l.pending.join("");
-      l.pending = null;
-      l.pendingSize = 0;
-      appendLog(text + (l.ended && !text.endsWith("\n") ? "\n" : ""));
-    }
+    logsPending(l);
     paintLog(l);
     if (l.savedTop != null) {
       $("#log").scrollTop = l.savedTop;
@@ -971,13 +973,28 @@ function renderLogs(body, s) {
   }
 }
 
+function paintLogNote(s) {
+  const note = $("#log-note");
+  if (note && s) morphHTML(note, logNote(s));
+}
+
+// logsPending takes in what came while the log was not shown.
+function logsPending(l) {
+  if (!l.pending) return;
+  const text = l.pending.join("");
+  l.pending = null;
+  l.pendingSize = 0;
+  appendLog(text + (l.ended && !text.endsWith("\n") ? "\n" : ""));
+}
+
 function logNote(s) {
   if (s.where === "host" && s.switch) return `<div class="note info" style="margin:12px 24px 0">${__("{0} runs on your machine: its output is in your IDE. Below is its container's last log.", esc(s.label))}</div>`;
   // From the third time on: until then its state changes back and forth, and the note would too.
-  const c = dockerContainerOf(s);
-  return c && c.crashLoop && c.restartCount >= 3
-    ? `<div class="note warn row" id="log-loop" style="margin:12px 24px"><span style="flex:1">${__("It stops with an error and Docker starts it again: {0} times so far.", c.restartCount)}</span><button class="btn small-btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop it")}</button></div>`
-    : "";
+  const c = dockerContainerOf(s), loops = c && c.crashLoop && c.restartCount >= 3;
+  const loop = loops ? __("It stops with an error and Docker starts it again: {0} times so far.", c.restartCount) : "";
+  const stop = loops ? `<button class="btn small-btn" data-op="stop" ${stopBlocked(s.name) ? "disabled" : ""}>${IC.stop}${__("Stop it")}</button>` : "";
+  return (typeof etWhyHTML === "function" && etWhyHTML(s, loop, stop))
+    || (loop ? `<div class="note warn row" style="margin:12px 24px"><span style="flex:1">${loop}</span>${stop}</div>` : "");
 }
 
 async function startLogs(name) {
@@ -1063,7 +1080,7 @@ async function logsGoOn() {
 function logsAgain() {
   const name = state.logs.service;
   state.logs.service = null;
-  if (state.view === "service" && state.selected === name && state.tab === "logs") renderTab();
+  if (state.view === "service" && state.selected === name && (state.tab === "logs" || state.tab === "errors")) renderTab();
 }
 
 // A service that fails as soon as it is started is never seen running: once the task that may have
@@ -1111,7 +1128,7 @@ const LOG_LEVELS = Object.fromEntries(Object.entries({
   error: "ERROR ERR SEVERE CRIT CRITICAL ALERT EMERG FATAL FTL PANIC",
 }).flatMap(([level, names]) => names.split(" ").map((name) => [name, level])));
 
-const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b)/;
+const EXCEPTION = /^\s*(?:Exception in thread |Caused by: |Suppressed: |panic: |fatal error: |Traceback \(most recent call last\):|Uncaught |Unhandled |(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b|[A-Z]?\w*(?:Exception|Error)(?: \[\w+\])?: )/;
 
 // A line as it is shown: its level and its parts ([class, text]). before is the level the lines above
 // leave it (their next): a line without a head of its own (a stack trace, the rest of a message)
@@ -1494,7 +1511,8 @@ function paintRows(l, shift = 0) {
 // Keep a bounded raw tail off screen. Defer parsing, filtering and painting until the tab returns.
 function receiveLog(text) {
   const l = state.logs;
-  if (!state.hidden && state.view === "service" && state.tab === "logs" && state.selected === l.service) return appendLog(text);
+  // The Errors tab reads the same lines.
+  if (!state.hidden && state.view === "service" && (state.tab === "logs" || state.tab === "errors") && state.selected === l.service) return appendLog(text);
   const limit = 1024 * 1024;
   (l.pending ||= []).push(text);
   l.pendingSize = (l.pendingSize || 0) + text.length;
@@ -1521,6 +1539,7 @@ function appendLog(text) {
   const first = keptLogOver(l);
   showAdded(l, addLines(l, raws));
   if (first) paintLog(l);
+  if (typeof etLog === "function") etLog();
 }
 
 // Shows the lines just added to the end of l, and keeps it to its size.
@@ -1635,7 +1654,7 @@ function fillLog(l) {
 // The live lines of a service go back by its stack, others by their container.
 const olderLines = (l) => (l === state.logs && !l.away ? loadOlder() : morePart(l, true));
 
-async function loadOlder() {
+async function loadOlder(most = 1000) {
   const l = state.logs, stream = l.stream;
   const oldest = () => (l.lines.find((line) => line.at) || {}).at;
   const before = oldest();
@@ -1645,7 +1664,7 @@ async function loadOlder() {
   let page;
   try {
     // A search can need many pages to fill the view, and reading one reads all that is after it.
-    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.level ? 5000 : 1000);
+    page = await api().OlderLogs(l.service, before, l.lines.length, l.filter || l.level ? 5000 : most);
   } catch (e) {
     if (l.stream !== stream || l.older !== "loading") return;
     l.older = "failed";
@@ -2234,6 +2253,7 @@ function enterWorkspace(workspace) {
   if (typeof resetExtensionWorkspace === "function") resetExtensionWorkspace();
   $("#service-search").value = "";
   resetService();
+  if (typeof aiReset === "function") aiReset();
   keptDrop();
   const l = state.logs;
   if (l.id) api().StopLogs(l.id);
@@ -4343,6 +4363,7 @@ async function boot() {
   if (typeof snapListen === "function") snapListen();
   on("logs:output", ({ id, text }) => { if (id === state.logs.id || id === state.logs.over) receiveLog(text); }); // its end can come first (Wails' development server)
   on("logs:search", onSearchProgress);
+  if (typeof aiEvent === "function") { on("ai:event", aiEvent); on("ai:end", aiEnd); }
   on("logs:end", ({ id, error }) => logEnded(id, error));
   on("notice", ({ title, body }) => toast(title, body));
   // The tray: its Start all when ports are held (the question is the window's), its checkbox, the
@@ -4374,7 +4395,7 @@ async function boot() {
   on("window:shown", () => {
     if (!state.hidden) return;
     state.hidden = false;
-    if (state.view === "service" && state.tab === "logs") renderTab();
+    if (state.view === "service" && (state.tab === "logs" || state.tab === "errors")) renderTab();
     livePaint();
     if (typeof paintJobbar === "function") paintJobbar();
     refreshStats();

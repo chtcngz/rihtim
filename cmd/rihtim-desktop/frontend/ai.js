@@ -1,0 +1,308 @@
+// "Ask the AI": the panel beside a service's tab that explains an error with the Claude CLI of this
+// computer (cmd/rihtim-desktop/ai.go). What is sent is put together in errors.js, and shown word for word
+// under "See what was sent". Without the CLI there is no button of it.
+
+const AI = {
+  ready: false, looked: 0,
+  chats: new Map(), // service → {question, turns: [{asked, text, looks, error, retry, id, over}], model, sent, hidden, count, draft}
+  open: "",         // the service whose panel is open
+  asked: 0,
+};
+const AI_TURNS = 6; // questions and answers sent along with the next question
+
+const AI_ICONS = Object.fromEntries(Object.entries({
+  spark: '<path d="M7 2.5 8.4 6.6 12.5 8 8.4 9.4 7 13.5 5.6 9.4 1.5 8 5.6 6.6zM12.8 1.8v3M11.3 3.3h3"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>', send: '<path d="M8 13V3M4 7l4-4 4 4"/>', check: '<path d="M3 8.5l3.2 3L13 4.5"/>',
+  stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="currentColor"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
+}).map(([k, p]) => [k, `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`]));
+
+// aiButton is the button that asks, where there is something to ask.
+const aiButton = (attrs) => (AI.ready ? `<button class="btn small-btn ai-ask" ${attrs}>${AI_ICONS.spark}${__("Ask the AI")}</button>` : "");
+
+// aiLook finds out whether the CLI is here: at the start and, installed meanwhile, as a service is opened.
+async function aiLook() {
+  if (Date.now() - AI.looked < 20000) return;
+  AI.looked = Date.now();
+  let ready = false;
+  try { ready = await api().AIReady(); } catch { /* none */ }
+  if (ready === AI.ready) return;
+  AI.ready = ready;
+  if (state.view === "service") { paintLogNote(svc(state.selected)); etPaint(); }
+}
+
+// aiAsk opens the panel with a new question; the talk before it is over.
+function aiAsk(question) {
+  const old = AI.chats.get(question.service);
+  if (old) aiStop(old);
+  const chat = { question, turns: [], model: old ? old.model : "", sent: "", hidden: 0, count: question.sent, draft: "" };
+  AI.chats.set(question.service, chat);
+  AI.open = question.service;
+  return aiSend(chat, "");
+}
+
+function aiStop(chat) {
+  const t = chat.turns.at(-1);
+  if (!t || t.over) return;
+  api().StopLogs(t.id);
+  Object.assign(t, { over: true, stopped: true });
+}
+
+async function aiSend(chat, asked) {
+  const talk = chat.turns.filter((t) => t.text && t.over && !t.error).slice(-AI_TURNS).map((t) => ({ asked: t.asked, answered: t.text }));
+  const turn = { id: `ai-${Date.now().toString(36)}-${++AI.asked}`, asked, text: "", looks: [], error: "", retry: 0, over: false };
+  // One that failed or was stopped with nothing said gives its place to the next try.
+  chat.turns = chat.turns.filter((t) => t.text && !t.error).concat(turn);
+  aiPaint(true);
+  const { sent: _, ...q } = chat.question;
+  try {
+    const sent = await api().AskAI(turn.id, { ...q, talk, now: asked });
+    Object.assign(chat, { sent: sent.text, hidden: sent.hidden });
+    if (turn.stopped) api().StopLogs(turn.id); // stopped before it had begun
+  } catch (e) {
+    Object.assign(turn, { over: true, error: String(e) });
+  }
+  aiPaint();
+}
+
+const aiTurn = (id) => {
+  for (const chat of AI.chats.values()) {
+    const turn = chat.turns.find((t) => t.id === id);
+    if (turn) return { chat, turn };
+  }
+  return null;
+};
+
+function aiEvent({ id, text, tool, about, retry }) {
+  const at = aiTurn(id);
+  if (!at || at.turn.over) return;
+  const { turn } = at;
+  if (text) Object.assign(turn, { text: turn.text + text, retry: 0 });
+  if (tool) {
+    const look = aiLooked(tool, about);
+    if (!turn.looks.includes(look)) turn.looks.push(look);
+    // What it said before it looked is not its answer.
+    turn.text = "";
+  }
+  if (retry) turn.retry = retry;
+  aiPaintSoon();
+}
+
+function aiEnd({ id, text, model, error }) {
+  const at = aiTurn(id);
+  if (!at || at.turn.stopped) return;
+  Object.assign(at.turn, { over: true, error: error || "", text: text || at.turn.text });
+  if (model) at.chat.model = model;
+  aiPaint();
+}
+
+// aiLooked says what the AI read by itself, with one of Rıhtım's tools.
+function aiLooked(tool, about) {
+  const name = (svc(about) || {}).label || about || "";
+  if (/service_log/.test(tool)) return __("Read more of the log of {0}", name);
+  if (/service_settings/.test(tool)) return __("Looked at the settings of {0}", name);
+  if (/why_not_working/.test(tool)) return __("Looked at why {0} does not work", name);
+  return __("Looked at the state of the services");
+}
+
+// --- the panel
+
+let aiTimer = 0;
+const aiPaintSoon = () => { aiTimer ||= setTimeout(() => { aiTimer = 0; aiPaint(); }, 80); };
+
+// The panel stands beside the tab of the service it is about; another one's waits for that.
+function aiPaint(toEnd) {
+  const side = $("#ai-side");
+  if (!side) return;
+  const chat = AI.open === state.selected ? AI.chats.get(AI.open) : null;
+  side.classList.toggle("hidden", !chat);
+  if (!chat) return void side.replaceChildren();
+  if (!side.firstElementChild) {
+    side.innerHTML = `<div class="ai-h"></div><div class="ai-b" id="ai-talk" aria-live="polite"></div>
+      <div class="ai-f"><form class="ai-in" id="ai-form"><textarea id="ai-now" rows="1" placeholder="${__("Ask something more…")}" aria-label="${__("Ask something more…")}"></textarea><span id="ai-go"></span></form><div class="ai-sent"></div></div>`;
+    $("#ai-now").value = chat.draft;
+  }
+  const talk = $("#ai-talk"), last = chat.turns.at(-1);
+  // It goes along with the answer, unless somebody reads further up.
+  const end = toEnd || talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
+  morphHTML($("#ai-side .ai-h"), `${AI_ICONS.spark}<b>${__("AI")}</b><span class="spacer"></span>${chat.model ? `<span class="ai-model" title="${__("The model that answered")}">${esc(chat.model)}</span>` : ""}<button class="icon-btn" data-ai="close" title="${__("Close")}" aria-label="${__("Close")}">${AI_ICONS.x}</button>`);
+  const sel = getSelection();
+  if (!(sel && !sel.isCollapsed && talk.contains(sel.anchorNode)) || toEnd) {
+    morphHTML(talk, aiRefHTML(chat.question) + chat.turns.map((t) => aiTurnHTML(t, t === last)).join(""));
+  }
+  morphHTML($("#ai-go"), last && !last.over ? `<button type="button" class="btn" data-ai="stop" title="${__("Stop")}" aria-label="${__("Stop")}">${AI_ICONS.stop}</button>`
+    : `<button class="btn primary" title="${__("Send")}" aria-label="${__("Send")}">${AI_ICONS.send}</button>`);
+  morphHTML($("#ai-side .ai-sent"), chat.sent ? `${AI_ICONS.lock}<span>${aiSentText(chat)}</span><button class="link small" data-ai="sent">${__("See what was sent")}</button>` : "");
+  if (end) talk.scrollTop = talk.scrollHeight;
+}
+
+function aiSentText(chat) {
+  const lines = chat.count === 1 ? __("1 line was sent") : __("{0} lines were sent", chat.count.toLocaleString());
+  return chat.hidden ? `${lines}, ${chat.hidden === 1 ? __("1 secret hidden") : __("{0} secrets hidden", chat.hidden)}` : lines;
+}
+
+// What is asked about, over the answers.
+function aiRefHTML(q) {
+  const n = (list) => (list || []).filter((t) => !/^\[… |^--- /.test(t)).length;
+  const what = q.kind === "why" ? __("Why {0} does not work", esc((svc(q.service) || {}).label || q.service))
+    : q.kind === "lines" ? __("The lines you picked") : esc(q.title.slice(0, 300));
+  const around = [[n(q.before), "{0} before"], [n(q.lines), "{0} of the error"], [n(q.after), "{0} after"]];
+  const parts = q.kind === "lines" || q.kind === "why" ? __("{0} log lines", n(q.lines))
+    : `${__("Log lines:")} ${around.filter(([k]) => k).map(([k, t]) => __(t, k)).join(", ")}`;
+  return `<div class="ai-ref ${q.kind === "warning" ? "warns" : ""}"><code>${what}</code>${parts}</div>`;
+}
+
+function aiTurnHTML(t, last) {
+  const looks = t.looks.map((l, i) => `<div class="ai-src">${t.text || t.over || i < t.looks.length - 1 ? AI_ICONS.check : '<span class="spinner"></span>'}${esc(l)}</div>`).join("");
+  const wait = !t.over && !t.text ? `<div class="ai-src">${t.looks.length ? "" : `<span class="spinner"></span>${t.retry ? __("The AI server did not answer, trying again ({0})", t.retry) : __("The AI is thinking…")}`}</div>` : "";
+  const fail = t.error ? `<div class="note error">${esc(t.error)}</div><div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Try again")}</button></div>`
+    : t.stopped ? `<div class="ai-src">${__("Stopped.")}</div>${t.text ? "" : `<div class="ai-row"><button class="btn small-btn" data-ai="again">${__("Try again")}</button></div>`}` : "";
+  const copy = t.over && t.text && !t.error ? `<div class="ai-row"><button class="btn small-btn ghost" data-ai-copy="${esc(t.id)}">${__("Copy the answer")}</button></div>` : "";
+  return `${t.asked ? `<div class="ai-q">${esc(t.asked)}</div>` : ""}${looks}${wait}${t.text ? `<div class="ai-a">${aiHTML(t.text)}</div>` : ""}${last || !t.error ? fail : ""}${copy}`;
+}
+
+// aiHTML shows an answer: headings, lists, code and bold of Markdown, everything else as it was written.
+// Links are not made: the text is of a model that read a log.
+function aiHTML(text) {
+  const inline = (s) => esc(s).split(/(`[^`]+`)/).map((x) => (/^`[^`]+`$/.test(x) ? `<code>${x.slice(1, -1)}</code>` : x.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>"))).join("");
+  const out = [];
+  let para = [], list = null, code = null;
+  const flush = () => {
+    if (para.length) out.push(`<p>${para.map(inline).join("<br>")}</p>`);
+    if (list) out.push(`<${list.tag}${list.tag === "ol" && list.from !== 1 ? ` start="${list.from}"` : ""}>${list.items.map((x) => `<li>${x.map(inline).join("<br>")}</li>`).join("")}</${list.tag}>`);
+    para = [];
+    list = null;
+  };
+  const codeHTML = () => `<div class="ai-code">${code.map((l) => (/^\+(?!\+)/.test(l) ? `<span class="a">${esc(l)}</span>` : /^-(?!-)(?! ?-)/.test(l) && code.some((x) => /^\+/.test(x)) ? `<span class="d">${esc(l)}</span>` : esc(l))).join("\n")}</div>`;
+  for (const line of text.replace(/\r/g, "").split("\n")) {
+    if (/^\s*```/.test(line)) {
+      if (code) { out.push(codeHTML()); code = null; } else { flush(); code = []; }
+      continue;
+    }
+    if (code) { code.push(line); continue; }
+    const head = line.match(/^#{1,6}\s+(.*?)\s*#*$/), item = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/);
+    if (head) { flush(); out.push(`<h4>${inline(head[1].replace(/\*\*/g, ""))}</h4>`); }
+    else if (item) {
+      const tag = item[1] ? "ol" : "ul";
+      if (para.length || (list && list.tag !== tag)) flush();
+      list ||= { tag, from: Number(item[1] || 1), items: [] };
+      list.items.push([item[2]]);
+    } else if (!line.trim()) { if (para.length) flush(); if (list) list.gap = true; }
+    else if (list && (!list.gap || /^\s/.test(line))) list.items.at(-1).push(line.trim());
+    else { if (list) flush(); para.push(line.trim()); }
+  }
+  if (code) out.push(codeHTML()); // it is still being written
+  flush();
+  return out.join("");
+}
+
+// --- what was sent, word for word
+
+function aiShowSent(chat) {
+  aiCloseSent();
+  const el = document.createElement("div");
+  el.id = "ai-sent-box";
+  el.className = "modal-back";
+  el.innerHTML = `<div class="modal ai-sent-modal" role="dialog" aria-modal="true" aria-label="${__("What was sent")}"><h2>${__("What was sent")}</h2>
+    <p class="small dim">${__("This went to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].")}</p>
+    <pre tabindex="0">${esc(chat.sent)}</pre>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-ai="copy-sent">${__("Copy")}</button><button class="btn primary" data-ai="close-sent">${__("Close")}</button></div></div>`;
+  document.body.append(el);
+  el.querySelector("[data-ai=close-sent]").focus();
+}
+
+const aiCloseSent = () => { const el = $("#ai-sent-box"); if (el) el.remove(); return !!el; };
+
+// --- lines picked in the log
+
+// aiPicked gives the lines of the service's log the selection goes over.
+function aiPicked() {
+  const sel = getSelection(), rows = $("#log-rows");
+  if (!rows || !sel || sel.isCollapsed || !sel.rangeCount || !String(sel).trim()) return [];
+  const range = sel.getRangeAt(0);
+  if (!rows.contains(range.commonAncestorContainer) && range.commonAncestorContainer !== rows) return [];
+  return [...rows.children].map((el, i) => (range.intersectsNode(el) ? [el, rows.lines[i]] : null)).filter((x) => x && x[1] && !x[1].note);
+}
+
+function aiPop() {
+  const picked = AI.ready && state.view === "service" && state.tab === "logs" ? aiPicked() : [], host = $("#main .log-host");
+  let el = $("#ai-pop");
+  if (!picked.length || !host) return void (el && el.remove());
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ai-pop";
+    el.className = "ai-pop";
+    host.append(el);
+  }
+  el.lines = picked.map(([, line]) => line);
+  el.innerHTML = `<span>${picked.length === 1 ? __("1 line picked") : __("{0} lines picked", picked.length)}</span><button class="btn small-btn" data-ai="copy-lines">${__("Copy")}</button>${aiButton('data-ai="ask-lines"')}`;
+  const box = host.getBoundingClientRect(), last = picked.at(-1)[0].getBoundingClientRect(), first = picked[0][0].getBoundingClientRect(), h = el.offsetHeight;
+  const under = last.bottom - box.top + 6, over = first.top - box.top - h - 6;
+  el.style.top = `${under + h < box.height - 6 ? under : Math.max(6, over)}px`;
+}
+
+function aiAskLines(lines) {
+  const sent = erShorten(lines, ER_SEND);
+  return aiAsk({ service: state.selected, kind: "lines", title: "", lines: sent, sent: sent.filter((t) => !/^\[… |^--- /.test(t)).length });
+}
+
+document.addEventListener("mousedown", (ev) => { if (!ev.target.closest || !ev.target.closest("#ai-pop")) $("#ai-pop")?.remove(); });
+document.addEventListener("mouseup", (ev) => { if (ev.target.closest && ev.target.closest("#log")) setTimeout(aiPop); });
+
+document.addEventListener("click", async (ev) => {
+  if (ev.target.id === "ai-sent-box") return aiCloseSent();
+  const btn = ev.target.closest && ev.target.closest("[data-ai], [data-ai-copy]");
+  if (!btn) return;
+  const chat = AI.chats.get(AI.open), what = btn.dataset.ai;
+  if (btn.dataset.aiCopy) {
+    const at = aiTurn(btn.dataset.aiCopy);
+    if (!at) return;
+    await api().CopyText(at.turn.text);
+    return toast(__("Copied"));
+  }
+  if (what === "ask-lines" || what === "copy-lines") {
+    const lines = $("#ai-pop").lines;
+    $("#ai-pop").remove();
+    if (what === "ask-lines") { getSelection()?.removeAllRanges(); return aiAskLines(lines); }
+    await api().CopyText(lines.map((l) => l.text).join("\n") + "\n");
+    return toast(__("Copied"));
+  }
+  if (what === "close-sent") return aiCloseSent();
+  if (!chat) return;
+  if (what === "copy-sent") {
+    await api().CopyText(chat.sent);
+    return toast(__("Copied"));
+  }
+  if (what === "sent") return aiShowSent(chat);
+  if (what === "close") { aiStop(chat); AI.open = ""; }
+  if (what === "stop") aiStop(chat);
+  if (what === "again") return aiSend(chat, chat.turns.at(-1).asked);
+  aiPaint();
+});
+
+document.addEventListener("input", (ev) => {
+  const chat = AI.chats.get(AI.open);
+  if (ev.target.id === "ai-now" && chat) chat.draft = ev.target.value;
+});
+
+function aiSubmit() {
+  const chat = AI.chats.get(AI.open), box = $("#ai-now"), last = chat && chat.turns.at(-1);
+  if (!box || !box.value.trim() || !last || !last.over) return;
+  const asked = box.value.trim();
+  box.value = chat.draft = "";
+  aiSend(chat, asked);
+}
+
+document.addEventListener("submit", (ev) => { if (ev.target.id === "ai-form") { ev.preventDefault(); aiSubmit(); } });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && aiCloseSent()) { ev.stopPropagation(); return; }
+  if (ev.target.id === "ai-now" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); aiSubmit(); }
+}, true);
+
+// Another workspace: its services may have the same names.
+function aiReset() {
+  for (const chat of AI.chats.values()) aiStop(chat);
+  AI.chats.clear();
+  AI.open = "";
+  ET.why.clear();
+}

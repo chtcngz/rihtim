@@ -85,6 +85,7 @@ Clicking any service opens:
 | Tab | Description |
 |---|---|
 | **Logs** | Live log stream with text filter (`Ctrl+F`), level filter (all / info+ / warn+ / errors, inheriting stack trace levels), timestamps, follow, word wrap, copy, and save. Scroll up to load older lines. When the container stops and starts again, the lines, **Pause** and the place you read stay, and a line marks each new start with the exit code before it; one that keeps restarting has a **Stop it** button over its log. A JSON line is colored; the arrow at its start opens it as a tree, to fold by depth and copy as a whole or in part. |
+| **Errors** | The errors and the warnings of the log, the same one once with how often it came, its stack trace and the five lines around it. See [Errors and the AI](#errors-and-the-ai). |
 | **Performance** | Its CPU, memory, connections to PostgreSQL and requests a minute, its longest operation, and the queries that took the most time. See [Performance](#performance). |
 | **Environment** | Resolved environment variables with source attribution (which `.env` or `env_file` each value comes from). |
 | **Build / Image** | Rebuild, pull, or switch Git branch for repo-backed services. |
@@ -523,6 +524,18 @@ notice, in **App Settings → General**, in the tray menu, and as `rihtim report
 ### Why a service does not work
 
 `rihtim why order-service` finds the cause itself: it looks at the container, follows the services it waits for, and reads the last 300 lines of the log. It prints the cause, the line that shows it and what to do. Without a name it looks at every service that does not work. When it does not recognise the cause it says so and gives the last lines about an error.
+
+In the app the same finding stands over the log of a service that fails, with **Show the error** or the way to the service the fault is in. No AI is needed for it.
+
+### Errors and the AI
+
+The **Errors** tab of a service lists its errors, and its warnings: one that came many times is one row with a count, whatever numbers and ids in it changed, and the one that explains the crash is on top. The last 5,000 lines of the log are looked through. A row opens to the error with its stack trace, five lines before it and five after; **Show in the log** goes to its place. Errors are told by the level of the line or by an exception; a program that writes neither shows none here.
+
+**Ask the AI** on a row, on the box over the log, or beside lines selected in the log has the error explained: what happened, why, and what to do. Rıhtım has no AI of its own. It asks the [Claude CLI](https://code.claude.com/docs) installed on this computer, with the server, the key and the model that CLI is set up with (`~/.claude/settings.json`), so also a company's own server. Without the CLI there is no such button.
+
+- **What is sent.** The error, the lines around it and what Rıhtım found out by itself; of a long stack trace each "Caused by" with its first frames. The AI may read more of the workspace with the same tools as below, and the panel says what it looked at. It cannot change anything.
+- **What is hidden.** Passwords, keys and tokens Rıhtım knows or recognises are written as `[secret]`. Names of services, addresses and what your programs log about customers are not. **See what was sent** shows every word.
+- Nothing is sent before you press the button.
 
 ### Asking from an AI tool
 

@@ -3,8 +3,11 @@ package i18n
 // trErrors are the Turkish texts of the app's errors, by the format the code makes them with
 // (errors.go). A Turkish one may take the arguments in another order (%[2]s).
 var trErrors = map[string]string{
-	"the helper on the server ended":                                                                                  "sunucudaki yardımcı kapandı",
-	"the switch's way from the server to this computer: %w":                                                           "switch'in sunucudan bu bilgisayara gelen yolu: %w",
+	"the AI server does not answer":                         "yapay zekâ sunucusu cevap vermiyor",
+	"the Claude CLI gave no answer":                         "Claude CLI cevap vermedi",
+	"the Claude CLI is not installed on this computer":      "Claude CLI bu bilgisayarda kurulu değil",
+	"the helper on the server ended":                        "sunucudaki yardımcı kapandı",
+	"the switch's way from the server to this computer: %w": "switch'in sunucudan bu bilgisayara gelen yolu: %w",
 	"%s: the server this workspace runs on is not among the Docker environments any more: add it again":               "%s: bu çalışma alanının çalıştığı sunucu artık Docker ortamları arasında değil: yeniden ekleyin",
 	"this workspace runs on %s: open it first, so that what it has there can be deleted too":                          "bu çalışma alanı %s üzerinde çalışıyor: oradakilerin de silinebilmesi için önce onu açın",
 	"%s is not a workspace's folder on a server":                                                                      "%s bir sunucudaki çalışma alanı klasörü değil",
