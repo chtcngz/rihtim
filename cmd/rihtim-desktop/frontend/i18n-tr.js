@@ -4137,6 +4137,10 @@ const I18N_TR = {
   "Send this to the AI?": "Bu metin AI'a gönderilsin mi?",
   "Don't send": "Gönderme",
   "It goes to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].": "Metin, bu bilgisayardaki Claude CLI'ın ayarlı olduğu sunucuya gider. Rıhtım'ın bildiği şifreler ve anahtarlar [secret] olarak yazılır.",
+  "Answers": "Cevaplar",
+  "Language of the answers": "Cevap dili",
+  "Same as the interface": "Arayüzle aynı",
+  "Counts from the next question on. Names, settings and log lines stay as they are.": "Bir sonraki sorudan itibaren geçerli olur. Adlar, ayarlar ve log satırları olduğu gibi kalır.",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

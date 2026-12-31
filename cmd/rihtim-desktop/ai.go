@@ -166,7 +166,7 @@ func (a *App) AskAI(id, model string, q askai.Question) (AISent, error) {
 		cancel()
 		return AISent{}, err
 	}
-	ask := askai.Ask{CLI: cli, Model: model, System: askai.System(i18n.Lang()), Text: sent.Text,
+	ask := askai.Ask{CLI: cli, Model: model, System: askai.System(askai.AnswerIn(q.Lang)), Text: sent.Text,
 		Tools: &askai.Tools{Command: self, Args: []string{aiToolsFlag, s.Root}, Env: map[string]string{}}}
 	// The tools look at the engine in use here, not at the one a terminal would.
 	for _, kv := range run.ExtraEnv() {

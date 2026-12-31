@@ -213,3 +213,22 @@ func TestAITools(t *testing.T) {
 		}
 	}
 }
+
+// The language chosen for the answers reaches the CLI, whatever the window's own is.
+func TestAskAIAnswersInTheLanguageChosen(t *testing.T) {
+	a := aiApp(t)
+	told := filepath.Join(t.TempDir(), "system")
+	asked := fakeCLI(t, `cp "$5" '`+told+`'; echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'`)
+	for lang, want := range map[string]string{"tr": "Answer in Turkish", "en": "Answer in English"} {
+		_ = os.Remove(asked)
+		q := aiQuestion
+		q.Lang = lang
+		if _, err := a.AskAI("ai-lang-"+lang, "", q); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the question is not over", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.logs) == 0 })
+		if b, _ := os.ReadFile(told); !strings.Contains(string(b), want) {
+			t.Errorf("%s: %s", lang, b)
+		}
+	}
+}

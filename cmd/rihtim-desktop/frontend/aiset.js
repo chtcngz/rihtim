@@ -166,7 +166,8 @@ function pfAI() {
       <div class="note">${__("{0} in a terminal uses this file too, a change counts there as well.", "<code>claude</code>")}${managed ? ` ${__("Your company has settings of its own on this computer (managed-settings.json), they win over this file.")}` : ""}</div>
       ${AS.json ? `<div class="as-json">${codeEditor({ id: "as-json", text: AS.now.text, lang: "json" })}</div>` : asFields()}
       <div id="as-foot" class="as-foot">${asFoot()}</div></div>
-    ${cli.path ? `<div class="pf-card"><h2>${__("Privacy")}</h2><div class="pf-row"><div class="pf-row-info"><b>${__("Show before sending")}</b><span>${__("You see every word of a question and agree to it before it goes out. Passwords are hidden either way.")}</span></div><label class="check"><input type="checkbox" id="as-first" ${AI.first ? "checked" : ""}> ${__("Enabled")}</label></div></div>` : ""}
+    ${cli.path ? `<div class="pf-card"><h2>${__("Answers")}</h2><div class="pf-row"><div class="pf-row-info"><b>${__("Language of the answers")}</b><span>${__("Counts from the next question on. Names, settings and log lines stay as they are.")}</span></div><select id="as-lang" style="min-width:190px" aria-label="${__("Language of the answers")}">${[["", __("Same as the interface")], ...I18N_LANGS].map(([v, name]) => `<option value="${v}" ${AI.lang === v ? "selected" : ""}>${name}</option>`).join("")}</select></div></div>
+    <div class="pf-card"><h2>${__("Privacy")}</h2><div class="pf-row"><div class="pf-row-info"><b>${__("Show before sending")}</b><span>${__("You see every word of a question and agree to it before it goes out. Passwords are hidden either way.")}</span></div><label class="check"><input type="checkbox" id="as-first" ${AI.first ? "checked" : ""}> ${__("Enabled")}</label></div></div>` : ""}
   </div></div>`;
 }
 
@@ -185,7 +186,7 @@ function asInput(t) {
 }
 
 document.addEventListener("input", (ev) => asInput(ev.target));
-document.addEventListener("change", (ev) => { if (ev.target.id === "as-first") aiSetFirst(ev.target.checked); });
+document.addEventListener("change", (ev) => { if (ev.target.id === "as-first") aiSetFirst(ev.target.checked); if (ev.target.id === "as-lang") aiSetLang(ev.target.value); });
 // A covered key is replaced as a whole.
 document.addEventListener("focusin", (ev) => { if (ev.target.dataset && ev.target.dataset.asField === "key" && ev.target.value.includes("•")) ev.target.select(); });
 document.addEventListener("click", (ev) => {

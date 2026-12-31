@@ -9,12 +9,15 @@ const AI = {
   asked: 0,
   model: "",        // the one chosen here, "" for the one the CLI is set up with; kept on this computer only
   models: null,     // {server, names, default, error}, once they were asked for
+  lang: "",         // the language of the answers, "" for the app's own (App Settings › AI)
   first: false,     // show what goes out before it does (App Settings › AI)
   menu: null,       // the open menu of them: {query, busy, typing, bad}
 };
 const AI_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,199}$/; // as askai.ValidModel
 const AI_MODEL = "rihtim.aiModel";
 try { AI.model = localStorage.getItem(AI_MODEL) || ""; } catch { /* the CLI's own */ }
+const AI_LANG = "rihtim.aiLang";
+try { AI.lang = localStorage.getItem(AI_LANG) || ""; } catch { /* the app's */ }
 const AI_FIRST = "rihtim.aiShowFirst";
 try { AI.first = localStorage.getItem(AI_FIRST) === "1"; } catch { /* off */ }
 const AI_TURNS = 6; // questions and answers sent along with the next question
@@ -65,7 +68,7 @@ async function aiSend(chat, asked) {
   chat.turns = chat.turns.filter((t) => t.text && !t.error).concat(turn);
   aiPaint(true);
   const { sent: _, ...q } = chat.question;
-  const full = { ...q, talk, now: asked };
+  const full = { ...q, talk, now: asked, lang: AI.lang };
   try {
     if (AI.first) {
       const seen = await api().AIPreview(turn.id, full);
@@ -313,6 +316,11 @@ const aiAgreeHTML = (seen) => `<div class="modal ai-sent-modal" role="dialog" ar
     <p class="small dim">${__("It goes to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].")}${seen.hidden ? ` ${seen.hidden === 1 ? __("1 secret hidden") : __("{0} secrets hidden", seen.hidden)}.` : ""}</p>
     <pre tabindex="0">${esc(seen.text)}</pre>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-ai="close-sent">${__("Don't send")}</button><button class="btn primary" data-ai="agree">${__("Send")}</button></div></div>`;
+
+function aiSetLang(lang) {
+  AI.lang = lang;
+  try { if (lang) localStorage.setItem(AI_LANG, lang); else localStorage.removeItem(AI_LANG); } catch { /* for this run only */ }
+}
 
 function aiSetFirst(on) {
   AI.first = on;

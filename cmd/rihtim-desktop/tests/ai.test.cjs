@@ -26,7 +26,7 @@ function world({ texts = [], container = {}, ready = true, docker = {}, where = 
   x.service = { name: "api", label: "Api", where, container: { id: "c1", state: "exited", ...container } };
   x.svc = (name) => ({ api: x.service, db: { name: "db", label: "Database" } }[name]);
   vm.runInContext(parser + read("errors.js") + read("errtab.js") + read("ai.js")
-    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME, aiSetFirst, aiAgreeHTML });\naiAgree = (seen) => { this.seen = seen; return this.agree(); };", x);
+    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME, aiSetFirst, aiSetLang, aiAgreeHTML });\naiAgree = (seen) => { this.seen = seen; return this.agree(); };", x);
   x.AI.ready = ready;
   x.lines = (list) => { x.state.logs.lines = x.parseLines(list.map((t, i) => `2026-12-30T10:00:${String(i % 60).padStart(2, "0")}.000000000Z ${t}`), ""); };
   x.lines(texts);
@@ -219,4 +219,16 @@ test("shown before it is sent: nothing goes out until it is agreed to", async ()
   await x.aiSend(chat(x), "more");
   assert.equal(x.asked.length, 1);
   assert.match(x.aiAgreeHTML({ text: "<b>x</b>", hidden: 2 }), /2 secrets hidden[^]*&lt;b&gt;x[^]*Don't send/);
+});
+
+test("the answer's language goes with each question, and is kept", async () => {
+  const x = world({ texts: LOG }), lines = x.state.logs.lines.slice(0, 1);
+  await x.aiAskLines(lines);
+  x.aiSetLang("en");
+  assert.equal(x.kept, "en");
+  await x.aiAskLines(lines);
+  x.aiSetLang("");
+  assert.equal(x.kept, "");
+  await x.aiAskLines(lines);
+  assert.deepEqual(x.asked.map((a) => a.q.lang), ["", "en", ""]);
 });
