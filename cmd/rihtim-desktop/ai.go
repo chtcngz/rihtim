@@ -46,6 +46,18 @@ func (a *App) ServiceWhy(name string) (stack.Why, error) {
 // AIReady tells whether the Claude CLI is installed here: without it the window has no AI buttons.
 func (a *App) AIReady() bool { return askai.Find() != "" }
 
+// AIGoes tells where the questions go: to the server of the CLI's settings, to Anthropic or to a cloud.
+func (a *App) AIGoes() askai.Goes {
+	cli := askai.Find()
+	setup, err := askai.ReadSetup()
+	if cli == "" || err != nil {
+		return askai.Goes{}
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	return askai.Where(ctx, cli, setup)
+}
+
 // AIModels are the models of the server the Claude CLI is set up with. The names are only for choosing:
 // nothing is written into the CLI's settings.
 func (a *App) AIModels() askai.Models {

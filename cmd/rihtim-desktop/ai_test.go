@@ -148,6 +148,19 @@ func TestAISettings(t *testing.T) {
 	}
 }
 
+func TestAIGoes(t *testing.T) {
+	a := aiApp(t)
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	fakeCLI(t, `echo '{"loggedIn":true,"apiProvider":"firstParty"}'`)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://llm.example"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if g := a.AIGoes(); g.To != "server" || g.Name != "llm.example" {
+		t.Errorf("%+v", g)
+	}
+}
+
 func TestAIVersion(t *testing.T) {
 	a := aiApp(t)
 	fakeCLI(t, "echo '2.1.358 (Claude Code)'")

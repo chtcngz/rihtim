@@ -29,10 +29,10 @@ async function asOpen() {
 
 async function asRead() {
   AS.busy = "read";
-  const shown = JSON.stringify([AS.cli, AS.now, AS.error]);
+  const shown = JSON.stringify([AS.cli, AS.now, AS.error, AI.goes]);
   Object.assign(AS, { edits: {}, error: "", stale: false, typing: false });
   try {
-    const [cli, file] = await Promise.all([api().AIVersion(), api().AISettings(AS.show)]);
+    const [cli, file] = await Promise.all([api().AIVersion(), api().AISettings(AS.show), aiLookWhere()]);
     AS.cli = cli;
     AS.base = file;
     AS.now = { ...file };
@@ -42,7 +42,7 @@ async function asRead() {
   }
   AS.busy = "";
   // Read again with nothing new, the boxes stay as they are, with the caret in one of them.
-  if (JSON.stringify([AS.cli, AS.now, AS.error]) !== shown) asPaint();
+  if (JSON.stringify([AS.cli, AS.now, AS.error, AI.goes]) !== shown) asPaint();
 }
 
 // asDraft puts the fields into the draft, and reads its fields anew; false when it cannot be.
@@ -89,6 +89,7 @@ const asSave = () => asDo("save", async () => {
   const backup = await api().AISaveSettings(AS.now.text, AS.base.stamp);
   toast(__("Settings of the Claude CLI saved"), backup ? __("The old file is kept beside it as {0}.", backup) : "");
   AI.models = null; // maybe of another server now
+  await aiLookWhere();
   AS.base = await api().AISettings(AS.show);
   Object.assign(AS, { now: { ...AS.base }, typing: false });
 });
@@ -158,7 +159,8 @@ function pfAI() {
   const cli = AS.cli || {}, managed = (AS.now.managed || []).length;
   const top = `<div class="pf-card"><h2>${__("Claude CLI")}</h2><div class="pf-row"><div class="pf-row-info"><b>${cli.path ? (cli.version ? __("Version {0}", esc(cli.version)) : __("Installed")) : __("Not installed on this computer")}</b>
     <span>${cli.path ? __("Errors are explained by the Claude CLI on this computer. Rıhtım needs no login of its own.") : __("Rıhtım explains errors with it. Once it is installed, “Ask the AI” appears beside the errors.")}</span></div>${cli.path ? `${asStatus()}<button class="btn" data-as="try" ${AS.busy ? "disabled" : ""}>${__("Try the connection")}</button>` : ""}</div>
-    ${AS.trial && AS.trial.error ? `<div class="note error">${esc(AS.trial.error)}</div>` : ""}</div>`;
+    ${AS.trial && AS.trial.error ? `<div class="note error">${esc(AS.trial.error)}</div>` : ""}
+    ${cli.path && aiGoesText() ? `<div class="note ${AI.goes.to === "anthropic" ? "warn" : ""}" id="as-goes">${aiGoesText()}${AI.goes.to === "anthropic" && !AS.now.url ? ` ${__("No server address is set. To ask your company's own server, write its address below.")}` : ""}</div>` : ""}</div>`;
   if (!cli.path && AS.now.new) return `<div class="scroll"><div class="pf-cards">${top}</div></div>`;
   const seg = (json, text) => `<button class="${AS.json === json ? "on" : ""}" data-as-json="${json ? 1 : ""}" aria-pressed="${AS.json === json}">${text}</button>`;
   return `<div class="scroll"><div class="pf-cards">${top}

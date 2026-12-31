@@ -11,6 +11,7 @@ const AI = {
   models: null,     // {server, names, default, error}, once they were asked for
   lang: "",         // the language of the answers, "" for the app's own (App Settings › AI)
   first: false,     // show what goes out before it does (App Settings › AI)
+  goes: null,       // where the questions go: {to, name, by} (askai.Goes)
   menu: null,       // the open menu of them: {query, busy, typing, bad}
 };
 const AI_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,199}$/; // as askai.ValidModel
@@ -31,7 +32,7 @@ const AI_ICONS = Object.fromEntries(Object.entries({
 }).map(([k, p]) => [k, `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`]));
 
 // aiButton is the button that asks, where there is something to ask.
-const aiButton = (attrs) => (AI.ready ? `<button class="btn small-btn ai-ask" ${attrs}>${AI_ICONS.spark}${__("Ask the AI")}</button>` : "");
+const aiButton = (attrs) => (AI.ready ? `<button class="btn small-btn ai-ask" title="${aiGoesText()}" ${attrs}>${AI_ICONS.spark}${__("Ask the AI")}</button>` : "");
 
 // aiLook finds out whether the CLI is here: at the start and, installed meanwhile, as a service is opened.
 async function aiLook() {
@@ -39,9 +40,24 @@ async function aiLook() {
   AI.looked = Date.now();
   let ready = false;
   try { ready = await api().AIReady(); } catch { /* none */ }
-  if (ready === AI.ready) return;
+  const before = aiGoesText();
+  if (ready) await aiLookWhere();
+  if (ready === AI.ready && before === aiGoesText()) return;
   AI.ready = ready;
   if (state.view === "service") { paintLogNote(svc(state.selected)); etPaint(); }
+}
+
+async function aiLookWhere() {
+  try { AI.goes = await api().AIGoes(); } catch { AI.goes = null; }
+}
+
+// aiGoesText says where a question and its log lines go, "" when it is not known.
+function aiGoesText(g = AI.goes) {
+  if (!g || !g.to) return "";
+  if (g.to === "server") return __("The question and its log lines go to {0}, the server in the Claude CLI's settings.", esc(g.name));
+  if (g.to === "provider") return __("The question and its log lines go to {0}, as the Claude CLI is set up.", esc(g.name));
+  return g.by === "account" ? __("The question and its log lines go to Anthropic, with the Claude account signed in on this computer.")
+    : g.by === "key" ? __("The question and its log lines go to Anthropic, with the key in the Claude CLI's settings.") : __("The question and its log lines go to Anthropic.");
 }
 
 // aiAsk opens the panel with a new question; the talk before it is over.
@@ -67,6 +83,7 @@ async function aiSend(chat, asked) {
   // One that failed or was stopped with nothing said gives its place to the next try.
   chat.turns = chat.turns.filter((t) => t.text && !t.error).concat(turn);
   aiPaint(true);
+  aiLookWhere().then(() => aiPaint()); // the settings may be others by now
   const { sent: _, ...q } = chat.question;
   const full = { ...q, talk, now: asked, lang: AI.lang };
   try {
@@ -140,7 +157,7 @@ function aiPaint(toEnd) {
   side.classList.toggle("hidden", !chat);
   if (!chat) return void side.replaceChildren();
   if (!side.firstElementChild) {
-    side.innerHTML = `<div class="ai-h"></div><div class="ai-b" id="ai-talk" aria-live="polite"></div>
+    side.innerHTML = `<div class="ai-h"></div><div class="ai-goes"></div><div class="ai-b" id="ai-talk" aria-live="polite"></div>
       <div class="ai-f"><form class="ai-in" id="ai-form"><textarea id="ai-now" rows="1" placeholder="${__("Ask something more…")}" aria-label="${__("Ask something more…")}"></textarea><span id="ai-go"></span></form><div class="ai-sent"></div></div>`;
     $("#ai-now").value = chat.draft;
   }
@@ -148,6 +165,7 @@ function aiPaint(toEnd) {
   // It goes along with the answer, unless somebody reads further up.
   const end = toEnd || talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
   morphHTML($("#ai-side .ai-h"), `${AI_ICONS.spark}<b>${__("AI")}</b><span class="spacer"></span><button class="ai-model ${AI.menu ? "on" : ""}" data-ai="models" aria-haspopup="dialog" aria-expanded="${!!AI.menu}" title="${__("Choose the model")}"><span>${esc(aiModelName(chat))}</span> ▾</button><button class="icon-btn" data-ai="close" title="${__("Close")}" aria-label="${__("Close")}">${AI_ICONS.x}</button>`);
+  morphHTML($("#ai-side .ai-goes"), aiGoesText());
   const sel = getSelection();
   if (!(sel && !sel.isCollapsed && talk.contains(sel.anchorNode)) || toEnd) {
     morphHTML(talk, aiRefHTML(chat.question) + chat.turns.map((t) => aiTurnHTML(t, t === last)).join(""));
@@ -196,7 +214,7 @@ function aiMenuHTML(menu, m) {
   const list = names.filter((n) => n !== own);
   if (AI.model && AI.model !== own && !list.includes(AI.model)) list.unshift(AI.model);
   const shown = list.filter((n) => n.toLowerCase().includes(q));
-  const head = menu.busy ? `<span class="spinner"></span>${__("Asking the server for its models…")}` : m && m.server ? __("{0} models on {1}", names.length, esc(m.server)) : __("Models of the Claude CLI");
+  const head = menu.busy ? `<span class="spinner"></span>${__("Asking the server for its models…")}` : m && m.server ? __("{0} models on {1}", names.length, esc(m.server)) : __("Names the Claude CLI knows, no server is set");
   return `<div class="top"><span>${head}</span><button class="icon-btn" data-ai="reload" ${menu.busy ? "disabled" : ""} title="${__("Read the list again")}" aria-label="${__("Read the list again")}">${AI_ICONS.again}</button></div>
     ${names.length > 6 ? `<input type="search" id="ai-model-find" placeholder="${__("Find a model")}" aria-label="${__("Find a model")}">` : ""}
     ${m && m.error && !menu.busy ? `<div class="note error">${esc(m.error)}</div>` : ""}
@@ -313,7 +331,7 @@ function aiAgree(seen) {
 }
 
 const aiAgreeHTML = (seen) => `<div class="modal ai-sent-modal" role="dialog" aria-modal="true" aria-label="${__("Send this to the AI?")}"><h2>${__("Send this to the AI?")}</h2>
-    <p class="small dim">${__("It goes to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].")}${seen.hidden ? ` ${seen.hidden === 1 ? __("1 secret hidden") : __("{0} secrets hidden", seen.hidden)}.` : ""}</p>
+    <p class="small dim">${aiGoesText() || __("It goes to the server the Claude CLI on this computer is set up with.")} ${__("Passwords and keys Rıhtım knows are written as [secret].")}${seen.hidden ? ` ${seen.hidden === 1 ? __("1 secret hidden") : __("{0} secrets hidden", seen.hidden)}.` : ""}</p>
     <pre tabindex="0">${esc(seen.text)}</pre>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-ai="close-sent">${__("Don't send")}</button><button class="btn primary" data-ai="agree">${__("Send")}</button></div></div>`;
 
