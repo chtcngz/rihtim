@@ -82,6 +82,12 @@ The first `ref` is where the tests come from, `inputs[ref]` the app they test. A
 first, unless their `inputs[parts]` differ (any JSON list, `["a"]`). So all categories are done in about half an hour instead of over an
 hour when they are split into three runs. The run's artifact has `report.html` and a picture of each failure.
 
+The three, for `inputs[categories]` with `inputs[parts]` `["a"]`, `["b"]` and `["c"]` (a new category goes into one of them):
+
+- `services,editor,workspace,ready,starts,spring`
+- `frontend,performance,datacc,postgres,redis,kafka-nats,http,standalone`
+- `docker,tools,settings,layout,cli,cleanup`
+
 Rıhtım's own engine under hard conditions, when its setup, update, helper or agent changed in a way that touches data or the
 disk, or how the two sides speak (Disk, Cut and Move take about 15 minutes, Big, Backup and Sleep half an hour, Vpn 5 minutes, Idle nearly five hours):
 
