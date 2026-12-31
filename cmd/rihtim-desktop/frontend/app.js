@@ -4247,7 +4247,7 @@ document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" || ev.key === "Tab") closeBranches();
   }
   // Tab indents in the editor instead of leaving it.
-  if (ev.key === "Tab" && ["config-text", "file-text", "yaml-text"].includes(ev.target.id) && !ev.target.readOnly) {
+  if (ev.key === "Tab" && ["config-text", "file-text", "yaml-text", "as-json"].includes(ev.target.id) && !ev.target.readOnly) {
     ev.preventDefault();
     const t = ev.target;
     const s = t.selectionStart;

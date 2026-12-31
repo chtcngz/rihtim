@@ -63,6 +63,7 @@ type Tools struct {
 // Ask is one question.
 type Ask struct {
 	CLI    string
+	Model  string // "": the one of the CLI's settings
 	System string // who it is and how it answers (System)
 	Text   string // all that is sent of the developer's (Question.Text)
 	Tools  *Tools
@@ -179,6 +180,12 @@ func (a Ask) args(dir string) ([]string, error) {
 		"--settings", file("settings.json", `{"disableAllHooks":true}`), "--setting-sources", "user",
 		"--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk", "--allowedTools", "mcp__rihtim",
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	if a.Model != "" {
+		if !ValidModel(a.Model) {
+			return nil, errors.New("this is not a name a model can have")
+		}
+		args = append(args, "--model", a.Model)
+	}
 	return args, err
 }
 

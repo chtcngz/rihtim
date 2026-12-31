@@ -65,6 +65,10 @@ type App struct {
 	saving   sync.Mutex // one write of the settings file at a time (saveSettings)
 	tasks    map[string]*task
 	logs     map[string]context.CancelFunc
+	aiShown  struct { // the question looked at before it is sent (AIPreview)
+		id   string
+		sent AISent
+	}
 	logEnd   logEnd
 	nextID   int
 	snaps    snapshotWork // snapshots.go; protected by mu
