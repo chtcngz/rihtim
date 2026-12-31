@@ -36,8 +36,9 @@ Rıhtım carries the newest **published** datacc inside, taken while it is built
    Try it before the merge: on a branch at the last release's tag, a temporary step in `ui-test.yml` before the programs are built,
    `docker build --build-arg VERSION=X.Y.Z -t getccapps/datacc:latest "https://github.com/chtcngz/datacc.git#main"`, and a run with that
    tag as `inputs[ref]` and the categories `datacc,postgres,redis,kafka-nats,settings` (about 25 minutes). Leave `cleanup` out: it puts
-   the published datacc back, and the tests after it run against that.
-3. With the OK, merge that pull request. Publishing takes about 9 minutes.
+   the published datacc back, and the tests after it run against that. To try it in all categories, embed it instead: a job pushes that
+   image to a registry of its own (`localhost:5000`), `tools/dataccimage` reads it there, and its two files go into the tested source.
+3. With the OK, merge that pull request. Publishing takes about 9 minutes. Cancelling that run does not stop it: its jobs have `always()`.
 4. Go on only when this names the new version:
 
 ```bash

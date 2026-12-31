@@ -79,7 +79,8 @@ Moving over from Docker Desktop (`beside`: set up beside it, copy, try, remove D
 on Docker Desktop's machine and takes about 25 minutes.
 
 The first `ref` is where the tests come from, `inputs[ref]` the app they test. A second run on the same branch cancels the
-first. The run's artifact has `report.html` and a picture of each failure.
+first, unless their `inputs[parts]` differ (any JSON list, `["a"]`). So all categories are done in about half an hour instead of over an
+hour when they are split into three runs. The run's artifact has `report.html` and a picture of each failure.
 
 Rıhtım's own engine under hard conditions, when its setup, update, helper or agent changed in a way that touches data or the
 disk, or how the two sides speak (Disk, Cut and Move take about 15 minutes, Big, Backup and Sleep half an hour, Vpn 5 minutes, Idle nearly five hours):
