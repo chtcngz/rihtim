@@ -4066,7 +4066,6 @@ const I18N_TR = {
   "Default model": "Varsayılan model",
   "Asking the server for its models…": "Modeller sunucudan alınıyor…",
   "{0} models on {1}": "{1} sunucusunda {0} model",
-  "Models of the Claude CLI": "Claude CLI'ın modelleri",
   "Read the list again": "Listeyi yenile",
   "Find a model": "Model ara",
   "the CLI's default": "varsayılan",
@@ -4136,7 +4135,19 @@ const I18N_TR = {
   "Nothing was sent.": "Hiçbir şey gönderilmedi.",
   "Send this to the AI?": "Bu metin AI'a gönderilsin mi?",
   "Don't send": "Gönderme",
-  "It goes to the server the Claude CLI on this computer is set up with. Passwords and keys Rıhtım knows are written as [secret].": "Metin, bu bilgisayardaki Claude CLI'ın ayarlı olduğu sunucuya gider. Rıhtım'ın bildiği şifreler ve anahtarlar [secret] olarak yazılır.",
+  "Answers": "Cevaplar",
+  "Language of the answers": "Cevap dili",
+  "Same as the interface": "Arayüzle aynı",
+  "Counts from the next question on. Names, settings and log lines stay as they are.": "Bir sonraki sorudan itibaren geçerli olur. Adlar, ayarlar ve log satırları olduğu gibi kalır.",
+  "The question and its log lines go to {0}, the server in the Claude CLI's settings.": "Soru ve log satırları Claude CLI ayarlarındaki sunucuya gider: {0}",
+  "The question and its log lines go to {0}, as the Claude CLI is set up.": "Soru ve log satırları, Claude CLI'ın ayarlı olduğu {0} hizmetine gider.",
+  "The question and its log lines go to Anthropic, with the Claude account signed in on this computer.": "Soru ve log satırları, bu bilgisayarda açık olan Claude hesabıyla Anthropic'e gider.",
+  "The question and its log lines go to Anthropic, with the key in the Claude CLI's settings.": "Soru ve log satırları, Claude CLI ayarlarındaki anahtarla Anthropic'e gider.",
+  "The question and its log lines go to Anthropic.": "Soru ve log satırları Anthropic'e gider.",
+  "It goes to the server the Claude CLI on this computer is set up with.": "Metin, bu bilgisayardaki Claude CLI'ın ayarlı olduğu sunucuya gider.",
+  "Passwords and keys Rıhtım knows are written as [secret].": "Rıhtım'ın bildiği şifreler ve anahtarlar [secret] olarak yazılır.",
+  "Names the Claude CLI knows, no server is set": "Claude CLI'ın bildiği adlar, sunucu girilmemiş",
+  "No server address is set. To ask your company's own server, write its address below.": "Sunucu adresi girilmemiş. Kurumunuzun sunucusuna sormak için adresini aşağıya yazın.",
 };
 
 if (typeof module !== "undefined") module.exports = { I18N_TR };

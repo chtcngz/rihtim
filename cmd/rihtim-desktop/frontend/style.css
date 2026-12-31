@@ -3014,6 +3014,8 @@ body.pet-held iframe { pointer-events: none; }
 .ai-sent .link { margin-left: auto; white-space: nowrap; }
 .ai-sent-modal { width: min(860px, calc(100vw - 48px)); max-width: none; display: flex; flex-direction: column; max-height: calc(100vh - 80px); }
 .ai-sent-modal pre { flex: 1; min-height: 0; margin: 0; padding: 10px 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 12px/1.6 var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
+.ai-goes { padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.ai-goes:empty { display: none; }
 .as-head h2 { white-space: nowrap; }
 .as-head code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 12px var(--mono); color: var(--muted); }
 .pf-card > .note { margin: 0; }

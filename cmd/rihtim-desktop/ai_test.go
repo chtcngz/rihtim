@@ -148,6 +148,19 @@ func TestAISettings(t *testing.T) {
 	}
 }
 
+func TestAIGoes(t *testing.T) {
+	a := aiApp(t)
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	fakeCLI(t, `echo '{"loggedIn":true,"apiProvider":"firstParty"}'`)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://llm.example"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if g := a.AIGoes(); g.To != "server" || g.Name != "llm.example" {
+		t.Errorf("%+v", g)
+	}
+}
+
 func TestAIVersion(t *testing.T) {
 	a := aiApp(t)
 	fakeCLI(t, "echo '2.1.358 (Claude Code)'")
@@ -210,6 +223,25 @@ func TestAITools(t *testing.T) {
 	for _, want := range []string{"why_not_working", "service_log", "service_settings", "workspace_status"} {
 		if !slices.Contains(names, want) || !strings.Contains(askai.System("en"), want) {
 			t.Errorf("%s is not there: %q", want, names)
+		}
+	}
+}
+
+// The language chosen for the answers reaches the CLI, whatever the window's own is.
+func TestAskAIAnswersInTheLanguageChosen(t *testing.T) {
+	a := aiApp(t)
+	told := filepath.Join(t.TempDir(), "system")
+	asked := fakeCLI(t, `cp "$5" '`+told+`'; echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'`)
+	for lang, want := range map[string]string{"tr": "Answer in Turkish", "en": "Answer in English"} {
+		_ = os.Remove(asked)
+		q := aiQuestion
+		q.Lang = lang
+		if _, err := a.AskAI("ai-lang-"+lang, "", q); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the question is not over", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.logs) == 0 })
+		if b, _ := os.ReadFile(told); !strings.Contains(string(b), want) {
+			t.Errorf("%s: %s", lang, b)
 		}
 	}
 }

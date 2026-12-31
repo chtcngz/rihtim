@@ -14,7 +14,7 @@ async function world(file = {}, more = {}) {
   const did = [], on = {};
   const x = vm.createContext({
     did, __: (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]), esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
-    state: { view: "settings" }, PF: { tab: "ai" }, IC: { eye: "" }, AI_ICONS: { check: "", again: "" }, AI: { models: { names: ["old"] }, first: false },
+    state: { view: "settings" }, PF: { tab: "ai" }, IC: { eye: "" }, AI_ICONS: { check: "", again: "" }, AI: { models: { names: ["old"] }, first: false, lang: "en" }, I18N_LANGS: [["en", "English"], ["tr", "Türkçe"]], aiLookWhere: async () => { x.AI.goes = x.goes; }, aiGoesText: () => (x.AI.goes ? `goes to ${x.AI.goes.to}` : ""), aiSetLang: (v) => did.push(["lang", v]), aiSetFirst: (v) => did.push(["first", v]),
     paintPrefs() { x.painted = (x.painted || 0) + 1; }, codeEditor: (o) => `[editor ${o.text.length}]`, toast: (...t) => did.push(["toast", ...t]), kmIs: () => false, morphHTML() {},
     document: { addEventListener: (type, fn) => (on[type] ||= []).push(fn), getElementById: () => null, querySelector: () => null },
     api: () => ({
@@ -135,4 +135,22 @@ test("what the company sets is told and cannot be typed; without the CLI only th
 test("changed lines", async () => {
   const x = await world();
   for (const [a, b, n] of [["a\nb\nc", "a\nx\nc", 1], ["a\nb", "a\nb\nc", 1], ["a\nb\nc", "a\nc", 1], ["a", "a", 0], ["a\nb\nc\nd", "x\nb\nc\ny", 2]]) assert.equal(x.asChanged(a, b), n, `${a} / ${b}`);
+});
+
+test("the language of the answers is chosen here", async () => {
+  const x = await world();
+  assert.match(x.pfAI(), /id="as-lang"[^]*<option value="" >Same as the interface<\/option><option value="en" selected>English<\/option><option value="tr" >Türkçe/);
+  for (const fn of x.on.change) fn({ target: { id: "as-lang", value: "tr" } });
+  assert.deepEqual([x.did.at(-1), x.asDirty()], [["lang", "tr"], false]); // no setting of the CLI's file
+});
+
+test("the tab says where questions go, and how to have them go to a server", async () => {
+  const x = await world({ url: "" });
+  x.goes = { to: "anthropic", by: "account" };
+  await x.asRead();
+  assert.match(x.pfAI(), /note warn" id="as-goes">goes to anthropic No server address is set/);
+  x.goes = { to: "server", name: "llm.example" };
+  type(x, "url", "https://llm.example");
+  await x.asSave();
+  assert.match(x.pfAI(), /note " id="as-goes">goes to server</);
 });

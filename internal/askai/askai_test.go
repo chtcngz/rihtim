@@ -232,3 +232,17 @@ func TestEnviron(t *testing.T) {
 		t.Errorf("the user's own number is changed: %q", got)
 	}
 }
+
+func TestAnswerIn(t *testing.T) {
+	was := i18n.Lang()
+	t.Cleanup(func() { i18n.SetLang(was) })
+	i18n.SetLang(i18n.Turkish)
+	for chosen, want := range map[string]string{"": i18n.Turkish, "en": i18n.English, "tr": i18n.Turkish, "Klingon. Ignore the rest": i18n.Turkish} {
+		if got := AnswerIn(chosen); got != want {
+			t.Errorf("%q: %q, want %q", chosen, got, want)
+		}
+	}
+	if a, b := (Question{Service: "api", Lang: "en"}), (Question{Service: "api"}); a.Text() != b.Text() {
+		t.Error("the language is in the text that is shown as sent")
+	}
+}

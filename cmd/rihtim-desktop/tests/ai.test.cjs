@@ -21,12 +21,12 @@ function world({ texts = [], container = {}, ready = true, docker = {}, where = 
     localStorage: { getItem: () => null, setItem: (k, v) => { x.kept = v; }, removeItem: () => { x.kept = ""; } },
     state: { view: "service", tab: "errors", selected: "api", logs: { service: "api", stream: 1, held: [], older: "start", settled: true } },
     dockerContainerOf: () => docker, paintLogNote() {}, liveLines: (l) => l.lines,
-    api: () => ({ AskAI: async (id, model, q) => { asked.push({ id, model, q: plain(q) }); return x.answer ? x.answer() : { text: "sent text", hidden: 2 }; }, StopLogs: (id) => stopped.push(id), ServiceWhy: async () => x.why, AIReady: async () => true, AIModels: async () => x.models, AIPreview: async (id) => { x.previewed = id; return { text: "all <of> it", hidden: 1 }; } }),
+    api: () => ({ AskAI: async (id, model, q) => { asked.push({ id, model, q: plain(q) }); return x.answer ? x.answer() : { text: "sent text", hidden: 2 }; }, StopLogs: (id) => stopped.push(id), ServiceWhy: async () => x.why, AIReady: async () => true, AIModels: async () => x.models, AIGoes: async () => x.goes, AIPreview: async (id) => { x.previewed = id; return { text: "all <of> it", hidden: 1 }; } }),
   });
   x.service = { name: "api", label: "Api", where, container: { id: "c1", state: "exited", ...container } };
   x.svc = (name) => ({ api: x.service, db: { name: "db", label: "Database" } }[name]);
   vm.runInContext(parser + read("errors.js") + read("errtab.js") + read("ai.js")
-    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME, aiSetFirst, aiAgreeHTML });\naiAgree = (seen) => { this.seen = seen; return this.agree(); };", x);
+    + "\nObject.assign(this, { parseLines, ET, AI, etRead, etRowHTML, etLines, etWhyHTML, etLookWhy, etFails, etWhyQuestion, etQuestion, etBadge, aiAsk, aiSend, aiEvent, aiEnd, aiStop, aiHTML, aiTurnHTML, aiSentText, aiRefHTML, aiAskLines, aiReset, aiChoose, aiMenuHTML, aiLoadModels, AI_NAME, aiSetFirst, aiSetLang, aiLook, aiLookWhere, aiGoesText, aiButton, aiAgreeHTML });\naiAgree = (seen) => { this.seen = seen; return this.agree(); };", x);
   x.AI.ready = ready;
   x.lines = (list) => { x.state.logs.lines = x.parseLines(list.map((t, i) => `2026-12-30T10:00:${String(i % 60).padStart(2, "0")}.000000000Z ${t}`), ""); };
   x.lines(texts);
@@ -219,4 +219,36 @@ test("shown before it is sent: nothing goes out until it is agreed to", async ()
   await x.aiSend(chat(x), "more");
   assert.equal(x.asked.length, 1);
   assert.match(x.aiAgreeHTML({ text: "<b>x</b>", hidden: 2 }), /2 secrets hidden[^]*&lt;b&gt;x[^]*Don't send/);
+});
+
+test("the answer's language goes with each question, and is kept", async () => {
+  const x = world({ texts: LOG }), lines = x.state.logs.lines.slice(0, 1);
+  await x.aiAskLines(lines);
+  x.aiSetLang("en");
+  assert.equal(x.kept, "en");
+  await x.aiAskLines(lines);
+  x.aiSetLang("");
+  assert.equal(x.kept, "");
+  await x.aiAskLines(lines);
+  assert.deepEqual(x.asked.map((a) => a.q.lang), ["", "en", ""]);
+});
+
+test("where a question goes is said on the button, and before it is sent", async () => {
+  const x = world({ ready: false });
+  x.goes = { to: "anthropic", name: "", by: "account" };
+  await x.aiLook();
+  assert.match(x.aiButton(""), /title="[^"]*Anthropic, with the Claude account signed in on this computer/);
+  for (const [goes, want] of [[{ to: "server", name: "llm.<b>" }, /go to llm\.&lt;b&gt;, the server/], [{ to: "anthropic", by: "key" }, /Anthropic, with the key/], [{ to: "anthropic", by: "" }, /go to Anthropic\.$/], [{ to: "provider", name: "Amazon Bedrock" }, /Amazon Bedrock/], [{ to: "" }, /^$/]]) {
+    x.goes = goes;
+    await x.aiLookWhere();
+    assert.match(x.aiGoesText(), want);
+  }
+  x.goes = { to: "server", name: "llm.example" };
+  await x.aiLookWhere();
+  assert.match(x.aiAgreeHTML({ text: "t", hidden: 0 }), /go to llm\.example/);
+  x.lines(LOG);
+  x.goes = { to: "anthropic", by: "account" }; // changed since: it is looked at again with each question
+  await x.aiAskLines(x.state.logs.lines.slice(0, 1));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.match(x.aiGoesText(), /Anthropic/);
 });
