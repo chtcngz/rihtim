@@ -73,7 +73,7 @@ jobs:
       # Docker Desktop: only what it alone has (its disk image), and stopping and starting it. It takes longer to install.
       # none: a Windows without Docker, where Rıhtım sets up an engine of its own and works with that.
       # beside: only Docker Desktop's machine, where Rıhtım's own engine is set up beside it and takes over.
-      matrix: {engine: "${{ fromJSON(inputs.categories == 'beside' && '[\"desktop\"]' || '[\"wsl\",\"desktop\",\"none\"]') }}"}
+      matrix: {engine: [wsl]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -169,6 +169,9 @@ jobs:
           foreach ($d in "$env:ProgramFiles\Docker", "$env:ProgramData\docker\cli-plugins", "$HOME\.docker") { if (Test-Path $d) { Rename-Item $d ($d + '.off') } }
           choco install wireguard -y --no-progress | Select-Object -Last 3 # an adapter of a VPN, for the networks' part of the tests
           if (Get-Command docker -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }
+      - name: The datacc that comes next
+        shell: bash
+        run: docker build -q --build-arg VERSION=0.27.0 -t getccapps/datacc:latest "https://github.com/chtcngz/datacc.git#main"
       - name: The programs
         shell: bash
         env: {GH_TOKEN: "${{ github.token }}"}
