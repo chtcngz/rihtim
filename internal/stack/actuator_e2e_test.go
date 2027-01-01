@@ -65,6 +65,18 @@ func TestE2EActuator(t *testing.T) {
 
 	add()
 	with()
+	// Of two parts one goes: what it alone needed goes with it, the other stays.
+	dir := state.ActuatorDir(root, "web")
+	e2eWrite(t, dir, "d.jar", "x")
+	one := &state.Actuator{Image: e2eDocker(t, "inspect", "-f", "{{.Image}}", container), Command: []string{"sh", "added"}, Env: map[string]string{"LOADER_PATH": "/l"}, Parts: map[string][]string{state.DocsPart: {"d.jar"}}}
+	expose := "loggers"
+	if err := s.SetActuator(t.Context(), &out, "web", one, map[string]*string{"EXPOSE": &expose}, false); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	with()
+	if files, _ := os.ReadDir(dir); len(files) != 1 || files[0].Name() != "d.jar" {
+		t.Fatal(files)
+	}
 	img := t.TempDir()
 	e2eWrite(t, img, "Dockerfile", "FROM "+image+"\nLABEL again=yes\n")
 	e2eDocker(t, "build", "-q", "-t", image, img)

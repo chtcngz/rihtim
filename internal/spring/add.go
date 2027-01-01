@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -15,7 +17,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// An Actuator added to a service from outside: its libraries are mounted in the container, and the
+// An Actuator or springdoc added to a service from outside: its libraries are mounted in the container, and the
 // command that starts the service is told to load them too. Neither the project nor its image change.
 
 // addedTo is the folder of the libraries in the container.
@@ -29,7 +31,7 @@ var (
 )
 
 func errCannotAdd() error {
-	return errors.New(i18n.T("Rıhtım cannot add Actuator to the way this service starts. Add it to the project instead"))
+	return errors.New(i18n.T("Rıhtım cannot add a library to the way this service starts. Add it to the project instead"))
 }
 
 // propertiesLauncher is Spring Boot's launcher that takes more libraries (loader.path).
@@ -200,25 +202,58 @@ func (s *insideJar) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Add prepares an Actuator for the service of a container, in the folder dir of this computer.
-func (m *Manager) Add(ctx context.Context, d docker.ContainerDetails, dir string, out io.Writer) (*state.Actuator, error) {
+// Add prepares an Actuator or springdoc (part) for the service of a container, in the folder dir of this
+// computer. was is what was added to it before, nil for nothing: it stays.
+func (m *Manager) Add(ctx context.Context, d docker.ContainerDetails, was *state.Actuator, part, dir string, out io.Writer) (*state.Actuator, error) {
 	app := m.Of(ctx, d)
 	if !app.Spring {
 		return nil, errCannotAdd()
 	}
-	command := append(slices.Clone(d.Entrypoint), d.Cmd...)
-	have, fat, err := libraries(ctx, command, d.WorkDir, containerFiles{ctx, d.ID})
+	add := &state.Actuator{Image: d.ImageID, Parts: map[string][]string{}}
+	var have []string
+	if was != nil && was.Image == d.ImageID {
+		p, err := m.Program(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		have = p.Libs
+		add.Command, add.Env, add.Parts = was.Command, was.Env, maps.Clone(was.Parts)
+		if len(was.Parts) == 0 {
+			files, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			add.Parts = map[string][]string{state.ActuatorPart: {}}
+			for _, f := range files {
+				add.Parts[state.ActuatorPart] = append(add.Parts[state.ActuatorPart], f.Name())
+			}
+		}
+	} else {
+		command := append(slices.Clone(d.Entrypoint), d.Cmd...)
+		libs, fat, err := libraries(ctx, command, d.WorkDir, containerFiles{ctx, d.ID})
+		if err != nil {
+			return nil, err
+		}
+		have = libs
+		if add.Command, add.Env, err = Command(command, d.Env, app, fat); err != nil {
+			return nil, err
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, err
+		}
+	}
+	parts, pinned := actuatorParts(app.Version), false
+	if part == state.DocsPart {
+		if parts, pinned = docsParts(app.Version, have), true; parts == nil {
+			return nil, errCannotAddDocs()
+		}
+	}
+	files, err := collect(ctx, parts, pinned, have, dir, out)
 	if err != nil {
 		return nil, err
 	}
-	next, env, err := Command(command, d.Env, app, fat)
-	if err != nil {
-		return nil, err
-	}
-	if err := Fetch(ctx, app.Version, have, dir, out); err != nil {
-		return nil, err
-	}
-	return &state.Actuator{Image: d.ImageID, Command: next, Env: env}, nil
+	add.Parts[part] = files
+	return add, nil
 }
 
 // CanAdd tells whether the command that starts the service can be given an Actuator.

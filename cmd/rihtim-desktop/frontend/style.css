@@ -2646,6 +2646,13 @@ button.sp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .sp-lv .on { background: var(--raised); color: var(--text); }
 .sp-lv .set { background: rgba(var(--accent-rgb), .18); color: var(--accent); font-weight: 700; }
 .sp-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-size: calc(12px * var(--fs)); }
+.rq-dialog { width: 560px; }
+.rq-dialog .rq-body { display: flex; flex-direction: column; gap: 12px; padding: 0 20px 18px; overflow: auto; line-height: 1.55; }
+.rq-dialog .rq-body ul { margin: 0; padding-left: 18px; font-size: calc(12px * var(--fs)); line-height: 1.6; }
+.rq-dialog .rq-wait { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.rq-dialog .rq-why { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; color: var(--text); }
+.rq-dialog .rq-how { align-self: flex-start; }
+.rq-dialog input.mono { width: 100%; }
 .sp-empty { max-width: 640px; margin: 14px auto 0; }
 .sp-empty h2 { margin: 0 0 8px; font-size: calc(17px * var(--fs)); }
 .sp-empty p { margin: 0 0 14px; color: var(--muted); line-height: 1.55; }

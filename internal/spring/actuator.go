@@ -49,6 +49,7 @@ type endpoint struct {
 type client struct {
 	http       *http.Client
 	user, pass string
+	token      string // in place of a user
 }
 
 const (
@@ -95,7 +96,9 @@ func (c *client) call(ctx context.Context, e endpoint, method, p string, body an
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.user != "" {
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	} else if c.user != "" {
 		req.SetBasicAuth(c.user, c.pass)
 	}
 	res, err := c.http.Do(req)

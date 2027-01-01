@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/chtcngz/rihtim/internal/config"
@@ -14,8 +15,8 @@ import (
 	"github.com/chtcngz/rihtim/internal/state"
 )
 
-// SetActuator gives a service an Actuator from outside (nil: takes it away), with the variables that
-// open it, and makes its container again; start: also where it does not run now.
+// SetActuator gives a service libraries from outside, an Actuator or springdoc (nil: takes them away), with
+// the variables that open them, and makes its container again; start: also where it does not run now.
 func (s *Stack) SetActuator(ctx context.Context, out io.Writer, name string, add *state.Actuator, env map[string]*string, start bool) error {
 	c, _, err := s.Load()
 	if err != nil {
@@ -38,10 +39,26 @@ func (s *Stack) SetActuator(ctx context.Context, out io.Writer, name string, add
 	}); err != nil {
 		return err
 	}
-	if err := s.setEnv(ctx, out, svc.Name, env, start); err != nil || add != nil {
+	if err := s.setEnv(ctx, out, svc.Name, env, start); err != nil {
 		return err
 	}
-	return os.RemoveAll(state.ActuatorDir(c.HomeDir(), svc.Name))
+	dir := state.ActuatorDir(c.HomeDir(), svc.Name)
+	if add == nil {
+		return os.RemoveAll(dir)
+	}
+	// What was left from a part that is gone.
+	files, err := os.ReadDir(dir)
+	if err != nil || len(add.Parts) == 0 {
+		return nil
+	}
+	for _, f := range files {
+		if !add.Uses(f.Name()) {
+			if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkActuators drops the ones added for another image than the service has now: its Spring Boot may
@@ -60,7 +77,7 @@ func (s *Stack) checkActuators(ctx context.Context, c *config.Config, st state.S
 			}
 		}
 		gone = append(gone, name)
-		fmt.Fprintln(out, i18n.F("%s has a new image: the Actuator Rıhtım added is left out. Its Spring tab adds it again", name))
+		fmt.Fprintln(out, i18n.F("%s has a new image: what Rıhtım added to it is left out, and can be added again from its page", name))
 	}
 	if len(gone) == 0 {
 		return st, nil

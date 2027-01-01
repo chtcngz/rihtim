@@ -701,6 +701,7 @@ function serviceHeader(s) {
         const dc = dockerContainerOf(s);
         if (dc && !panelOf(dc.id)) a.push(explorerButton(dc, "btn"));
       }
+      if (typeof requestsButton === "function") a.push(requestsButton(s));
       if (!running) a.push(`<button class="btn primary" data-op="start" ${noContainerOps ? "disabled" : ""} ${s.where === "done" ? `title="${__("It ran and exited with 0: run it once more")}"` : ""}>${IC.play}${s.where === "done" ? __("Run again") : __("Start")}</button>`);
       if (typeof studioButton === "function") a.push(studioButton(s));
       // Lifecycle split button: primary click runs quick Restart; caret reveals Recreate, Update, Reset data, Replace realms
@@ -3752,6 +3753,7 @@ function onTaskDone(t) {
   logsTaskDone(t);
   if (typeof snapTaskDone === "function") snapTaskDone(t);
   if (typeof springTaskDone === "function") springTaskDone(t);
+  if (typeof requestsTaskDone === "function") requestsTaskDone(t);
   if (typeof pmTaskDone === "function") pmTaskDone(t);
   rerenderForTasks();
   // A start can move the gateway to another port: its links follow.

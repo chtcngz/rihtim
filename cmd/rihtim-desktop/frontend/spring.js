@@ -504,6 +504,10 @@ function spMissing(s, a) {
 }
 
 function spHTML(s, a) {
+  return spBody(s, a) + (typeof rqFoot === "function" ? rqFoot(a) : "");
+}
+
+function spBody(s, a) {
   if (!s || !a.app) return loadingNote();
   const v = a.view;
   if (a.error) return `<div class="note error">${esc(a.error)}</div><div>${spAgain()}</div>`;

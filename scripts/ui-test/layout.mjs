@@ -9,7 +9,7 @@ export function inspect(ignore = []) {
   const skip = [".no-such-thing", ...ignore].join(",");
   // what is left of an element after every box around it cuts it; scroll: whether one of them scrolls
   const seen = (e) => { let r = e.getBoundingClientRect(), b = { l: Math.max(0, r.left), t: Math.max(0, r.top), r: Math.min(W, r.right), b: Math.min(H, r.bottom) }, scroll = false; for (let q = e.parentElement; q && q !== document.documentElement; q = q.parentElement) { const s = getComputedStyle(q); if (s.position === "fixed") break; if (/auto|scroll/.test(s.overflowX + s.overflowY)) scroll = true; if (s.overflowX !== "visible" || s.overflowY !== "visible") { const c = q.getBoundingClientRect(); b = { l: Math.max(b.l, c.left), t: Math.max(b.t, c.top), r: Math.min(b.r, c.right), b: Math.min(b.b, c.bottom) }; } } return { r, b, scroll, w: b.r - b.l, h: b.b - b.t }; };
-  const modal = [...document.querySelectorAll(".modal-back,.modal-overlay,[role=dialog]")].filter((m) => m.getClientRects().length && getComputedStyle(m).visibility !== "hidden").pop();
+  const modal = [...document.querySelectorAll(".modal-back,.modal-overlay,[role=dialog],dialog:modal")].filter((m) => m.getClientRects().length && getComputedStyle(m).visibility !== "hidden").pop();
   const root = modal || document.body, controls = "button,input,select,textarea,a[href],[role=button],[role=tab]", done = new Set();
   for (const e of root.querySelectorAll("*")) {
     if (!e.getClientRects().length || (e.closest("details:not([open])") && !e.closest("summary")) || e.closest(".xterm,.cm-editor,svg svg," + skip)) continue;

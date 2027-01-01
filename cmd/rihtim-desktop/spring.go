@@ -14,6 +14,7 @@ import (
 	"github.com/chtcngz/rihtim/internal/config"
 	"github.com/chtcngz/rihtim/internal/docker"
 	"github.com/chtcngz/rihtim/internal/explorer"
+	"github.com/chtcngz/rihtim/internal/generate"
 	"github.com/chtcngz/rihtim/internal/i18n"
 	"github.com/chtcngz/rihtim/internal/run"
 	"github.com/chtcngz/rihtim/internal/spring"
@@ -39,6 +40,9 @@ type SpringView struct {
 	Values map[string]string `json:"values"` // what opens them
 	Added  bool              `json:"added"`  // its Actuator is one added from here
 	CanAdd bool              `json:"canAdd"`
+	// Its OpenAPI document (springrequests.go) was opened, or its library added, from here.
+	DocsOpened bool `json:"docsOpened"`
+	DocsAdded  bool `json:"docsAdded"`
 }
 
 type springService struct {
@@ -105,18 +109,9 @@ func (a *App) SpringApp(root, name string) (SpringApp, error) {
 
 func springKey(root, name string) string { return root + "\n" + name }
 
-// SpringLook reads the service's log levels, or tells what keeps them from being read.
-func (a *App) SpringLook(root, name string) (SpringView, error) {
-	s, err := a.springService(a.ctx, root, name)
-	v := SpringView{SpringApp: s.SpringApp}
-	if err != nil {
-		return v, err
-	}
-	v.Added = s.state.Actuators[s.service.Name] != nil
-	if s.Where == "" {
-		return v, nil
-	}
-	name = s.service.Name
+// springTarget is the service as it runs now, and the way to its ports.
+func (a *App) springTarget(root string, s springService) (spring.Target, func() spring.Way) {
+	name := s.service.Name
 	t := spring.Target{Key: springKey(root, name), ID: s.container.ID, Env: s.container.Env, Ports: s.service.ContainerPorts(), Known: s.container.NetworkMode == "host", Started: s.container.Started}
 	way := func() spring.Way { return &spring.Container{ID: s.container.ID, Image: a.relayImage} }
 	if s.Where == "ide" {
@@ -128,6 +123,25 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 		delete(t.Env, "SERVER_PORT")
 		way = func() spring.Way { return spring.Machine{} }
 	}
+	return t, way
+}
+
+// SpringLook reads the service's log levels, or tells what keeps them from being read.
+func (a *App) SpringLook(root, name string) (SpringView, error) {
+	s, err := a.springService(a.ctx, root, name)
+	v := SpringView{SpringApp: s.SpringApp}
+	if err != nil {
+		return v, err
+	}
+	added := s.state.Actuators[s.service.Name]
+	v.Added = added.Has(state.ActuatorPart)
+	v.DocsAdded = added.Has(state.DocsPart)
+	v.DocsOpened = !v.DocsAdded && s.state.Env[s.service.Name][spring.DocsKey] != ""
+	if s.Where == "" {
+		return v, nil
+	}
+	name = s.service.Name
+	t, way := a.springTarget(root, s)
 	v.View, err = a.spring.Look(a.ctx, t, way)
 	if err != nil {
 		return v, err
@@ -139,7 +153,7 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 		}
 	}
 	v.Opened = springOpened(s.state.Env[name])
-	v.CanAdd = s.Where == "container" && !v.Added && spring.CanAdd(s.container, a.spring.Of(a.ctx, s.container))
+	v.CanAdd = s.Where == "container" && !v.Added && (v.DocsAdded || spring.CanAdd(s.container, a.spring.Of(a.ctx, s.container)))
 	v.Values = map[string]string{}
 	for k, value := range spring.Opening(s.config, name, t.Env, s.container.Healthcheck) {
 		// On this computer it needs no port of its own: nothing outside reaches it.
@@ -151,7 +165,8 @@ func (a *App) SpringLook(root, name string) (SpringView, error) {
 }
 
 func springOpened(env map[string]string) bool {
-	return strings.HasPrefix(env[spring.ExposeKey], strings.Join(spring.Endpoints, ","))
+	// The list may have been shorter in the Rıhtım that opened them.
+	return strings.HasPrefix(env[spring.ExposeKey], strings.Join(spring.Endpoints[:5], ","))
 }
 
 // SpringOverview reads how the service does: its health, memory, requests and scheduled jobs.
@@ -454,30 +469,45 @@ func (a *App) SpringAdd(root, name string, on bool) (string, error) {
 		return "", errors.New(i18n.F("%s has no container", s.service.Name))
 	}
 	name = s.service.Name
-	closing := spring.Closing()
 	if !on {
-		return a.start("Take the added Actuator from "+name, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
-			return st.SetActuator(ctx, out, name, nil, closing, false)
-		})
+		return a.takeFrom(s, state.ActuatorPart, "Take the added Actuator from "+name, spring.Closing())
 	}
-	opening := spring.Opening(s.config, name, s.container.Env, s.container.Healthcheck)
-	return a.start("Add an Actuator to "+name, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
-		add, err := a.spring.Add(ctx, s.container, state.ActuatorDir(s.config.HomeDir(), name), out)
+	return a.addTo(s, root, state.ActuatorPart, "Add an Actuator to "+name, spring.Opening(s.config, name, s.container.Env, s.container.Healthcheck), spring.Closing(),
+		func(ctx context.Context) string { return a.springFails(ctx, root, name) })
+}
+
+// takeFrom takes a part that was added to the service away, and leaves the other.
+func (a *App) takeFrom(s springService, part, label string, closing map[string]*string) (string, error) {
+	name := s.service.Name
+	return a.start(label, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
+		return st.SetActuator(ctx, out, name, s.state.Actuators[name].Without(part), closing, false)
+	})
+}
+
+// addTo adds a part to the service. fails waits for it to start, and tells what went wrong if it did.
+func (a *App) addTo(s springService, root, part, label string, opening, closing map[string]*string, fails func(context.Context) string) (string, error) {
+	name := s.service.Name
+	was := s.state.Actuators[name]
+	if was != nil && was.From != generate.ActuatorFrom(s.config, s.service) {
+		was = nil // made for another command
+	}
+	return a.start(label, name, false, func(ctx context.Context, st *stack.Stack, out *eventWriter) error {
+		add, err := a.spring.Add(ctx, s.container, was, part, state.ActuatorDir(s.config.HomeDir(), name), out)
 		if err != nil {
 			return err
 		}
 		if err := st.SetActuator(ctx, out, name, add, opening, false); err != nil {
 			return err
 		}
-		why := a.springFails(ctx, root, name)
+		why := fails(ctx)
 		if why == "" {
 			return nil
 		}
-		fmt.Fprintln(out, i18n.F("%s did not start with the added Actuator: it goes back to how it was", name))
-		if err := st.SetActuator(context.WithoutCancel(ctx), out, name, nil, closing, true); err != nil {
+		fmt.Fprintln(out, i18n.F("%s did not start with the added library: it goes back to how it was", name))
+		if err := st.SetActuator(context.WithoutCancel(ctx), out, name, add.Without(part), closing, true); err != nil {
 			return err
 		}
-		return errors.New(i18n.F("%s did not start with the added Actuator, and is back to how it was. Its last log lines:\n%s", name, why))
+		return errors.New(i18n.F("%s did not start with the added library, and is back to how it was. Its last log lines:\n%s", name, why))
 	})
 }
 

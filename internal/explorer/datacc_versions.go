@@ -38,19 +38,25 @@ const (
 	dataccStartsWith = "0.13.0"
 	// dataccOpensAll is the first version with a Kafka's and a NATS' screens.
 	dataccOpensAll = "0.15.0"
+	// dataccTakesRequests is the first version that makes a collection of a service's requests (http-open).
+	dataccTakesRequests = "0.27.0"
 )
 
 // knowsKind tells of a datacc that has no screen for this kind of service: an older one was chosen, or
 // loaded from a file. One that names no version is taken to be new.
 func knowsKind(ctx context.Context, eng Engine, image, kind string) error {
-	if kind != "kafka" && kind != "nats" {
+	first := map[string]string{"kafka": dataccOpensAll, "nats": dataccOpensAll, "http": dataccTakesRequests}[kind]
+	if first == "" {
 		return nil
 	}
 	info, err := eng.ImageInfoAPI(ctx, image)
-	if err != nil || info.Version == "" || !newerVersion(dataccOpensAll, info.Version) {
+	if err != nil || info.Version == "" || !newerVersion(first, info.Version) {
 		return nil
 	}
-	return fmt.Errorf("datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images", info.Version, dataccOpensAll)
+	if kind == "http" {
+		return fmt.Errorf("datacc %s cannot take a service's requests, %s or newer can: update it under Tools → Service UI Images", info.Version, first)
+	}
+	return fmt.Errorf("datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images", info.Version, first)
 }
 
 // DefaultKeepDir is the folder the kept version is in, next to Rıhtım's settings ("": none).

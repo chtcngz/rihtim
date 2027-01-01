@@ -129,6 +129,15 @@ With the mouse on an error of the database (its first line or its stack trace), 
 
 **Threads** shows what each thread does now: working, waiting for a lock (and which thread holds it), sleeping, waiting for the network, or idle. Threads of a pool are together, and those that wait for a lock or run your own code come first, with the line they are at. A click shows a thread's calls. Threads that wait for each other for good are named at the top as a deadlock. **Read again** takes a new look; what stays at the same place is slow or stuck there.
 
+**Try requests**, on the service's page, opens its requests in datacc's API client: a collection made of the service's Swagger (its OpenAPI document), with a folder for each controller and an example of each body. Nothing is sent until you press **Send**. What stands in the way is asked about first:
+
+- **Its Swagger is closed** (`springdoc.api-docs.enabled: false`): Rıhtım opens it in this workspace alone, by the container's environment, and restarts the service. Your files do not change, and the **Spring** tab closes it again. Whoever reaches the service can see its Swagger meanwhile.
+- **It asks for a login:** a user name and password, or a token. It is also given to the collection, and kept in memory until Rıhtım closes.
+- **It has no Swagger:** **Add and restart** adds springdoc to the container, the version that goes with its Spring Boot (2.x to 4.x), as it adds an Actuator: neither the project nor the image changes, and a service that does not start with it goes back to how it was. With an open Actuator you can also take **Only the addresses**: paths and methods, without bodies and query parameters.
+- **It runs in your IDE:** Rıhtım does not start it, so it tells what to add to the run configuration or to the project.
+
+**Update from the service**, in the collection's menu in datacc, adds what is new in the service. Requests you changed stay as they are.
+
 How it works:
 
 - It works through the service's own [Actuator](https://docs.spring.io/spring-boot/reference/actuator/index.html). A service without that library gets it from Rıhtım with **Add and restart**: the library of the same Spring Boot version (from the computer's `~/.m2`, else from Maven Central) is mounted in its container, and the command that starts it loads it too. Neither the project nor the image changes. If the service does not start with it, it goes back to how it was; with a new image it is left out until you add it again. A service started by a script of its own, and one that runs in the IDE, need it in the project.
@@ -346,7 +355,7 @@ What datacc does with each of them is in its own [README](https://github.com/cht
 - **A NATS that uses JWTs** takes a `.creds` file. Rıhtım looks for one in the workspace's folder and, when none there is the server's, inside the workspace's containers (reading only). A file whose account the server's configuration names is used by itself; expired files and the system account's never are. The others are listed in datacc's form under **Credentials file**.
 - A NATS on a computer without Docker Desktop that listens on `127.0.0.1` outside Docker cannot be reached from datacc's container: let it listen on the Docker bridge's address too.
 - **Files** (snapshots, exports) are saved through the system's save dialog.
-- The **API client**'s requests stay on this computer, shared by all datacc panels; passwords and tokens in them are not kept.
+- The **API client**'s requests stay on this computer, shared by all datacc panels; passwords and tokens in them are not kept. A Spring service's own requests come into it from its page: see [Spring services](#spring-services).
 
 **All of them together.** datacc also connects to the workspace's other running services of these kinds, and its rail leads from one to the other: a click on Redis, Kafka, PostgreSQL or NATS there goes to that service's own page and opens its panel, so that a page never shows another service's data. What you left behind stays as it was. This needs a datacc newer than 0.16.0; an older one switches inside the same panel. datacc opens with the screen of the service that was opened (a datacc image that does not know this setting yet opens with PostgreSQL's). The workspace is the service's compose project, else the containers on its Docker network (not the default bridge); of several of a kind, the one whose panel is open is taken, else the first by name, and only one the tool can reach on that network. A container that uses such an image only for its client tools (a job that runs `psql`, a worker that reads a topic) is not taken for the server. A server you connected to by hand in datacc's own form stays in that panel.
 

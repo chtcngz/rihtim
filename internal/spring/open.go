@@ -23,7 +23,7 @@ func Closing() map[string]*string {
 
 // Endpoints Rıhtım opens: what its screens read. The values in env and configprops stay hidden
 // (Spring's default), and the heap dump, which holds passwords, is not among them.
-var Endpoints = []string{"health", "info", "loggers", "metrics", "env", "configprops", "threaddump", "scheduledtasks", "caches"}
+var Endpoints = []string{"health", "info", "loggers", "metrics", "env", "configprops", "threaddump", "scheduledtasks", "caches", "mappings"}
 
 const firstPort = 18900
 

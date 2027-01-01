@@ -46,55 +46,106 @@ const (
 	mostFiles = 60
 )
 
-// Fetch puts the Actuator of a Spring Boot version in dir, with what it needs of the libraries the
+// Fetch puts the Actuator of a Spring Boot version in dir, alone, with what it needs of the libraries the
 // app does not have.
 func Fetch(ctx context.Context, version string, have []string, dir string, out io.Writer) error {
-	has := func(name string) bool {
-		for _, h := range have {
-			// name-1.2.jar, not name-more-1.2.jar
-			if rest, ok := strings.CutPrefix(h, name+"-"); ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
-				return true
-			}
-		}
-		return false
-	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	_, err := collect(ctx, actuatorParts(version), false, have, dir, out)
+	return err
+}
+
+func actuatorParts(version string) []artifact {
+	return []artifact{{"org.springframework.boot", "spring-boot-starter-actuator", version}}
+}
+
+// jarVersion is the version of a library in the name of its file: name-1.2.jar, not name-more-1.2.jar.
+func jarVersion(file, name string) string {
+	rest, ok := strings.CutPrefix(strings.TrimSuffix(file, ".jar"), name+"-")
+	if !ok || rest == "" || rest[0] < '0' || rest[0] > '9' {
+		return ""
 	}
-	queue := []artifact{{"org.springframework.boot", "spring-boot-starter-actuator", version}}
-	seen := map[string]bool{queue[0].name: true}
+	return rest
+}
+
+func majorOf(version string) string {
+	major, _, _ := strings.Cut(version, ".")
+	return major
+}
+
+// collect puts libraries in dir and gives the names of their files. pinned: the list is whole, and another
+// major version of one is another library; else what they need comes too. What the app has is left out, what
+// is in dir already is used.
+func collect(ctx context.Context, queue []artifact, pinned bool, have []string, dir string, out io.Writer) ([]string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	find := func(list []string, a artifact) (string, string) {
+		for _, file := range list {
+			if v := jarVersion(file, a.name); v != "" && (!pinned || majorOf(v) == majorOf(a.version)) {
+				return file, v
+			}
+		}
+		return "", ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var there, files []string
+	for _, e := range entries {
+		there = append(there, e.Name())
+	}
+	seen := map[string]bool{}
+	for _, a := range queue {
+		seen[a.name] = true
+	}
 	for i := 0; i < len(queue); i++ {
 		a := queue[i]
 		if !a.plain() || i > mostFiles {
-			return fmt.Errorf("unexpected library: %s:%s:%s", a.group, a.name, a.version)
+			return nil, fmt.Errorf("unexpected library: %s:%s:%s", a.group, a.name, a.version)
 		}
-		pom, err := get(ctx, a.path(".pom"), 4<<20)
-		if err != nil {
-			return err
+		if file, _ := find(have, a); pinned && file != "" {
+			continue
 		}
-		jar, err := get(ctx, a.path(".jar"), jarLimit)
-		if err != nil {
-			return err
+		file, version := find(there, a)
+		if file != "" {
+			a.version = version
 		}
-		fmt.Fprintf(out, "%s %s\n", a.name, a.version)
-		if err := os.WriteFile(filepath.Join(dir, a.name+"-"+a.version+".jar"), jar, 0o644); err != nil {
-			return err
+		var pom []byte
+		if !pinned {
+			if pom, err = get(ctx, a.path(".pom"), 4<<20); err != nil {
+				return nil, err
+			}
+		}
+		if file == "" {
+			jar, err := get(ctx, a.path(".jar"), jarLimit)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(out, "%s %s\n", a.name, a.version)
+			file = a.name + "-" + a.version + ".jar"
+			if err := os.WriteFile(filepath.Join(dir, file), jar, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		files = append(files, file)
+		if pinned {
+			continue
 		}
 		needs, err := dependencies(pom)
 		if err != nil {
-			return fmt.Errorf("%s: %w", a.name, err)
+			return nil, fmt.Errorf("%s: %w", a.name, err)
 		}
 		for _, d := range needs {
-			if !seen[d.name] && !has(d.name) {
+			if file, _ := find(have, d); !seen[d.name] && file == "" {
 				seen[d.name] = true
 				queue = append(queue, d)
 			}
 		}
 	}
-	return nil
+	return files, nil
 }
 
 // dependencies are what a library needs to run. The ones used here write their versions out.
@@ -129,7 +180,7 @@ func get(ctx context.Context, p string, limit int64) ([]byte, error) {
 		}
 	}
 	unreachable := func(why string) error {
-		return errors.New(i18n.F("Actuator could not be downloaded from Maven Central: %s", why))
+		return errors.New(i18n.F("A library could not be downloaded from Maven Central: %s", why))
 	}
 	for try := 0; ; try++ {
 		b, wait, err := download(ctx, p, limit)

@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,7 +77,7 @@ const (
 // SessionInfo is a session as the window sees it (explorer:status events, OpenExplorer).
 type SessionInfo struct {
 	ID       string `json:"id"`
-	Type     string `json:"type"`     // postgres, redis, kafka, nats
+	Type     string `json:"type"`     // postgres, redis, kafka, nats, http
 	Tool     string `json:"tool"`     // datacc
 	Image    string `json:"image"`    // the tool's image
 	Target   string `json:"target"`   // the service's container name
@@ -265,7 +267,7 @@ func (m *Manager) OpenKafka(ctx context.Context, containerID string, login *Logi
 	return m.startSession(eng, kafkaProvider{login: login}, target, network)
 }
 
-// plainTool is datacc with no service given: its own form asks for one.
+// plainTool is datacc with no service given: its own form asks for one, or its API client opens.
 type plainTool struct {
 	dataccBase
 	kind string
@@ -290,6 +292,50 @@ func (m *Manager) OpenPlain(kind string) (SessionInfo, error) {
 		return SessionInfo{}, err
 	}
 	return m.startSession(eng, plainTool{kind: kind}, Target{ID: externalTarget + randomHex(12), Name: "NATS"}, "bridge")
+}
+
+// hostName is the name of this computer in a container (datacc's ExtraHosts).
+const hostName = "host.docker.internal"
+
+// plainHost is a name every web server takes in an address: Tomcat refuses one with "_".
+var plainHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// HTTPAt is where a service's requests are sent from datacc: the network it runs on, and the address there.
+// name is the service's in the workspace. target is its container, without an ID where it has none; a
+// service that runs on this computer itself (here) is asked at its port there.
+func HTTPAt(target Target, name string, port int, here bool) (network, base string, err error) {
+	at := func(host string) string { return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) }
+	network, err = pickNetwork(target)
+	if here || target.NetworkMode == "host" {
+		if err != nil {
+			network = "bridge"
+		}
+		return network, at(hostName), nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if network != "bridge" && plainHost.MatchString(name) && slices.Contains(target.Networks[network].Aliases, name) {
+		return network, at(name), nil
+	}
+	if ip := target.Networks[network].IP; ip != "" {
+		return network, at(ip), nil
+	}
+	host, err := hostOn(target, network)
+	return network, at(host), err
+}
+
+// OpenHTTP opens datacc's API client for a service of the workspace, on a network it is reached from.
+func (m *Manager) OpenHTTP(target Target, name, network string) (SessionInfo, error) {
+	eng, err := m.Engine()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	if target.ID == "" {
+		target = Target{ID: externalTarget + randomHex(12)}
+	}
+	target.Name = name
+	return m.startSession(eng, plainTool{kind: "http"}, target, network)
 }
 
 // startSession makes the session and prepares it in the background.
@@ -433,7 +479,7 @@ func (m *Manager) start(ctx context.Context, eng Engine, p ExplorerProvider, s *
 	}
 	// This computer, as datacc's forms tell. Docker Desktop knows the name by itself, an engine on Linux
 	// does not.
-	spec.ExtraHosts = []string{"host.docker.internal:host-gateway"}
+	spec.ExtraHosts = []string{hostName + ":host-gateway"}
 	helper, err := eng.RunHelper(ctx, spec)
 	if err != nil {
 		return fmt.Errorf("start %s: %w", toolName(p), err)

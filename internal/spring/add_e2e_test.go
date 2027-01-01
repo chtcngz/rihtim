@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/chtcngz/rihtim/internal/docker"
+	"github.com/chtcngz/rihtim/internal/state"
 )
 
 // The libraries a jar in a container has are not fetched again.
@@ -52,6 +53,8 @@ func TestE2EAdd(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "app.jar")
 	data := jar(t, "Main-Class: org.springframework.boot.loader.launch.JarLauncher\nStart-Class: com.example.App\nSpring-Boot-Version: 3.5.8\n", 8)
 	data = bytes.ReplaceAll(data, []byte("lib/a.jar"), []byte("lib/a-2.jar"))
+	// Names of other libraries beside it, as far as they are read: in what comes after the archive.
+	data = append(data, "BOOT-INF/lib/spring-webmvc-6.2.14.jar BOOT-INF/lib/jackson-databind-2.19.4.jar"...)
 	if err := os.WriteFile(file, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,7 @@ func TestE2EAdd(t *testing.T) {
 	if !CanAdd(d, m.Of(t.Context(), d)) {
 		t.Fatal("cannot be added")
 	}
-	add, err := m.Add(t.Context(), d, dir, &out)
+	add, err := m.Add(t.Context(), d, nil, state.ActuatorPart, dir, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,5 +82,27 @@ func TestE2EAdd(t *testing.T) {
 	list, _ := filepath.Glob(filepath.Join(dir, "*.jar"))
 	if len(list) != 2 || filepath.Base(list[0]) != "b-1.jar" {
 		t.Fatal(list)
+	}
+
+	// springdoc comes beside it, into the same folder, and the container that is made with both is the one to read.
+	_ = exec.Command("docker", "rm", "-f", name).Run()
+	sh(append([]string{"create", "--name", name, "--entrypoint", add.Command[0], "-w", "/srv", "-e", "LOADER_PATH=" + addedTo, image}, add.Command[1:]...)...)
+	sh("cp", file, name+":/srv/app.jar")
+	if d, err = cl.ContainerDetailsAPI(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+	p, err := m.Program(t.Context(), d)
+	if err != nil || !CanAddDocs(d, m.Of(t.Context(), d), p.Libs, true) || CanAddDocs(d, m.Of(t.Context(), d), p.Libs, false) {
+		t.Fatalf("%+v %v", p, err)
+	}
+	both, err := m.Add(t.Context(), d, add, state.DocsPart, dir, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(both.Command, add.Command) || !both.Has(state.ActuatorPart) || !both.Uses("b-1.jar") || !both.Uses("springdoc-openapi-starter-webmvc-api-2.8.14.jar") || add.Has(state.DocsPart) {
+		t.Fatalf("%+v", both)
+	}
+	if _, err := os.Stat(list[0]); err != nil {
+		t.Error("the Actuator's went:", err)
 	}
 }

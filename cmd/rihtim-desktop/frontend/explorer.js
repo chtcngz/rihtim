@@ -1,4 +1,5 @@
-// Service explorers (explorer.go, internal/explorer): datacc for a PostgreSQL, a Redis, a Kafka or a NATS,
+// Service explorers (explorer.go, internal/explorer): datacc for a PostgreSQL, a Redis, a Kafka, a NATS or a
+// Spring service's requests (springrequests.js),
 // run beside the service and shown in a panel over the screen, in an iframe of the loopback proxy. The iframe is put there only once the tool answers (explorer:status ready);
 // closing the panel stops and removes the tool's container. Which one shows, and where the open ones are
 // listed: panels.js.
@@ -9,6 +10,7 @@ const EXP_KINDS = {
   redis: { label: "Redis", icon: `<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.2l5.8 2.6L8 7.4 2.2 4.8zM2.2 8L8 10.6 13.8 8M2.2 11.2L8 13.8l5.8-2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
   kafka: { label: "Kafka", icon: `<svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="2.8" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="13.2" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="5.4" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="12.6" cy="10.6" r="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.1v2.1M8 9.8v2.1M9.6 7.1l1.9-1.1M9.6 8.9l1.9 1.1" stroke="currentColor" stroke-width="1.3"/></svg>` },
   nats: { label: "NATS", icon: `<svg class="ic" viewBox="0 0 16 16"><path d="M2.5 2.5h11v8.5H9.6L7 13.6V11H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.3 8.8V4.9l5.4 3.9V4.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
+  http: { label: "HTTP", icon: `<svg class="ic" viewBox="0 0 16 16"><path d="M2 5.2h11M10.2 2.4L13 5.2 10.2 8M14 10.8H3M5.8 8L3 10.8l2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
 };
 
 // sessions: id -> {id, type, tool, target, targetId, phase, text, url, error}; order: as they were opened;
@@ -121,6 +123,8 @@ const XP_ASKED = {
     return openTool(ids.find((id) => panelOf(id)) || ids[0], msg.engine);
   },
   "sql-opened": (msg) => { if (msg.id === xpSQL.asked) xpSQL.asked = ""; },
+  "http-opened": (msg) => rqAnswered(msg),
+  "http-refresh": (msg, s) => rqRefresh(msg, s),
   "kafka-load": (msg, s, say) => xpCluster(msg) && say({ type: "kafka-settings", cluster: msg.cluster, prefs: xpKept(xpCluster(msg)) }),
   "kafka-save": (msg) => { if (xpCluster(msg)) xpKeep(xpCluster(msg), msg.prefs, 65536); },
   "nats-endpoints-load": (msg, s, say) => say({ type: "nats-endpoints", list: natsEndpoints(xpKept(XP_KEEP.nats)) }),
