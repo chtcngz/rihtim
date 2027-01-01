@@ -51,6 +51,7 @@ type service struct {
 	client     *client
 	at         endpoint
 	user, pass string
+	docs       DocsLogin
 	changes    []Change
 	given      []SettingChange
 	cloud      bool // Spring Cloud is among its loggers

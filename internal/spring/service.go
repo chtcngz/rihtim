@@ -65,7 +65,25 @@ func (m *Manager) Of(ctx context.Context, d docker.ContainerDetails) App {
 }
 
 // Source tells whether a project's build file names Spring Boot.
-func Source(dir string) bool {
+func Source(dir string) bool { return buildNames(dir, "org.springframework.boot") }
+
+// SourceDocs tells whether it names springdoc or springfox.
+func SourceDocs(dir string) bool {
+	return buildNames(dir, "springdoc-openapi") || buildNames(dir, "springfox-")
+}
+
+// SourceSettings are those of the project's own application files, for a service that runs in the IDE.
+func SourceSettings(dir string, env map[string]string) map[string]string {
+	return projectSettings([][]readFile{{func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, "src", "main", "resources", name))
+		if err != nil || len(data) > appFileMax {
+			return nil
+		}
+		return data
+	}}}, nil, env)
+}
+
+func buildNames(dir, what string) bool {
 	for _, name := range []string{"pom.xml", "build.gradle", "build.gradle.kts"} {
 		f, err := os.Open(filepath.Join(dir, name))
 		if err != nil {
@@ -73,7 +91,7 @@ func Source(dir string) bool {
 		}
 		data, _ := io.ReadAll(io.LimitReader(f, 1<<20))
 		f.Close()
-		if strings.Contains(string(data), "org.springframework.boot") {
+		if strings.Contains(string(data), what) {
 			return true
 		}
 	}

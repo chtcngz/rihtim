@@ -9,6 +9,7 @@ const PANEL_TOOLS = {
   redis: { tool: "datacc", icon: () => EXP_KINDS.redis.icon },
   kafka: { tool: "kafka", icon: () => EXP_KINDS.kafka.icon },
   nats: { tool: "nats", icon: () => EXP_KINDS.nats.icon },
+  http: { tool: "datacc", icon: () => EXP_KINDS.http.icon },
   traefik: { tool: "traefik", icon: () => `<svg class="ic" viewBox="0 0 16 16"><path d="M4.8 7.3l6.4-3M4.8 8.7l6.4 3" stroke="currentColor" stroke-width="1.4"/><circle cx="3.2" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12.8" cy="3.6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12.8" cy="12.4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>` },
 };
 const PANELS_ICON = `<svg class="ic" viewBox="0 0 16 16"><rect x="2" y="5" width="9" height="8.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 2.5h6.5a2 2 0 0 1 2 2v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;

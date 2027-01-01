@@ -127,7 +127,7 @@ func (a *App) OpenKafka(containerID string, login explorer.Login) (explorer.Sess
 // (before), all of its own. The Docker view shows the same containers, so a PostgreSQL's and a Redis' stay
 // open on the way to it and back.
 func panelsOf(before string) []string {
-	kinds := []string{"kafka", "nats"}
+	kinds := []string{"kafka", "nats", "http"}
 	if before != "" {
 		kinds = append(kinds, "postgres", "redis")
 	}

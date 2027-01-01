@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,8 +62,17 @@ type State struct {
 	Away []string `json:"-"`
 }
 
-// Actuator is one added to a service's container: its libraries are in ActuatorDir on this computer.
+// The parts Rıhtım adds to a service from outside.
+const (
+	ActuatorPart = "actuator"
+	DocsPart     = "springdoc" // tells its requests (an OpenAPI document)
+)
+
+// Actuator is what was added to a service's container: an Actuator, springdoc or both. Its libraries are in
+// ActuatorDir on this computer.
 type Actuator struct {
+	// The files each part needs; none: an Actuator alone, all the files being its own.
+	Parts map[string][]string `json:"parts,omitempty"`
 	// The image it was made for, by its ID: another one may have another Spring Boot in it.
 	Image string `json:"image"`
 	// The image, entrypoint and command the service had in its files.
@@ -69,6 +80,42 @@ type Actuator struct {
 	// The command that loads the libraries too, and its variables.
 	Command []string          `json:"command"`
 	Env     map[string]string `json:"env,omitempty"`
+}
+
+// Has tells whether a part was added (also of a service with nothing added).
+func (a *Actuator) Has(part string) bool {
+	if a == nil {
+		return false
+	}
+	if len(a.Parts) == 0 {
+		return part == ActuatorPart
+	}
+	_, ok := a.Parts[part]
+	return ok
+}
+
+// Uses tells whether a part needs the file.
+func (a *Actuator) Uses(file string) bool {
+	for _, files := range a.Parts {
+		if slices.Contains(files, file) {
+			return true
+		}
+	}
+	return false
+}
+
+// Without is what is left when a part goes: nil when nothing is.
+func (a *Actuator) Without(part string) *Actuator {
+	if a == nil || len(a.Parts) == 0 && part == ActuatorPart {
+		return nil
+	}
+	left := *a
+	left.Parts = maps.Clone(a.Parts)
+	delete(left.Parts, part)
+	if len(a.Parts) > 0 && len(left.Parts) == 0 {
+		return nil
+	}
+	return &left
 }
 
 // ActuatorTarget is where the libraries are in the container.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -25,6 +26,7 @@ type Program struct {
 	Hibernate string   `json:"hibernate"`
 	JDBC      bool     `json:"jdbc"`
 	Classes   []string `json:"classes"`
+	Libs      []string `json:"-"` // the files of its libraries
 	// What its own files and the container's variables set, for a service whose Actuator does not tell.
 	Settings map[string]string `json:"-"`
 }
@@ -252,7 +254,8 @@ func (f *foundParts) program() Program {
 		p.Classes = append(p.Classes, c)
 	}
 	slices.Sort(p.Classes)
-	for n := range f.libs {
+	p.Libs = slices.Sorted(maps.Keys(f.libs))
+	for _, n := range p.Libs {
 		if m := p6spyJar.FindStringSubmatch(n); m != nil {
 			p.P6Spy = m[1]
 		}

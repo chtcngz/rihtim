@@ -40,6 +40,7 @@ var trErrors = map[string]string{
 	"docker still has the login for %s: its credential store did not remove it":                                                 "docker %s girişini hâlâ saklıyor: kimlik deposu onu kaldırmadı",
 	"load datacc %s: %w": "datacc %s yüklenemedi: %w",
 	"datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images": "datacc %s bu servis için bir ekran içermiyor, %s ve sonrası içeriyor: Araçlar → Servis Arayüzü İmajları altından güncelleyin",
+	"datacc %s cannot take a service's requests, %s or newer can: update it under Tools → Service UI Images": "datacc %s bir servisin isteklerini alamıyor, %s ve sonrası alabiliyor: Araçlar → Servis Arayüzü İmajları altından güncelleyin",
 	"%s cannot be opened without a service":                            "%s bir servis olmadan açılamaz",
 	"this explorer was closed":                                         "bu arayüz kapatıldı",
 	"the workspace changed since this list was made: look at it again": "bu liste hazırlandıktan sonra çalışma alanı değişti: yeniden bak",
