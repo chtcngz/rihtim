@@ -25,7 +25,7 @@ func TestDocsParts(t *testing.T) {
 		{"4.1.0", "spring-webflux-7.0.8.jar jackson-databind-3.1.4.jar", []string{"springdoc-openapi-starter-webflux-api-3.2.1", "swagger-core-3.0.0", "tools.jackson.dataformat:jackson-dataformat-yaml-3.1.4", "snakeyaml-engine-3.0.1"}},
 		{"4.7.0", "spring-webmvc-7.9.jar jackson-databind-3.1.8.jar", []string{"springdoc-openapi-starter-webmvc-api-3.3.0"}},
 		{"3.5.8", "spring-core-6.2.1.jar jackson-databind-2.19.4.jar", nil}, // it answers no requests
-		{"3.5.8", "spring-webmvc-6.2.1.jar", nil},                           // no Jackson
+		{"3.5.8", "spring-webmvc-6.2.1.jar", nil}, // no Jackson
 		{"1.5.22", "spring-webmvc-4.3.25.jar jackson-databind-2.8.11.jar", nil},
 		{"5.0.0", "spring-webmvc-8.0.jar jackson-databind-3.1.8.jar", nil},
 	}

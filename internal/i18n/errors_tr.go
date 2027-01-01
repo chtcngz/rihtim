@@ -39,7 +39,7 @@ var trErrors = map[string]string{
 	"this Docker is not reached over SSH":                                                                                       "bu Docker'a SSH ile ulaşılmıyor",
 	"docker still has the login for %s: its credential store did not remove it":                                                 "docker %s girişini hâlâ saklıyor: kimlik deposu onu kaldırmadı",
 	"load datacc %s: %w": "datacc %s yüklenemedi: %w",
-	"datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images": "datacc %s bu servis için bir ekran içermiyor, %s ve sonrası içeriyor: Araçlar → Servis Arayüzü İmajları altından güncelleyin",
+	"datacc %s has no screen for this service, %s or newer does: update it under Tools → Service UI Images":  "datacc %s bu servis için bir ekran içermiyor, %s ve sonrası içeriyor: Araçlar → Servis Arayüzü İmajları altından güncelleyin",
 	"datacc %s cannot take a service's requests, %s or newer can: update it under Tools → Service UI Images": "datacc %s bir servisin isteklerini alamıyor, %s ve sonrası alabiliyor: Araçlar → Servis Arayüzü İmajları altından güncelleyin",
 	"%s cannot be opened without a service":                            "%s bir servis olmadan açılamaz",
 	"this explorer was closed":                                         "bu arayüz kapatıldı",
@@ -791,4 +791,5 @@ var trErrors = map[string]string{
 	"the server's shell gave no answer":                                      "sunucunun kabuğu yanıt vermedi",
 	"the SSH key of this computer has a passphrase":                          "bu bilgisayarın SSH anahtarı parolalı",
 	"the key was added, but the server does not take it: %w":                 "anahtar eklendi ama sunucu onu kabul etmiyor: %w",
+	"the service's Actuator has no list of addresses":                        "servisin Actuator'ında adres listesi yok",
 }

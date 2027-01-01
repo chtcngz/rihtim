@@ -407,7 +407,7 @@ func listed(body []byte, context string) (string, error) {
 		return "", err
 	}
 	if all.Contexts == nil {
-		return "", errors.New("no mappings")
+		return "", errors.New("the service's Actuator has no list of addresses")
 	}
 	paths := map[string]map[string]any{}
 	add := func(method, pattern, class, name string, consumes string, query []map[string]any) {
