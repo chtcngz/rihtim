@@ -28,8 +28,10 @@ export default [
     S.must(await S.p.evaluate(() => PET.pet.here && getComputedStyle(PET.pet.el).display === "block"), "it did not come");
     await card.locator('[data-pet-mascot="kaptan_capa"]').click(); S.must(await S.p.evaluate(() => PET.pet.here && PET.pet.mascot.id === "kaptan_capa"), "the other mascot is not there");
     await card.locator('[data-pet-size="96"]').click(); S.must(await S.p.evaluate(() => PET.pet.size === 96 && PET.pet.el.getBoundingClientRect().height >= 96), "not the largest"); await card.locator('[data-pet-size="48"]').click();
-    // a doing of its own may carry it on meanwhile: the place is read just before
-    await S.until("it sits", () => S.p.evaluate(() => { const c = PET.pet; return !c.air && /^(sit|watch)$/.test(c.mind.state.name) && !c.through; }), 20); // a click over it calls it up there, and leaping it leaves the mouse to the page
+    // Left to itself it may wander for long, and over the page's text the mouse goes through it: it stays, where there is nothing under it.
+    for (const k of ["movement.wander_enabled", "movement.jump_enabled", "movement.follow_mouse_enabled", "behaviors.fatigue_enabled", "behaviors.stretch_enabled"]) await card.locator(`[data-pet-check="${k}"]`).uncheck();
+    await S.until("it sits", () => S.p.evaluate(() => { const c = PET.pet, m = c.mind, s = c.size; if (c.air || !/^(sit|watch)$/.test(m.state.name)) return false; if (!c.through) return true;
+      const q = m.surface(), clear = (x) => !c.world.over(x - s * .3, m.p.y - s * .7, x + s * .3, m.p.y - 2); for (let x = q.x0 + s; x < q.x1 - s; x += 8) if (clear(x)) { m.p.x = x; c.paint(); break; } return false; }), 20);
     const at = await S.p.evaluate(() => { const c = PET.pet; return [c.mind.p.x, c.mind.p.y - c.size * .4]; }); await S.p.mouse.move(at[0], at[1]); await S.p.mouse.down(); await S.p.mouse.move(at[0] + 40, at[1] - 60, { steps: 5 }); const held = await S.p.evaluate(() => !!PET.pet.held); await S.p.mouse.up(); S.must(held, "it was not lifted");
     await S.until("it lands", () => S.p.evaluate(() => !PET.pet.held && !PET.pet.air), 10); // a slow machine draws the fall slowly too, and it may leap on by itself
     await card.locator('[data-pet-do="leave"]').click(); await S.until("it goes", () => S.p.evaluate(() => !PET.pet.here), 30); // it walks out: up to 20 s from the middle of the window
