@@ -252,3 +252,19 @@ test("where a question goes is said on the button, and before it is sent", async
   await new Promise((r) => setTimeout(r, 5));
   assert.match(x.aiGoesText(), /Anthropic/);
 });
+
+test("with every error open, the list goes through the log once at each paint", () => {
+  const kinds = ["pool", "queue", "mail", "stock", "cart"];
+  const x = world({ texts: kinds.flatMap((k) => [`ERROR ${k} failed`, "java.lang.XException: no", "\tat a.B.c(B.java:1)", "INFO one"]) });
+  const box = {};
+  Object.assign(x, { $: (s) => (s === "#er-bar" ? {} : s === "#er-list" ? box : null), morphHTML: (el, html) => { el.html = html; } });
+  x.etRead("api");
+  x.ET.open = new Set(x.ET.lists.error.map((e) => e.key));
+  const blocks = x.erBlocks;
+  let looked = 0;
+  x.erBlocks = (...a) => { looked++; return blocks(...a); };
+  x.etPaintList();
+  assert.equal(looked, 1);
+  assert.equal(box.html.match(/class="er-d"/g).length, kinds.length);
+  for (const k of kinds) assert.match(box.html, new RegExp(`<div class="e">ERROR ${k} failed</div><div class="f">java`));
+});

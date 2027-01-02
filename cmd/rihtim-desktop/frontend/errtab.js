@@ -94,7 +94,9 @@ function etPaintList() {
   if (!ET.open && list.length) ET.open = new Set([list[0].key]);
   morphHTML(bar, etBarHTML(list));
   const wait = !l.settled || l.stale || l.older === "loading";
-  morphHTML(box, list.map((e) => etRowHTML(e, etLines())).join("") + etEndHTML(list, wait, l));
+  // The log is looked through once for all the open ones.
+  const lines = etLines(), blocks = list.some((e) => ET.open.has(e.key)) ? erBlocks(lines, ET.level) : [];
+  morphHTML(box, list.map((e) => etRowHTML(e, lines, blocks)).join("") + etEndHTML(list, wait, l));
 }
 
 function etBarHTML(list) {
@@ -118,18 +120,18 @@ function etEndHTML(list, wait, l) {
 
 const ET_ARROW = `<svg class="ic er-arrow" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-function etRowHTML(e, lines) {
+function etRowHTML(e, lines, blocks) {
   const on = !!ET.open && ET.open.has(e.key), key = esc(e.key), title = e.title.slice(0, 400);
   return `<div class="er ${on ? "on" : ""} ${ET.level === "warn" ? "warns" : ""}">
     <div class="er-t"><button class="er-go" data-er-key="${key}" aria-expanded="${on}" title="${esc(e.more ? `${title}\n${e.more.slice(0, 400)}` : title)}">${ET_ARROW}
       <span class="er-m">${e.cause ? `<span class="er-tag">${__("Cause of the crash")}</span>` : ""}<code>${esc(title)}${e.more ? `<small>${esc(e.more.slice(0, 400))}</small>` : ""}</code></span>
       <span class="er-c">${__("{0} times", e.count.toLocaleString())}</span><span class="er-w">${esc(ago(e.last))}</span></button>
       ${aiButton(`data-er-ask="${key}"`)}</div>
-    ${on ? etOpenHTML(e, lines, key) : ""}</div>`;
+    ${on ? etOpenHTML(e, lines, key, blocks) : ""}</div>`;
 }
 
-function etOpenHTML(e, lines, key) {
-  const a = erAround(lines, e.block, ET.level), long = ET.long.has(e.key), rows = [];
+function etOpenHTML(e, lines, key, blocks) {
+  const a = erAround(lines, e.block, ET.level, blocks), long = ET.long.has(e.key), rows = [];
   // The errors above and below it are one with it: the whole of them is counted as its lines.
   const own = a.block[1] - a.block[0] + 1, all = long || own <= ER_SHOWN + 2;
   for (let i = a.from; i <= a.to; i++) {

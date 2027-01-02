@@ -27,15 +27,17 @@ function erHead(line) {
 function erBlocks(lines, level = "error") {
   const out = [];
   let open = null, over = null; // over: ended by another record, its trace may still go on
+  let bare = true; // no note and no record so far
   const begin = (i, how) => out.push(open = { from: i, to: i, own: [i], how, python: ER_TRACE.test(lines[i].text) });
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.note) { open = over = null; continue; }
+    if (line.note) { open = over = null; bare = false; continue; }
     if (!line.text.trim()) { if (open && line.level === level) open.gap = i; continue; }
     const frame = ER_FRAME.test(line.text) || ER_CAUSE.test(line.text), head = erHead(line);
+    if (head) bare = false;
     if (!head && frame && !open && over && i - over.to <= ER_AROUND) {
       open = over;
-    } else if (!head && frame && !open && !over && level === "error" && !out.length && !line.level && lines.slice(0, i).every((x) => !x.note && !erHead(x))) {
+    } else if (!head && frame && !open && !over && level === "error" && !out.length && !line.level && bare) {
       begin(i, "cut"); // the log begins inside a trace
       continue;
     } else if (head || (!open && line.level === level)) {
@@ -106,9 +108,10 @@ function erList(lines, level, at = "") {
 }
 
 // erAround gives the places of an error's lines and of the ones around it: the errors right above and
-// below it (nothing between them) are one with it, and the five lines are counted from their ends.
-function erAround(lines, b, level) {
-  const all = erBlocks(lines, level), at = all.findIndex((x) => x.from === b.from);
+// below it (nothing between them) are one with it, and the five lines are counted from their ends. all:
+// the erBlocks of lines, found once by who asks for many errors.
+function erAround(lines, b, level, all = erBlocks(lines, level)) {
+  const at = all.findIndex((x) => x.from === b.from);
   const blank = (from, to) => { for (let i = from; i < to; i++) if (lines[i].note || lines[i].text.trim()) return false; return true; };
   let first = at, last = at;
   while (first > 0 && blank(all[first - 1].to + 1, all[first].from)) first--;
