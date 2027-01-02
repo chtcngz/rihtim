@@ -66,4 +66,13 @@ export default [
     await S.tab("logs"); await S.p.locator('#services [data-select="yazar"]').first().click(); await S.sleep(300); S.must(/sipariş geldi/.test(await S.txt()), "the log of before is not there: " + (await S.txt()).slice(0, 300));
     await S.until("the log goes on", async () => !await S.p.evaluate(() => state.logs.stale), 15); await S.until("its lines", async () => /sipariş geldi/.test(await S.txt()), 8); },
     after: (S) => S.p.evaluate(() => { Object.assign(window.go.main.App, window.testCalls || {}); delete window.testCalls; }) },
+  { name: "log: Follow stays on while lines pour in and the box changes its height", limit: 60, async run(S) {
+    await log(S); await S.until("it follows", () => S.p.evaluate(() => state.logs.follow), 5);
+    S.docker("exec", "-d", S.ctn("yazar"), "sh", "-c", "for k in $(seq 1 60); do seq 1 400 | sed 's/^/INFO sel /' > /proc/1/fd/1; sleep 0.1; done");
+    await S.until("the lines pour in", async () => /INFO sel \d/.test(await L(S)), 10);
+    // The box gets lower and higher right after rows were painted, as the notice that the log is too fast does.
+    const off = await S.p.evaluate(async () => { const el = document.querySelector("#log"); let off = 0; for (let i = 0; i < 240; i++) { await new Promise((done) => requestAnimationFrame(() => setTimeout(done))); el.style.marginBottom = i % 2 ? "" : "60px"; if (!state.logs.follow) { off++; jumpToEnd(state.logs); } } el.style.marginBottom = ""; return off; });
+    S.same(off, 0, "times it was turned off:"); S.must(await S.p.locator("#log-follow.on").count(), "the button is off");
+    await S.p.locator("#log").hover(); await S.p.mouse.wheel(0, -400); await S.until("a scroll up turns it off", () => S.p.evaluate(() => !state.logs.follow), 5); },
+    async after(S) { await S.p.locator("#log").evaluate((e) => { e.style.marginBottom = ""; }); await S.p.locator("#log-follow:not(.on)").click({ timeout: 1000 }).catch(() => {}); } },
 ];
