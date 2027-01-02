@@ -1386,6 +1386,7 @@ function emptyLog(l) {
 function paintLog(l = state.logs, to = null) {
   const el = $("#" + l.box);
   if (!el) return;
+  logSizes.observe(el);
   makeView(l);
   paintFound(l);
   el.innerHTML = `<div class="marker" id="${l.box}-older"></div>` + (l.view.length
@@ -1398,6 +1399,14 @@ function paintLog(l = state.logs, to = null) {
   if (to) showLine(l, to);
   fillLog(l);
 }
+
+// The box gets lower or higher (the window, a notice over it): the end stays in view, and the rows fill it.
+const logSizes = new ResizeObserver((all) => {
+  for (const { target } of all) {
+    const l = target.isConnected && logOf(target.id);
+    if (l) scheduleRows(l);
+  }
+});
 
 const logEndHTML = (l) => l.error ? `<div class="marker">${esc(l.error)}</div>`
   : l.ended && !l.away ? `<div class="marker">${__("— the log ended: the container stopped. It reconnects when it runs again. —")}</div>` : "";
@@ -1497,6 +1506,7 @@ function paintRows(l, shift = 0) {
   }
   if (l.follow) {
     el.scrollTop = el.scrollHeight;
+    l.top = el.scrollTop;
     return;
   }
   let at = scroll;
@@ -1506,6 +1516,7 @@ function paintRows(l, shift = 0) {
     at += y - anchorY;
   }
   if (Math.abs(el.scrollTop - at) >= 1) el.scrollTop = at;
+  l.top = el.scrollTop;
   if (l.jumpTop != null) l.jumpTop = el.scrollTop;
 }
 
@@ -4258,7 +4269,9 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 
-// A scrolled-up log stops following; scrolled to the end, it follows again.
+// A scrolled-up log stops following; scrolled to the end, it follows again. Only a scroll up leaves the
+// end: the event of the last lines' own scroll comes a frame later, and the box may be lower by then (the
+// notice that the log is too fast, the window), with its end out of view though nobody scrolled.
 document.addEventListener("scroll", (ev) => {
   const l = logOf(ev.target.id);
   if (!l || ev.target.id !== l.box) return;
@@ -4266,7 +4279,9 @@ document.addEventListener("scroll", (ev) => {
   // The scroll to a line found (showLine) does not follow, even at the log's end; the next one may.
   const jumped = l.jumpTop != null && Math.abs(l.jumpTop - el.scrollTop) < 1;
   if (!jumped) l.jumpTop = null;
-  const atEnd = !jumped && !l.away && el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+  const top = el.scrollTop, left = el.scrollHeight - top - el.clientHeight, up = top < l.top;
+  l.top = top;
+  const atEnd = !jumped && !l.away && (up ? left <= 1 : l.follow || left <= 8);
   if (atEnd !== l.follow) {
     l.follow = atEnd;
     syncLogToggleBtn(`${l.box}-follow`, atEnd);

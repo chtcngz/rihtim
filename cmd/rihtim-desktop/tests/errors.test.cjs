@@ -202,3 +202,12 @@ test("a long log is gone through at once", () => {
   assert.equal(e.length, 3);
   assert.ok(Date.now() - began < 1500, `${Date.now() - began} ms for ${lines.length} lines`);
 });
+
+test("traces in a log without records are found with one look at each line", () => {
+  const lines = log(Array.from({ length: 3000 }, (_, i) => (i % 2 ? "\tat a.B.c(B.java:1)" : `${i % 4 ? "" : "2026-12-30 10:00:00 "}starting ${i}`)));
+  const head = context.erHead;
+  let looks = 0;
+  context.erHead = (line) => { looks++; return head(line); };
+  try { context.erBlocks(lines, "error"); } finally { context.erHead = head; }
+  assert.ok(looks <= lines.length, `${looks} looks at ${lines.length} lines`);
+});

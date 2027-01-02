@@ -206,3 +206,28 @@ run("typing stays smooth while a match in every line is shown", `
   for (const t of ["o", "or", "ord", "orde", "order"]) { const a = performance.now(); type(t); await frames(); slowest = Math.max(slowest, performance.now() - a); }
   await until("searched", () => l.search && l.search.state === "done");
   return [slowest < 500, seen().length > 9000, document.querySelectorAll("#log .line").length < 200, calls.length];`, [true, true, true, 1]);
+
+// The rows are painted in a frame, and the event of their scroll comes with the next one.
+const follow = (change) => `
+  const painted = () => new Promise(requestAnimationFrame), left = () => el().scrollHeight - el().scrollTop - el().clientHeight;
+  const notice = (on) => { const r = document.querySelector("#log-rate"); r.textContent = "Too fast to read"; r.classList.toggle("hidden", !on); };
+  paintLog(l); await frames();
+  appendLog(write(300).join("\\n") + "\\n"); await painted();
+  ${change}
+  await frames(); await sleep(50); await frames();
+  return [l.follow, left() <= 1, document.querySelector("#log-follow").classList.contains("on"), !!row(LOG.at(-1).slice(LOG.at(-1).indexOf(" ") + 1))];`;
+
+run("the notice that the log is too fast does not end following", follow("notice(true);"), [true, true, true, true]);
+run("a lower window does not end following", follow(`document.querySelector("#host").style.height = "350px";`), [true, true, true, true]);
+run("the end stays in view when the box gets lower while no line comes", follow(`await frames(); document.querySelector("#host").style.height = "350px";`), [true, true, true, true]);
+run("the notice that goes does not end following", follow("notice(true); await frames(); appendLog(write(300).join('\\n') + '\\n'); await painted(); notice(false);"), [true, true, true, true]);
+run("a scroll up ends following, a small one too, and lines that come do not move the view", follow(`
+  await frames(); el().scrollTop -= 5; await frames();
+  const at = el().scrollTop, followed = l.follow;
+  appendLog(write(300).join("\\n") + "\\n"); await frames();
+  if (followed || l.follow || el().scrollTop !== at) throw new Error("moved " + [followed, l.follow, el().scrollTop - at]);`), [false, false, false, false]);
+run("the end scrolled to follows again", follow(`
+  await frames(); el().scrollTop -= 400; await frames();
+  if (l.follow) throw new Error("still follows");
+  el().scrollTop = el().scrollHeight; await frames();
+  appendLog(write(300).join("\\n") + "\\n");`), [true, true, true, true]);
